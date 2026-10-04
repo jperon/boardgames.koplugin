@@ -1,0 +1,134 @@
+local Dispatcher = require("dispatcher")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local _ = require("gettext")
+local BoardGames
+do
+  local _with_0 = WidgetContainer:extend({
+    name = "board_games",
+    is_doc_only = false
+  })
+  _with_0.init = function(self)
+    self.ui.menu:registerToMainMenu(self)
+    return self:onDispatcherRegisterActions()
+  end
+  _with_0.onDispatcherRegisterActions = function(self)
+    Dispatcher:registerAction("chess_show", {
+      category = "none",
+      event = "ChessShow",
+      title = _("Show Chess"),
+      general = true
+    })
+    Dispatcher:registerAction("checkers_show", {
+      category = "none",
+      event = "CheckersShow",
+      title = _("Show Checkers"),
+      general = true
+    })
+    Dispatcher:registerAction("othello_show", {
+      category = "none",
+      event = "OthelloShow",
+      title = _("Show Othello"),
+      general = true
+    })
+    Dispatcher:registerAction("rithmomachia_show", {
+      category = "none",
+      event = "RithmomachiaShow",
+      title = _("Show Rithmomachia"),
+      general = true
+    })
+    return Dispatcher:registerAction("latrunculorum_show", {
+      category = "none",
+      event = "LatrunculorumShow",
+      title = _("Show Latrunculorum"),
+      general = true
+    })
+  end
+  _with_0.addToMainMenu = function(self, menu_items)
+    menu_items.board_games = {
+      text = _("Board Games"),
+      sorting_hint = "tools",
+      sub_item_table = {
+        {
+          text = _("Chess"),
+          callback = function()
+            return self:playChess()
+          end
+        },
+        {
+          text = _("Checkers"),
+          callback = function()
+            return self:playCheckers()
+          end
+        },
+        {
+          text = _("Othello"),
+          callback = function()
+            return self:playOthello()
+          end
+        },
+        {
+          text = _("Rithmomachia"),
+          callback = function()
+            return self:playRithmomachia()
+          end
+        },
+        {
+          text = _("Latrunculorum"),
+          callback = function()
+            return self:playLatrunculorum()
+          end
+        }
+      }
+    }
+  end
+  _with_0.playChess = function(self)
+    local ChessModule = require("board_games_chess")
+    local chess_widget = ChessModule.Plateau:new({
+      parent = self
+    })
+    return UIManager:show(chess_widget)
+  end
+  _with_0.playCheckers = function(self)
+    local CheckersModule = require("board_games_checkers")
+    return CheckersModule:showModeSelection(self)
+  end
+  _with_0.playOthello = function(self)
+    local OthelloModule = require("board_games_othello")
+    local othello_widget = OthelloModule.Plateau:new({
+      parent = self
+    })
+    return UIManager:show(othello_widget)
+  end
+  _with_0.playRithmomachia = function(self)
+    local RithmomachiaModule = require("board_games_rithmomachia")
+    local rithmomachia_widget = RithmomachiaModule.Plateau:new({
+      parent = self
+    })
+    return UIManager:show(rithmomachia_widget)
+  end
+  _with_0.playLatrunculorum = function(self)
+    local LatrunculorumModule = require("board_games_latrunculorum")
+    local latrunculorum_widget = LatrunculorumModule.Plateau:new({
+      parent = self
+    })
+    return UIManager:show(latrunculorum_widget)
+  end
+  _with_0.onChessShow = function(self)
+    return self:playChess()
+  end
+  _with_0.onCheckersShow = function(self)
+    return self:playCheckers()
+  end
+  _with_0.onOthelloShow = function(self)
+    return self:playOthello()
+  end
+  _with_0.onRithmomachiaShow = function(self)
+    return self:playRithmomachia()
+  end
+  _with_0.onLatrunculorumShow = function(self)
+    return self:playLatrunculorum()
+  end
+  BoardGames = _with_0
+end
+return BoardGames

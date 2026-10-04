@@ -1,0 +1,229 @@
+Voici une analyse détaillée des règles de la Rithmomachie (ou « bataille des nombres »), basée sur le document fourni (un article de Michel Boutin s'appuyant sur le traité de Claude de Boissière de 1556).
+
+Ce jeu combine une bataille de positionnement (type échecs) et une bataille arithmétique.
+1. Le Matériel et la Mise en Place
+
+Le Tablier : Il s'agit d'un rectangle de 16 cases sur 8 (souvent comparé à deux échiquiers accolés) .
+
+Les Pièces (48 au total) : Chaque camp (Noirs et Blancs) dispose de 24 pièces marquées d'un numéro. La forme de la pièce (Rond, Triangle, Carré) indique sa méthode de déplacement.
+
+    Les Noirs (col. 1 à 8) :
+
+        8 Ronds : 2, 4, 6, 8, 4, 16, 36, 64 .
+
+        8 Triangles : 6, 9, 20, 25, 42, 49, 72, 81 .
+
+        7 Carrés : 15, 25, 45, 81, 153, 169, 289 .
+
+        1 Pyramide (valeur 91) : Empilement de plusieurs pièces .
+
+    Les Blancs (col. 9 à 16) :
+
+        8 Ronds : 3, 5, 7, 9, 9, 25, 49, 81 .
+
+        8 Triangles : 12, 16, 30, 36, 56, 64, 90, 100 .
+
+        7 Carrés : 28, 49, 66, 120, 121, 225, 361 .
+
+        1 Pyramide (valeur 190) : .
+
+Disposition Initiale : La figure 6 (Page 3/4) montre la disposition exacte : les Ronds en première ligne, les Triangles en deuxième, et les Carrés en troisième, avec la Pyramide au centre des Carrés.
+2. Le But du Jeu
+
+Contrairement aux échecs, la victoire est définie par accord entre les joueurs au début de la partie. Il existe deux grandes catégories de victoires :
+
+    Les Victoires Communes :
+
+        Victoire de Corps : Capturer un nombre défini de pièces .
+
+        Victoire de Bien : Capturer des pièces dont la somme des valeurs atteint un certain montant .
+
+        Victoire de Procès : Capturer un nombre déterminé de chiffres (valeurs numériques inscrites sur les pions) .
+
+    Les Victoires Propres (plus complexes) : Elles nécessitent de capturer la Pyramide adverse, puis d'aligner 3 ou 4 pions dans le camp adverse formant une progression mathématique (arithmétique, géométrique ou harmonique) .
+
+3. Les Déplacements
+
+Les mouvements dépendent de la forme de la pièce (et non de son numéro). Il y a deux types de mouvements :
+
+    Mouvements Réguliers (Glisser) : La pièce glisse d'une case à l'autre sans sauter. Le chemin doit être libre .
+
+        Ronds : Une case (mouvement simple).
+
+    Mouvements Irréguliers (Sauter) : La pièce peut sauter directement à sa case d'arrivée .
+
+        Triangles : Saut de Cavalier (comme aux échecs) .
+
+        Carrés : Saut de Chameau (pièce féerique, saut de 3 cases dans une direction et 1 sur le côté, ou extension du cavalier) .
+
+    Pyramide : Elle se déplace comme les pièces qui la composent à ce moment-là .
+
+4. Les Prises (Captures)
+
+C'est le cœur du jeu. Une prise ne peut se faire que lors d'un déplacement régulier (sauf exception rare) . Il y a 6 manières de prendre un pion adverse :
+
+    La Rencontre : Si un pion peut se placer à 1 case d'un pion adverse de même valeur, il le prend .
+
+        Exemple (Fig 14) : Le rond blanc 25 prend le carré noir 25.
+
+    L'Embûche : Deux pions encerclent un pion adverse. Si la somme, différence, produit ou quotient des deux attaquants est égale à la valeur de la victime, elle est prise .
+
+        Exemple (Fig 15) : 8 et 4 entourent 12 (8+4=12).
+
+    L'Assaut : Le produit ou le quotient de la valeur de l'attaquant et de la victime est égal au nombre de cases vides les séparant .
+
+        Exemple (Fig 16) : Le 36 attaque le 12. Ils sont séparés de 3 cases. 36/12=3. La prise est valide .
+
+    La Puissance : Si l'attaquant est la racine ou la puissance du défenseur (ex: 3 et 9, ou 2 et 8) et se place à côté .
+
+        Exemple (Fig 17) : Le 3 prend le 81 (34=81).
+
+    La Progression : Un pion complète une suite mathématique (arithmétique, géométrique, harmonique) avec deux pions adverses .
+
+    L'Emprisonnement : Un pion bloqué qui ne peut plus faire de mouvement régulier est capturé .
+
+5. Règles Spéciales
+
+    Réversibilité : Les pions ont une face noire et une face blanche. Si vous capturez un pion adverse, vous pouvez le retourner et le réintroduire en jeu comme votre propre pièce (sur votre première ligne) .
+
+    La Pyramide : Elle peut être prise en un bloc ou "disloquée" étage par étage . Sa valeur est la somme de ses composants.
+
+Souhaitez-vous que j'approfondisse un point spécifique ?
+
+Je peux par exemple détailler un exemple de "Victoire Excellente" (Figure 9) ou expliquer comment calculer une progression harmonique selon les règles du XVIe siècle.
+
+Il me faut des règles détaillées. En particulier, tu as oublié de décrire les déplacements réguliers des pièces autres que les ronds. Si tu ne peux pas me faire un schéma du plateau de départ, décris-le sous forme d’un csv ou autre.
+
+C'est exact, le document se concentre beaucoup sur les sauts (mouvements irréguliers) et le système de prise, en survolant la définition exacte de la portée des mouvements réguliers pour toutes les pièces.
+
+Voici les règles détaillées des déplacements et la configuration précise du plateau au format CSV.
+1. Les Déplacements Détaillés
+
+Le traité de Claude de Boissière (1556), sur lequel se base ce document, définit deux types de déplacements pour chaque forme.
+
+A. Les Déplacements Réguliers (Glisser)
+
+Lors d'un mouvement régulier, la pièce se déplace en ligne droite (orthogonale ou diagonale). Les cases intermédiaires doivent être libres (la pièce ne saute pas).
+
+    Le Rond (Cercle) : Se déplace d'une seule case dans n'importe quelle direction (comme le Roi aux échecs).
+
+    Le Triangle : Se déplace de deux cases dans n'importe quelle direction.
+
+        Note : Il part de sa case, traverse une case vide, et arrive sur la 2ème case.
+
+    Le Carré : Se déplace de trois cases dans n'importe quelle direction.
+
+        Note : Il part de sa case, traverse deux cases vides, et arrive sur la 3ème case.
+
+    La Pyramide : Elle se déplace selon la capacité de son étage le plus élevé ou de sa base (selon les variantes, mais ici le texte précise : "se déplacent comme les pièces qui les composent au moment du déplacement" ). Si elle perd ses carrés, elle ne bouge plus comme un carré.
+
+B. Les Déplacements Irréguliers (Sauter)
+
+Ces mouvements permettent de sauter par-dessus des pièces (amies ou ennemies) pour arriver directement sur la case d'arrivée.
+
+    Le Rond : Ne dispose généralement pas de saut (son mouvement régulier est trop court).
+
+    Le Triangle : Saut de Cavalier (comme aux échecs : 2 cases dans une direction, 1 sur le côté).
+
+Le Carré : Saut de Chameau (pièce féerique : 3 cases dans une direction, 1 sur le côté, soit un "grand cavalier").
+
+2. Configuration du Plateau (CSV)
+
+Le plateau fait 16 colonnes par 8 lignes. Les Noirs occupent le côté gauche (Colonnes 1-4) et les Blancs le côté droit (Colonnes 13-16). Les colonnes centrales (5-12) sont vides au départ.
+
+Voici la disposition initiale reconstituée d'après le schéma de la page 4 (Figure de haut de page).
+
+Légende du CSV :
+
+    C = Carré (Square)
+
+    T = Triangle
+
+    R = Rond (Circle)
+
+    P = Pyramide
+
+    Le nombre indique la valeur de la pièce.
+
+    Les Noirs sont à gauche, les Blancs à droite (leurs valeurs sont en italique dans le texte original pour les différencier, ici j'utilise les valeurs standards).
+
+Extrait de code
+
+Ligne,Col 1,Col 2,Col 3,Col 4,Col 5,Col 6,Col 7,Col 8,Col 9,Col 10,Col 11,Col 12,Col 13,Col 14,Col 15,Col 16
+1,C-289,C-153,T-81,,,,,,,,,,T-16,C-28,C-49
+2,C-169,P-91,T-72,,,,,,,,,,T-12,C-66,C-121
+3,,,R-64,R-8,,,,,,,,,R-3,R-9,T-36,
+4,,T-49,R-36,R-6,,,,,,,,,R-5,R-25,T-30,
+5,,T-20,R-16,R-4,,,,,,,,,R-7,R-49,T-56,
+6,,T-25,R-4,R-2,,,,,,,,,R-9,R-81,T-64,
+7,C-81,C-45,T-6,,,,,,,,,,,T-90,C-120,C-225
+8,C-25,C-15,T-9,,,,,,,,,,,T-100,P-190,C-361
+
+Détails importants pour la mise en place :
+
+    La Pyramide Noire (91) est située en Col 2, Ligne 2. Elle est composée des valeurs : 1, 4, 9, 16, 25, 36 (empilement de carrés).
+
+La Pyramide Blanche (190) est située en Col 15, Ligne 8. Elle est composée des valeurs : 4, 9, 16, 25, 36, 49, 64 (empilement varié). Note : Le texte mentionne qu'elle est en colonne 15/16 selon l'orientation, mais le schéma la place symétriquement opposée ou décalée. Sur le schéma page 4, elle est bien en bas à droite.
+
+3. Résumé visuel des pièces
+
+Pour vous aider à visualiser les pièces mentionnées dans le CSV :
+
+    : Pièces marquées d'un carré (déplacement de 3 cases).
+
+    : Pièces triangulaires (déplacement de 2 cases).
+
+    : Pièces rondes (déplacement d'1 case).
+
+sum(4, 9, 16, 25, 36, 49, 64) ≠ 190
+
+Vous avez tout à fait raison, votre vigilance est excellente. Il y a une erreur dans l'énumération des étages de la pyramide blanche dans ma réponse précédente.
+
+Le texte précise bien que la Pyramide Blanche (190) est constituée de 5 étages seulement (et non 7), tandis que la Pyramide Noire (91) en compte 6.
+
+Voici la composition corrigée et vérifiée arithmétiquement selon les sources du document (Figure 5 et liste des pièces) :
+1. La Pyramide Blanche (Valeur 190)
+
+Elle est composée de la somme des carrés de 4 à 8 (5 étages) :
+
+    16
+
+    25
+
+    36
+
+    49
+
+    64
+
+    Total : 16+25+36+49+64=190
+
+2. La Pyramide Noire (Valeur 91)
+
+Elle est composée de la somme des carrés de 1 à 6 (6 étages) :
+
+    1
+
+    4
+
+    9
+
+    16
+
+    25
+
+    36
+
+    Total : 1+4+9+16+25+36=91
+
+3. Précisions sur les Déplacements Réguliers (Glissements)
+
+Le document que vous avez fourni mentionne brièvement les mouvements "réguliers" (glissés) et "irréguliers" (sautés). Pour être complet sur les règles demandées, voici la synthèse précise des déplacements réguliers qui s'appliquent lorsque la voie est libre :
+
+    Le Rond (Cercle) : 1 case (toutes directions).
+
+    Le Triangle : 2 cases (toutes directions) – Exemple : de C1 à E3. La case intermédiaire (D2) doit être vide.
+
+    Le Carré : 3 cases (toutes directions) – Exemple : de A1 à D4. Les deux cases intermédiaires (B2, C3) doivent être vides.
+
+    La Pyramide : Elle adopte le mouvement de sa base ou de son sommet selon les règles spécifiques (souvent traitée comme la pièce la plus puissante, elle peut bouger comme un rond, un triangle ou un carré tant qu'elle possède l'étage correspondant, mais le texte ici simplifie en disant qu'elle se déplace "comme les pièces qui la composent").

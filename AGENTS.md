@@ -1,0 +1,309 @@
+# AGENTS.md
+
+This document guides AI agents working on the boardgames.koplugin repository by describing the project structure, organization, and MoonScript coding standards.
+
+## Project Overview
+
+This is a KOReader plugin that implements board games for e-reader devices. The plugin provides a collection of classic board games:
+
+- Chess
+- Checkers
+- Othello
+- Rithmomachia
+- Latrunculorum
+
+The plugin integrates with KOReader's UI system and provides touch-based gameplay on e-ink displays.
+
+## Project Organization
+
+### Main Entry Point
+
+- `main.moon` - Plugin entry point that registers the "Board Games" menu in KOReader and handles game launching
+- Uses KOReader's Dispatcher to register actions for each game
+- Extends `WidgetContainer` to integrate with KOReader's plugin system
+
+### Game Modules
+
+Each game has two layers:
+
+1. **UI Layer** (`board_games_[game].moon`):
+   - Extends KOReader's `InputContainer` or `WidgetContainer`
+   - Handles touch gestures, rendering, and UI interaction
+   - Manages game state persistence via `DataStorage`
+   - Example: `board_games_chess.moon`
+
+2. **Game Logic** (`[game].moon`):
+   - Pure game logic separated from UI concerns
+   - Implements rules, move validation, and game state
+   - Example: `echecs.moon` (chess logic)
+
+### Data Files
+
+- CSV files contain game configurations (board layouts, piece values)
+- Examples: `rithmomachia.csv`, `carre.csv`, `rond.csv`, `triangle.csv`
+
+### Test Directory
+
+- `test/` contains unit tests
+- `test/helpers.moon` provides test utilities
+- Tests follow MoonScript conventions
+
+### Dual File Structure
+
+The project maintains both `.moon` (source) and `.lua` (compiled) files:
+- `.moon` files are the source of truth
+- `.lua` files are generated from MoonScript compilation
+- Always edit `.moon` files, never `.lua` files directly
+- Compile using `moonc` if `.lua` needs updating
+
+## Game Architecture
+
+### UI Layer
+
+Games extend KOReader's widget system:
+
+```moonscript
+Plateau = with InputContainer\extend
+  modal: true
+  parent: nil
+  width: Screen\getWidth!
+  height: Screen\getHeight!
+
+  .init = =>
+    -- Initialize game state
+    -- Setup gesture handlers
+    -- Create UI widgets
+```
+
+### Game Logic Separation
+
+Game rules are separated into pure logic modules:
+
+```moonscript
+class Piece
+  new: (x, y, @plateau, @couleur) =>
+    @position = Position{x, y}
+
+  autorise: (arrivee, prise=false) =>
+    -- Validate move rules
+```
+
+### State Persistence
+
+Games save state using KOReader's DataStorage:
+
+```moonscript
+.sauver = =>
+  if f = open SAV, "w"
+    f\write "#{@joueur}\n"
+    f\write concat([concat h, ' ' for h in *@historique], ',').."\n"
+    f\write @afficher!
+    f\close!
+```
+
+### Touch Gesture Handling
+
+UI widgets register gesture ranges for tap, hold, and swipe events:
+
+```moonscript
+@ges_events.Tap = {GestureRange\new ges: "tap", range: Geom\new x: padding, y: padding, w: size, h: size}
+```
+
+## MoonScript-First Policy
+
+**MoonScript is the source of truth.** All code should be written in MoonScript first. Lua files are generated artifacts and should never be edited directly.
+
+When working on this project:
+- Always edit `.moon` files
+- Compile to `.lua` using `moonc` if needed
+- Never write Lua code directly
+- Reference `MOONSCRIPT.md` for detailed syntax guidance
+
+## Anti-Patterns (Lua-isms to Avoid)
+
+Never use these Lua patterns in MoonScript code:
+
+- **Never use `local` keyword** (except for forward declarations with `local *` or `local ^`)
+- **Never use `end` keyword**
+- **Never use `then` keyword**
+- **Never use `function` keyword** (use `->` or `=>`)
+- **Never use `:` for method calls** (use `\`)
+- **Never use verbose table syntax with `=`** (use `:` for key-value pairs)
+- **Never use `class` keyword** in KOReader modules (use KOReader's object model with `WidgetContainer\extend` and `with` blocks); but it's allowed in library files.
+
+## Idiomatic MoonScript Patterns
+
+### Function Definitions
+
+Prefer fat-arrow `=>` over regular arrow `->`, even outside object methods. This enables `@` usage for implicit context:
+
+```moonscript
+read = => if @
+  ret = @read"*a"
+  @close! and ret
+```
+
+### Object Construction
+
+Use KOReader's object model instead of `class` keyword:
+
+```moonscript
+BoardGames = with WidgetContainer\extend{
+    name: "board_games"
+    is_doc_only: false
+  }
+
+  .init = =>
+    @ui.menu\registerToMainMenu @
+    @onDispatcherRegisterActions!
+```
+
+### Method Definitions
+
+Define methods using `.method = =>` syntax within a `with` block:
+
+```moonscript
+.playChess = =>
+  ChessModule = require"board_games_chess"
+  chess_widget = ChessModule.Plateau\new parent: @
+  UIManager\show chess_widget
+```
+
+**Note:** The `.method =>` syntax is only valid inside a `with` block. Outside of `with` blocks, use regular table assignment.
+
+### Instance Variables
+
+Use `@` for instance variables:
+
+```moonscript
+.init = (@en_pause) =>
+  @reset! if not @[0]
+  @
+```
+
+### Comprehensions
+
+Use comprehensions for transformations:
+
+```moonscript
+squares = [x * x for x = 1, 10]
+pieces = [p for l in *@plateau for p in *l when p]
+```
+
+### Module Imports
+
+Use `import from` syntax:
+
+```moonscript
+import open from io
+import abs, max, min from math
+import char from string
+import concat, insert from table
+```
+
+### Table Literals
+
+Use `:` syntax for key-value pairs:
+
+```moonscript
+menu_items.board_games = {
+  text: _"Board Games"
+  sorting_hint: "tools"
+  sub_item_table: {
+    {text: _"Chess", callback: -> @playChess!}
+  }
+}
+```
+
+### Method Calls
+
+Use `\` for method calls with implicit self:
+
+```moonscript
+@ui.menu\registerToMainMenu @
+Dispatcher\registerAction("chess_show", {...})
+ChessModule.Plateau\new parent: @
+```
+
+## Code Examples
+
+### Bad (Lua-ism)
+
+```lua
+local function playChess(self)
+  local ChessModule = require("board_games_chess")
+  local chess_widget = ChessModule.Plateau:new({parent = self})
+  return UIManager:show(chess_widget)
+end
+```
+
+### Good (MoonScript)
+
+```moonscript
+playChess = =>
+  ChessModule = require"board_games_chess"
+  chess_widget = ChessModule.Plateau\new parent: @
+  UIManager\show chess_widget
+```
+
+### Bad (Lua-ism)
+
+```lua
+local squares = {}
+for x = 1, 10 do
+  table.insert(squares, x * x)
+end
+```
+
+### Good (MoonScript)
+
+```moonscript
+squares = [x * x for x = 1, 10]
+```
+
+### Bad (Lua-ism)
+
+```lua
+local profile = {
+  name = "Bill",
+  age = 200
+}
+```
+
+### Good (MoonScript)
+
+```moonscript
+profile = {
+  name: "Bill"
+  age: 200
+}
+```
+
+## Workflow
+
+1. **Edit `.moon` files** - Make changes to MoonScript source files
+2. **Test changes** - Verify functionality in KOReader
+3. **Compile if needed** - Use `moonc file.moon` to generate `.lua` if required
+4. **Never edit `.lua` directly** - Lua files are generated artifacts
+
+## Lua Compatibility Hacks
+
+### unpack Compatibility
+
+The code uses `unpack or= table.unpack` to ensure compatibility with Lua 5.1+:
+
+```moonscript
+unpack or= table.unpack
+```
+
+- Lua 5.1: `unpack` is a global function
+- Lua 5.2+: `table.unpack` replaces `unpack` (removed from global namespace)
+- This hack ensures the code works on both Lua versions
+
+**Do not remove this line** - it is necessary for compatibility.
+
+## References
+
+- **MOONSCRIPT.md** - Detailed MoonScript syntax reference and AI assistant prompt
+- **KOReader Documentation** - Widget system and plugin integration
+- **MoonScript Official Docs** - https://moonscript.org

@@ -1,0 +1,122 @@
+--
+-- Board Games Consolidation Plugin
+-- This plugin consolidates multiple board games into a single "Board Games" menu.
+-- Includes: Chess, Checkers, Othello, and Rithmomachia.
+--
+-- @module koplugin.BoardGames
+--
+
+Dispatcher = require"dispatcher"
+UIManager = require"ui/uimanager"
+WidgetContainer = require"ui/widget/container/widgetcontainer"
+_ = require"gettext"
+
+BoardGames = with WidgetContainer\extend{
+    name: "board_games"
+    is_doc_only: false
+  }
+
+  .init = =>
+    @ui.menu\registerToMainMenu @
+    @onDispatcherRegisterActions!
+
+  .onDispatcherRegisterActions = =>
+    Dispatcher\registerAction("chess_show", {
+      category: "none",
+      event: "ChessShow",
+      title: _"Show Chess",
+      general: true,
+    })
+    Dispatcher\registerAction("checkers_show", {
+      category: "none",
+      event: "CheckersShow",
+      title: _"Show Checkers",
+      general: true,
+    })
+    Dispatcher\registerAction("othello_show", {
+      category: "none",
+      event: "OthelloShow",
+      title: _"Show Othello",
+      general: true,
+    })
+    Dispatcher\registerAction("rithmomachia_show", {
+      category: "none",
+      event: "RithmomachiaShow",
+      title: _("Show Rithmomachia"),
+      general: true,
+    })
+    Dispatcher\registerAction("latrunculorum_show", {
+      category: "none",
+      event: "LatrunculorumShow",
+      title: _("Show Latrunculorum"),
+      general: true,
+    })
+
+  .addToMainMenu = (menu_items) =>
+    menu_items.board_games = {
+      text: _"Board Games",
+      sorting_hint: "tools",
+      sub_item_table: {
+        {
+          text: _"Chess",
+          callback: -> @playChess!
+        },
+        {
+          text: _"Checkers",
+          callback: -> @playCheckers!
+        },
+        {
+          text: _"Othello",
+          callback: -> @playOthello!
+        },
+        {
+          text: _("Rithmomachia"),
+          callback: -> @playRithmomachia!
+        },
+        {
+          text: _("Latrunculorum"),
+          callback: -> @playLatrunculorum!
+        },
+      }
+    }
+
+  .playChess = =>
+    -- Load Chess module and start game
+    ChessModule = require"board_games_chess"
+    chess_widget = ChessModule.Plateau\new parent: @
+    UIManager\show chess_widget
+
+  .playCheckers = =>
+    -- Load Checkers module and show mode selection
+    CheckersModule = require"board_games_checkers"
+    CheckersModule\showModeSelection @
+
+  .playOthello = =>
+    -- Load Othello module and start game
+    OthelloModule = require"board_games_othello"
+    othello_widget = OthelloModule.Plateau\new parent: @
+    UIManager\show othello_widget
+
+  .playRithmomachia = =>
+    -- Load Rithmomachia module and start game
+    RithmomachiaModule = require"board_games_rithmomachia"
+    rithmomachia_widget = RithmomachiaModule.Plateau\new parent: @
+    UIManager\show rithmomachia_widget
+
+  .playLatrunculorum = =>
+    -- Load Latrunculorum module and start game
+    LatrunculorumModule = require"board_games_latrunculorum"
+    latrunculorum_widget = LatrunculorumModule.Plateau\new parent: @
+    UIManager\show latrunculorum_widget
+
+  .onChessShow = => @playChess!
+
+  .onCheckersShow = => @playCheckers!
+
+  .onOthelloShow = => @playOthello!
+
+  .onRithmomachiaShow = => @playRithmomachia!
+
+  .onLatrunculorumShow = => @playLatrunculorum!
+
+BoardGames

@@ -1,0 +1,7 @@
+_ = require"gettext"
+print "Board Games"
+{
+  name: "board_games"
+  fullname: _"Board Games"
+  description: _("A collection of board games: Chess, Checkers, Othello, and Rithmomachia")
+}
