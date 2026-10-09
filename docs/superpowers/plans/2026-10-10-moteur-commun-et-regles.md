@@ -17,6 +17,8 @@
 - Code en `.moon` ; les `.lua` compilés sont commités à côté (comme l'existant). Ne jamais éditer un `.lua` à la main.
 - **Pas de mot-clé `end`, `then`, `function`, `local` ; pas de `class`** (style de l'utilisateur) : modules en `with {}` / tables, flèche épaisse `=>` pour les méthodes, `\` pour les appels de méthode. Jamais un corps de branche réduit à `nil` ; parenthéser `a\match "x" or b\match "y"`. Ne jamais changer l'indentation d'une ligne sans que `if/for/while/->/=>` l'ouvre au-dessus.
 - Utiliser l'exécutable du projet : `moonc` pour compiler, `luajit` pour exécuter. **Exécuter réellement** les tests avant de conclure.
+- MoonScript 0.8 n'a **pas** de `repeat…until` (utiliser `while`), et `@rng(...)` appelle une *méthode* : écrire `(@rng)(...)` pour une fonction stockée dans un champ.
+- `test/run.sh` recompile tout `.moon` plus récent que son `.lua` (dates arbitraires après un checkout) : avant chaque commit, `git status` et `git checkout -- <fichier>` pour tout `.lua` modifié hors périmètre de la tâche.
 - Aucune dépendance à `kochess.koplugin` ni à `chess.koplugin` (non modifiés).
 - Périmètre de fichiers : uniquement ceux nommés par la tâche. `git add` fichier par fichier, jamais `git add -A` (le dépôt a des changements en attente non liés, p. ex. `board_games_latrunculorum.lua`).
 - Commits **intermédiaires** (un par étape de commit du plan), fin de message : `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
@@ -178,15 +180,15 @@ push helpers.runTest "morpion : prend la victoire en un coup", ->
   helpers.assertEqual Recherche.meilleur_coup(j, profondeur: 4, temps: 5000), 3
 
 push helpers.runTest "morpion : bloque la menace adverse", ->
-  j = Morpion.nouveau "OO.X.X..."   -- X au trait ; O menace 3 ; X ne gagne pas en un coup
+  j = Morpion.nouveau "OO.X..X.."   -- X au trait ; O menace 3 ; X ne gagne pas en un coup
   helpers.assertEqual Recherche.meilleur_coup(j, profondeur: 4, temps: 5000), 3
 
 push helpers.runTest "morpion : partie vide = nulle (score 0 à pleine profondeur)", ->
   j = Morpion.nouveau "........."
   r = Recherche.nouveau j, profondeur: 9, temps: 60000
-  repeat
+  fini = false
+  while not fini
     fini = r\avancer 50
-  until fini
   helpers.assertEqual r.score, 0
 
 push helpers.runTest "partie terminée : aucun coup, pas d'erreur", ->
@@ -198,7 +200,8 @@ push helpers.runTest "tranches : avancer rend la main avant la fin puis termine"
   r = Recherche.nouveau j, profondeur: 9, temps: 60000
   fini = r\avancer 1
   helpers.assertFalse fini, "doit rendre la main après 1 ms"
-  repeat fini = r\avancer 50 until fini
+  while not fini
+    fini = r\avancer 50
 
 push helpers.runTest "niveau 1 : coup toujours légal malgré le bruit", ->
   math.randomseed 7
