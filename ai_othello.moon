@@ -135,6 +135,7 @@ with {}
           @h1 = bxor @h1, Z[t][autre][1], Z[t][p][1]
           @h2 = bxor @h2, Z[t][autre][2], Z[t][p][2]
           @n[autre] -= 1
+          @n[p] += 1
         entree.retournes = r
       @pile[#@pile + 1] = entree
       @trait = autre
@@ -153,6 +154,7 @@ with {}
           @h1 = bxor @h1, Z[t][e.trait][1], Z[t][autre][1]
           @h2 = bxor @h2, Z[t][e.trait][2], Z[t][autre][2]
           @n[autre] += 1
+          @n[e.trait] -= 1
 
     fin: =>
       coups = @coups!

@@ -254,6 +254,8 @@ do
           self.h2 = bxor(self.h2, Z[t][autre][2], Z[t][p][2])
           local _update_1 = autre
           self.n[_update_1] = self.n[_update_1] - 1
+          local _update_2 = p
+          self.n[_update_2] = self.n[_update_2] + 1
         end
         entree.retournes = r
       end
@@ -278,6 +280,8 @@ do
           self.h2 = bxor(self.h2, Z[t][e.trait][2], Z[t][autre][2])
           local _update_1 = autre
           self.n[_update_1] = self.n[_update_1] + 1
+          local _update_2 = e.trait
+          self.n[_update_2] = self.n[_update_2] - 1
         end
       end
     end,

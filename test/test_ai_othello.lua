@@ -78,6 +78,19 @@ coup_dans = function(coups, c)
   end
   return false
 end
+local compter
+compter = function(c)
+  local n1, n2 = 0, 0
+  for i = 1, 64 do
+    if c[i] == 1 then
+      n1 = n1 + 1
+    end
+    if c[i] == 2 then
+      n2 = n2 + 1
+    end
+  end
+  return n1, n2
+end
 push(helpers.runTest("othello : perft position initiale, profondeurs 1 à 5", function()
   local j = AiOthello.depuis_plateau(nouveau_ref().plateau, 2)
   local attendus = {
@@ -177,6 +190,16 @@ push(helpers.runTest("othello : différentiel 200 parties aléatoires (coups, pl
             end)(), ',')) .. ")")
           end
           verifier_egalite(ref, jeu, "partie " .. tostring(partie) .. " fin de partie")
+          local n1, n2 = compter(jeu.c)
+          local attendu
+          if n1 > n2 then
+            attendu = jeu.trait == 1 and AiOthello.MAT or -AiOthello.MAT
+          elseif n1 < n2 then
+            attendu = jeu.trait == 2 and AiOthello.MAT or -AiOthello.MAT
+          else
+            attendu = 0
+          end
+          helpers.assertEqual(jeu:fin(), attendu, "partie " .. tostring(partie) .. " : fin! en fin de partie (" .. tostring(n1) .. "-" .. tostring(n2) .. ")")
           break
         end
       end
@@ -216,8 +239,16 @@ push(helpers.runTest("othello : annulation jouer/annuler exacte (plateau et hach
       c0 = _accum_0
     end
     local h1, h2, t0 = jeu.h1, jeu.h2, jeu.trait
+    local k1, k2 = compter(c0)
     jeu:jouer(c)
+    local n1, n2 = compter(jeu.c)
+    if jeu.n[1] ~= n1 or jeu.n[2] ~= n2 then
+      error("compteurs de pions incohérents après le coup " .. tostring(c) .. " : " .. tostring(jeu.n[1]) .. "-" .. tostring(jeu.n[2]) .. ", attendu " .. tostring(n1) .. "-" .. tostring(n2))
+    end
     jeu:annuler()
+    if jeu.n[1] ~= k1 or jeu.n[2] ~= k2 then
+      error("compteurs de pions non restaurés après annulation du coup " .. tostring(c))
+    end
     if jeu.trait ~= t0 then
       error("trait non restauré après annulation du coup " .. tostring(c))
     end
