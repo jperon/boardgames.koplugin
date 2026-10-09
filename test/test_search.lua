@@ -14,7 +14,7 @@ push(helpers.runTest("morpion : prend la victoire en un coup", function()
   }), 3)
 end))
 push(helpers.runTest("morpion : bloque la menace adverse", function()
-  local j = Morpion.nouveau("OO.X.X...")
+  local j = Morpion.nouveau("OO.X..X..")
   return helpers.assertEqual(Recherche.meilleur_coup(j, {
     profondeur = 4,
     temps = 5000

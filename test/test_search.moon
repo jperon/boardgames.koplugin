@@ -9,7 +9,7 @@ push helpers.runTest "morpion : prend la victoire en un coup", ->
   helpers.assertEqual Recherche.meilleur_coup(j, profondeur: 4, temps: 5000), 3
 
 push helpers.runTest "morpion : bloque la menace adverse", ->
-  j = Morpion.nouveau "OO.X.X..."   -- X au trait ; O menace 3 ; X ne gagne pas en un coup
+  j = Morpion.nouveau "OO.X..X.."   -- X au trait ; O menace 3 ; X ne gagne pas en un coup
   helpers.assertEqual Recherche.meilleur_coup(j, profondeur: 4, temps: 5000), 3
 
 push helpers.runTest "morpion : partie vide = nulle (score 0 à pleine profondeur)", ->
