@@ -1,0 +1,309 @@
+-- Client UCI pour Stockfish 11 (échecs).
+-- Idée reprise (sans dépendance) de ../kochess.koplugin/uci.lua et utils.lua
+-- : fork/exec/pipe/poll en FFI, lecture non bloquante pilotée par l'appelant.
+-- Poignée de main `uci`/`isready` : docs/superpowers/specs/2026-10-10-moteurs-adversaires-design.md l.42-44.
+-- Localisation du binaire : même spec l.38-41.
+-- Cycle de vie (quit, waitpid, kill en dernier recours, aucun orphelin) : même spec l.48-50.
+
+ffi = require "ffi"
+C = ffi.C
+
+import concat from table
+
+-- Redéclarations possibles (KOReader déclare déjà certains de ces symboles) :
+-- LuaJIT refuse la redéclaration de struct, d'où les pcall. `poll` est déclaré
+-- avant `struct pollfd` : un pointeur vers un type incomplet est accepté, et
+-- la définition complète est alors ajoutée par le second pcall.
+pcall ffi.cdef, [[
+typedef long ssize_t;
+int pipe(int[2]);
+int fork(void);
+int execvp(const char *, char *const argv[]);
+void _exit(int);
+int close(int);
+int dup2(int, int);
+ssize_t read(int, void *, size_t);
+ssize_t write(int, const void *, size_t);
+int waitpid(int, int *, int);
+int kill(int, int);
+void usleep(unsigned int);
+char *strerror(int);
+int errno;
+int poll(struct pollfd *, unsigned long, int);
+]]
+pcall ffi.cdef, [[struct pollfd { int fd; short events; short revents; };]]
+
+POLLIN = 0x001
+WNOHANG = 1
+SIGTERM = 15
+SIGKILL = 9
+TAILLE_TAMPON = 4096
+
+erreurs = (quoi) ->
+  "#{quoi}: #{ffi.string(ffi.C.strerror(ffi.C.errno))}"
+
+dormir = (micros) ->
+  pcall -> C.usleep micros
+
+fichier_existe = (chemin) ->
+  f = io.open chemin, "rb"
+  if f
+    f\close!
+    true
+  else
+    false
+
+-- Répertoire de uci.lua (les tests le chargent en "./uci.lua").
+-- Sans "/" dans le chemin, require a résolu depuis le répertoire courant :
+-- on prend donc "." comme répertoire du module.
+source_module = (debug.getinfo 1, "S").source or ""
+chemin_module = source_module\match "^@(.+)$"
+repertoire_module = nil
+if chemin_module
+  repertoire_module = chemin_module\match "^(.*)/[^/]+$" or "."
+
+Uci = {}
+
+Uci.nouveau = (transport) ->
+  u = {
+    transport: transport
+    uciok: false
+    readyok: false
+    bestmove: nil
+    movetime: 1000
+    skill: nil
+    arrete: false
+  }
+  setmetatable u, __index: Uci.methodes
+  u
+
+Uci.methodes = {
+  -- Envoie `uci`, attend `uciok`, puis `isready` et `readyok` (spec l.44).
+  -- Renvoie true, ou nil + message si le moteur ne répond pas en 5 s.
+  demarrer: =>
+    if not @uciok
+      @transport\ecrire "uci"
+      ok, err = @attendre "uciok"
+      return nil, err if not ok
+      @transport\ecrire "isready"
+      ok, err = @attendre "readyok"
+      return nil, err if not ok
+    true
+
+  -- Appelle `sonder!` jusqu'à ce que le champ `cle` soit posé.
+  attendre: (cle, delai=5) =>
+    debut = os.time!
+    while not @[cle]
+      @sonder!
+      if os.time! - debut >= delai
+        return nil, "#{cle} non reçu en #{delai} s"
+      dormir 10000
+    true
+
+  -- Lit les lignes disponibles (sans bloquer) et renvoie le coup UCI du
+  -- dernier `bestmove`, ou nil (aucun bestmove, ou `bestmove (none)`).
+  -- Le coup est rendu une seule fois.
+  sonder: =>
+    for ligne in *@transport\lire!
+      @analyser ligne
+    if @bestmove != nil
+      coup = @bestmove
+      @bestmove = nil
+      return nil if coup == "(none)"
+      return coup
+    nil
+
+  -- Une ligne : uciok/readyok sont suivis, tout le reste (id, option, info,
+  -- bestmove partiel ou lignes inconnues) est ignoré s'il n'est pas reconnu.
+  analyser: (ligne) =>
+    l = (ligne\match "^%s*(.-)%s*$") or ""
+    if l == "uciok"
+      @uciok = true
+    elseif l == "readyok"
+      @readyok = true
+    else
+      coup = l\match "^bestmove%s+(%S+)"
+      @bestmove = coup if coup
+
+  -- n = 1..10 : Skill Level = ⌊(n-1)*20/9⌋ (0 à 20), movetime = 100*n ms.
+  niveau: (n) =>
+    n = math.floor n
+    n = 1 if n < 1
+    n = 10 if n > 10
+    skill = math.floor(((n - 1) * 20) / 9)
+    @skill = skill
+    @movetime = 100 * n
+    @transport\ecrire "setoption name Skill Level value #{skill}"
+    skill
+
+  -- coups_uci : liste de coups UCI ({e2e4, e7e5}) ou chaîne déjà écrite ;
+  -- fen : position de départ optionnelle (nil, "" ou "startpos" = position initiale).
+  position: (coups_uci, fen) =>
+    commande = "position"
+    if fen != nil and fen != "" and fen != "startpos"
+      commande ..= " fen #{fen}"
+    else
+      commande ..= " startpos"
+    -- `chaine` est déclarée ici : une première assignation dans une branche
+    -- serait locale à cette branche et vaudrait nil à ce niveau.
+    chaine = ""
+    if type(coups_uci) == "table"
+      chaine = concat coups_uci, " "
+    elseif type(coups_uci) == "string"
+      chaine = coups_uci
+    elseif coups_uci != nil
+      chaine = tostring coups_uci
+    if chaine != ""
+      commande ..= " moves #{chaine}"
+    @transport\ecrire commande
+
+  chercher: =>
+    -- Écarte les réponses de la recherche précédente encore en attente :
+    -- un `bestmove` non consommé ne doit pas être rendu pour cette recherche.
+    @transport\lire!
+    @bestmove = nil
+    @transport\ecrire "go movetime #{@movetime}"
+
+  -- quit puis fermeture du transport (spec l.48-50) ; sans effet répété.
+  arreter: =>
+    if not @arrete
+      @arrete = true
+      @transport\ecrire "quit"
+      @transport\fermer!
+    nil
+}
+
+-- Transport réel : processus enfant, tubes, lecture non bloquante par poll.
+TransportProcessus = {}
+TransportProcessus.__index = TransportProcessus
+
+fermer_tubes = (a, b) ->
+  C.close a[0]
+  C.close a[1]
+  C.close b[0]
+  C.close b[1]
+
+Uci.transport_processus = (chemin, args={}) ->
+  tube_in = ffi.new "int[2]"
+  tube_out = ffi.new "int[2]"
+  if C.pipe(tube_in) != 0
+    return nil, erreurs "pipe entrant"
+  if C.pipe(tube_out) != 0
+    C.close tube_in[0]
+    C.close tube_in[1]
+    return nil, erreurs "pipe sortant"
+  pid = C.fork!
+  if pid < 0
+    fermer_tubes tube_in, tube_out
+    return nil, erreurs "fork"
+  if pid == 0
+    C.close tube_in[1]
+    C.dup2 tube_in[0], 0
+    C.close tube_in[0]
+    C.close tube_out[0]
+    C.dup2 tube_out[1], 1
+    C.close tube_out[1]
+    n_args = #args
+    -- argv[0] doit être le nom du programme : sans cela, argc vaut 0 sur les
+    -- anciens noyaux et le moteur UCI ne lit pas son entrée.
+    argv = ffi.new "char *[?]", n_args + 2
+    argv[0] = ffi.cast "char *", chemin
+    for i = 1, n_args
+      argv[i] = ffi.cast "char *", args[i]
+    argv[n_args + 1] = nil
+    C.execvp chemin, argv
+    C._exit 127
+  C.close tube_in[0]
+  C.close tube_out[1]
+  t = {
+    pid: pid
+    fd_ecrire: tube_in[1]
+    fd_lire: tube_out[0]
+    tampon: ""
+    ferme: false
+  }
+  setmetatable t, __index: TransportProcessus
+  t
+
+TransportProcessus.ecrire = (ligne) =>
+  return if @ferme
+  s = ligne .. "\n"
+  pos = 1
+  longueur = #s
+  while pos <= longueur
+    n = C.write @fd_ecrire, s\sub(pos), longueur - pos + 1
+    break if n <= 0
+    pos += n
+
+-- Renvoie les lignes complètes disponibles, {} sinon. Les lignes coupées
+-- restent dans le tampon jusqu'à leur `\n`.
+TransportProcessus.lire = =>
+  lignes = {}
+  return lignes if @ferme
+  pollfds = ffi.new "struct pollfd[1]"
+  pollfds[0].fd = @fd_lire
+  pollfds[0].events = POLLIN
+  pollfds[0].revents = 0
+  while true
+    if C.poll(pollfds, 1, 0) <= 0
+      break
+    if pollfds[0].revents == 0
+      break
+    tampon = ffi.new "char[?]", TAILLE_TAMPON
+    n = C.read @fd_lire, tampon, TAILLE_TAMPON - 1
+    break if n <= 0
+    @tampon ..= ffi.string(tampon, n)
+    while true
+      l, suite = @tampon\match "^(.-)\n(.*)$"
+      break if not l
+      lignes[#lignes + 1] = l
+      @tampon = suite
+  lignes
+
+TransportProcessus.fermer = =>
+  if not @ferme
+    @ferme = true
+    if @fd_ecrire >= 0
+      C.close @fd_ecrire
+      @fd_ecrire = -1
+    if @fd_lire >= 0
+      C.close @fd_lire
+      @fd_lire = -1
+    if @pid and @pid > 0
+      etat = ffi.new "int[1]"
+      essais = 0
+      reste = 0
+      -- `quit` a été envoyé : on laisse au moteur ~100 ms, puis SIGTERM,
+      -- ~200 ms de plus, puis SIGKILL et attente bloquante (spec l.48-50 :
+      -- quit, waitpid, kill en dernier recours ; aucun processus orphelin).
+      while reste == 0 and essais < 30
+        if essais == 10
+          C.kill @pid, SIGTERM
+        dormir 10000
+        reste = C.waitpid @pid, etat, WNOHANG
+        essais += 1
+      if reste == 0
+        C.kill @pid, SIGKILL
+        C.waitpid @pid, etat, 0
+      @pid = nil
+  nil
+
+-- Ordre spec l.38-41 : libstockfish.so Android, koreader/stockfish,
+-- installation manuelle boardgames.koplugin/bin/stockfish, sinon nil.
+-- « koreader/stockfish » est relatif au répertoire de lancement :
+-- koreader.sh (platform/kobo/koreader.sh l.12) fait `cd` dans le répertoire
+-- d'application `<racine>/koreader`, d'où les deux formes essayées.
+Uci.localiser_binaire = ->
+  candidats = {}
+  ok, module_android = pcall require, "android"
+  if ok and module_android and module_android.nativeLibraryDir
+    candidats[#candidats + 1] = module_android.nativeLibraryDir .. "/libstockfish.so"
+  candidats[#candidats + 1] = "koreader/stockfish"
+  candidats[#candidats + 1] = "stockfish"
+  if repertoire_module
+    candidats[#candidats + 1] = repertoire_module .. "/bin/stockfish"
+  for c in *candidats
+    return c if fichier_existe c
+  nil
+
+Uci

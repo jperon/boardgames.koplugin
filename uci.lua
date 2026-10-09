@@ -1,0 +1,334 @@
+local ffi = require("ffi")
+local C = ffi.C
+local concat
+concat = table.concat
+pcall(ffi.cdef, [[typedef long ssize_t;
+int pipe(int[2]);
+int fork(void);
+int execvp(const char *, char *const argv[]);
+void _exit(int);
+int close(int);
+int dup2(int, int);
+ssize_t read(int, void *, size_t);
+ssize_t write(int, const void *, size_t);
+int waitpid(int, int *, int);
+int kill(int, int);
+void usleep(unsigned int);
+char *strerror(int);
+int errno;
+int poll(struct pollfd *, unsigned long, int);
+]])
+pcall(ffi.cdef, [[struct pollfd { int fd; short events; short revents; };]])
+local POLLIN = 0x001
+local WNOHANG = 1
+local SIGTERM = 15
+local SIGKILL = 9
+local TAILLE_TAMPON = 4096
+local erreurs
+erreurs = function(quoi)
+  return tostring(quoi) .. ": " .. tostring(ffi.string(ffi.C.strerror(ffi.C.errno)))
+end
+local dormir
+dormir = function(micros)
+  return pcall(function()
+    return C.usleep(micros)
+  end)
+end
+local fichier_existe
+fichier_existe = function(chemin)
+  local f = io.open(chemin, "rb")
+  if f then
+    f:close()
+    return true
+  else
+    return false
+  end
+end
+local source_module = (debug.getinfo(1, "S")).source or ""
+local chemin_module = source_module:match("^@(.+)$")
+local repertoire_module = nil
+if chemin_module then
+  repertoire_module = chemin_module:match("^(.*)/[^/]+$" or ".")
+end
+local Uci = { }
+Uci.nouveau = function(transport)
+  local u = {
+    transport = transport,
+    uciok = false,
+    readyok = false,
+    bestmove = nil,
+    movetime = 1000,
+    skill = nil,
+    arrete = false
+  }
+  setmetatable(u, {
+    __index = Uci.methodes
+  })
+  return u
+end
+Uci.methodes = {
+  demarrer = function(self)
+    if not self.uciok then
+      self.transport:ecrire("uci")
+      local ok, err = self:attendre("uciok")
+      if not ok then
+        return nil, err
+      end
+      self.transport:ecrire("isready")
+      ok, err = self:attendre("readyok")
+      if not ok then
+        return nil, err
+      end
+    end
+    return true
+  end,
+  attendre = function(self, cle, delai)
+    if delai == nil then
+      delai = 5
+    end
+    local debut = os.time()
+    while not self[cle] do
+      self:sonder()
+      if os.time() - debut >= delai then
+        return nil, tostring(cle) .. " non reçu en " .. tostring(delai) .. " s"
+      end
+      dormir(10000)
+    end
+    return true
+  end,
+  sonder = function(self)
+    local _list_0 = self.transport:lire()
+    for _index_0 = 1, #_list_0 do
+      local ligne = _list_0[_index_0]
+      self:analyser(ligne)
+    end
+    if self.bestmove ~= nil then
+      local coup = self.bestmove
+      self.bestmove = nil
+      if coup == "(none)" then
+        return nil
+      end
+      return coup
+    end
+    return nil
+  end,
+  analyser = function(self, ligne)
+    local l = (ligne:match("^%s*(.-)%s*$")) or ""
+    if l == "uciok" then
+      self.uciok = true
+    elseif l == "readyok" then
+      self.readyok = true
+    else
+      local coup = l:match("^bestmove%s+(%S+)")
+      if coup then
+        self.bestmove = coup
+      end
+    end
+  end,
+  niveau = function(self, n)
+    n = math.floor(n)
+    if n < 1 then
+      n = 1
+    end
+    if n > 10 then
+      n = 10
+    end
+    local skill = math.floor(((n - 1) * 20) / 9)
+    self.skill = skill
+    self.movetime = 100 * n
+    self.transport:ecrire("setoption name Skill Level value " .. tostring(skill))
+    return skill
+  end,
+  position = function(self, coups_uci, fen)
+    local commande = "position"
+    if fen ~= nil and fen ~= "" and fen ~= "startpos" then
+      commande = commande .. " fen " .. tostring(fen)
+    else
+      commande = commande .. " startpos"
+    end
+    local chaine = ""
+    if type(coups_uci) == "table" then
+      chaine = concat(coups_uci, " ")
+    elseif type(coups_uci) == "string" then
+      chaine = coups_uci
+    elseif coups_uci ~= nil then
+      chaine = tostring(coups_uci)
+    end
+    if chaine ~= "" then
+      commande = commande .. " moves " .. tostring(chaine)
+    end
+    return self.transport:ecrire(commande)
+  end,
+  chercher = function(self)
+    self.transport:lire()
+    self.bestmove = nil
+    return self.transport:ecrire("go movetime " .. tostring(self.movetime))
+  end,
+  arreter = function(self)
+    if not self.arrete then
+      self.arrete = true
+      self.transport:ecrire("quit")
+      self.transport:fermer()
+    end
+    return nil
+  end
+}
+local TransportProcessus = { }
+TransportProcessus.__index = TransportProcessus
+local fermer_tubes
+fermer_tubes = function(a, b)
+  C.close(a[0])
+  C.close(a[1])
+  C.close(b[0])
+  return C.close(b[1])
+end
+Uci.transport_processus = function(chemin, args)
+  if args == nil then
+    args = { }
+  end
+  local tube_in = ffi.new("int[2]")
+  local tube_out = ffi.new("int[2]")
+  if C.pipe(tube_in) ~= 0 then
+    return nil, erreurs("pipe entrant")
+  end
+  if C.pipe(tube_out) ~= 0 then
+    C.close(tube_in[0])
+    C.close(tube_in[1])
+    return nil, erreurs("pipe sortant")
+  end
+  local pid = C.fork()
+  if pid < 0 then
+    fermer_tubes(tube_in, tube_out)
+    return nil, erreurs("fork")
+  end
+  if pid == 0 then
+    C.close(tube_in[1])
+    C.dup2(tube_in[0], 0)
+    C.close(tube_in[0])
+    C.close(tube_out[0])
+    C.dup2(tube_out[1], 1)
+    C.close(tube_out[1])
+    local n_args = #args
+    local argv = ffi.new("char *[?]", n_args + 2)
+    argv[0] = ffi.cast("char *", chemin)
+    for i = 1, n_args do
+      argv[i] = ffi.cast("char *", args[i])
+    end
+    argv[n_args + 1] = nil
+    C.execvp(chemin, argv)
+    C._exit(127)
+  end
+  C.close(tube_in[0])
+  C.close(tube_out[1])
+  local t = {
+    pid = pid,
+    fd_ecrire = tube_in[1],
+    fd_lire = tube_out[0],
+    tampon = "",
+    ferme = false
+  }
+  setmetatable(t, {
+    __index = TransportProcessus
+  })
+  return t
+end
+TransportProcessus.ecrire = function(self, ligne)
+  if self.ferme then
+    return 
+  end
+  local s = ligne .. "\n"
+  local pos = 1
+  local longueur = #s
+  while pos <= longueur do
+    local n = C.write(self.fd_ecrire, s:sub(pos), longueur - pos + 1)
+    if n <= 0 then
+      break
+    end
+    pos = pos + n
+  end
+end
+TransportProcessus.lire = function(self)
+  local lignes = { }
+  if self.ferme then
+    return lignes
+  end
+  local pollfds = ffi.new("struct pollfd[1]")
+  pollfds[0].fd = self.fd_lire
+  pollfds[0].events = POLLIN
+  pollfds[0].revents = 0
+  while true do
+    if C.poll(pollfds, 1, 0) <= 0 then
+      break
+    end
+    if pollfds[0].revents == 0 then
+      break
+    end
+    local tampon = ffi.new("char[?]", TAILLE_TAMPON)
+    local n = C.read(self.fd_lire, tampon, TAILLE_TAMPON - 1)
+    if n <= 0 then
+      break
+    end
+    self.tampon = self.tampon .. ffi.string(tampon, n)
+    while true do
+      local l, suite = self.tampon:match("^(.-)\n(.*)$")
+      if not l then
+        break
+      end
+      lignes[#lignes + 1] = l
+      self.tampon = suite
+    end
+  end
+  return lignes
+end
+TransportProcessus.fermer = function(self)
+  if not self.ferme then
+    self.ferme = true
+    if self.fd_ecrire >= 0 then
+      C.close(self.fd_ecrire)
+      self.fd_ecrire = -1
+    end
+    if self.fd_lire >= 0 then
+      C.close(self.fd_lire)
+      self.fd_lire = -1
+    end
+    if self.pid and self.pid > 0 then
+      local etat = ffi.new("int[1]")
+      local essais = 0
+      local reste = 0
+      while reste == 0 and essais < 30 do
+        if essais == 10 then
+          C.kill(self.pid, SIGTERM)
+        end
+        dormir(10000)
+        reste = C.waitpid(self.pid, etat, WNOHANG)
+        essais = essais + 1
+      end
+      if reste == 0 then
+        C.kill(self.pid, SIGKILL)
+        C.waitpid(self.pid, etat, 0)
+      end
+      self.pid = nil
+    end
+  end
+  return nil
+end
+Uci.localiser_binaire = function()
+  local candidats = { }
+  local ok, module_android = pcall(require, "android")
+  if ok and module_android and module_android.nativeLibraryDir then
+    candidats[#candidats + 1] = module_android.nativeLibraryDir .. "/libstockfish.so"
+  end
+  candidats[#candidats + 1] = "koreader/stockfish"
+  candidats[#candidats + 1] = "stockfish"
+  if repertoire_module then
+    candidats[#candidats + 1] = repertoire_module .. "/bin/stockfish"
+  end
+  for _index_0 = 1, #candidats do
+    local c = candidats[_index_0]
+    if fichier_existe(c) then
+      return c
+    end
+  end
+  return nil
+end
+return Uci
