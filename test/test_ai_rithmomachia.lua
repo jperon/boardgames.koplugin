@@ -205,12 +205,14 @@ push(helpers.runTest("aller-retour jouer/annuler (pyramides incluses)", function
     end
     local avant = etat_chaine(ai)
     local h1, h2 = ai:hachage()
+    local fin_avant = ai:fin()
     local c = coups[math.random(#coups)]
     ai:jouer(c)
     ai:annuler()
     helpers.assertEqual(etat_chaine(ai), avant, "plateau non restauré (ply " .. tostring(ply) .. ")")
     local h3, h4 = ai:hachage()
     helpers.assertEqual(tostring(h1) .. "," .. tostring(h2), tostring(h3) .. "," .. tostring(h4), "hachage non restauré (ply " .. tostring(ply) .. ")")
+    helpers.assertEqual(tostring(ai:fin()), tostring(fin_avant), "état de fin non restauré (ply " .. tostring(ply) .. ")")
     ai:jouer(c)
     n = n + #c.victimes
   end
@@ -327,32 +329,89 @@ push(helpers.runTest("victoire : capture de la pyramide adverse", function()
   helpers.assertFalse(ai.c[5][5], "pyramide blanche non retirée")
   return helpers.assertEqual(ai:fin(), -Recherche.MAT, "la victoire noire doit valoir -MAT pour les blancs au trait")
 end))
-push(helpers.runTest("force : le niveau fort bat le niveau 1", function()
-  math.randomseed(12345)
+local position_symetrique
+position_symetrique = function()
+  local ai = Ai.vide()
+  local specs = {
+    {
+      2,
+      16,
+      "rond",
+      2
+    },
+    {
+      4,
+      16,
+      "rond",
+      4
+    },
+    {
+      6,
+      16,
+      "rond",
+      8
+    },
+    {
+      3,
+      15,
+      "triangle",
+      9
+    },
+    {
+      5,
+      15,
+      "triangle",
+      16
+    },
+    {
+      4,
+      14,
+      "carre",
+      25
+    },
+    {
+      6,
+      14,
+      "carre",
+      36
+    }
+  }
+  for _index_0 = 1, #specs do
+    local s = specs[_index_0]
+    local x, y, f, v = s[1], s[2], s[3], s[4]
+    ai:placer(f, 1, v, x, y)
+    ai:placer(f, 2, v, x, 17 - y)
+  end
+  ai:recalculer_hachage()
+  return ai
+end
+push(helpers.runTest("force : le niveau 5 bat le niveau 1 (position symétrique)", function()
+  math.randomseed(999)
   local total = 6
   local gagnes = 0
   for partie = 1, total do
-    local couleur_fort = (partie % 2 == 1) and 1 or 2
-    local ai = Ai.depuis_jeu(Rithmomachia())
+    local fort_noir = partie % 2 == 1
+    local couleur_fort = fort_noir and 1 or 2
+    local ai = position_symetrique()
+    if partie <= 3 then
+      ai.trait = 1
+    else
+      ai.trait = 2
+    end
     local gagnant = 0
-    for ply = 1, 40 do
+    for ply = 1, 35 do
       local f = ai:fin()
       if f then
         gagnant = f > 0 and ai.trait or 3 - ai.trait
         break
       end
-      local opts
-      if ai.trait == couleur_fort then
-        opts = {
-          profondeur = 3,
-          temps = 300,
-          bruit = 0
-        }
-      else
-        opts = {
-          niveau = 1
-        }
-      end
+      local est_fort = (ai.trait == 1) == fort_noir
+      local opts = est_fort and {
+        niveau = 5,
+        temps = 120
+      } or {
+        niveau = 1
+      }
       local c = Recherche.meilleur_coup(ai, opts)
       if not (c) then
         gagnant = 3 - ai.trait
@@ -377,7 +436,7 @@ push(helpers.runTest("force : le niveau fort bat le niveau 1", function()
       gagnes = gagnes + 1
     end
   end
-  return helpers.assertTrue(gagnes >= 4, "le niveau fort n'a gagné que " .. tostring(gagnes) .. "/" .. tostring(total))
+  return helpers.assertTrue(gagnes >= 4, "le niveau 5 n'a gagné que " .. tostring(gagnes) .. "/" .. tostring(total))
 end))
 if not helpers.report(results) then
   os.exit(1)

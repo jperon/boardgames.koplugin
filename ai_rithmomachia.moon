@@ -89,9 +89,10 @@
 -- - RÉINTRODUCTION (Rithmomachia.md:262-266) : NON implémentée. Les pièces
 --   capturées quittent le jeu. rithmomachia.moon:introduire_piece_reserve
 --   (l.842-876) n'est pas reproduit.
--- - VICTOIRE : seule la capture de la pyramide adverse est décisive (md:297),
---   ainsi que l'absence totale de pièce du joueur au trait. Les victoires de
---   progression ne sont pas implémentées.
+-- - VICTOIRE : seule la capture de la pyramide adverse est décisive (md:297) ;
+--   elle est mémorisée par le drapeau @gagnant posé dans jouer. Aucun match
+--   nul n'est défini (fin! ne renvoie que ±MAT ou nil). Les victoires de
+--   progression (md:298-300) ne sont pas implémentées.
 -- - L'évaluation (evaluer!) est matérielle + mobilité + avancement ; la
 --   mobilité est une approximation pseudo-légale (sans test de chemin).
 --
@@ -299,6 +300,7 @@ with {}
       res
 
     coups: =>
+      return {} if @gagnant
       res = {}
       for y = 1, @rows
         for x = 1, @cols
@@ -318,7 +320,7 @@ with {}
       y0, x0 = coup.depart[2], coup.depart[1]
       y1, x1 = coup.arrivee[2], coup.arrivee[1]
       p = @c[y0][x0]
-      e = {coup: coup, piece: p, capturees: {}, h1: @h1, h2: @h2}
+      e = {coup: coup, piece: p, capturees: {}, h1: @h1, h2: @h2, gagnant_avant: @gagnant}
       insert @pile, e
       @retirer_hash p, x0, y0
       @c[y0][x0] = nil
@@ -331,6 +333,7 @@ with {}
           @retirer_hash v, vx, vy
           @c[vy][vx] = nil
           insert e.capturees, {pos: vpos, piece: v}
+          @gagnant = @trait if v.forme == "pyramide"
       @trait = 3 - @trait
 
     annuler: =>
@@ -343,21 +346,15 @@ with {}
       @c[y1][x1] = nil
       @c[y0][x0] = e.piece
       @h1, @h2 = e.h1, e.h2
+      @gagnant = e.gagnant_avant
       @trait = 3 - @trait
 
+    -- Victoire par capture de la pyramide adverse : le drapeau @gagnant est
+    -- posé dans jouer (rithmomachia.moon n'implémente aucune condition de fin,
+    -- Rithmomachia.md:281-300 : la victoire propre est la capture de la
+    -- pyramide). Aucun match nul n'est défini.
     fin: =>
-      mine, theirs, total = 0, 0, 0
-      for y = 1, @rows
-        for x = 1, @cols
-          p = @c[y][x]
-          if p
-            total += 1
-            if p.forme == "pyramide"
-              if p.couleur == @trait then mine += 1 else theirs += 1
-      return MAT if theirs == 0 and mine > 0
-      return 0 if theirs == 0 and mine == 0
-      return -MAT if mine == 0
-      return -MAT if total == 0
+      return (@gagnant == @trait and MAT or -MAT) if @gagnant
       nil
 
     pseudo_mobilite: (couleur) =>

@@ -505,6 +505,9 @@ do
       return res
     end,
     coups = function(self)
+      if self.gagnant then
+        return { }
+      end
       local res = { }
       for y = 1, self.rows do
         for x = 1, self.cols do
@@ -545,7 +548,8 @@ do
         piece = p,
         capturees = { },
         h1 = self.h1,
-        h2 = self.h2
+        h2 = self.h2,
+        gagnant_avant = self.gagnant
       }
       insert(self.pile, e)
       self:retirer_hash(p, x0, y0)
@@ -564,6 +568,9 @@ do
             pos = vpos,
             piece = v
           })
+          if v.forme == "pyramide" then
+            self.gagnant = self.trait
+          end
         end
       end
       self.trait = 3 - self.trait
@@ -583,36 +590,12 @@ do
       self.c[y1][x1] = nil
       self.c[y0][x0] = e.piece
       self.h1, self.h2 = e.h1, e.h2
+      self.gagnant = e.gagnant_avant
       self.trait = 3 - self.trait
     end,
     fin = function(self)
-      local mine, theirs, total = 0, 0, 0
-      for y = 1, self.rows do
-        for x = 1, self.cols do
-          local p = self.c[y][x]
-          if p then
-            total = total + 1
-            if p.forme == "pyramide" then
-              if p.couleur == self.trait then
-                mine = mine + 1
-              else
-                theirs = theirs + 1
-              end
-            end
-          end
-        end
-      end
-      if theirs == 0 and mine > 0 then
-        return MAT
-      end
-      if theirs == 0 and mine == 0 then
-        return 0
-      end
-      if mine == 0 then
-        return -MAT
-      end
-      if total == 0 then
-        return -MAT
+      if self.gagnant then
+        return (self.gagnant == self.trait and MAT or -MAT)
       end
       return nil
     end,

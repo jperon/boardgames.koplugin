@@ -116,12 +116,14 @@ push helpers.runTest "aller-retour jouer/annuler (pyramides incluses)", ->
     break if #coups == 0
     avant = etat_chaine ai
     h1, h2 = ai\hachage!
+    fin_avant = ai\fin!
     c = coups[math.random #coups]
     ai\jouer c
     ai\annuler!
     helpers.assertEqual etat_chaine(ai), avant, "plateau non restauré (ply #{ply})"
     h3, h4 = ai\hachage!
     helpers.assertEqual "#{h1},#{h2}", "#{h3},#{h4}", "hachage non restauré (ply #{ply})"
+    helpers.assertEqual tostring(ai\fin!), tostring(fin_avant), "état de fin non restauré (ply #{ply})"
     ai\jouer c
     n += #c.victimes
   helpers.assertTrue n > 0, "aucune capture rencontrée dans le test d'aller-retour"
@@ -188,20 +190,50 @@ push helpers.runTest "victoire : capture de la pyramide adverse", ->
   helpers.assertFalse ai.c[5][5], "pyramide blanche non retirée"
   helpers.assertEqual ai\fin!, -Recherche.MAT, "la victoire noire doit valoir -MAT pour les blancs au trait"
 
-push helpers.runTest "force : le niveau fort bat le niveau 1", ->
-  math.randomseed 12345
+-- La position initiale complète ne permet PAS de comparer la force :
+--   * la disposition du plugin donne aux Noirs 341 points de matériel de plus
+--     qu'aux Blancs (hors pyramides), donc un départage matériel favorise
+--     toujours les Noirs ;
+--   * la pyramide noire contient l'étage NR1 (valeur 1, rithmomachia.moon:15),
+--     ce qui la rend capturable à distance par l'assaut (d * min == max,
+--     l.665-668) ou la puissance (l.670-673) : sur la position complète les
+--     Blancs gagnent en 2 coups quel que soit le niveau.
+-- Mesuré : position complète niveau 5 vs 1 -> 3/6 (les Blancs gagnent
+-- toujours) ; position complète sans pyramides -> les Noirs gagnent par
+-- matériel quels que soient les niveaux. On teste donc l'adaptateur sur une
+-- position SYNÉTRIQUE (miroir y -> 17-y), où seule la force de recherche
+-- départage.
+position_symetrique = ->
+  ai = Ai.vide!
+  specs = {
+    {2, 16, "rond", 2}, {4, 16, "rond", 4}, {6, 16, "rond", 8}
+    {3, 15, "triangle", 9}, {5, 15, "triangle", 16}
+    {4, 14, "carre", 25}, {6, 14, "carre", 36}
+  }
+  for s in *specs
+    x, y, f, v = s[1], s[2], s[3], s[4]
+    ai\placer f, 1, v, x, y
+    ai\placer f, 2, v, x, 17 - y
+  ai\recalculer_hachage!
+  ai
+
+push helpers.runTest "force : le niveau 5 bat le niveau 1 (position symétrique)", ->
+  math.randomseed 999
   total = 6
   gagnes = 0
   for partie = 1, total
-    couleur_fort = (partie % 2 == 1) and 1 or 2
-    ai = Ai.depuis_jeu Rithmomachia!
+    fort_noir = partie % 2 == 1
+    couleur_fort = fort_noir and 1 or 2
+    ai = position_symetrique!
+    ai.trait = if partie <= 3 then 1 else 2
     gagnant = 0
-    for ply = 1, 40
+    for ply = 1, 35
       f = ai\fin!
       if f
         gagnant = f > 0 and ai.trait or 3 - ai.trait
         break
-      opts = if ai.trait == couleur_fort then {profondeur: 3, temps: 300, bruit: 0} else {niveau: 1}
+      est_fort = (ai.trait == 1) == fort_noir
+      opts = est_fort and {niveau: 5, temps: 120} or {niveau: 1}
       c = Recherche.meilleur_coup ai, opts
       unless c
         gagnant = 3 - ai.trait
@@ -217,7 +249,7 @@ push helpers.runTest "force : le niveau fort bat le niveau 1", ->
             m += (p.couleur == 1 and v or -v)
       gagnant = m > 0 and 1 or (m < 0 and 2 or 0)
     gagnes += 1 if gagnant == couleur_fort
-  helpers.assertTrue gagnes >= 4, "le niveau fort n'a gagné que #{gagnes}/#{total}"
+  helpers.assertTrue gagnes >= 4, "le niveau 5 n'a gagné que #{gagnes}/#{total}"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
