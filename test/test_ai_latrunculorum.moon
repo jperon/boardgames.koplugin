@@ -194,6 +194,11 @@ push helpers.runTest "latrunculorum : différentiel 100 parties aléatoires", ->
       else
         appliquer_moteur j, tour
       helpers.assertTrue meme_etat(a, j), "#{ctx}: états divergents"
+      -- le hachage incrémental doit coïncider avec un recalcul complet
+      h1, h2 = a\hachage!
+      a\recalculer_hachage!
+      rh1, rh2 = a\hachage!
+      helpers.assertTrue h1 == rh1 and h2 == rh2, "#{ctx}: hachage incrémental incohérent"
 
 -- ---------------------------------------------------------------------------
 -- Positions construites.

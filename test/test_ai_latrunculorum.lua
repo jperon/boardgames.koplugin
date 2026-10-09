@@ -385,6 +385,10 @@ push(helpers.runTest("latrunculorum : différentiel 100 parties aléatoires", fu
         appliquer_moteur(j, tour)
       end
       helpers.assertTrue(meme_etat(a, j), tostring(ctx) .. ": états divergents")
+      local h1, h2 = a:hachage()
+      a:recalculer_hachage()
+      local rh1, rh2 = a:hachage()
+      helpers.assertTrue(h1 == rh1 and h2 == rh2, tostring(ctx) .. ": hachage incrémental incohérent")
     end
   end
 end))
