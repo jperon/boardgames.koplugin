@@ -37,7 +37,7 @@ do
   concat, remove = _obj_0.concat, _obj_0.remove
 end
 local ui_common = require("ui_common")
-local jeu = require("echecs")
+local jeu = require("bg_echecs")
 local AdversaireUci = require("adversaire_uci")
 local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")

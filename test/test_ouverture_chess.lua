@@ -46,7 +46,7 @@ local faux_jeu = {
     return true
   end
 }
-package.loaded["echecs"] = faux_jeu
+package.loaded["bg_echecs"] = faux_jeu
 package.loaded["bg_uci"] = {
   localiser_binaire = function()
     return nil, {

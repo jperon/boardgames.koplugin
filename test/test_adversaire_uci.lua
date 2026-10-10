@@ -192,7 +192,7 @@ push(helpers.runTest("intégration réelle Stockfish (SF_STOCKFISH)", function()
     return 
   end
   local ffi = require("ffi")
-  local jeu = require("echecs")
+  local jeu = require("bg_echecs")
   local CoupsUci = require("coups_uci")
   local file = { }
   local um = {

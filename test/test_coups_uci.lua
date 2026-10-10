@@ -1,5 +1,5 @@
 local helpers = require("test.helpers")
-local jeu = require("echecs")
+local jeu = require("bg_echecs")
 local CoupsUci = require("coups_uci")
 local sub, len
 do

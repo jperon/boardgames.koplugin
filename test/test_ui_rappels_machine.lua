@@ -109,7 +109,7 @@ push(helpers.runTest("latrunculorum : le rappel machine reçoit le coup (self = 
   helpers.assertEqual(recu.self, l, "self = le plateau")
   return helpers.assertEqual(recu.coup, COUP, "le coup est transmis")
 end))
-package.loaded["echecs"] = {
+package.loaded["bg_echecs"] = {
   joueur = 1,
   a_promouvoir = false
 }

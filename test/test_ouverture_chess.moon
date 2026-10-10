@@ -35,7 +35,7 @@ Reglages.new_settings = (chemin) ->
   }
 
 faux_jeu = {joueur: 1, historique: {}, plateau: {{}}, sans_verification: false, verifier_coup: -> true}
-package.loaded["echecs"] = faux_jeu
+package.loaded["bg_echecs"] = faux_jeu
 package.loaded["bg_uci"] = {localiser_binaire: -> nil, emplacements: -> {}}
 package.loaded["adversaire_uci"] = {nouveau: -> {}}
 

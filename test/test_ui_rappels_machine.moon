@@ -99,7 +99,7 @@ push helpers.runTest "latrunculorum : le rappel machine reçoit le coup (self = 
 -- --------------------------------------------------------------------------
 -- Échecs (le rappel reçoit le coup UCI)
 -- --------------------------------------------------------------------------
-package.loaded["echecs"] = {joueur: 1, a_promouvoir: false}
+package.loaded["bg_echecs"] = {joueur: 1, a_promouvoir: false}
 ChessModule = require "board_games_chess"
 
 push helpers.runTest "échecs : le rappel machine reçoit le coup UCI (self = plateau)", ->
