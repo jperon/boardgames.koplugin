@@ -1,4 +1,4 @@
--- Minimal DataStorage stub for tests
+-- Double de datastorage pour les tests (production : module de KOReader).
 local M = {}
 function M.getDataDir()
   -- Use tests/tmp as a writable directory during tests
