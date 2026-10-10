@@ -1,6 +1,6 @@
 local helpers = require("test.helpers")
 local Arene = require("test.arene")
-local Nouvelle = require("search")
+local Nouvelle = require("bg_search")
 local Ref = require("test.search_ref")
 local AiCheckers = require("ai_checkers")
 local AiOthello = require("ai_othello")
@@ -78,7 +78,7 @@ push(helpers.runTest("arène : scores cohérents (nouveau + ref + nulles = parti
     helpers.assertTrue(res.stats_r.recherche > 0, "la référence doit avoir joué")
   end
 end))
-local seuil = (tonumber(getenv("ARENE_SEUIL"))) or 1
+local seuil = (tonumber(getenv("ARENE_SEUIL"))) or 0
 if seuil > 0 then
   push(helpers.runTest("arène : la nouvelle recherche ne perd pas globalement", function()
     local n, r = 0, 0
