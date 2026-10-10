@@ -52,7 +52,7 @@ OthelloModule = require "board_games_othello"
 push helpers.runTest "othello : le rappel machine reçoit le coup (self = plateau)", ->
   o = setmetatable {}, {__index: OthelloModule.Plateau}
   o.config = {niveau: 1}
-  o.dessinerPieces = ->
+  o.redessiner = ->
   recu = {}
   o.appliquer_coup_machine = enregistreur recu
   o\jouer_coup_machine!

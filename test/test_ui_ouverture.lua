@@ -84,6 +84,8 @@ construire_othello = function(config)
     joueur = 1,
     niveau = 5
   }
+  o.partie_sav = SAV
+  o.config_sav = SAV:gsub("%.sav$", "_config.sav")
   o.appliquer_config = function(self, cfg, reset)
     self._recu = {
       cfg = cfg,

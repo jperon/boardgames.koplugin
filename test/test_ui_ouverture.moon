@@ -50,6 +50,8 @@ push = (v) -> results[#results + 1] = v
 construire_othello = (config) ->
   o = setmetatable {}, {__index: Othello}
   o.config = config or {machine: false, joueur: 1, niveau: 5}
+  o.partie_sav = SAV
+  o.config_sav = SAV\gsub "%.sav$", "_config.sav"
   o.appliquer_config = (cfg, reset) =>
     @_recu = {cfg: cfg, reset: reset}
   o

@@ -354,3 +354,79 @@ unpack or= table.unpack
 - **MOONSCRIPT.md** - Detailed MoonScript syntax reference and AI assistant prompt
 - **KOReader Documentation** - Widget system and plugin integration
 - **MoonScript Official Docs** - https://moonscript.org
+
+## Interface commune (barre à icônes) et base factorisée bg_plateau
+
+Les cinq jeux partagent une **interface commune** : une barre d'icônes
+(*Nouvelle partie…*, *Annuler*, *Réglages*, *Quitter* + extras du jeu) et un
+texte d'état, dans l'espace libre calculé d'après l'écran et le plateau. Le
+plateau n'est jamais réduit (sauf cas limite, `disposition.reduit`).
+
+Modules « fondation » (préfixe `bg_`, voir chacune de leurs en-têtes) :
+- `bg_disposition` : `Disposition.calculer {ecran_w, ecran_h, colonnes,
+  lignes, nb_boutons, taille_min_icone, marge}` → rects du plateau, de la
+  barre (orientation ligne/colonne) et du texte ; `Disposition.bouton_rect d, i`.
+  Pur.
+- `bg_historique` : pile d'instantanés bornée (300) pour l'annulation
+  (`pousser` / `annuler!` / `peut_annuler!` / `vider!`). Pur.
+- `bg_barre` : `Barre.construire {disposition, peut_annuler, extras}` décrit
+  la barre (boutons standard dans l'ordre fixe + extras, rects) ; `Barre.widget`
+  construit les icônes ; `Barre.afficher_nom` (appui long). Icônes stock.
+- `bg_plateau` : **base du cycle de vie**. `BasePlateau.etendre def` renvoie
+  le widget InputContainer d'un jeu.
+
+### Comment un jeu adopte la base
+
+Chaque jeu (ex. `board_games_othello.moon`) fournit un `def` et rien de plus :
+
+```moonscript
+BasePlateau = require("bg_plateau").BasePlateau
+def = {
+  nom: "othello"          -- clé des sauvegardes <nom>.sav / <nom>_config.sav et des réglages
+  titre: "Othello"
+  colonnes: 8             -- dimensions du plateau en cases (8x8, 8x16…)
+  lignes: 8
+  nouvelle_partie_humaine: -> jeu\commencer!
+  charger_sauvegarde: -> jeu\charger!      -- (option)
+  sauver_sauvegarde: -> jeu\sauver!        -- (option)
+  exporter: -> ...        -- chaîne complète (tour + plateau), pour l'annulation
+  importer: (s) -> ...    -- restaure un instantané
+  est_finie: -> ...       -- vrai|faux
+  coups_joues: -> ...     -- entier
+  dessiner: (bb, u, ctx) -> ...            -- ctx : {nuit, orientation, u}
+  tap: (x, y) -> ...      -- vrai si l'état a changé (x, y = case)
+  texte_statut: -> {...}  -- lignes d'état
+  cote_humain: (cfg) -> ...     -- au tour de l'humain ?
+  a_la_machine: (cfg) -> ...    -- au tour de la machine ?
+  position_ia: -> ...           -- objet pour le contrôleur
+  appliquer_coup_machine: (coup, position) -> ...
+  machine_possible: true        -- (option ; défaut vrai)
+  controleur: (niveau, delai) -> ...   -- (option ; défaut Adversaire)
+  boutons_extra: { {icone, nom, rappel, actif} }  -- (option)
+  avant_dialogue: (ouvrir) -> ...       -- (option, ex. rithmomachie)
+}
+Plateau = BasePlateau.etendre def
+```
+
+La base écrit tout le cycle de vie commun : `init` (disposition, tampon,
+zones tactiles, barre), `onShow`, routage des taps (plateau / boutons, appui
+long = nom), tour de la machine (réflexion non bloquante, blocage des taps,
+application du coup), nouvelle partie (confirmation + `dialogue_partie`),
+**annulation** (instantanés `bg_historique` poussés avant chaque coup ; contre
+la machine on retire la paire, on annule une réflexion en cours), réglages
+(niveau + délai de réponse de la machine), sauvegarde/reprise, et
+`onCloseWidget` propre (réflexion annulée, `ges_events` vidé).
+
+À l'inverse : les fonctions du `def` reçoivent leurs arguments explicitement,
+PAS de `self` (la base les appelle en fonction simple). Ne pas y écrire de
+flèche épaisse `=>` (le premier argument serait injecté).
+
+### Règles partagées
+
+- Chaque fenêtre ouverte depuis le plateau (`ButtonDialog`, `ConfirmBox`,
+  `InfoMessage`, `dialogue_partie`) est `modal: true` (plateau = `InputContainer`
+  modal : sans ça, la fenêtre passe sous lui).
+- Icônes : uniquement les icônes stock `resources/icons/mdlight` (jamais de
+  nouvelle ressource).
+- Sauvegardes : restent `<nom>.sav` + `<nom>_config.sav` pour que les
+  anciennes parties restent lisibles.

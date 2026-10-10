@@ -228,7 +228,7 @@ BasePlateau = with InputContainer\extend
   -- -- Nouvelle partie -----------------------------------------------------
   .ouvrir_nouvelle_partie = =>
     unless @def.est_finie!
-      if Ouverture.doit_confirmer {coups_joues: @def.coups_joues!, finie: false}
+      if Ouverture.doit_confirmer {coups_joues: @coups_joues!, finie: false}
         trace @def.nom, ": confirmation abandon"
         UIManager\show ConfirmBox\new {
           text: "Abandonner la partie en cours ?"
@@ -410,6 +410,7 @@ BasePlateau = with InputContainer\extend
     change = @def.tap c, r
     if change
       @historique\pousser avant
+      trace @def.nom, ": coup joué", c, r
       @sauver!
     @_maj_barre!
     @redessiner!
@@ -428,6 +429,7 @@ BasePlateau = with InputContainer\extend
     pos = g.pos
     x = pos.x or pos[1]
     y = pos.y or pos[2]
+    trace @def.nom, ": tap", math.floor(x), math.floor(y)
     b = Barre.trouver @barre, x, y
     if b
       trace @def.nom, ": bouton", b.nom

@@ -49,7 +49,7 @@ push(helpers.runTest("othello : le rappel machine reçoit le coup (self = platea
   o.config = {
     niveau = 1
   }
-  o.dessinerPieces = function() end
+  o.redessiner = function() end
   local recu = { }
   o.appliquer_coup_machine = enregistreur(recu)
   o:jouer_coup_machine()

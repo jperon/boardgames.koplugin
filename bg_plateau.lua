@@ -269,7 +269,7 @@ do
   _with_0.ouvrir_nouvelle_partie = function(self)
     if not (self.def.est_finie()) then
       if Ouverture.doit_confirmer({
-        coups_joues = self.def.coups_joues(),
+        coups_joues = self:coups_joues(),
         finie = false
       }) then
         trace(self.def.nom, ": confirmation abandon")
@@ -560,6 +560,7 @@ do
     local change = self.def.tap(c, r)
     if change then
       self.historique:pousser(avant)
+      trace(self.def.nom, ": coup joué", c, r)
       self:sauver()
     end
     self:_maj_barre()
@@ -588,6 +589,7 @@ do
     local pos = g.pos
     local x = pos.x or pos[1]
     local y = pos.y or pos[2]
+    trace(self.def.nom, ": tap", math.floor(x), math.floor(y))
     local b = Barre.trouver(self.barre, x, y)
     if b then
       trace(self.def.nom, ": bouton", b.nom)
