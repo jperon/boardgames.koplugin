@@ -33,7 +33,7 @@ import floor, max, min from math
 import format from string
 import concat, remove from table
 ui_common = require"ui_common"
-jeu = require"echecs"
+jeu = require"bg_echecs"
 AdversaireUci = require"adversaire_uci"
 CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
@@ -498,7 +498,7 @@ Plateau = with InputContainer\extend
     UIManager\setDirty @, -> "ui", @message.dimen
     @adversaire\reflechir {coups_uci: @coups_uci, fen: nil}, (coup) -> @reponse_machine coup
 
-  -- Réponse de la machine : conversion et application par echecs.moon.
+  -- Réponse de la machine : conversion et application par bg_echecs.moon.
   -- Un coup illégal est journalisé et affiché, jamais fatal.
   .reponse_machine = (coup) =>
     @reflexion = false

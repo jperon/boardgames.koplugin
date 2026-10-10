@@ -1,6 +1,7 @@
 local helpers = { }
 local concat
 concat = table.concat
+package.loaded["datastorage"] = require("test.datastorage_stub")
 helpers.assertEqual = function(a, b, msg)
   if a ~= b then
     return error(msg or "expected " .. tostring(b) .. ", got " .. tostring(a))

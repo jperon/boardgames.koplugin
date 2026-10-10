@@ -1,10 +1,10 @@
 -- Tests du module pur coups_uci : conversion de coordonnées, coups de
--- l'historique, application d'un coup UCI à echecs.moon sur des plateaux
+-- l'historique, application d'un coup UCI à bg_echecs.moon sur des plateaux
 -- minimaux construits à la main, et orientation écran/jeu.
 helpers = require "test.helpers"
-jeu = require "echecs"
+jeu = require "bg_echecs"
 CoupsUci = require "coups_uci"
-import sub, len from require ".utf8"
+import sub, len from require ".bg_utf8"
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -20,7 +20,7 @@ replace_col = (s, x, ch) ->
 -- Prépare une partie minimale : historique vide, plateau construit à la main,
 -- joueur au trait donné.
 preparer = (lignes, joueur) ->
-  -- Une paire vide : echecs.moon insère le coup noir dans l'entrée courante
+  -- Une paire vide : bg_echecs.moon insère le coup noir dans l'entrée courante
   -- (insert @historique[#@historique], coup) et exige donc qu'elle existe,
   -- même sur un plateau minimal où les blancs ne jouent pas en premier.
   jeu.historique = {{}}

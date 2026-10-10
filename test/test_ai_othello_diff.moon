@@ -9,7 +9,7 @@
 helpers = require "test.helpers"
 Nouveau = require "ai_othello"
 Ref = require "test.ai_othello_ref"
-Othello = require "othello"
+Othello = require "bg_othello"
 import concat from table
 
 results = {}

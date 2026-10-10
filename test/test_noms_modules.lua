@@ -28,20 +28,42 @@ for _index_0 = 1, #_list_0 do
   local f = _list_0[_index_0]
   notre[base(f)] = true
 end
+local candidats = {
+  "..",
+  "../koreader/custom_plugins"
+}
+local kroot = os.getenv("KOROOT")
+if kroot and kroot ~= "" then
+  candidats[#candidats + 1] = tostring(kroot) .. "/custom_plugins"
+end
 local autres = { }
-local _list_1 = lignes("ls -d ../*.koplugin 2>/dev/null")
-for _index_0 = 1, #_list_1 do
+for _index_0 = 1, #candidats do
   local _continue_0 = false
   repeat
-    local d = _list_1[_index_0]
-    if base(d) == "boardgames.koplugin" then
+    local racine = candidats[_index_0]
+    if not (racine and racine ~= "") then
       _continue_0 = true
       break
     end
-    local _list_2 = lignes("ls -1 '" .. tostring(d) .. "'/*.lua 2>/dev/null")
-    for _index_1 = 1, #_list_2 do
-      local f = _list_2[_index_1]
-      autres[base(f)] = true
+    local _list_1 = lignes("ls -d '" .. tostring(racine) .. "'/*.koplugin 2>/dev/null")
+    for _index_1 = 1, #_list_1 do
+      local _continue_1 = false
+      repeat
+        local d = _list_1[_index_1]
+        if base(d) == "boardgames.koplugin" then
+          _continue_1 = true
+          break
+        end
+        local _list_2 = lignes("ls -1 '" .. tostring(d) .. "'/*.lua 2>/dev/null")
+        for _index_2 = 1, #_list_2 do
+          local f = _list_2[_index_2]
+          autres[base(f)] = true
+        end
+        _continue_1 = true
+      until true
+      if not _continue_1 then
+        break
+      end
     end
     _continue_0 = true
   until true
@@ -51,23 +73,46 @@ for _index_0 = 1, #_list_1 do
 end
 local exceptions = {
   ["main.lua"] = true,
-  ["_meta.lua"] = true,
-  ["datastorage.lua"] = true,
-  ["echecs.lua"] = true,
-  ["utf8.lua"] = true,
-  ["checkers.lua"] = true,
-  ["othello.lua"] = true
+  ["_meta.lua"] = true
 }
-push(helpers.runTest("renommage effectif : bg_uci/bg_search présents, anciens noms absents", function()
-  helpers.assertTrue(notre["bg_uci.lua"], "bg_uci.lua doit exister")
-  helpers.assertTrue(notre["bg_search.lua"], "bg_search.lua doit exister")
-  helpers.assertFalse(notre["uci.lua"], "uci.lua ne doit plus exister")
-  return helpers.assertFalse(notre["search.lua"], "search.lua ne doit plus exister")
+push(helpers.runTest("renommage effectif : noms prefixes presents, noms nus absents", function()
+  local prefixes = {
+    "bg_uci.lua",
+    "bg_search.lua",
+    "bg_echecs.lua",
+    "bg_utf8.lua",
+    "bg_checkers.lua",
+    "bg_othello.lua"
+  }
+  local nus = {
+    "uci.lua",
+    "search.lua",
+    "echecs.lua",
+    "utf8.lua",
+    "checkers.lua",
+    "othello.lua",
+    "datastorage.lua"
+  }
+  for _index_0 = 1, #prefixes do
+    local nom = prefixes[_index_0]
+    helpers.assertTrue(notre[nom], tostring(nom) .. " doit exister")
+  end
+  for _index_0 = 1, #nus do
+    local nom = nus[_index_0]
+    helpers.assertFalse(notre[nom], tostring(nom) .. " ne doit plus exister a la racine")
+  end
 end))
-push(helpers.runTest("aucun ancien require de module uci ou search ne subsiste", function()
+push(helpers.runTest("aucun ancien require de module ne subsiste", function()
   local fichiers = lignes("ls -1 *.moon *.lua test/*.moon test/*.lua 2>/dev/null")
-  local motif_uci = "require[%s%(]*[\"']uci[\"']"
-  local motif_search = "require[%s%(]*[\"']search[\"']"
+  local anciens = {
+    "uci",
+    "search",
+    "echecs",
+    "checkers",
+    "othello",
+    "utf8",
+    ".utf8"
+  }
   local fautifs = { }
   for _index_0 = 1, #fichiers do
     local f = fichiers[_index_0]
@@ -75,17 +120,18 @@ push(helpers.runTest("aucun ancien require de module uci ou search ne subsiste",
     if p then
       local contenu = p:read("*a")
       p:close()
-      if contenu:match(motif_uci) then
-        fautifs[#fautifs + 1] = tostring(f) .. " -> uci"
-      end
-      if contenu:match(motif_search) then
-        fautifs[#fautifs + 1] = tostring(f) .. " -> search"
+      for _index_1 = 1, #anciens do
+        local nom = anciens[_index_1]
+        local motif = "require[%s%(]*[\"']" .. nom:gsub("%.", "%%.") .. "[\"']"
+        if contenu:match(motif) then
+          fautifs[#fautifs + 1] = tostring(f) .. " -> " .. tostring(nom)
+        end
       end
     end
   end
   return helpers.assertEqual(#fautifs, 0, "requires fautifs : " .. table.concat(fautifs, ", "))
 end))
-push(helpers.runTest("aucune collision de nom de module avec un plugin voisin (hors exceptions)", function()
+push(helpers.runTest("aucune collision de nom de module avec un plugin voisin (sauf main/_meta)", function()
   local collisions = { }
   for nom in pairs(notre) do
     local _continue_0 = false

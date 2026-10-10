@@ -29,7 +29,7 @@ moteur.scores = function()
     2
   }
 end
-package.loaded["othello"] = moteur
+package.loaded["bg_othello"] = moteur
 package.loaded["ai_othello"] = {
   depuis_plateau = function()
     return { }
@@ -233,7 +233,7 @@ package.loaded["ai_checkers"] = {
     return { }
   end
 }
-local CheckersEngine = require("checkers")
+local CheckersEngine = require("bg_checkers")
 local Checkers = require("board_games_checkers").CheckersPlugin
 local CSAV = "./tests/tmp/checkers_game.sav"
 local construire_checkers

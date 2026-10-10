@@ -8,7 +8,7 @@ import floor from math
 import getenv from os
 Nouveau = require "ai_othello"
 Oracle = require "test.ai_othello_ref"
-Othello = require "othello"
+Othello = require "bg_othello"
 Recherche = require "bg_search"
 
 PROF = tonumber(getenv("BENCH_PROF")) or 5

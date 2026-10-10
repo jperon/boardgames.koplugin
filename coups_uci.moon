@@ -1,7 +1,7 @@
--- Conversion des coups entre echecs.moon (règles/UI) et la notation UCI.
+-- Conversion des coups entre bg_echecs.moon (règles/UI) et la notation UCI.
 -- Module pur : aucune dépendance à KOReader, testable sous LuaJIT.
 --
--- Repère de echecs.moon (voir Position dans echecs.moon) :
+-- Repère de bg_echecs.moon (voir Position dans bg_echecs.moon) :
 --   * deux entiers {x, y} : x = 1..8 pour a..h, y = 1 pour la rangée 8
 --     (côté noir) et y = 8 pour la rangée 1 (côté blanc) ; la notation d'une
 --     Position est donc "#{char(x+96)}#{9-y}" (e2 = {5, 7}).
@@ -18,7 +18,7 @@ import insert from table
 
 CoupsUci = {}
 
--- Lettre UCI d'une promotion d'après la lettre interne de echecs.moon
+-- Lettre UCI d'une promotion d'après la lettre interne de bg_echecs.moon
 -- (Pion "P", Dame "D", Tour "T", Fou "F", Cavalier "C").
 CoupsUci.lettre_promotion = {
   D: "q"
@@ -27,7 +27,7 @@ CoupsUci.lettre_promotion = {
   C: "n"
 }
 
--- Case UCI "e2" -> {x, y} de echecs.moon, ou nil si mal formée.
+-- Case UCI "e2" -> {x, y} de bg_echecs.moon, ou nil si mal formée.
 CoupsUci.case_depuis_uci = (case) ->
   return nil unless type(case) == "string" and #case == 2
   fichier = case\sub(1, 1)\lower!\byte! - 96
@@ -35,14 +35,14 @@ CoupsUci.case_depuis_uci = (case) ->
   return nil unless fichier >= 1 and fichier <= 8 and rangee and rangee >= 1 and rangee <= 8
   {fichier, 9 - rangee}
 
--- {x, y} de echecs.moon (ou Position) -> case UCI, ou nil si hors plateau.
+-- {x, y} de bg_echecs.moon (ou Position) -> case UCI, ou nil si hors plateau.
 CoupsUci.uci_depuis_case = (pos) ->
   return nil unless type(pos) == "table"
   x, y = pos[1], pos[2]
   return nil unless x and y and x >= 1 and x <= 8 and y >= 1 and y <= 8
   "#{char x + 96}#{9 - y}"
 
--- Coup UCI à partir des cases de départ/arrivée de echecs.moon.
+-- Coup UCI à partir des cases de départ/arrivée de bg_echecs.moon.
 -- `promotion` : nil, une lettre "q"|"r"|"b"|"n", ou une pièce (table avec
 -- `_let`, par ex. jeu.Dame). Les cases acceptent les deux formes.
 CoupsUci.vers_uci = (depart, arrivee, promotion) ->
@@ -57,7 +57,7 @@ CoupsUci.vers_uci = (depart, arrivee, promotion) ->
       suffixe = CoupsUci.lettre_promotion[promotion._let] or "q"
   "#{d}#{a}#{suffixe}"
 
--- Un coup de l'historique de echecs.moon ("Pe2-e4", "Pe4xd5", "Re1-g1",
+-- Un coup de l'historique de bg_echecs.moon ("Pe2-e4", "Pe4xd5", "Re1-g1",
 -- "Pe7-e8") -> UCI. La pièce promue n'est pas inscrite dans l'historique :
 -- une promotion est donc rendue avec la dame ("q") par défaut.
 CoupsUci.coup_historique_vers_uci = (coup) ->
@@ -86,13 +86,13 @@ CoupsUci.historique_vers_uci = (historique) ->
       insert liste, uci if uci
   liste
 
--- Classe de pièce de echecs.moon correspondant à une lettre de promotion UCI.
+-- Classe de pièce de bg_echecs.moon correspondant à une lettre de promotion UCI.
 CoupsUci.classe_promotion = (jeu, lettre) ->
   return nil unless type(lettre) == "string"
   classes = {q: jeu.Dame, r: jeu.Tour, b: jeu.Fou, n: jeu.Cavalier}
   classes[lettre\lower!]
 
--- Applique un coup UCI à une partie echecs.moon par ses fonctions existantes
+-- Applique un coup UCI à une partie bg_echecs.moon par ses fonctions existantes
 -- (toucher/choisir/deplacer pour la validation, promouvoir pour la finale).
 -- Renvoie true, lettre_promotion en cas de succès ; nil, message sinon.
 -- Ne plante jamais sur un coup illégal : c'est l'appelant qui journalise.

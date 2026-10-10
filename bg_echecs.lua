@@ -14,7 +14,7 @@ do
 end
 local len, sub, unicode
 do
-  local _obj_0 = require(".utf8")
+  local _obj_0 = require(".bg_utf8")
   char, len, sub, unicode = _obj_0.char, _obj_0.len, _obj_0.sub, _obj_0.unicode
 end
 local unpack = unpack or table.unpack

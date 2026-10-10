@@ -115,14 +115,14 @@ push helpers.runTest "sans binaire : demarrer échoue proprement", ->
 -- Test d'intégration réel, hors suite rapide : à activer avec
 -- SF_STOCKFISH=/chemin/vers/stockfish. Joue 10 demi-coups (5 coups humains
 -- simulés) contre Stockfish niveau 3 ; chaque réponse de la machine est
--- convertie puis acceptée par echecs.moon.
+-- convertie puis acceptée par bg_echecs.moon.
 push helpers.runTest "intégration réelle Stockfish (SF_STOCKFISH)", ->
   chemin = os.getenv "SF_STOCKFISH"
   unless chemin
     print "(SF_STOCKFISH non défini : test d'intégration sauté)"
     return
   ffi = require "ffi"
-  jeu = require "echecs"
+  jeu = require "bg_echecs"
   CoupsUci = require "coups_uci"
   file = {}
   um = {

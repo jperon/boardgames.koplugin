@@ -2,7 +2,7 @@ import open from io
 import abs, max, min from math
 import char from string
 import concat, insert from table
-import char, len, sub, unicode from require".utf8"
+import char, len, sub, unicode from require".bg_utf8"
 -- Compatibility hack for Lua 5.1+: unpack is global in 5.1, table.unpack in 5.2+
 unpack or= table.unpack
 SAV = do

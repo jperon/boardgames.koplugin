@@ -1,7 +1,7 @@
 helpers = require "test.helpers"
 Recherche = require "bg_search"
 Morpion = require "test.jeu_morpion"
-CheckersEngine = require "checkers"
+CheckersEngine = require "bg_checkers"
 AiCheckers = require "ai_checkers"
 results = {}
 push = (v) -> results[#results + 1] = v

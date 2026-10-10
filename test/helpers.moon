@@ -2,6 +2,12 @@
 helpers = {}
 import concat from table
 
+-- Double de datastorage pour les tests : le module racine datastorage.lua a
+-- été retiré (il masquait le module de KOReader et collisionnait avec
+-- chess.koplugin/datastorage.lua). En production, `require "datastorage"`
+-- trouve le module de KOReader ; sous les tests, on précharge ce stub.
+package.loaded["datastorage"] = require "test.datastorage_stub"
+
 helpers.assertEqual = (a, b, msg) ->
   if a != b
     error msg or "expected #{b}, got #{a}"

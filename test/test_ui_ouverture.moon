@@ -20,7 +20,7 @@ moteur.charger = -> true
 moteur.placer = (self) -> self.joueur
 moteur.passer = (self) -> self.joueur
 moteur.scores = -> {2, 2}
-package.loaded["othello"] = moteur
+package.loaded["bg_othello"] = moteur
 package.loaded["ai_othello"] = {depuis_plateau: -> {}}
 package.loaded["adversaire"] = {nouveau: (o) -> {reflechir: (->), fermer: (->)}}
 
@@ -145,7 +145,7 @@ push helpers.runTest "othello : ouvrir_dialogue défauts mémorisés + rappel ->
 -- Dames / Checkers
 -- --------------------------------------------------------------------------
 package.loaded["ai_checkers"] = {depuis_jeu: -> {}}
-CheckersEngine = require "checkers"
+CheckersEngine = require "bg_checkers"
 Checkers = require("board_games_checkers").CheckersPlugin
 CSAV = "./tests/tmp/checkers_game.sav"
 

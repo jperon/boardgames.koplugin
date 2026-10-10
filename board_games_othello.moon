@@ -23,7 +23,7 @@ _ = require"gettext"
 --import info from require"logger"
 import floor, max, min from math
 ui_common = require"ui_common"
-jeu = require"othello"
+jeu = require"bg_othello"
 joueurs = {'blancs', 'noirs'}
 DataStorage = require"datastorage"
 AiOthello = require"ai_othello"

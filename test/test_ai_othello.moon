@@ -1,7 +1,7 @@
--- Tests de l'adaptateur othello (ai_othello) contre le module de règles othello.moon.
+-- Tests de l'adaptateur othello (ai_othello) contre le module de règles bg_othello.moon.
 helpers = require "test.helpers"
 AiOthello = require "ai_othello"
-Othello = require "othello"
+Othello = require "bg_othello"
 Recherche = require "bg_search"
 import concat from table
 

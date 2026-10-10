@@ -9,7 +9,7 @@ Nouvelle = require "bg_search"
 Ref = require "test.search_ref"
 AiCheckers = require "ai_checkers"
 AiOthello = require "ai_othello"
-Othello = require "othello"
+Othello = require "bg_othello"
 AiLatrunculorum = require "ai_latrunculorum"
 AiRithmomachia = require "ai_rithmomachia"
 import getenv from os
