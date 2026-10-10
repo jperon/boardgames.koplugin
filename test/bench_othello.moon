@@ -12,7 +12,7 @@ Othello = require "othello"
 Recherche = require "bg_search"
 
 PROF = tonumber(getenv("BENCH_PROF")) or 5
-REPS = 3
+REPS = 5
 
 -- Plateau 8x8 reconstruit depuis l'état plat de l'adaptateur oracle.
 plateau_de = (j) ->
@@ -45,6 +45,7 @@ mesure = (Ad, pos) ->
     jeu = Ad.depuis_plateau pos.plateau, pos.trait
     coups = jeu\coups!
     r = Recherche.nouveau jeu, profondeur: PROF, temps: 1e9, bruit: 0
+    collectgarbage "collect"
     t0 = clock!
     fini = false
     while not fini

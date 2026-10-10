@@ -9,7 +9,7 @@ local Oracle = require("test.ai_othello_ref")
 local Othello = require("othello")
 local Recherche = require("bg_search")
 local PROF = tonumber(getenv("BENCH_PROF")) or 5
-local REPS = 3
+local REPS = 5
 local plateau_de
 plateau_de = function(j)
   local _accum_0 = { }
@@ -75,6 +75,7 @@ mesure = function(Ad, pos)
       temps = 1e9,
       bruit = 0
     })
+    collectgarbage("collect")
     local t0 = clock()
     local fini = false
     while not fini do

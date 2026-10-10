@@ -260,6 +260,12 @@ with {}
       @ch1, @ch2, @ctrait = @h1, @h2, @trait
       Plo, Phi, Olo, Ohi = parts @trait, @b1_lo, @b1_hi, @b2_lo, @b2_hi
       mo_lo, mo_hi = gen_coups Plo, Phi, Olo, Ohi
+      @cm_lo, @cm_hi = mo_lo, mo_hi
+      @cnn = pop32(mo_lo) + pop32(mo_hi)
+      @ccoups = nil
+      @cnn_adv = nil
+
+    _lister: =>
       di = @pile + 1
       buf = @cbuf[di]
       unless buf
@@ -267,12 +273,12 @@ with {}
         @cbuf[di] = buf
       old = @cbuflen[di] or 0
       n = 0
-      w = mo_lo
+      w = @cm_lo
       while w != 0
         n += 1
         buf[n] = idx32(w) + 1
         w = band w, w - 1
-      w = mo_hi
+      w = @cm_hi
       while w != 0
         n += 1
         buf[n] = idx32(w) + 33
@@ -280,9 +286,8 @@ with {}
       for j = n + 1, old
         buf[j] = nil
       @cbuflen[di] = n
-      @cnn = n
       @ccoups = buf
-      @cnn_adv = nil
+      buf
 
     _compter_adv: =>
       @_remplir! unless @_valide!
@@ -294,7 +299,8 @@ with {}
 
     coups: =>
       @_remplir! unless @_valide!
-      if #@ccoups == 0 and @_compter_adv! > 0
+      @_lister! unless @ccoups
+      if @cnn == 0 and @_compter_adv! > 0
         di = @pile + 1
         old = @cbuflen[di] or 0
         @ccoups[1] = 0
@@ -398,8 +404,8 @@ with {}
       @hflips_n = off - 1
 
     fin: =>
-      coups = @coups!
-      return nil if #coups > 0
+      @_remplir! unless @_valide!
+      return nil if @cnn > 0 or @_compter_adv! > 0
       diff = @n[@trait] - @n[3 - @trait]
       if diff > 0
         MAT
@@ -411,12 +417,12 @@ with {}
     evaluer: =>
       n = @n
       return (n[@trait] - n[3 - @trait]) * 100 if n[1] + n[2] >= 56
+      @_remplir! unless @_valide!
       Plo, Phi, Olo, Ohi = parts @trait, @b1_lo, @b1_hi, @b2_lo, @b2_hi
       s = 0
       for cl in *CLS
         s += cl[1] * (pop32(band(Plo, cl[2])) + pop32(band(Phi, cl[3])) -
           pop32(band(Olo, cl[2])) - pop32(band(Ohi, cl[3])))
-      @coups!
       @_compter_adv!
       s += 10 * (@cnn - @cnn_adv)
       coins = pop32(band(Plo, COR_LO)) + pop32(band(Phi, COR_HI)) -

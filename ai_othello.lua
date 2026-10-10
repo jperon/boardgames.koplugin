@@ -409,6 +409,12 @@ do
       self.ch1, self.ch2, self.ctrait = self.h1, self.h2, self.trait
       local Plo, Phi, Olo, Ohi = parts(self.trait, self.b1_lo, self.b1_hi, self.b2_lo, self.b2_hi)
       local mo_lo, mo_hi = gen_coups(Plo, Phi, Olo, Ohi)
+      self.cm_lo, self.cm_hi = mo_lo, mo_hi
+      self.cnn = pop32(mo_lo) + pop32(mo_hi)
+      self.ccoups = nil
+      self.cnn_adv = nil
+    end,
+    _lister = function(self)
       local di = self.pile + 1
       local buf = self.cbuf[di]
       if not (buf) then
@@ -417,13 +423,13 @@ do
       end
       local old = self.cbuflen[di] or 0
       local n = 0
-      local w = mo_lo
+      local w = self.cm_lo
       while w ~= 0 do
         n = n + 1
         buf[n] = idx32(w) + 1
         w = band(w, w - 1)
       end
-      w = mo_hi
+      w = self.cm_hi
       while w ~= 0 do
         n = n + 1
         buf[n] = idx32(w) + 33
@@ -433,9 +439,8 @@ do
         buf[j] = nil
       end
       self.cbuflen[di] = n
-      self.cnn = n
       self.ccoups = buf
-      self.cnn_adv = nil
+      return buf
     end,
     _compter_adv = function(self)
       if not (self:_valide()) then
@@ -452,7 +457,10 @@ do
       if not (self:_valide()) then
         self:_remplir()
       end
-      if #self.ccoups == 0 and self:_compter_adv() > 0 then
+      if not (self.ccoups) then
+        self:_lister()
+      end
+      if self.cnn == 0 and self:_compter_adv() > 0 then
         local di = self.pile + 1
         local old = self.cbuflen[di] or 0
         self.ccoups[1] = 0
@@ -570,8 +578,10 @@ do
       self.hflips_n = off - 1
     end,
     fin = function(self)
-      local coups = self:coups()
-      if #coups > 0 then
+      if not (self:_valide()) then
+        self:_remplir()
+      end
+      if self.cnn > 0 or self:_compter_adv() > 0 then
         return nil
       end
       local diff = self.n[self.trait] - self.n[3 - self.trait]
@@ -588,13 +598,15 @@ do
       if n[1] + n[2] >= 56 then
         return (n[self.trait] - n[3 - self.trait]) * 100
       end
+      if not (self:_valide()) then
+        self:_remplir()
+      end
       local Plo, Phi, Olo, Ohi = parts(self.trait, self.b1_lo, self.b1_hi, self.b2_lo, self.b2_hi)
       local s = 0
       for _index_0 = 1, #CLS do
         local cl = CLS[_index_0]
         s = s + (cl[1] * (pop32(band(Plo, cl[2])) + pop32(band(Phi, cl[3])) - pop32(band(Olo, cl[2])) - pop32(band(Ohi, cl[3]))))
       end
-      self:coups()
       self:_compter_adv()
       s = s + (10 * (self.cnn - self.cnn_adv))
       local coins = pop32(band(Plo, COR_LO)) + pop32(band(Phi, COR_HI)) - pop32(band(Olo, COR_LO)) - pop32(band(Ohi, COR_HI))
