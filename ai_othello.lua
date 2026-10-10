@@ -7,7 +7,14 @@ local Zobrist = require("zobrist")
 local floor
 floor = math.floor
 local MAT = 1000000
-local Z = Zobrist.table(64, 2)
+local ZT = Zobrist.table(64, 2)
+local ZH1, ZH2 = { }, { }
+for i = 1, 64 do
+  for v = 1, 2 do
+    ZH1[(i - 1) * 2 + v] = ZT[i][v][1]
+    ZH2[(i - 1) * 2 + v] = ZT[i][v][2]
+  end
+end
 local XI, YI = { }, { }
 for i = 1, 64 do
   XI[i] = ((i - 1) % 8) + 1
@@ -64,8 +71,6 @@ idx32 = function(w)
     end
   end
 end
-local M1, M8 = 0x01010101, 0x80808080
-local NM1, NM8 = bnot(M1), bnot(M8)
 local DIRK = {
   1,
   -1,
@@ -76,39 +81,44 @@ local DIRK = {
   9,
   7
 }
-local DIRM = {
-  NM1,
-  NM8,
+local HSIGN = {
+  1,
   -1,
+  0,
+  0,
+  1,
   -1,
-  NM1,
-  NM8,
-  NM1,
-  NM8
+  1,
+  -1
 }
+local DIRM = { }
+for d = 1, 8 do
+  if HSIGN[d] == 0 then
+    DIRM[d] = -1
+  elseif HSIGN[d] > 0 then
+    DIRM[d] = band(0xFE * 0x01010101, -1)
+  else
+    DIRM[d] = band(0x7F * 0x01010101, -1)
+  end
+end
 local gl
 gl = function(lo, hi, k, ml, mh)
   if k > 0 then
-    return band(lshift(lo, k), ml), band(bor(lshift(hi, k), rshift(lo, 32 - k)), mh)
-  else
+    if k < 32 then
+      return band(lshift(lo, k), ml), band(bor(lshift(hi, k), rshift(lo, 32 - k)), mh)
+    else
+      return 0, band(lshift(lo, k - 32), mh)
+    end
+  elseif k < 0 then
     local kk = -k
-    return band(bor(rshift(lo, kk), lshift(hi, 32 - kk)), ml), band(rshift(hi, kk), mh)
+    if kk < 32 then
+      return band(bor(rshift(lo, kk), lshift(hi, 32 - kk)), ml), band(rshift(hi, kk), mh)
+    else
+      return band(rshift(hi, kk - 32), ml), 0
+    end
+  else
+    return band(lo, ml), band(hi, mh)
   end
-end
-local lister
-lister = function(lo, hi)
-  local res = { }
-  local w = lo
-  while w ~= 0 do
-    res[#res + 1] = idx32(w) + 1
-    w = band(w, w - 1)
-  end
-  w = hi
-  while w ~= 0 do
-    res[#res + 1] = 33 + idx32(w)
-    w = band(w, w - 1)
-  end
-  return res
 end
 local parts
 parts = function(trait, b1_lo, b1_hi, b2_lo, b2_hi)
@@ -126,7 +136,7 @@ gen_coups = function(Plo, Phi, Olo, Ohi)
     local k, m = DIRK[d], DIRM[d]
     local x_lo, x_hi = gl(Plo, Phi, k, m, m)
     x_lo, x_hi = band(x_lo, Olo), band(x_hi, Ohi)
-    for _ = 1, 6 do
+    for _ = 1, 5 do
       local n_lo, n_hi = gl(x_lo, x_hi, k, m, m)
       x_lo = bor(x_lo, band(n_lo, Olo))
       x_hi = bor(x_hi, band(n_hi, Ohi))
@@ -312,7 +322,15 @@ do
       hcase = { },
       hpas = { },
       hoff = { },
-      hn = { }
+      hn = { },
+      hpose_lo = { },
+      hpose_hi = { },
+      hfl_lo = { },
+      hfl_hi = { },
+      hdh1 = { },
+      hdh2 = { },
+      cbuf = { },
+      cbuflen = { }
     }
     for y = 1, 8 do
       for x = 1, 8 do
@@ -335,8 +353,8 @@ do
               j.b2_hi = bor(j.b2_hi, lshift(1, i - 33))
             end
           end
-          j.h1 = bxor(j.h1, Z[i][v][1])
-          j.h2 = bxor(j.h2, Z[i][v][2])
+          j.h1 = bxor(j.h1, ZH1[(i - 1) * 2 + v])
+          j.h2 = bxor(j.h2, ZH2[(i - 1) * 2 + v])
         end
       end
     end
@@ -361,29 +379,56 @@ do
       local mo_lo, mo_hi = gen_coups(Plo, Phi, Olo, Ohi)
       self.cm_lo, self.cm_hi = mo_lo, mo_hi
       self.cnn = pop32(mo_lo) + pop32(mo_hi)
-      self.ccoups = lister(mo_lo, mo_hi)
-      self.ccoups_adv = nil
+      local di = self.pile + 1
+      local buf = self.cbuf[di]
+      if not (buf) then
+        buf = { }
+        self.cbuf[di] = buf
+      end
+      local old = self.cbuflen[di] or 0
+      local n = 0
+      local w = mo_lo
+      while w ~= 0 do
+        n = n + 1
+        buf[n] = idx32(w) + 1
+        w = band(w, w - 1)
+      end
+      w = mo_hi
+      while w ~= 0 do
+        n = n + 1
+        buf[n] = idx32(w) + 33
+        w = band(w, w - 1)
+      end
+      for j = n + 1, old do
+        buf[j] = nil
+      end
+      self.cbuflen[di] = n
+      self.ccoups = buf
+      self.cnn_adv = nil
     end,
-    _coups_adv = function(self)
+    _compter_adv = function(self)
       if not (self:_valide()) then
         self:_remplir()
       end
-      if not (self.ccoups_adv) then
+      if self.cnn_adv == nil then
         local Alo, Ahi, Blo, Bhi = parts((3 - self.trait), self.b1_lo, self.b1_hi, self.b2_lo, self.b2_hi)
         local mo_lo, mo_hi = gen_coups(Alo, Ahi, Blo, Bhi)
         self.cnn_adv = pop32(mo_lo) + pop32(mo_hi)
-        self.ccoups_adv = lister(mo_lo, mo_hi)
       end
-      return self.ccoups_adv
+      return self.cnn_adv
     end,
     coups = function(self)
       if not (self:_valide()) then
         self:_remplir()
       end
-      if #self.ccoups == 0 and #self:_coups_adv() > 0 then
-        self.ccoups = {
-          0
-        }
+      if #self.ccoups == 0 and self:_compter_adv() > 0 then
+        local di = self.pile + 1
+        local old = self.cbuflen[di] or 0
+        self.ccoups[1] = 0
+        for j = 2, old do
+          self.ccoups[j] = nil
+        end
+        self.cbuflen[di] = 1
       end
       return self.ccoups
     end,
@@ -406,6 +451,8 @@ do
       local Plo, Phi, Olo, Ohi = parts(p, self.b1_lo, self.b1_hi, self.b2_lo, self.b2_hi)
       local fl_lo, fl_hi = retourne(m_lo, m_hi, Plo, Phi, Olo, Ohi)
       local pose_lo, pose_hi = bor(m_lo, fl_lo), bor(m_hi, fl_hi)
+      self.hpose_lo[k], self.hpose_hi[k] = pose_lo, pose_hi
+      self.hfl_lo[k], self.hfl_hi[k] = fl_lo, fl_hi
       if p == 1 then
         self.b1_lo, self.b1_hi = bor(Plo, pose_lo), bor(Phi, pose_hi)
         self.b2_lo, self.b2_hi = band(Olo, bnot(pose_lo)), band(Ohi, bnot(pose_hi))
@@ -413,9 +460,9 @@ do
         self.b2_lo, self.b2_hi = bor(Plo, pose_lo), bor(Phi, pose_hi)
         self.b1_lo, self.b1_hi = band(Olo, bnot(pose_lo)), band(Ohi, bnot(pose_hi))
       end
+      local ci = (coup - 1) * 2
       self.c[coup] = p
-      self.h1 = bxor(self.h1, Z[coup][p][1])
-      self.h2 = bxor(self.h2, Z[coup][p][2])
+      local dh1, dh2 = ZH1[ci + p], ZH2[ci + p]
       local _update_0 = p
       self.n[_update_0] = self.n[_update_0] + 1
       local t = self.hflips_n
@@ -426,12 +473,9 @@ do
         t = t + 1
         self.hflips[t] = sq
         self.c[sq] = p
-        self.h1 = bxor(self.h1, Z[sq][o][1], Z[sq][p][1])
-        self.h2 = bxor(self.h2, Z[sq][o][2], Z[sq][p][2])
-        local _update_1 = o
-        self.n[_update_1] = self.n[_update_1] - 1
-        local _update_2 = p
-        self.n[_update_2] = self.n[_update_2] + 1
+        local si = (sq - 1) * 2
+        dh1 = bxor(dh1, ZH1[si + o], ZH1[si + p])
+        dh2 = bxor(dh2, ZH2[si + o], ZH2[si + p])
       end
       w = fl_hi
       while w ~= 0 do
@@ -440,21 +484,25 @@ do
         t = t + 1
         self.hflips[t] = sq
         self.c[sq] = p
-        self.h1 = bxor(self.h1, Z[sq][o][1], Z[sq][p][1])
-        self.h2 = bxor(self.h2, Z[sq][o][2], Z[sq][p][2])
-        local _update_1 = o
-        self.n[_update_1] = self.n[_update_1] - 1
-        local _update_2 = p
-        self.n[_update_2] = self.n[_update_2] + 1
+        local si = (sq - 1) * 2
+        dh1 = bxor(dh1, ZH1[si + o], ZH1[si + p])
+        dh2 = bxor(dh2, ZH2[si + o], ZH2[si + p])
       end
-      self.hn[k] = t - (self.hoff[k] - 1)
+      self.h1 = bxor(self.h1, dh1)
+      self.h2 = bxor(self.h2, dh2)
+      self.hdh1[k], self.hdh2[k] = dh1, dh2
+      local cnt = t - (self.hoff[k] - 1)
+      self.hn[k] = cnt
+      local _update_1 = o
+      self.n[_update_1] = self.n[_update_1] - cnt
+      local _update_2 = p
+      self.n[_update_2] = self.n[_update_2] + cnt
       self.hflips_n = t
       self.trait = o
     end,
     annuler = function(self)
       local k = self.pile
       self.pile = self.pile - 1
-      local coup = self.hcase[k]
       if self.hpas[k] then
         self.trait = 3 - self.trait
         return 
@@ -462,33 +510,31 @@ do
       local p = 3 - self.trait
       local o = self.trait
       self.trait = p
-      local Plo, Phi, Olo, Ohi = parts(p, self.b1_lo, self.b1_hi, self.b2_lo, self.b2_hi)
-      Plo, Phi = band(Plo, bnot(BITL[coup])), band(Phi, bnot(BITH[coup]))
-      self.c[coup] = 0
-      self.h1 = bxor(self.h1, Z[coup][p][1])
-      self.h2 = bxor(self.h2, Z[coup][p][2])
-      local _update_0 = p
-      self.n[_update_0] = self.n[_update_0] - 1
-      local off = self.hoff[k]
-      local fin = off + self.hn[k] - 1
-      for j = off, fin do
-        local sq = self.hflips[j]
-        Plo = band(Plo, bnot(BITL[sq]))
-        Phi = band(Phi, bnot(BITH[sq]))
-        Olo = bor(Olo, BITL[sq])
-        Ohi = bor(Ohi, BITH[sq])
-        self.c[sq] = o
-        self.h1 = bxor(self.h1, Z[sq][p][1], Z[sq][o][1])
-        self.h2 = bxor(self.h2, Z[sq][p][2], Z[sq][o][2])
-        local _update_1 = p
-        self.n[_update_1] = self.n[_update_1] - 1
-        local _update_2 = o
-        self.n[_update_2] = self.n[_update_2] + 1
-      end
+      local pose_lo, pose_hi = self.hpose_lo[k], self.hpose_hi[k]
+      local fl_lo, fl_hi = self.hfl_lo[k], self.hfl_hi[k]
       if p == 1 then
-        self.b1_lo, self.b1_hi, self.b2_lo, self.b2_hi = Plo, Phi, Olo, Ohi
+        self.b1_lo = band(self.b1_lo, bnot(pose_lo))
+        self.b1_hi = band(self.b1_hi, bnot(pose_hi))
+        self.b2_lo = bor(self.b2_lo, fl_lo)
+        self.b2_hi = bor(self.b2_hi, fl_hi)
       else
-        self.b2_lo, self.b2_hi, self.b1_lo, self.b1_hi = Plo, Phi, Olo, Ohi
+        self.b2_lo = band(self.b2_lo, bnot(pose_lo))
+        self.b2_hi = band(self.b2_hi, bnot(pose_hi))
+        self.b1_lo = bor(self.b1_lo, fl_lo)
+        self.b1_hi = bor(self.b1_hi, fl_hi)
+      end
+      self.h1 = bxor(self.h1, self.hdh1[k])
+      self.h2 = bxor(self.h2, self.hdh2[k])
+      local cnt = self.hn[k]
+      local _update_0 = p
+      self.n[_update_0] = self.n[_update_0] - (1 + cnt)
+      local _update_1 = o
+      self.n[_update_1] = self.n[_update_1] + cnt
+      self.c[self.hcase[k]] = 0
+      local off = self.hoff[k]
+      local fin = off + cnt - 1
+      for j = off, fin do
+        self.c[self.hflips[j]] = o
       end
       self.hflips_n = off - 1
     end,
@@ -518,7 +564,7 @@ do
         s = s + (cl[1] * (pop32(band(Plo, cl[2])) + pop32(band(Phi, cl[3])) - pop32(band(Olo, cl[2])) - pop32(band(Ohi, cl[3]))))
       end
       self:coups()
-      self:_coups_adv()
+      self:_compter_adv()
       s = s + (10 * (self.cnn - self.cnn_adv))
       local coins = pop32(band(Plo, COR_LO)) + pop32(band(Phi, COR_HI)) - pop32(band(Olo, COR_LO)) - pop32(band(Ohi, COR_HI))
       return s + 500 * coins

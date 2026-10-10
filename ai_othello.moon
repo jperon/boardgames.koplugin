@@ -20,7 +20,13 @@ Zobrist = require "zobrist"
 import floor from math
 
 MAT = 1000000
-Z = Zobrist.table 64, 2
+-- Zobrist aplati : ZH1/ZH2[(i-1)*2 + v] pour la case i et le pion v.
+ZT = Zobrist.table 64, 2
+ZH1, ZH2 = {}, {}
+for i = 1, 64
+  for v = 1, 2
+    ZH1[(i - 1) * 2 + v] = ZT[i][v][1]
+    ZH2[(i - 1) * 2 + v] = ZT[i][v][2]
 
 XI, YI = {}, {}
 for i = 1, 64
@@ -75,33 +81,34 @@ idx32 = (w) ->
 
 -- Directions (indices 1..8) : E W N S NE NW SE SW.
 -- DIRK : decalage du bit (positif = vers les indices croissants).
--- DIRM : masque de bord applique apres le decalage (colonne 1 ou 8 effacee)
--- pour empecher le rebouclage horizontal ; -1 = aucun masque.
-M1, M8 = 0x01010101, 0x80808080
-NM1, NM8 = bnot(M1), bnot(M8)
+-- DIRM : masque de bord applique apres un decalage de k (colonne 1 si la
+-- direction avance vers la droite, colonne 8 sinon) ; -1 = verticale.
 DIRK = {1, -1, -8, 8, -7, -9, 9, 7}
-DIRM = {NM1, NM8, -1, -1, NM1, NM8, NM1, NM8}
+HSIGN = {1, -1, 0, 0, 1, -1, 1, -1}
+DIRM = {}
+for d = 1, 8
+  if HSIGN[d] == 0
+    DIRM[d] = -1
+  elseif HSIGN[d] > 0
+    DIRM[d] = band(0xFE * 0x01010101, -1)
+  else
+    DIRM[d] = band(0x7F * 0x01010101, -1)
 
--- Decalage du bitboard (lo, hi) de k bits, masque par bords (ml, mh).
+-- Decalage du bitboard (lo, hi) de k bits (|k| <= 63), masque par bords.
 gl = (lo, hi, k, ml, mh) ->
   if k > 0
-    band(lshift(lo, k), ml), band(bor(lshift(hi, k), rshift(lo, 32 - k)), mh)
-  else
+    if k < 32
+      band(lshift(lo, k), ml), band(bor(lshift(hi, k), rshift(lo, 32 - k)), mh)
+    else
+      0, band(lshift(lo, k - 32), mh)
+  elseif k < 0
     kk = -k
-    band(bor(rshift(lo, kk), lshift(hi, 32 - kk)), ml), band(rshift(hi, kk), mh)
-
--- Liste des cases a 1 d'un bitboard (lo, hi) : entiers 1..64.
-lister = (lo, hi) ->
-  res = {}
-  w = lo
-  while w != 0
-    res[#res + 1] = idx32(w) + 1
-    w = band w, w - 1
-  w = hi
-  while w != 0
-    res[#res + 1] = 33 + idx32(w)
-    w = band w, w - 1
-  res
+    if kk < 32
+      band(bor(rshift(lo, kk), lshift(hi, 32 - kk)), ml), band(rshift(hi, kk), mh)
+    else
+      band(rshift(hi, kk - 32), ml), 0
+  else
+    band(lo, ml), band(hi, mh)
 
 -- Bitboards (P, O) du joueur au trait, a partir des deux camps.
 parts = (trait, b1_lo, b1_hi, b2_lo, b2_hi) ->
@@ -110,7 +117,7 @@ parts = (trait, b1_lo, b1_hi, b2_lo, b2_hi) ->
   else
     b2_lo, b2_hi, b1_lo, b1_hi
 
--- Bitboard des cases ou P peut jouer (dumb7fill, 8 directions).
+-- Bitboard des cases ou P peut jouer (remplissage 7 cases, 8 directions).
 gen_coups = (Plo, Phi, Olo, Ohi) ->
   e_lo, e_hi = bnot(bor(Plo, Olo)), bnot(bor(Phi, Ohi))
   mo_lo, mo_hi = 0, 0
@@ -118,7 +125,7 @@ gen_coups = (Plo, Phi, Olo, Ohi) ->
     k, m = DIRK[d], DIRM[d]
     x_lo, x_hi = gl Plo, Phi, k, m, m
     x_lo, x_hi = band(x_lo, Olo), band(x_hi, Ohi)
-    for _ = 1, 6
+    for _ = 1, 5
       n_lo, n_hi = gl x_lo, x_hi, k, m, m
       x_lo = bor x_lo, band(n_lo, Olo)
       x_hi = bor x_hi, band(n_hi, Ohi)
@@ -192,7 +199,9 @@ with {}
     error "joueur invalide #{joueur}" if joueur != 1 and joueur != 2
     j = {c: {}, trait: joueur, pile: 0, h1: 0, h2: 0, n: {0, 0}
          b1_lo: 0, b1_hi: 0, b2_lo: 0, b2_hi: 0
-         hflips: {}, hflips_n: 0, hcase: {}, hpas: {}, hoff: {}, hn: {}}
+         hflips: {}, hflips_n: 0, hcase: {}, hpas: {}, hoff: {}, hn: {}
+         hpose_lo: {}, hpose_hi: {}, hfl_lo: {}, hfl_hi: {}
+         hdh1: {}, hdh2: {}, cbuf: {}, cbuflen: {}}
     for y = 1, 8
       for x = 1, 8
         i = (y - 1) * 8 + x
@@ -210,8 +219,8 @@ with {}
               j.b1_hi = bor j.b1_hi, lshift(1, i - 33)
             else
               j.b2_hi = bor j.b2_hi, lshift(1, i - 33)
-          j.h1 = bxor j.h1, Z[i][v][1]
-          j.h2 = bxor j.h2, Z[i][v][2]
+          j.h1 = bxor j.h1, ZH1[(i - 1) * 2 + v]
+          j.h2 = bxor j.h2, ZH2[(i - 1) * 2 + v]
     setmetatable j, __index: .methodes
     j
 
@@ -228,22 +237,46 @@ with {}
       mo_lo, mo_hi = gen_coups Plo, Phi, Olo, Ohi
       @cm_lo, @cm_hi = mo_lo, mo_hi
       @cnn = pop32(mo_lo) + pop32(mo_hi)
-      @ccoups = lister mo_lo, mo_hi
-      @ccoups_adv = nil
+      di = @pile + 1
+      buf = @cbuf[di]
+      unless buf
+        buf = {}
+        @cbuf[di] = buf
+      old = @cbuflen[di] or 0
+      n = 0
+      w = mo_lo
+      while w != 0
+        n += 1
+        buf[n] = idx32(w) + 1
+        w = band w, w - 1
+      w = mo_hi
+      while w != 0
+        n += 1
+        buf[n] = idx32(w) + 33
+        w = band w, w - 1
+      for j = n + 1, old
+        buf[j] = nil
+      @cbuflen[di] = n
+      @ccoups = buf
+      @cnn_adv = nil
 
-    _coups_adv: =>
+    _compter_adv: =>
       @_remplir! unless @_valide!
-      unless @ccoups_adv
+      if @cnn_adv == nil
         Alo, Ahi, Blo, Bhi = parts (3 - @trait), @b1_lo, @b1_hi, @b2_lo, @b2_hi
         mo_lo, mo_hi = gen_coups Alo, Ahi, Blo, Bhi
         @cnn_adv = pop32(mo_lo) + pop32(mo_hi)
-        @ccoups_adv = lister mo_lo, mo_hi
-      @ccoups_adv
+      @cnn_adv
 
     coups: =>
       @_remplir! unless @_valide!
-      if #@ccoups == 0 and #@_coups_adv! > 0
-        @ccoups = {0}
+      if #@ccoups == 0 and @_compter_adv! > 0
+        di = @pile + 1
+        old = @cbuflen[di] or 0
+        @ccoups[1] = 0
+        for j = 2, old
+          @ccoups[j] = nil
+        @cbuflen[di] = 1
       @ccoups
 
     jouer: (coup) =>
@@ -264,15 +297,17 @@ with {}
       Plo, Phi, Olo, Ohi = parts p, @b1_lo, @b1_hi, @b2_lo, @b2_hi
       fl_lo, fl_hi = retourne m_lo, m_hi, Plo, Phi, Olo, Ohi
       pose_lo, pose_hi = bor(m_lo, fl_lo), bor(m_hi, fl_hi)
+      @hpose_lo[k], @hpose_hi[k] = pose_lo, pose_hi
+      @hfl_lo[k], @hfl_hi[k] = fl_lo, fl_hi
       if p == 1
         @b1_lo, @b1_hi = bor(Plo, pose_lo), bor(Phi, pose_hi)
         @b2_lo, @b2_hi = band(Olo, bnot(pose_lo)), band(Ohi, bnot(pose_hi))
       else
         @b2_lo, @b2_hi = bor(Plo, pose_lo), bor(Phi, pose_hi)
         @b1_lo, @b1_hi = band(Olo, bnot(pose_lo)), band(Ohi, bnot(pose_hi))
+      ci = (coup - 1) * 2
       @c[coup] = p
-      @h1 = bxor @h1, Z[coup][p][1]
-      @h2 = bxor @h2, Z[coup][p][2]
+      dh1, dh2 = ZH1[ci + p], ZH2[ci + p]
       @n[p] += 1
       t = @hflips_n
       w = fl_lo
@@ -282,10 +317,9 @@ with {}
         t += 1
         @hflips[t] = sq
         @c[sq] = p
-        @h1 = bxor @h1, Z[sq][o][1], Z[sq][p][1]
-        @h2 = bxor @h2, Z[sq][o][2], Z[sq][p][2]
-        @n[o] -= 1
-        @n[p] += 1
+        si = (sq - 1) * 2
+        dh1 = bxor(dh1, ZH1[si + o], ZH1[si + p])
+        dh2 = bxor(dh2, ZH2[si + o], ZH2[si + p])
       w = fl_hi
       while w != 0
         sq = idx32(w) + 33
@@ -293,47 +327,50 @@ with {}
         t += 1
         @hflips[t] = sq
         @c[sq] = p
-        @h1 = bxor @h1, Z[sq][o][1], Z[sq][p][1]
-        @h2 = bxor @h2, Z[sq][o][2], Z[sq][p][2]
-        @n[o] -= 1
-        @n[p] += 1
-      @hn[k] = t - (@hoff[k] - 1)
+        si = (sq - 1) * 2
+        dh1 = bxor(dh1, ZH1[si + o], ZH1[si + p])
+        dh2 = bxor(dh2, ZH2[si + o], ZH2[si + p])
+      @h1 = bxor @h1, dh1
+      @h2 = bxor @h2, dh2
+      @hdh1[k], @hdh2[k] = dh1, dh2
+      cnt = t - (@hoff[k] - 1)
+      @hn[k] = cnt
+      @n[o] -= cnt
+      @n[p] += cnt
       @hflips_n = t
       @trait = o
 
     annuler: =>
       k = @pile
       @pile -= 1
-      coup = @hcase[k]
       if @hpas[k]
         @trait = 3 - @trait
         return
       p = 3 - @trait
       o = @trait
       @trait = p
-      Plo, Phi, Olo, Ohi = parts p, @b1_lo, @b1_hi, @b2_lo, @b2_hi
-      Plo, Phi = band(Plo, bnot(BITL[coup])), band(Phi, bnot(BITH[coup]))
-      @c[coup] = 0
-      @h1 = bxor @h1, Z[coup][p][1]
-      @h2 = bxor @h2, Z[coup][p][2]
-      @n[p] -= 1
-      off = @hoff[k]
-      fin = off + @hn[k] - 1
-      for j = off, fin
-        sq = @hflips[j]
-        Plo = band Plo, bnot BITL[sq]
-        Phi = band Phi, bnot BITH[sq]
-        Olo = bor Olo, BITL[sq]
-        Ohi = bor Ohi, BITH[sq]
-        @c[sq] = o
-        @h1 = bxor @h1, Z[sq][p][1], Z[sq][o][1]
-        @h2 = bxor @h2, Z[sq][p][2], Z[sq][o][2]
-        @n[p] -= 1
-        @n[o] += 1
+      pose_lo, pose_hi = @hpose_lo[k], @hpose_hi[k]
+      fl_lo, fl_hi = @hfl_lo[k], @hfl_hi[k]
       if p == 1
-        @b1_lo, @b1_hi, @b2_lo, @b2_hi = Plo, Phi, Olo, Ohi
+        @b1_lo = band @b1_lo, bnot(pose_lo)
+        @b1_hi = band @b1_hi, bnot(pose_hi)
+        @b2_lo = bor @b2_lo, fl_lo
+        @b2_hi = bor @b2_hi, fl_hi
       else
-        @b2_lo, @b2_hi, @b1_lo, @b1_hi = Plo, Phi, Olo, Ohi
+        @b2_lo = band @b2_lo, bnot(pose_lo)
+        @b2_hi = band @b2_hi, bnot(pose_hi)
+        @b1_lo = bor @b1_lo, fl_lo
+        @b1_hi = bor @b1_hi, fl_hi
+      @h1 = bxor @h1, @hdh1[k]
+      @h2 = bxor @h2, @hdh2[k]
+      cnt = @hn[k]
+      @n[p] -= 1 + cnt
+      @n[o] += cnt
+      @c[@hcase[k]] = 0
+      off = @hoff[k]
+      fin = off + cnt - 1
+      for j = off, fin
+        @c[@hflips[j]] = o
       @hflips_n = off - 1
 
     fin: =>
@@ -356,7 +393,7 @@ with {}
         s += cl[1] * (pop32(band(Plo, cl[2])) + pop32(band(Phi, cl[3])) -
           pop32(band(Olo, cl[2])) - pop32(band(Ohi, cl[3])))
       @coups!
-      @_coups_adv!
+      @_compter_adv!
       s += 10 * (@cnn - @cnn_adv)
       coins = pop32(band(Plo, COR_LO)) + pop32(band(Phi, COR_HI)) -
         pop32(band(Olo, COR_LO)) - pop32(band(Ohi, COR_HI))
