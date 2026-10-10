@@ -334,7 +334,7 @@ AiCheckers.annuler = function(self)
     self.c[m[1]] = m[2]
   end
 end
-AiCheckers.coups = function(self)
+AiCheckers.captures_completes = function(self)
   local res = { }
   local est_blanc = self.trait == 1
   for y = 1, self.N do
@@ -368,9 +368,17 @@ AiCheckers.coups = function(self)
       end
     end
   end
+  return res
+end
+AiCheckers.coups_tactiques = function(self)
+  return self:captures_completes()
+end
+AiCheckers.coups = function(self)
+  local res = self:captures_completes()
   if #res > 0 then
     return res
   end
+  local est_blanc = self.trait == 1
   for y = 1, self.N do
     for x = 1, self.N do
       local _continue_0 = false

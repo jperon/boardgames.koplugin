@@ -17,6 +17,7 @@ do
 end
 local MAT = 1000000
 local TT_MAX = 200000
+local QMAX = 6
 local NIVEAUX = {
   {
     profondeur = 1,
@@ -237,8 +238,11 @@ Recherche.negamax = function(self, prof, alpha, beta, ply)
       end
     end
   end
-  if prof <= 0 then
+  if prof <= 0 and not (self.jeu.calme or self.jeu.coups_tactiques) then
     return self.jeu:evaluer()
+  end
+  if prof <= 0 then
+    return self:quiescence(alpha, beta, ply, 0)
   end
   local h1, h2 = self.jeu:hachage()
   local e = self.tt[h1]
@@ -317,5 +321,64 @@ Recherche.negamax = function(self, prof, alpha, beta, ply)
     coup = meilleur_c
   }
   return meilleur_s
+end
+Recherche.quiescence = function(self, alpha, beta, ply, qply)
+  self.noeuds = self.noeuds + 1
+  if self.noeuds % 256 == 0 then
+    self:verifier()
+  end
+  if self.stop then
+    return 0
+  end
+  do
+    local f = self.jeu:fin()
+    if f then
+      if f > 0 then
+        return f - ply
+      elseif f < 0 then
+        return f + ply
+      else
+        return 0
+      end
+    end
+  end
+  local stand = self.jeu:evaluer()
+  if self.jeu.calme and self.jeu:calme() then
+    return stand
+  end
+  local coups = self.jeu.coups_tactiques and self.jeu:coups_tactiques() or nil
+  if coups == nil and self.jeu.calme then
+    coups = self.jeu:coups()
+  end
+  if coups == nil or #coups == 0 then
+    return stand
+  end
+  if stand >= beta or qply >= QMAX then
+    return stand
+  end
+  if stand > alpha then
+    alpha = stand
+  end
+  self:ordonner(coups, nil, ply)
+  local meilleur = stand
+  for _index_0 = 1, #coups do
+    local coup = coups[_index_0]
+    self.jeu:jouer(coup)
+    local s = -self:quiescence(-beta, -alpha, ply + 1, qply + 1)
+    self.jeu:annuler()
+    if self.stop then
+      return 0
+    end
+    if s > meilleur then
+      meilleur = s
+      if s > alpha then
+        alpha = s
+      end
+      if alpha >= beta then
+        break
+      end
+    end
+  end
+  return meilleur
 end
 return Recherche

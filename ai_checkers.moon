@@ -205,7 +205,9 @@ AiCheckers.annuler = =>
     m = entree.mods[k]
     @c[m[1]] = m[2]
 
-AiCheckers.coups = =>
+-- Tous les tours complets à prises (vide s'il n'y en a aucun) : c'est
+-- exactement la branche « captures » de coups!, extraite pour coups_tactiques!.
+AiCheckers.captures_completes = =>
   res = {}
   est_blanc = @trait == 1
   for y = 1, @N
@@ -217,7 +219,15 @@ AiCheckers.coups = =>
         enum_chaines(@c, @N, x, y, code, @recule, @volante, {}, {}, sres)
         for ch in *sres
           res[#res + 1] = {depart: {x, y}, chemin: ch.chemin, prises: ch.prises}
+  res
+
+-- Contrat optionnel de search.moon : coups tactiques pour la quiétude.
+AiCheckers.coups_tactiques = => @captures_completes!
+
+AiCheckers.coups = =>
+  res = @captures_completes!
   return res if #res > 0
+  est_blanc = @trait == 1
   for y = 1, @N
     for x = 1, @N
       code = @c[idx(@N, x, y)]

@@ -17,6 +17,7 @@ import sort, insert from table
 
 MAT = 1000000
 TT_MAX = 200000
+QMAX = 6
 
 NIVEAUX = {
   {profondeur: 1, temps: 100, bruit: 150}
@@ -141,7 +142,8 @@ Recherche.negamax = (prof, alpha, beta, ply) =>
       return f + ply
     else
       return 0
-  return @jeu\evaluer! if prof <= 0
+  return @jeu\evaluer! if prof <= 0 and not (@jeu.calme or @jeu.coups_tactiques)
+  return @quiescence alpha, beta, ply, 0 if prof <= 0
   h1, h2 = @jeu\hachage!
   e = @tt[h1]
   coup_tt = nil
@@ -189,5 +191,39 @@ Recherche.negamax = (prof, alpha, beta, ply) =>
   @tt_n += 1 if not @tt[h1]
   @tt[h1] = {:h2, :prof, :drap, score: meilleur_s, coup: meilleur_c}
   meilleur_s
+
+-- Recherche de quiétude : prolonge aux coups tactiques jusqu'à QMAX plis.
+-- calme! (vrai = rien à tenter) ou coups_tactiques! (liste) activent la
+-- prolongation ; sans ces méthodes, negamax s'arrête à l'évaluation.
+Recherche.quiescence = (alpha, beta, ply, qply) =>
+  @noeuds += 1
+  @verifier! if @noeuds % 256 == 0
+  return 0 if @stop
+  if f = @jeu\fin!
+    if f > 0
+      return f - ply
+    elseif f < 0
+      return f + ply
+    else
+      return 0
+  stand = @jeu\evaluer!
+  return stand if @jeu.calme and @jeu\calme!
+  coups = @jeu.coups_tactiques and @jeu\coups_tactiques! or nil
+  coups = @jeu\coups! if coups == nil and @jeu.calme
+  return stand if coups == nil or #coups == 0
+  return stand if stand >= beta or qply >= QMAX
+  alpha = stand if stand > alpha
+  @ordonner coups, nil, ply
+  meilleur = stand
+  for coup in *coups
+    @jeu\jouer coup
+    s = -@quiescence -beta, -alpha, ply + 1, qply + 1
+    @jeu\annuler!
+    return 0 if @stop
+    if s > meilleur
+      meilleur = s
+      alpha = s if s > alpha
+      break if alpha >= beta
+  meilleur
 
 Recherche
