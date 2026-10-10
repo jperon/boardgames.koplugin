@@ -10,7 +10,7 @@
 -- replanifie un sondage par `UIManager:scheduleIn`. `uimanager` est injectable
 -- (test/faux_uimanager.moon) pour rester testable hors KOReader.
 
-Uci = require "uci"
+Uci = require "bg_uci"
 
 defaut_uimanager = ->
   ok, u = pcall require, "ui/uimanager"

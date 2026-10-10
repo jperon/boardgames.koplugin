@@ -1,6 +1,6 @@
 local helpers = require("test.helpers")
 local Ai = require("ai_rithmomachia")
-local Recherche = require("search")
+local Recherche = require("bg_search")
 local concat, sort
 do
   local _obj_0 = table

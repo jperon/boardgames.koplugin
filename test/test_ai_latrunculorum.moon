@@ -6,7 +6,7 @@
 -- des marques, pièces prises bloquant indéfiniment).
 helpers = require "test.helpers"
 Latrunculorum = require "ai_latrunculorum"
-Recherche = require "search"
+Recherche = require "bg_search"
 import concat from table
 
 results = {}

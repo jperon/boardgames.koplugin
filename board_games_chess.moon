@@ -35,7 +35,7 @@ ui_common = require"ui_common"
 jeu = require"echecs"
 AdversaireUci = require"adversaire_uci"
 CoupsUci = require"coups_uci"
-Uci = require"uci"
+Uci = require"bg_uci"
 joueurs = {'blancs', 'noirs'}
 blancs, noirs = 1, 2
 
@@ -354,6 +354,12 @@ Plateau = with InputContainer\extend
     if @plateau.dimen
       @plateau_x = @plateau.dimen.x + @coord_w
       @plateau_y = @plateau.dimen.y + @coord_h
+    -- Le dialogue de nouvelle partie est ouvert ici, une fois le plateau
+    -- empilé : sinon le plateau le recouvre. Réservé au premier affichage
+    -- (une reprise de sauvegarde n'ouvre rien, cf. initialiser_partie).
+    if @dialogue_a_ouvrir
+      @dialogue_a_ouvrir = false
+      @ouvrir_dialogue!
     true
 
   .promouvoirPiece = =>
@@ -362,12 +368,14 @@ Plateau = with InputContainer\extend
   -- --- Partie contre la machine ---------------------------------------------
 
   -- Au lancement : reprise d'une sauvegarde (config mémorisée) ou dialogue.
+  -- Le dialogue, lui, n'est pas ouvert pendant init : onShow s'en charge après
+  -- que le plateau a été empilé (sinon le plateau le masquerait).
   .initialiser_partie = =>
     cfg = @lire_config!
     if cfg and jeu.historique and #jeu.historique > 0
       @appliquer_config cfg
     else
-      @ouvrir_dialogue!
+      @dialogue_a_ouvrir = true
 
   -- Ouvre le dialogue commun (agent U1). Repli sans le module : deux joueurs.
   .ouvrir_dialogue = =>
@@ -379,7 +387,7 @@ Plateau = with InputContainer\extend
         titre: "Échecs"
         niveau: @niveau or 5
         machine_possible: binaire != nil
-        rappel: (cfg) => @appliquer_config cfg
+        rappel: (cfg) -> @appliquer_config cfg
       }
       unless binaire
         @message\setText "Moteur Stockfish introuvable : placez le binaire dans koreader/stockfish (toutes plateformes), boardgames.koplugin/bin/stockfish (installation manuelle) ou libstockfish.so (Android). Partie à deux joueurs possible."

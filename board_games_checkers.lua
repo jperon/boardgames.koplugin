@@ -35,6 +35,7 @@ local CheckersPlugin = InputContainer:extend({
     })
     self:load_game()
     self:charger_config()
+    self.dialogue_a_ouvrir = self.config.dialogue_a_ouvrir and true or false
     self.width = Screen:getWidth()
     self.height = Screen:getHeight()
     local button_bar_height = 50
@@ -198,6 +199,21 @@ local CheckersPlugin = InputContainer:extend({
     self:sauver_config()
     self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
   end,
+  appliquer_config = function(self, cfg)
+    cfg = cfg or { }
+    self:fermer_adversaire()
+    self.config = {
+      machine = cfg.machine and true or false,
+      joueur = cfg.joueur or 1,
+      niveau = cfg.niveau or 5,
+      frais = true
+    }
+    self:sauver_config()
+    self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
+    self:save_game()
+    self:draw_board()
+    return self:machine_tour()
+  end,
   sauver_config = function(self)
     do
       local f = io.open(CONFIG_SAV, "w")
@@ -298,7 +314,26 @@ local CheckersPlugin = InputContainer:extend({
     end
   end,
   onShow = function(self)
-    return UIManager:setDirty(self, "ui")
+    UIManager:setDirty(self, "ui")
+    if self.dialogue_a_ouvrir then
+      self.dialogue_a_ouvrir = false
+      local plateau = self
+      return dialogue_partie.ouvrir({
+        titre = (function()
+          if self.board_size == 10 then
+            return "Dames (10×10)"
+          else
+            return "Checkers (8×8)"
+          end
+        end)(),
+        machine_possible = true,
+        niveau = 5,
+        rappel = function(cfg)
+          cfg.frais = true
+          return plateau:appliquer_config(cfg)
+        end
+      })
+    end
   end,
   onClose = function(self) end,
   onCloseWidget = function(self)
@@ -593,21 +628,7 @@ do
     return UIManager:show(self.mode_dialog)
   end
   _with_0.demander_config = function(self, board_size)
-    return dialogue_partie.ouvrir({
-      titre = (function()
-        if board_size == 10 then
-          return "Dames (10×10)"
-        else
-          return "Checkers (8×8)"
-        end
-      end)(),
-      machine_possible = true,
-      niveau = 5,
-      rappel = function(cfg)
-        cfg.frais = true
-        return self:newGame(board_size, cfg)
-      end
-    })
+    return self:newGame(board_size)
   end
   _with_0.newGame = function(self, board_size, cfg)
     if board_size == nil then
@@ -623,6 +644,9 @@ do
         os.remove(save_file)
       end
     end
+    cfg = cfg or { }
+    cfg.frais = true
+    cfg.dialogue_a_ouvrir = true
     local plugin = CheckersPlugin:new({
       parent = self,
       board_size = board_size,
@@ -633,6 +657,7 @@ do
   Checkers = _with_0
 end
 local CheckersModule = {
+  CheckersPlugin = CheckersPlugin,
   showModeSelection = function(self, parent_plugin)
     local checkers = Checkers:new({
       ui = parent_plugin.ui

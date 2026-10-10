@@ -39,7 +39,7 @@ local ui_common = require("ui_common")
 local jeu = require("echecs")
 local AdversaireUci = require("adversaire_uci")
 local CoupsUci = require("coups_uci")
-local Uci = require("uci")
+local Uci = require("bg_uci")
 local joueurs = {
   'blancs',
   'noirs'
@@ -531,6 +531,10 @@ do
       self.plateau_x = self.plateau.dimen.x + self.coord_w
       self.plateau_y = self.plateau.dimen.y + self.coord_h
     end
+    if self.dialogue_a_ouvrir then
+      self.dialogue_a_ouvrir = false
+      self:ouvrir_dialogue()
+    end
     return true
   end
   _with_0.promouvoirPiece = function(self)
@@ -541,7 +545,7 @@ do
     if cfg and jeu.historique and #jeu.historique > 0 then
       return self:appliquer_config(cfg)
     else
-      return self:ouvrir_dialogue()
+      self.dialogue_a_ouvrir = true
     end
   end
   _with_0.ouvrir_dialogue = function(self)
@@ -553,7 +557,7 @@ do
         titre = "Échecs",
         niveau = self.niveau or 5,
         machine_possible = binaire ~= nil,
-        rappel = function(self, cfg)
+        rappel = function(cfg)
           return self:appliquer_config(cfg)
         end
       })

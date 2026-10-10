@@ -1,5 +1,5 @@
 local helpers = require("test.helpers")
-local Recherche = require("search")
+local Recherche = require("bg_search")
 local Morpion = require("test.jeu_morpion")
 local results = { }
 local push

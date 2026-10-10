@@ -37,6 +37,7 @@ CheckersPlugin = InputContainer\extend {
     }
     @load_game!
     @charger_config!
+    @dialogue_a_ouvrir = @config.dialogue_a_ouvrir and true or false
     @width = Screen\getWidth!
     @height = Screen\getHeight!
 
@@ -186,6 +187,23 @@ CheckersPlugin = InputContainer\extend {
     @sauver_config!
     @nb_machine = @config.machine and (3 - @config.joueur) or nil
 
+  -- Applique la configuration choisie dans le dialogue (ou reprise) : appelé
+  -- après l'affichage du plateau, depuis le rappel du dialogue.
+  appliquer_config: (cfg) =>
+    cfg or= {}
+    @fermer_adversaire!
+    @config = {
+      machine: cfg.machine and true or false
+      joueur: cfg.joueur or 1
+      niveau: cfg.niveau or 5
+      frais: true
+    }
+    @sauver_config!
+    @nb_machine = @config.machine and (3 - @config.joueur) or nil
+    @save_game!
+    @draw_board!
+    @machine_tour!
+
   sauver_config: =>
     if f = io.open(CONFIG_SAV, "w")
       f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5}\n"
@@ -250,6 +268,20 @@ CheckersPlugin = InputContainer\extend {
 
   onShow: =>
     UIManager\setDirty(self, "ui")
+    -- Le dialogue de configuration est ouvert ici, une fois le plateau empilé
+    -- par UIManager:show (et non avant, depuis demander_config) : sinon le
+    -- plateau le recouvrirait. Une seule ouverture grâce au drapeau.
+    if @dialogue_a_ouvrir
+      @dialogue_a_ouvrir = false
+      plateau = @
+      dialogue_partie.ouvrir {
+        titre: if @board_size == 10 then "Dames (10×10)" else "Checkers (8×8)"
+        machine_possible: true
+        niveau: 5
+        rappel: (cfg) ->
+          cfg.frais = true
+          plateau\appliquer_config cfg
+      }
 
   onClose: =>
     -- Cleanup if needed
@@ -514,14 +546,9 @@ Checkers = with WidgetContainer\extend
     UIManager\show(@mode_dialog)
 
   .demander_config = (board_size) =>
-    dialogue_partie.ouvrir {
-      titre: if board_size == 10 then "Dames (10×10)" else "Checkers (8×8)"
-      machine_possible: true
-      niveau: 5
-      rappel: (cfg) ->
-        cfg.frais = true
-        @newGame board_size, cfg
-    }
+    -- Affiche d'abord le plateau ; c'est son onShow qui ouvre le dialogue,
+    -- au-dessus du plateau (voir CheckersPlugin.onShow).
+    @newGame board_size
 
   .newGame = (board_size=10, cfg) =>
     -- Delete old save if it exists with different board size
@@ -534,11 +561,17 @@ Checkers = with WidgetContainer\extend
       if saved_board_size != board_size
         os.remove(save_file)
 
+    -- Partie neuve : on ne relit pas la sauvegarde de config, et on demande la
+    -- configuration via le dialogue ouvert depuis onShow.
+    cfg or= {}
+    cfg.frais = true
+    cfg.dialogue_a_ouvrir = true
     plugin = CheckersPlugin\new parent: @, board_size: board_size, config: cfg
     UIManager\show plugin
 
 -- Export for Board Games plugin
 CheckersModule = {
+  :CheckersPlugin
   showModeSelection: (parent_plugin) =>
     checkers = Checkers\new{ui: parent_plugin.ui}
     checkers\showModeSelection!

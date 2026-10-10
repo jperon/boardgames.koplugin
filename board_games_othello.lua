@@ -125,15 +125,7 @@ do
         })
       })
     })
-    self:dessinerPieces()
-    return dialogue_partie.ouvrir({
-      titre = "Othello",
-      machine_possible = true,
-      niveau = self.config.niveau,
-      rappel = function(self, cfg)
-        return self:demarrer_partie(cfg)
-      end
-    })
+    return self:dessinerPieces()
   end
   _with_0.charger_config = function(self)
     self.config = {
@@ -309,6 +301,17 @@ do
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
+    if not (self.dialogue_ouvert) then
+      self.dialogue_ouvert = true
+      dialogue_partie.ouvrir({
+        titre = "Othello",
+        machine_possible = true,
+        niveau = self.config.niveau,
+        rappel = function(cfg)
+          return self:demarrer_partie(cfg)
+        end
+      })
+    end
     return true
   end
   Plateau = _with_0

@@ -1,4 +1,4 @@
-local Recherche = require("search")
+local Recherche = require("bg_search")
 local Adversaire = { }
 Adversaire.__index = Adversaire
 Adversaire.nouveau = function(opts)

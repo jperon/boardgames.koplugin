@@ -1,6 +1,6 @@
 local helpers = require("test.helpers")
 local Latrunculorum = require("ai_latrunculorum")
-local Recherche = require("search")
+local Recherche = require("bg_search")
 local concat
 concat = table.concat
 local results = { }
