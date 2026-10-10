@@ -254,7 +254,7 @@ local CheckersPlugin = InputContainer:extend({
     self.adversaire = Adversaire.nouveau({
       niveau = self.config.niveau
     })
-    self.adversaire:reflechir(self.position_ai, function(self, coup)
+    self.adversaire:reflechir(self.position_ai, function(coup)
       return self:appliquer_coup_machine(coup)
     end)
     self.hints_button:setText("⊗ réfléchit…")

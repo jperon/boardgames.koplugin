@@ -132,7 +132,7 @@ Plateau = with InputContainer\extend
     @machine_reflechit = true
     @position_ai = AiOthello.depuis_plateau jeu.plateau, jeu.joueur
     @adversaire = Adversaire.nouveau {niveau: @config.niveau}
-    @adversaire\reflechir @position_ai, (coup) => @appliquer_coup_machine coup
+    @adversaire\reflechir @position_ai, (coup) -> @appliquer_coup_machine coup
     @dessinerPieces!
 
   .appliquer_coup_machine = (coup) =>

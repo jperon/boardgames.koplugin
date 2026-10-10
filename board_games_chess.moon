@@ -435,7 +435,7 @@ Plateau = with InputContainer\extend
     @reflexion = true
     @message\setText "réfléchit…"
     UIManager\setDirty @, -> "ui", @message.dimen
-    @adversaire\reflechir {coups_uci: @coups_uci, fen: nil}, (coup) => @reponse_machine coup
+    @adversaire\reflechir {coups_uci: @coups_uci, fen: nil}, (coup) -> @reponse_machine coup
 
   -- Réponse de la machine : conversion et application par echecs.moon.
   -- Un coup illégal est journalisé et affiché, jamais fatal.

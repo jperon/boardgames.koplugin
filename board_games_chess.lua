@@ -631,7 +631,7 @@ do
     return self.adversaire:reflechir({
       coups_uci = self.coups_uci,
       fen = nil
-    }, function(self, coup)
+    }, function(coup)
       return self:reponse_machine(coup)
     end)
   end

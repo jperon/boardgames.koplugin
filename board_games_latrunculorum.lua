@@ -638,7 +638,7 @@ do
     self.reflexion = true
     self.message_actuel = _("La machine réfléchit…")
     self:dessinerPieces()
-    return self.adversaire:reflechir(self.etat.jeu, function(self, coup)
+    return self.adversaire:reflechir(self.etat.jeu, function(coup)
       return self:reponse_machine(coup)
     end)
   end

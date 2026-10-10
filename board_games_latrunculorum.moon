@@ -443,7 +443,7 @@ Plateau = with InputContainer\extend
     @reflexion = true
     @message_actuel = _"La machine réfléchit…"
     @dessinerPieces!
-    @adversaire\reflechir @etat.jeu, (coup) => @reponse_machine coup
+    @adversaire\reflechir @etat.jeu, (coup) -> @reponse_machine coup
 
   .reponse_machine = (coup) =>
     @reflexion = false
