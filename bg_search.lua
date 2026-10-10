@@ -92,6 +92,7 @@ Recherche.nouveau = function(jeu, opts)
     temps = opts.temps or cfg.temps,
     bruit = opts.bruit or (niveau and cfg.bruit or 0),
     rng = opts.rng or math.random,
+    horloge = opts.horloge or maintenant,
     tt = { },
     tt_n = 0,
     killers = { },
@@ -111,9 +112,9 @@ Recherche.avancer = function(self, ms)
   if self.fini then
     return true, self.meilleur
   end
-  self.debut = self.debut or maintenant()
+  self.debut = self.debut or (self.horloge)()
   self.echeance = self.echeance or (self.debut + self.temps)
-  self.fin_tranche = maintenant() + ms
+  self.fin_tranche = (self.horloge)() + ms
   local ok, err = resume(self.co)
   if not ok then
     error(err)
@@ -134,7 +135,7 @@ Recherche.meilleur_coup = function(jeu, opts)
   end
 end
 Recherche.verifier = function(self)
-  local t = maintenant()
+  local t = (self.horloge)()
   if self.meilleur ~= nil and t >= self.echeance then
     self.stop = true
   elseif t >= self.fin_tranche then
