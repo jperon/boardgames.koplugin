@@ -89,20 +89,21 @@ Recherche.verifier = =>
 
 Recherche.ordonner = (coups, coup_tt, ply) =>
   sans_ordre = not @jeu.ordre
-  return unless coup_tt != nil or sans_ordre
-  ks = sans_ordre and @killers[ply or 1]
+  ks = @killers[ply or 1]
+  return unless coup_tt != nil or sans_ordre or ks
   cles = {}
   for c in *coups
     v = 0
     if c == coup_tt
       v = huge
-    elseif sans_ordre
-      if ks
-        v = huge - 1 if ks[1] != nil and c == ks[1]
-        v = huge - 2 if v == 0 and ks[2] != nil and c == ks[2]
-      v = (@histe[c] or 0) if v == 0
-    else
-      v = @jeu\ordre c
+    elseif ks
+      v = huge - 1 if ks[1] != nil and c == ks[1]
+      v = huge - 2 if v == 0 and ks[2] != nil and c == ks[2]
+    if v < huge - 1
+      if sans_ordre
+        v = (@histe[c] or 0) if v == 0
+      else
+        v = @jeu\ordre c if v == 0
     cles[c] = v
   sort coups, (a, b) -> cles[a] > cles[b]
 
@@ -217,14 +218,16 @@ Recherche.negamax = (prof, alpha, beta, ply) =>
       meilleur_s, meilleur_c = s, coup
     alpha = s if s > alpha
     if alpha >= beta
+      -- coups tueurs : utiles pour tous les jeux dont les coups sont des
+      -- valeurs comparables (entiers) ; sans effet sur les jeux à coups-tables
+      ks = @killers[ply]
+      unless ks
+        ks = {}
+        @killers[ply] = ks
+      if ks[1] != coup
+        ks[2] = ks[1]
+        ks[1] = coup
       unless @jeu.ordre
-        ks = @killers[ply]
-        unless ks
-          ks = {}
-          @killers[ply] = ks
-        if ks[1] != coup
-          ks[2] = ks[1]
-          ks[1] = coup
         if @histe_n > 50000
           @histe, @histe_n = {}, 0
         old = @histe[coup] or 0

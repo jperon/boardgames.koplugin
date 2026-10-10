@@ -143,30 +143,34 @@ Recherche.verifier = function(self)
 end
 Recherche.ordonner = function(self, coups, coup_tt, ply)
   local sans_ordre = not self.jeu.ordre
-  if not (coup_tt ~= nil or sans_ordre) then
+  local ks = self.killers[ply or 1]
+  if not (coup_tt ~= nil or sans_ordre or ks) then
     return 
   end
-  local ks = sans_ordre and self.killers[ply or 1]
   local cles = { }
   for _index_0 = 1, #coups do
     local c = coups[_index_0]
     local v = 0
     if c == coup_tt then
       v = huge
-    elseif sans_ordre then
-      if ks then
-        if ks[1] ~= nil and c == ks[1] then
-          v = huge - 1
+    elseif ks then
+      if ks[1] ~= nil and c == ks[1] then
+        v = huge - 1
+      end
+      if v == 0 and ks[2] ~= nil and c == ks[2] then
+        v = huge - 2
+      end
+    end
+    if v < huge - 1 then
+      if sans_ordre then
+        if v == 0 then
+          v = (self.histe[c] or 0)
         end
-        if v == 0 and ks[2] ~= nil and c == ks[2] then
-          v = huge - 2
+      else
+        if v == 0 then
+          v = self.jeu:ordre(c)
         end
       end
-      if v == 0 then
-        v = (self.histe[c] or 0)
-      end
-    else
-      v = self.jeu:ordre(c)
     end
     cles[c] = v
   end
@@ -347,16 +351,16 @@ Recherche.negamax = function(self, prof, alpha, beta, ply)
       alpha = s
     end
     if alpha >= beta then
+      local ks = self.killers[ply]
+      if not (ks) then
+        ks = { }
+        self.killers[ply] = ks
+      end
+      if ks[1] ~= coup then
+        ks[2] = ks[1]
+        ks[1] = coup
+      end
       if not (self.jeu.ordre) then
-        local ks = self.killers[ply]
-        if not (ks) then
-          ks = { }
-          self.killers[ply] = ks
-        end
-        if ks[1] ~= coup then
-          ks[2] = ks[1]
-          ks[1] = coup
-        end
         if self.histe_n > 50000 then
           self.histe, self.histe_n = { }, 0
         end
