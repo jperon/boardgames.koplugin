@@ -45,6 +45,8 @@
 -- §4 retour de pièce : réserve -> moitié propre, à sa couleur, aucune capture.
 -- §5 DÉCISION : aucun coup légal = nul (les victoires configurables viendront
 --    dans la tâche suivante).
+-- §2.10 livraison innocente : NON implémentée (hors périmètre de la référence,
+--    qui la marque elle-même « non implémentée »).
 --
 -- ===========================================================================
 -- DÉCISIONS / AMBIGUÏTÉS
