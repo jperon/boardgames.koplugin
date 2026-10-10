@@ -570,6 +570,7 @@ push helpers.runTest "§5 geometrie=false : désactive la géométrie", ->
     a\placer "rond", B, 5, 2, 11
     a\placer "rond", B, 8, 3, 13
     a\placer "rond", B, 4, 1, 1
+    a\placer "rond", N, 3, 8, 2
     a.trait = B
     a
   avec = build!
