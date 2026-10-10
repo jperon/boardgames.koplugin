@@ -98,5 +98,60 @@ push helpers.runTest "dames : onShow ouvre le dialogue une fois, rappel -> confi
   c\onShow!
   helpers.assertEqual compte!, n + 1, "onShow ne rouvre pas le dialogue"
 
+-- --------------------------------------------------------------------------
+-- Vrai module dialogue_partie : modal sur chaque étape, dernière fermée avant
+-- le rappel. On remplace temporairement le faux dialogue_partie (installé par
+-- faux_koreader) par le module réel, en gardant les stubs ButtonDialog et
+-- UIManager (qui observent modal / fermetures).
+-- --------------------------------------------------------------------------
+trouver_bouton = (dlg, texte) ->
+  for ligne in *dlg.buttons
+    for b in *ligne
+      return b if b.text == texte
+  nil
+
+push helpers.runTest "dialogue_partie : étapes modales, dernière fermée avant le rappel", ->
+  faux_ui = faux.UIManager
+  faux_ui.affichages = {}
+  faux_ui.fermetures = {}
+  stub_partie = package.loaded["dialogue_partie"]
+  package.loaded["dialogue_partie"] = nil
+  real = require "dialogue_partie"
+  rappel_appele = false
+  recu = nil
+  ferme_avant_rappel = nil
+  real.ouvrir {
+    titre: "Échecs"
+    machine_possible: true
+    rappel: (cfg) ->
+      rappel_appele = true
+      recu = cfg
+      dernier = #faux_ui.fermetures
+      ferme_avant_rappel = dernier > 0 and
+        faux_ui.fermetures[dernier] == faux_ui.affichages[#faux_ui.affichages]
+  }
+  helpers.assertEqual #faux_ui.affichages, 1, "une fenêtre à l'étape adversaire"
+  e1 = faux_ui.affichages[1]
+  helpers.assertTrue e1.modal, "l'étape adversaire est modale"
+  mag = trouver_bouton(e1, "Contre la machine")
+  helpers.assertTrue mag, "bouton contre la machine présent"
+  mag.callback!
+  helpers.assertEqual #faux_ui.affichages, 2, "une fenêtre à l'étape couleur"
+  e2 = faux_ui.affichages[2]
+  helpers.assertTrue e2.modal, "l'étape couleur est modale"
+  c = trouver_bouton(e2, "Jouer les blancs")
+  c.callback!
+  helpers.assertEqual #faux_ui.affichages, 3, "une fenêtre à l'étape niveau"
+  e3 = faux_ui.affichages[3]
+  helpers.assertTrue e3.modal, "l'étape niveau est modale"
+  lv = e3.buttons[1][1]
+  lv.callback!
+  helpers.assertTrue rappel_appele, "le rappel est appelé à la fin"
+  helpers.assertTrue ferme_avant_rappel, "la dernière étape est fermée AVANT le rappel"
+  helpers.assertEqual recu.machine, true, "config machine transmise"
+  helpers.assertEqual recu.joueur, 1, "config couleur transmise"
+  helpers.assertEqual recu.niveau, tonumber(lv.text), "config niveau transmise"
+  package.loaded["dialogue_partie"] = stub_partie
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

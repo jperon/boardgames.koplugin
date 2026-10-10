@@ -30,6 +30,7 @@ ouvrir = (opts) ->
   fermer_etape = -> UIManager\close etape if etape
 
   terminer = ->
+    fermer_etape!
     cfg = {machine: config.machine, joueur: config.joueur, niveau: config.niveau}
     rappel cfg if rappel
 
@@ -49,7 +50,7 @@ ouvrir = (opts) ->
 
   demander_niveau = ->
     fermer_etape!
-    etape = ButtonDialog\new {title: titre, buttons: boutons_niveau!}
+    etape = ButtonDialog\new {title: titre, modal: true, buttons: boutons_niveau!}
     UIManager\show etape
 
   demander_couleur = ->
@@ -80,7 +81,7 @@ ouvrir = (opts) ->
         }
       }
     }
-    etape = ButtonDialog\new {title: titre, buttons: lignes}
+    etape = ButtonDialog\new {title: titre, modal: true, buttons: lignes}
     UIManager\show etape
 
   -- Étape 1 : adversaire.
@@ -102,7 +103,7 @@ ouvrir = (opts) ->
         terminer!
     }
   }
-  etape = ButtonDialog\new {title: titre, buttons: lignes1}
+  etape = ButtonDialog\new {title: titre, modal: true, buttons: lignes1}
   UIManager\show etape
 
 :ouvrir

@@ -133,6 +133,63 @@ push(helpers.runTest("dames : onShow ouvre le dialogue une fois, rappel -> confi
   c:onShow()
   return helpers.assertEqual(compte(), n + 1, "onShow ne rouvre pas le dialogue")
 end))
+local trouver_bouton
+trouver_bouton = function(dlg, texte)
+  local _list_0 = dlg.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == texte then
+        return b
+      end
+    end
+  end
+  return nil
+end
+push(helpers.runTest("dialogue_partie : étapes modales, dernière fermée avant le rappel", function()
+  local faux_ui = faux.UIManager
+  faux_ui.affichages = { }
+  faux_ui.fermetures = { }
+  local stub_partie = package.loaded["dialogue_partie"]
+  package.loaded["dialogue_partie"] = nil
+  local real = require("dialogue_partie")
+  local rappel_appele = false
+  local recu = nil
+  local ferme_avant_rappel = nil
+  real.ouvrir({
+    titre = "Échecs",
+    machine_possible = true,
+    rappel = function(cfg)
+      rappel_appele = true
+      recu = cfg
+      local dernier = #faux_ui.fermetures
+      ferme_avant_rappel = dernier > 0 and faux_ui.fermetures[dernier] == faux_ui.affichages[#faux_ui.affichages]
+    end
+  })
+  helpers.assertEqual(#faux_ui.affichages, 1, "une fenêtre à l'étape adversaire")
+  local e1 = faux_ui.affichages[1]
+  helpers.assertTrue(e1.modal, "l'étape adversaire est modale")
+  local mag = trouver_bouton(e1, "Contre la machine")
+  helpers.assertTrue(mag, "bouton contre la machine présent")
+  mag.callback()
+  helpers.assertEqual(#faux_ui.affichages, 2, "une fenêtre à l'étape couleur")
+  local e2 = faux_ui.affichages[2]
+  helpers.assertTrue(e2.modal, "l'étape couleur est modale")
+  local c = trouver_bouton(e2, "Jouer les blancs")
+  c.callback()
+  helpers.assertEqual(#faux_ui.affichages, 3, "une fenêtre à l'étape niveau")
+  local e3 = faux_ui.affichages[3]
+  helpers.assertTrue(e3.modal, "l'étape niveau est modale")
+  local lv = e3.buttons[1][1]
+  lv.callback()
+  helpers.assertTrue(rappel_appele, "le rappel est appelé à la fin")
+  helpers.assertTrue(ferme_avant_rappel, "la dernière étape est fermée AVANT le rappel")
+  helpers.assertEqual(recu.machine, true, "config machine transmise")
+  helpers.assertEqual(recu.joueur, 1, "config couleur transmise")
+  helpers.assertEqual(recu.niveau, tonumber(lv.text), "config niveau transmise")
+  package.loaded["dialogue_partie"] = stub_partie
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
