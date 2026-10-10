@@ -1,6 +1,6 @@
 -- Adaptateur othello pour le moteur de recherche commun (search.moon).
 --
--- Règles reprises de othello.moon (source de vérité) :
+-- Règles reprises de bg_othello.moon (source de vérité) :
 --   - position initiale et joueur au trait : commencer, l.20-31 (plateau[y][x] ∈ {0,1,2}, joueur = 2) ;
 --   - validation d'un coup (8 directions, prise si rangee adverse fermée par une pièce amie) : verifier_coup, l.71-90 ;
 --   - pose + retournement + changement de trait : placer, l.47-55 ;

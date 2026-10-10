@@ -6,7 +6,7 @@ local getenv
 getenv = os.getenv
 local Nouveau = require("ai_othello")
 local Oracle = require("test.ai_othello_ref")
-local Othello = require("othello")
+local Othello = require("bg_othello")
 local Recherche = require("bg_search")
 local PROF = tonumber(getenv("BENCH_PROF")) or 5
 local REPS = 5

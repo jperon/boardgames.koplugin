@@ -29,7 +29,7 @@ moteur.scores = function()
     2
   }
 end
-package.loaded["othello"] = moteur
+package.loaded["bg_othello"] = moteur
 package.loaded["ai_othello"] = {
   depuis_plateau = function()
     return { }

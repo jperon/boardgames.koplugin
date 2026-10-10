@@ -20,7 +20,7 @@ do
   floor, max, min = _obj_0.floor, _obj_0.max, _obj_0.min
 end
 local ui_common = require("ui_common")
-local jeu = require("othello")
+local jeu = require("bg_othello")
 local joueurs = {
   'blancs',
   'noirs'

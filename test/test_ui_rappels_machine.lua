@@ -37,7 +37,7 @@ package.loaded["ai_othello"] = {
     return { }
   end
 }
-package.loaded["othello"] = {
+package.loaded["bg_othello"] = {
   plateau = { },
   joueur = 1
 }

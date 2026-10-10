@@ -4,7 +4,7 @@ local Nouvelle = require("bg_search")
 local Ref = require("test.search_ref")
 local AiCheckers = require("ai_checkers")
 local AiOthello = require("ai_othello")
-local Othello = require("othello")
+local Othello = require("bg_othello")
 local AiLatrunculorum = require("ai_latrunculorum")
 local AiRithmomachia = require("ai_rithmomachia")
 local getenv

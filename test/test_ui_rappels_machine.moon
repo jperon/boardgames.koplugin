@@ -46,7 +46,7 @@ enregistreur = (recu) ->
 -- --------------------------------------------------------------------------
 package.loaded["adversaire"] = FauxAdversaire
 package.loaded["ai_othello"] = {depuis_plateau: (p, j) -> {}}
-package.loaded["othello"] = {plateau: {}, joueur: 1}
+package.loaded["bg_othello"] = {plateau: {}, joueur: 1}
 OthelloModule = require "board_games_othello"
 
 push helpers.runTest "othello : le rappel machine reçoit le coup (self = plateau)", ->
