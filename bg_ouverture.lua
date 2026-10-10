@@ -1,0 +1,103 @@
+local Ouverture = { }
+Ouverture.defauts = {
+  niveau = 5,
+  joueur = 1
+}
+Ouverture.choisir = function(opts)
+  opts = opts or { }
+  local defauts = opts.defauts or { }
+  if opts.existe and not opts.finie then
+    return {
+      mode = "reprendre",
+      config = opts.config
+    }
+  else
+    return {
+      mode = "nouvelle_humaine",
+      config = {
+        machine = false,
+        joueur = 1,
+        niveau = defauts.niveau or 5
+      }
+    }
+  end
+end
+Ouverture.doit_confirmer = function(opts)
+  opts = opts or { }
+  local n = opts.coups_joues or 0
+  return n > 0 and not opts.finie
+end
+Ouverture.bouton_nouvelle_partie = function(opts)
+  opts = opts or { }
+  local Button = require("ui/widget/button")
+  return Button:new({
+    text = opts.texte or "Nouvelle partie…",
+    callback = opts.rappel,
+    bordersize = opts.bordersize or 1,
+    padding = opts.padding or 5
+  })
+end
+local Reglages = { }
+Reglages.defauts = {
+  niveau = 5,
+  joueur = 1
+}
+Reglages.data_dir = nil
+Reglages.new_settings = nil
+Reglages.nom_fichier = function(nom_jeu)
+  return "bg_reglages_" .. tostring(nom_jeu) .. ".lua"
+end
+Reglages.repertoire = function()
+  return Reglages.data_dir or (require("datastorage")):getDataDir()
+end
+Reglages.chemin = function(nom_jeu)
+  return tostring(Reglages.repertoire()) .. "/" .. tostring(Reglages.nom_fichier(nom_jeu))
+end
+Reglages.ouvrir = function(nom_jeu)
+  local chemin = Reglages.chemin(nom_jeu)
+  if Reglages.new_settings then
+    return Reglages.new_settings(chemin)
+  else
+    return (require("luasettings")):open(chemin)
+  end
+end
+Reglages.charger = function(nom_jeu)
+  local s = Reglages.ouvrir(nom_jeu)
+  local r = { }
+  local _list_0 = {
+    "niveau",
+    "joueur",
+    "victoires"
+  }
+  for _index_0 = 1, #_list_0 do
+    local cle = _list_0[_index_0]
+    local v = s:readSetting(cle)
+    if v ~= nil then
+      r[cle] = v
+    end
+  end
+  if r.niveau == nil then
+    r.niveau = Reglages.defauts.niveau
+  end
+  if r.joueur == nil then
+    r.joueur = Reglages.defauts.joueur
+  end
+  return r
+end
+Reglages.sauver = function(nom_jeu, valeurs)
+  local s = Reglages.ouvrir(nom_jeu)
+  for cle, v in pairs((valeurs or { })) do
+    s:saveSetting(cle, v)
+  end
+  if s.flush then
+    s:flush()
+  end
+  if s.close then
+    s:close()
+  end
+  return true
+end
+return {
+  Ouverture = Ouverture,
+  Reglages = Reglages
+}

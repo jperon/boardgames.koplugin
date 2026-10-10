@@ -1,0 +1,183 @@
+local helpers = require("test.helpers")
+local B = require("bg_ouverture")
+local Ouverture = B.Ouverture
+local Reglages = B.Reglages
+local results = { }
+local push
+push = function(v)
+  results[#results + 1] = v
+end
+push(helpers.runTest("choisir : sauvegarde absente -> nouvelle humaine", function()
+  local r = Ouverture.choisir({
+    existe = false,
+    finie = false,
+    config = nil,
+    defauts = {
+      niveau = 7
+    }
+  })
+  helpers.assertEqual(r.mode, "nouvelle_humaine", "mode")
+  helpers.assertEqual(r.config.machine, false, "humain contre humain")
+  helpers.assertEqual(r.config.joueur, 1, "joueur premier")
+  return helpers.assertEqual(r.config.niveau, 7, "niveau repris des défauts")
+end))
+push(helpers.runTest("choisir : sauvegarde absente sans défauts -> niveau 5", function()
+  local r = Ouverture.choisir({
+    existe = false
+  })
+  helpers.assertEqual(r.mode, "nouvelle_humaine")
+  return helpers.assertEqual(r.config.niveau, 5)
+end))
+push(helpers.runTest("choisir : présente non finie (deux joueurs) -> reprendre, config identique", function()
+  local cfg = {
+    machine = false,
+    joueur = 2,
+    niveau = 3
+  }
+  local r = Ouverture.choisir({
+    existe = true,
+    finie = false,
+    config = cfg,
+    defauts = {
+      niveau = 9
+    }
+  })
+  helpers.assertEqual(r.mode, "reprendre")
+  return helpers.assertTrue(r.config == cfg, "la config rendue est celle fournie")
+end))
+push(helpers.runTest("choisir : présente non finie contre machine avec config -> reprendre", function()
+  local cfg = {
+    machine = true,
+    joueur = 2,
+    niveau = 9
+  }
+  local r = Ouverture.choisir({
+    existe = true,
+    finie = false,
+    config = cfg,
+    defauts = { }
+  })
+  helpers.assertEqual(r.mode, "reprendre")
+  helpers.assertEqual(r.config.machine, true)
+  helpers.assertEqual(r.config.joueur, 2)
+  return helpers.assertEqual(r.config.niveau, 9)
+end))
+push(helpers.runTest("choisir : présente finie -> nouvelle humaine", function()
+  local cfg = {
+    machine = true,
+    joueur = 2,
+    niveau = 9
+  }
+  local r = Ouverture.choisir({
+    existe = true,
+    finie = true,
+    config = cfg,
+    defauts = {
+      niveau = 4
+    }
+  })
+  helpers.assertEqual(r.mode, "nouvelle_humaine")
+  helpers.assertEqual(r.config.machine, false)
+  helpers.assertEqual(r.config.joueur, 1)
+  return helpers.assertEqual(r.config.niveau, 4)
+end))
+push(helpers.runTest("doit_confirmer : aucun coup joué -> faux", function()
+  helpers.assertFalse(Ouverture.doit_confirmer({
+    coups_joues = 0,
+    finie = false
+  }))
+  return helpers.assertFalse(Ouverture.doit_confirmer({
+    finie = false
+  }))
+end))
+push(helpers.runTest("doit_confirmer : coups joués et non finie -> vrai", function()
+  return helpers.assertTrue(Ouverture.doit_confirmer({
+    coups_joues = 1,
+    finie = false
+  }))
+end))
+push(helpers.runTest("doit_confirmer : coups joués mais finie -> faux", function()
+  return helpers.assertFalse(Ouverture.doit_confirmer({
+    coups_joues = 12,
+    finie = true
+  }))
+end))
+local faux_stores = { }
+local faux_open
+faux_open = function(chemin)
+  local _update_0 = chemin
+  faux_stores[_update_0] = faux_stores[_update_0] or { }
+  local data = faux_stores[chemin]
+  return {
+    readSetting = function(_, cle)
+      return data[cle]
+    end,
+    saveSetting = function(_, cle, v)
+      data[cle] = v
+    end,
+    flush = function()
+      return true
+    end,
+    close = function()
+      return true
+    end
+  }
+end
+Reglages.data_dir = "/tmp/bg_test_reglages"
+Reglages.new_settings = faux_open
+push(helpers.runTest("Reglages.chemin : <datadir>/bg_reglages_<jeu>.lua", function()
+  helpers.assertEqual(Reglages.chemin("othello"), "/tmp/bg_test_reglages/bg_reglages_othello.lua")
+  return helpers.assertEqual(Reglages.chemin("checkers"), "/tmp/bg_test_reglages/bg_reglages_checkers.lua")
+end))
+push(helpers.runTest("Reglages.charger : défauts si aucun réglage mémorisé", function()
+  local r = Reglages.charger("jeu_sans_reglages")
+  helpers.assertEqual(r.niveau, 5)
+  helpers.assertEqual(r.joueur, 1)
+  return helpers.assertEqual(r.victoires, nil)
+end))
+push(helpers.runTest("Reglages.sauver puis charger : niveau et couleur mémorisés", function()
+  Reglages.sauver("othello", {
+    niveau = 8,
+    joueur = 2
+  })
+  local r = Reglages.charger("othello")
+  helpers.assertEqual(r.niveau, 8)
+  return helpers.assertEqual(r.joueur, 2)
+end))
+push(helpers.runTest("Reglages.sauver puis charger : victoires optionnelles mémorisées", function()
+  Reglages.sauver("checkers", {
+    niveau = 6,
+    joueur = 1,
+    victoires = 3
+  })
+  local r = Reglages.charger("checkers")
+  helpers.assertEqual(r.niveau, 6)
+  helpers.assertEqual(r.joueur, 1)
+  return helpers.assertEqual(r.victoires, 3)
+end))
+require("test.faux_koreader")
+push(helpers.runTest("bouton_nouvelle_partie : texte et rappel transmis", function()
+  local appele = false
+  local rappel
+  rappel = function()
+    appele = true
+  end
+  local btn = Ouverture.bouton_nouvelle_partie({
+    rappel = rappel
+  })
+  helpers.assertEqual(btn.text, "Nouvelle partie…")
+  helpers.assertEqual(btn.callback, rappel)
+  btn.callback()
+  return helpers.assertTrue(appele, "le rappel est appelé par le bouton")
+end))
+push(helpers.runTest("bouton_nouvelle_partie : texte personnalisable", function()
+  local btn = Ouverture.bouton_nouvelle_partie({
+    texte = "Autre",
+    rappel = (function() end)
+  })
+  return helpers.assertEqual(btn.text, "Autre")
+end))
+if not helpers.report(results) then
+  os.exit(1)
+end
+return print("All tests passed")

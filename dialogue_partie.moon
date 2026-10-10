@@ -16,7 +16,14 @@ ButtonDialog = require "ui/widget/buttondialog"
 UIManager = require "ui/uimanager"
 import random from math
 
+-- Trace de journal : sert aux parcours de fumée à vérifier qu'AUCUN dialogue
+-- n'a été ouvert à l'ouverture d'une partie. pcall : absent en test pur.
+dbg = (msg) ->
+  ok, logger = pcall require, "logger"
+  logger.dbg(msg) if ok and logger and logger.dbg
+
 ouvrir = (opts) ->
+  dbg "dialogue_partie : ouvrir"
   rappel = opts.rappel
   titre = opts.titre or "Nouvelle partie"
   machine_possible = opts.machine_possible != false

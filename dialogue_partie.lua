@@ -2,8 +2,16 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local UIManager = require("ui/uimanager")
 local random
 random = math.random
+local dbg
+dbg = function(msg)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.dbg then
+    return logger.dbg(msg)
+  end
+end
 local ouvrir
 ouvrir = function(opts)
+  dbg("dialogue_partie : ouvrir")
   local rappel = opts.rappel
   local titre = opts.titre or "Nouvelle partie"
   local machine_possible = opts.machine_possible ~= false
