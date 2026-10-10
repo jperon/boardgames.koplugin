@@ -23,7 +23,9 @@ nouveau = function(opts)
     niveau = opts.niveau or 5,
     uimanager = um,
     transport = m,
-    max_sondages = opts.max_sondages
+    max_sondages = opts.max_sondages,
+    horloge = opts.horloge,
+    delai_min = opts.delai_min
   })
   return {
     m,
@@ -48,7 +50,9 @@ end))
 push(helpers.runTest("reflechir : position + go, rappel une seule fois", function()
   local m, um, adv
   do
-    local _obj_0 = nouveau()
+    local _obj_0 = nouveau({
+      delai_min = 0
+    })
     m, um, adv = _obj_0[1], _obj_0[2], _obj_0[3]
   end
   adv:demarrer()
@@ -272,6 +276,128 @@ push(helpers.runTest("intégration réelle Stockfish (SF_STOCKFISH)", function()
   helpers.assertEqual(#coups, 10, "10 demi-coups joués")
   adv:fermer()
   return helpers.assertFalse(adv:disponible())
+end))
+push(helpers.runTest("delai_min : coup rapide rendu après 300 ms, pas avant", function()
+  local t = 0
+  local m, um, adv
+  do
+    local _obj_0 = nouveau({
+      horloge = (function()
+        return t
+      end),
+      delai_min = 300
+    })
+    m, um, adv = _obj_0[1], _obj_0[2], _obj_0[3]
+  end
+  adv:demarrer()
+  local appels = 0
+  adv:reflechir({
+    coups_uci = { }
+  }, function(c)
+    appels = appels + 1
+  end)
+  um:avancer_temps(0.05)
+  helpers.assertEqual(appels, 0, "aucun rappel avant le délai")
+  helpers.assertEqual(um:pending(), 1, "le rappel différé est planifié")
+  um:avancer_temps(0.29)
+  helpers.assertEqual(appels, 0, "toujours rien avant 300 ms")
+  um:avancer_temps(0.02)
+  helpers.assertEqual(appels, 1, "rappel après 300 ms")
+  return helpers.assertEqual(um:pending(), 0, "plus aucune tâche")
+end))
+push(helpers.runTest("delai_min : coup lent (> delai_min) rendu sans délai", function()
+  local t = 0
+  local m, um, adv
+  do
+    local _obj_0 = nouveau({
+      horloge = (function()
+        return t
+      end),
+      delai_min = 300
+    })
+    m, um, adv = _obj_0[1], _obj_0[2], _obj_0[3]
+  end
+  adv:demarrer()
+  local appels = 0
+  adv:reflechir({
+    coups_uci = { }
+  }, function(c)
+    appels = appels + 1
+  end)
+  t = 500
+  um:avancer_temps(0.05)
+  helpers.assertEqual(appels, 1, "rappel immédiat (durée >= delai_min)")
+  return helpers.assertEqual(um:pending(), 0, "aucune tâche différée")
+end))
+push(helpers.runTest("delai_min : annuler pendant le délai -> aucun rappel", function()
+  local t = 0
+  local m, um, adv
+  do
+    local _obj_0 = nouveau({
+      horloge = (function()
+        return t
+      end),
+      delai_min = 300
+    })
+    m, um, adv = _obj_0[1], _obj_0[2], _obj_0[3]
+  end
+  adv:demarrer()
+  local appels = 0
+  adv:reflechir({
+    coups_uci = { }
+  }, function(c)
+    appels = appels + 1
+  end)
+  um:avancer_temps(0.05)
+  helpers.assertEqual(um:pending(), 1, "rappel différé en attente")
+  adv:annuler()
+  helpers.assertEqual(um:pending(), 0, "tâche différée déplanifiée")
+  um:avancer_temps(1)
+  return helpers.assertEqual(appels, 0, "aucun rappel après annulation")
+end))
+push(helpers.runTest("delai_min : fermer pendant le délai -> aucun rappel", function()
+  local t = 0
+  local m, um, adv
+  do
+    local _obj_0 = nouveau({
+      horloge = (function()
+        return t
+      end),
+      delai_min = 300
+    })
+    m, um, adv = _obj_0[1], _obj_0[2], _obj_0[3]
+  end
+  adv:demarrer()
+  local appels = 0
+  adv:reflechir({
+    coups_uci = { }
+  }, function(c)
+    appels = appels + 1
+  end)
+  um:avancer_temps(0.05)
+  adv:fermer()
+  helpers.assertEqual(um:pending(), 0, "tâche différée déplanifiée par fermer")
+  um:avancer_temps(1)
+  return helpers.assertEqual(appels, 0, "aucun rappel après fermeture")
+end))
+push(helpers.runTest("delai_min 0 : comportement actuel (rappel immédiat)", function()
+  local m, um, adv
+  do
+    local _obj_0 = nouveau({
+      delai_min = 0
+    })
+    m, um, adv = _obj_0[1], _obj_0[2], _obj_0[3]
+  end
+  adv:demarrer()
+  local appels = 0
+  adv:reflechir({
+    coups_uci = { }
+  }, function(c)
+    appels = appels + 1
+  end)
+  um:avancer_temps(0.05)
+  helpers.assertEqual(appels, 1, "rappel immédiat sans délai")
+  return helpers.assertEqual(um:pending(), 0, "aucune tâche différée")
 end))
 if not helpers.report(results) then
   os.exit(1)
