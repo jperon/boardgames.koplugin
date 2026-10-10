@@ -70,24 +70,14 @@ push helpers.runTest "échecs : onShow ouvre le dialogue une fois, rappel -> con
   helpers.assertEqual compte!, n + 1, "onShow ne rouvre pas le dialogue"
 
 -- --------------------------------------------------------------------------
--- Défauts 1 et 2 : dames / checkers
+-- Dames / checkers : l'ouverture directe n'ouvre AUCUN dialogue ; il n'est
+-- ouvert que par le bouton « Nouvelle partie… » (voir test_ui_ouverture).
 -- --------------------------------------------------------------------------
-push helpers.runTest "dames : onShow ouvre le dialogue une fois, rappel -> config + frais", ->
+push helpers.runTest "dames : onShow n'ouvre aucun dialogue", ->
   n = compte!
   c = construire_checkers!
-  recu = nil
-  c.appliquer_config = (cfg) => recu = cfg
-  helpers.assertEqual compte!, n, "aucun dialogue ouvert avant onShow"
   c\onShow!
-  helpers.assertFalse c.dialogue_a_ouvrir, "le drapeau est consommé"
-  helpers.assertEqual compte!, n + 1, "onShow ouvre le dialogue"
-  opts = Captures.dernier
-  cfg = {machine: true, joueur: 2, niveau: 4}
-  opts.rappel cfg
-  helpers.assertEqual recu, cfg, "appliquer_config reçoit exactement la config"
-  helpers.assertTrue cfg.frais == true, "le rappel marque la config comme fraîche"
-  c\onShow!
-  helpers.assertEqual compte!, n + 1, "onShow ne rouvre pas le dialogue"
+  helpers.assertEqual compte!, n, "onShow n'ouvre aucun dialogue"
 
 -- --------------------------------------------------------------------------
 -- Vrai module dialogue_partie : modal sur chaque étape, dernière fermée avant

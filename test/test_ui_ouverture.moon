@@ -141,5 +141,98 @@ push helpers.runTest "othello : ouvrir_dialogue défauts mémorisés + rappel ->
   opts.rappel {machine: true, joueur: 2, niveau: 8}
   helpers.assertEqual o._cfg.niveau, 8, "rappel -> transmis"
 
+-- --------------------------------------------------------------------------
+-- Dames / Checkers
+-- --------------------------------------------------------------------------
+package.loaded["ai_checkers"] = {depuis_jeu: -> {}}
+CheckersEngine = require "checkers"
+Checkers = require("board_games_checkers").CheckersPlugin
+CSAV = "./tests/tmp/checkers_game.sav"
+
+construire_checkers = (config, winner) ->
+  c = setmetatable {}, {__index: Checkers}
+  c.board_size = 10
+  c.config = config or {machine: false, joueur: 1, niveau: 5}
+  c.game = {winner: winner}
+  c.appliquer_config = (cfg, reset) =>
+    @_recu = {cfg: cfg, reset: reset}
+  c
+
+push helpers.runTest "dames : sans sauvegarde -> nouvelle humaine, sans dialogue", ->
+  os.remove CSAV
+  n = #faux.DialoguePartieCaptures.tous
+  c = construire_checkers {machine: true, joueur: 2, niveau: 7}
+  c\demarrer_ouverture!
+  helpers.assertEqual c._recu.reset, true, "partie remise à neuf"
+  helpers.assertEqual c._recu.cfg.machine, false
+  helpers.assertEqual c._recu.cfg.joueur, 1
+  helpers.assertEqual c._recu.cfg.niveau, 5
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+
+push helpers.runTest "dames : sauvegarde non finie -> reprendre la config, sans dialogue", ->
+  f = io.open CSAV, "w"
+  f\write "10\n"
+  f\close!
+  n = #faux.DialoguePartieCaptures.tous
+  c = construire_checkers {machine: true, joueur: 2, niveau: 7}, nil
+  c\demarrer_ouverture!
+  helpers.assertEqual c._recu.reset, false, "partie conservée"
+  helpers.assertTrue c._recu.cfg == c.config, "config reprise"
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+
+push helpers.runTest "dames : sauvegarde terminée (vainqueur) -> nouvelle humaine", ->
+  f = io.open CSAV, "w"
+  f\write "10\n"
+  f\close!
+  c = construire_checkers {machine: true, joueur: 2, niveau: 7}, 1
+  c\demarrer_ouverture!
+  helpers.assertEqual c._recu.reset, true
+  helpers.assertEqual c._recu.cfg.machine, false
+  helpers.assertEqual c._recu.cfg.joueur, 1
+  os.remove CSAV
+
+push helpers.runTest "dames : coups_joues 0 au départ, 1 après un coup", ->
+  c = setmetatable {}, {__index: Checkers}
+  c.board_size = 10
+  c.game = CheckersEngine {board_size: 10}
+  c.coups_joues = Checkers.coups_joues
+  helpers.assertEqual c\coups_joues!, 0
+  m = c.game.valid_moves[1]
+  c.game\select_piece m.start[1], m.start[2]
+  c.game\move m.dest[1], m.dest[2]
+  helpers.assertEqual c\coups_joues!, 1
+
+push helpers.runTest "dames : bouton, partie en cours avec un coup -> ConfirmBox modale", ->
+  c = construire_checkers!
+  c.coups_joues = => 2
+  c.ouvrir_dialogue = => @_dlg = true
+  c\ouvrir_nouvelle_partie!
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d.modal, "ConfirmBox modale"
+  helpers.assertFalse c._dlg, "pas de dialogue avant confirmation"
+  d.ok_callback!
+  helpers.assertTrue c._dlg, "dialogue après confirmation"
+
+push helpers.runTest "dames : bouton, aucun coup -> dialogue direct", ->
+  c = construire_checkers!
+  c.coups_joues = => 0
+  c.ouvrir_dialogue = => @_dlg = true
+  c\ouvrir_nouvelle_partie!
+  helpers.assertTrue c._dlg, "dialogue sans confirmation"
+
+push helpers.runTest "dames : ouvrir_dialogue niveau mémorisé + rappel ->", ->
+  store = {}
+  Reglages.data_dir = "./tests/tmp"
+  Reglages.sauver "checkers", {niveau: 9, joueur: 2}
+  n = #faux.DialoguePartieCaptures.tous
+  c = construire_checkers!
+  c.appliquer_config = (cfg, reset) => @_cfg = cfg
+  c\ouvrir_dialogue!
+  opts = faux.DialoguePartieCaptures.dernier
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert"
+  helpers.assertEqual opts.niveau, 9, "niveau mémorisé proposé"
+  opts.rappel {machine: true, joueur: 2, niveau: 9}
+  helpers.assertEqual c._cfg.niveau, 9, "rappel -> transmis"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

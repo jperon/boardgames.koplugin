@@ -228,6 +228,145 @@ push(helpers.runTest("othello : ouvrir_dialogue défauts mémorisés + rappel ->
   })
   return helpers.assertEqual(o._cfg.niveau, 8, "rappel -> transmis")
 end))
+package.loaded["ai_checkers"] = {
+  depuis_jeu = function()
+    return { }
+  end
+}
+local CheckersEngine = require("checkers")
+local Checkers = require("board_games_checkers").CheckersPlugin
+local CSAV = "./tests/tmp/checkers_game.sav"
+local construire_checkers
+construire_checkers = function(config, winner)
+  local c = setmetatable({ }, {
+    __index = Checkers
+  })
+  c.board_size = 10
+  c.config = config or {
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  }
+  c.game = {
+    winner = winner
+  }
+  c.appliquer_config = function(self, cfg, reset)
+    self._recu = {
+      cfg = cfg,
+      reset = reset
+    }
+  end
+  return c
+end
+push(helpers.runTest("dames : sans sauvegarde -> nouvelle humaine, sans dialogue", function()
+  os.remove(CSAV)
+  local n = #faux.DialoguePartieCaptures.tous
+  local c = construire_checkers({
+    machine = true,
+    joueur = 2,
+    niveau = 7
+  })
+  c:demarrer_ouverture()
+  helpers.assertEqual(c._recu.reset, true, "partie remise à neuf")
+  helpers.assertEqual(c._recu.cfg.machine, false)
+  helpers.assertEqual(c._recu.cfg.joueur, 1)
+  helpers.assertEqual(c._recu.cfg.niveau, 5)
+  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
+end))
+push(helpers.runTest("dames : sauvegarde non finie -> reprendre la config, sans dialogue", function()
+  local f = io.open(CSAV, "w")
+  f:write("10\n")
+  f:close()
+  local n = #faux.DialoguePartieCaptures.tous
+  local c = construire_checkers({
+    machine = true,
+    joueur = 2,
+    niveau = 7
+  }, nil)
+  c:demarrer_ouverture()
+  helpers.assertEqual(c._recu.reset, false, "partie conservée")
+  helpers.assertTrue(c._recu.cfg == c.config, "config reprise")
+  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
+end))
+push(helpers.runTest("dames : sauvegarde terminée (vainqueur) -> nouvelle humaine", function()
+  local f = io.open(CSAV, "w")
+  f:write("10\n")
+  f:close()
+  local c = construire_checkers({
+    machine = true,
+    joueur = 2,
+    niveau = 7
+  }, 1)
+  c:demarrer_ouverture()
+  helpers.assertEqual(c._recu.reset, true)
+  helpers.assertEqual(c._recu.cfg.machine, false)
+  helpers.assertEqual(c._recu.cfg.joueur, 1)
+  return os.remove(CSAV)
+end))
+push(helpers.runTest("dames : coups_joues 0 au départ, 1 après un coup", function()
+  local c = setmetatable({ }, {
+    __index = Checkers
+  })
+  c.board_size = 10
+  c.game = CheckersEngine({
+    board_size = 10
+  })
+  c.coups_joues = Checkers.coups_joues
+  helpers.assertEqual(c:coups_joues(), 0)
+  local m = c.game.valid_moves[1]
+  c.game:select_piece(m.start[1], m.start[2])
+  c.game:move(m.dest[1], m.dest[2])
+  return helpers.assertEqual(c:coups_joues(), 1)
+end))
+push(helpers.runTest("dames : bouton, partie en cours avec un coup -> ConfirmBox modale", function()
+  local c = construire_checkers()
+  c.coups_joues = function(self)
+    return 2
+  end
+  c.ouvrir_dialogue = function(self)
+    self._dlg = true
+  end
+  c:ouvrir_nouvelle_partie()
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d.modal, "ConfirmBox modale")
+  helpers.assertFalse(c._dlg, "pas de dialogue avant confirmation")
+  d.ok_callback()
+  return helpers.assertTrue(c._dlg, "dialogue après confirmation")
+end))
+push(helpers.runTest("dames : bouton, aucun coup -> dialogue direct", function()
+  local c = construire_checkers()
+  c.coups_joues = function(self)
+    return 0
+  end
+  c.ouvrir_dialogue = function(self)
+    self._dlg = true
+  end
+  c:ouvrir_nouvelle_partie()
+  return helpers.assertTrue(c._dlg, "dialogue sans confirmation")
+end))
+push(helpers.runTest("dames : ouvrir_dialogue niveau mémorisé + rappel ->", function()
+  store = { }
+  Reglages.data_dir = "./tests/tmp"
+  Reglages.sauver("checkers", {
+    niveau = 9,
+    joueur = 2
+  })
+  local n = #faux.DialoguePartieCaptures.tous
+  local c = construire_checkers()
+  c.appliquer_config = function(self, cfg, reset)
+    self._cfg = cfg
+  end
+  c:ouvrir_dialogue()
+  local opts = faux.DialoguePartieCaptures.dernier
+  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert")
+  helpers.assertEqual(opts.niveau, 9, "niveau mémorisé proposé")
+  opts.rappel({
+    machine = true,
+    joueur = 2,
+    niveau = 9
+  })
+  return helpers.assertEqual(c._cfg.niveau, 9, "rappel -> transmis")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

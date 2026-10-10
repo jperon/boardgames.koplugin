@@ -94,28 +94,11 @@ push(helpers.runTest("échecs : onShow ouvre le dialogue une fois, rappel -> con
   c:onShow()
   return helpers.assertEqual(compte(), n + 1, "onShow ne rouvre pas le dialogue")
 end))
-push(helpers.runTest("dames : onShow ouvre le dialogue une fois, rappel -> config + frais", function()
+push(helpers.runTest("dames : onShow n'ouvre aucun dialogue", function()
   local n = compte()
   local c = construire_checkers()
-  local recu = nil
-  c.appliquer_config = function(self, cfg)
-    recu = cfg
-  end
-  helpers.assertEqual(compte(), n, "aucun dialogue ouvert avant onShow")
   c:onShow()
-  helpers.assertFalse(c.dialogue_a_ouvrir, "le drapeau est consommé")
-  helpers.assertEqual(compte(), n + 1, "onShow ouvre le dialogue")
-  local opts = Captures.dernier
-  local cfg = {
-    machine = true,
-    joueur = 2,
-    niveau = 4
-  }
-  opts.rappel(cfg)
-  helpers.assertEqual(recu, cfg, "appliquer_config reçoit exactement la config")
-  helpers.assertTrue(cfg.frais == true, "le rappel marque la config comme fraîche")
-  c:onShow()
-  return helpers.assertEqual(compte(), n + 1, "onShow ne rouvre pas le dialogue")
+  return helpers.assertEqual(compte(), n, "onShow n'ouvre aucun dialogue")
 end))
 local trouver_bouton
 trouver_bouton = function(dlg, texte)

@@ -23,7 +23,16 @@ ui_common = require"ui_common"
 AiCheckers = require "ai_checkers"
 Adversaire = require "adversaire"
 dialogue_partie = require "dialogue_partie"
+bg_ouverture = require "bg_ouverture"
+Ouverture = bg_ouverture.Ouverture
+Reglages = bg_ouverture.Reglages
 CONFIG_SAV = "#{DataStorage\getDataDir!}/checkers_config.sav"
+PARTIE_SAV = "#{DataStorage\getDataDir!}/checkers_game.sav"
+
+-- Trace de journal, pcall : le module logger est absent en test pur.
+dbg = (msg, ...) ->
+  ok, logger = pcall require, "logger"
+  logger.dbg(msg, ...) if ok and logger and logger.dbg
 
 CheckersPlugin = InputContainer\extend {
   modal: true
@@ -37,12 +46,11 @@ CheckersPlugin = InputContainer\extend {
     }
     @load_game!
     @charger_config!
-    @dialogue_a_ouvrir = @config.dialogue_a_ouvrir and true or false
     @width = Screen\getWidth!
     @height = Screen\getHeight!
 
     -- Calculate cell size (reserve space for button bar)
-    button_bar_height = 50
+    button_bar_height = 70
     num_squares = @board_size
     min_dim = math.min(@width, @height - button_bar_height)
     @cell_size = math.floor((min_dim - 40) / num_squares)
@@ -75,13 +83,9 @@ CheckersPlugin = InputContainer\extend {
     }
 
     @new_game_button = Button\new{
-      text: "↻ Nouveau"
+      text: "Nouvelle partie…"
       callback: ->
-        @game\reset!
-        @selected = nil
-        @save_game!
-        @draw_board!
-        @machine_tour!
+        @ouvrir_nouvelle_partie!
       bordersize: 1
       padding: 5
     }
@@ -142,7 +146,7 @@ CheckersPlugin = InputContainer\extend {
       background: Blitbuffer.COLOR_WHITE
       padding: 0
       CenterContainer\new{
-        dimen: Geom\new{w: @width, h: @height - 60},
+        dimen: Geom\new{w: @width, h: @height - 70},
         @image_widget
       }
     }
@@ -166,45 +170,99 @@ CheckersPlugin = InputContainer\extend {
       button_group
     }
 
-    @draw_board!
-    @machine_tour!
+    @demarrer_ouverture!
 
   charger_config: =>
-    @config or= {machine: false, joueur: 1, niveau: 5}
-    @config.joueur or= 1
-    @config.niveau or= 5
+    @config = {machine: false, joueur: 1, niveau: 5}
     @machine_reflechit = false
     @adversaire = nil
     @position_ai = nil
-    if not @config.frais
-      -- Aucune config passée par un dialogue : on relit le fichier de sauvegarde.
-      @config = {machine: false, joueur: 1, niveau: 5}
-      if f = io.open(CONFIG_SAV, "r")
-        machine, joueur, niveau = (f\read!)\match "(%d+)%s+(%d+)%s+(%d+)"
-        f\close!
-        if machine
-          @config.machine = machine == "1"
-          @config.joueur = tonumber(joueur) or 1
-          @config.niveau = tonumber(niveau) or 5
+    if f = io.open(CONFIG_SAV, "r")
+      machine, joueur, niveau = (f\read!)\match "(%d+)%s+(%d+)%s+(%d+)"
+      f\close!
+      if machine
+        @config.machine = machine == "1"
+        @config.joueur = tonumber(joueur) or 1
+        @config.niveau = tonumber(niveau) or 5
     @sauver_config!
     @nb_machine = @config.machine and (3 - @config.joueur) or nil
 
-  -- Applique la configuration choisie dans le dialogue (ou reprise) : appelé
-  -- après l'affichage du plateau, depuis le rappel du dialogue.
-  appliquer_config: (cfg) =>
+  -- Applique la configuration choisie dans le dialogue, ou reprise : appelé
+  -- après l'affichage du plateau. `reset` vide le jeu (nouvelle partie).
+  appliquer_config: (cfg, reset=false) =>
     cfg or= {}
     @fermer_adversaire!
     @config = {
       machine: cfg.machine and true or false
       joueur: cfg.joueur or 1
       niveau: cfg.niveau or 5
-      frais: true
     }
+    @game\reset! if reset
     @sauver_config!
-    @nb_machine = @config.machine and (3 - @config.joueur) or nil
     @save_game!
     @draw_board!
     @machine_tour!
+
+  -- Nombre de coups joués : compare le plateau à une position de départ.
+  coups_joues: =>
+    fresh = CheckersEngine {
+      board_size: @board_size
+      king_flying: @board_size == 10
+      pawn_captures_backward: @board_size == 10
+    }
+    cur, ref = @game\serialize!, fresh\serialize!
+    for i = 2, @board_size + 1
+      return 1 if cur[i] != ref[i]
+    return 1 if cur[@board_size + 2] != ref[@board_size + 2]
+    0
+
+  -- Décide du mode d'ouverture (reprendre / nouvelle humaine) sans dialogue.
+  demarrer_ouverture: =>
+    existe = false
+    if f = io.open PARTIE_SAV, "r"
+      existe = true
+      f\close!
+    finie = @game.winner != nil
+    defauts = Reglages.charger "checkers"
+    choix = Ouverture.choisir {
+      existe: existe
+      finie: finie
+      config: @config
+      defauts: defauts
+    }
+    dbg "checkers : ouverture", choix.mode
+    if choix.mode == "reprendre"
+      @appliquer_config choix.config, false
+    else
+      @appliquer_config choix.config, true
+
+  -- Ouvre le dialogue de réglages (bouton « Nouvelle partie… »).
+  ouvrir_dialogue: =>
+    defauts = Reglages.charger "checkers"
+    plateau = @
+    dialogue_partie.ouvrir {
+      titre: if @board_size == 10 then "Dames (10×10)" else "Checkers (8×8)"
+      machine_possible: true
+      niveau: defauts.niveau or 5
+      rappel: (cfg) ->
+        Reglages.sauver "checkers", {niveau: cfg.niveau, joueur: cfg.joueur}
+        plateau\appliquer_config cfg, true
+    }
+
+  -- Bouton « Nouvelle partie… » : confirmation si une partie est en cours.
+  ouvrir_nouvelle_partie: =>
+    if Ouverture.doit_confirmer {coups_joues: @coups_joues!, finie: @game.winner != nil}
+      dbg "checkers : confirmation abandon"
+      UIManager\show ConfirmBox\new {
+        text: "Abandonner la partie en cours ?"
+        ok_text: "Abandonner"
+        cancel_text: "Continuer"
+        modal: true
+        ok_callback: -> @ouvrir_dialogue!
+      }
+    else
+      @ouvrir_dialogue!
+    true
 
   sauver_config: =>
     if f = io.open(CONFIG_SAV, "w")
@@ -271,20 +329,13 @@ CheckersPlugin = InputContainer\extend {
 
   onShow: =>
     UIManager\setDirty(self, "ui")
-    -- Le dialogue de configuration est ouvert ici, une fois le plateau empilé
-    -- par UIManager:show (et non avant, depuis demander_config) : sinon le
-    -- plateau le recouvrirait. Une seule ouverture grâce au drapeau.
-    if @dialogue_a_ouvrir
-      @dialogue_a_ouvrir = false
-      plateau = @
-      dialogue_partie.ouvrir {
-        titre: if @board_size == 10 then "Dames (10×10)" else "Checkers (8×8)"
-        machine_possible: true
-        niveau: 5
-        rappel: (cfg) ->
-          cfg.frais = true
-          plateau\appliquer_config cfg
-      }
+    -- Trace des coordonnées du bouton « Nouvelle partie… », pour les parcours
+    -- de fumée : le bouton n'a ses dimensions qu'après le premier refresh.
+    UIManager\scheduleIn 2, ->
+      b = @new_game_button
+      if b and b.dimen
+        dbg "checkers : bouton nouvelle partie", b.dimen.x, b.dimen.y, b.dimen.w, b.dimen.h
+    true
 
   onClose: =>
     -- Cleanup if needed
@@ -548,13 +599,20 @@ Checkers = with WidgetContainer\extend
     }
     @mode_dialog = ButtonDialog\new{buttons: buttons, modal: true}
     UIManager\show(@mode_dialog)
+    -- Trace des coordonnées des boutons de taille, pour les parcours de fumée.
+    UIManager\scheduleIn 2, ->
+      t = @mode_dialog.buttontable
+      for i, ligne in ipairs (t and t.buttons_layout or {})
+        b = ligne[1]
+        if b and b.dimen
+          dbg "checkers : mode bouton", i, b.dimen.x, b.dimen.y, b.dimen.w, b.dimen.h
 
   .demander_config = (board_size) =>
-    -- Affiche d'abord le plateau ; c'est son onShow qui ouvre le dialogue,
-    -- au-dessus du plateau (voir CheckersPlugin.onShow).
+    -- Affiche le plateau ; c'est son onShow/init qui décide de l'ouverture
+    -- (reprise ou nouvelle partie humaine), sans dialogue.
     @newGame board_size
 
-  .newGame = (board_size=10, cfg) =>
+  .newGame = (board_size=10) =>
     -- Delete old save if it exists with different board size
     save_file = DataStorage\getDataDir! .. "/checkers_game.sav"
     f = io.open(save_file, "r")
@@ -565,12 +623,9 @@ Checkers = with WidgetContainer\extend
       if saved_board_size != board_size
         os.remove(save_file)
 
-    -- Partie neuve : on ne relit pas la sauvegarde de config, et on demande la
-    -- configuration via le dialogue ouvert depuis onShow.
-    cfg or= {}
-    cfg.frais = true
-    cfg.dialogue_a_ouvrir = true
-    plugin = CheckersPlugin\new parent: @, board_size: board_size, config: cfg
+    -- L'ouverture (reprise ou nouvelle partie humaine) est décidée par le
+    -- plateau lui-même, depuis sa sauvegarde et le fichier de config.
+    plugin = CheckersPlugin\new parent: @, board_size: board_size
     UIManager\show plugin
 
 -- Export for Board Games plugin
