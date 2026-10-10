@@ -230,7 +230,7 @@ CheckersPlugin = InputContainer\extend {
     @machine_reflechit = true
     @position_ai = AiCheckers.depuis_jeu @game
     @adversaire = Adversaire.nouveau {niveau: @config.niveau}
-    @adversaire\reflechir @position_ai, (coup) => @appliquer_coup_machine coup
+    @adversaire\reflechir @position_ai, (coup) -> @appliquer_coup_machine coup
     @hints_button\setText("⊗ réfléchit…")
     @draw_board!
 
