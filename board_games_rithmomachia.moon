@@ -170,19 +170,19 @@ Plateau = with InputContainer\extend
     @settings_button = Button\new {
       text: "⚙", text_font_face: "scfont", text_font_size: 26
       bordersize: 0, padding: 4
-      callback: => @show_menu!
+      callback: -> @show_menu!
     }
     @close_button = Button\new {
       text: "✖", text_font_face: "scfont", text_font_size: 26
       bordersize: 0, padding: 4
-      callback: =>
+      callback: ->
         UIManager\close @
         UIManager\setDirty nil, "full"
     }
     @reserve_button = Button\new {
       text: "R", text_font_face: "scfont", text_font_size: 26
       bordersize: 0, padding: 4
-      callback: => @mode_reintroduction!
+      callback: -> @mode_reintroduction!
     }
     @event_text_widget = TextWidget\new {
       text: @message
@@ -230,9 +230,11 @@ Plateau = with InputContainer\extend
     -- État initial sûr : toute redraw avant le dialogue est valide.
     @jeu = Moteur.nouveau {victoires: @victoires, nul_apres: @nul_apres}
 
-    -- Reprise d'une sauvegarde (config mémorisée) ou nouvelle partie.
-    unless @charger!
-      @demander_victoires!
+    -- Reprise d'une sauvegarde (config mémorisée) ou nouvelle partie. Le
+    -- dialogue de victoires s'ouvre depuis .onShow (jamais depuis .init, sinon
+    -- le plateau montré ensuite masquerait le dialogue).
+    @_demande_faite = false
+    @reprise = @charger!
 
   -- ===================== sauvegarde / reprise =====================
   .charger = =>
@@ -276,6 +278,12 @@ Plateau = with InputContainer\extend
 
   -- ===================== écran de choix des victoires =====================
 
+  -- Ouvre l'écran de choix des victoires (appelé depuis .onShow au premier
+  -- affichage, depuis onHold et du menu Nouvelle partie).
+  .demander_victoires = =>
+    @selection, @dests, @reserve_selection = nil, nil, nil
+    @afficher_victoires!
+
   -- Reconstruit le dialogue (toute modification le rouvre).
   .afficher_victoires = =>
     UIManager\close @dialogue_victoires if @dialogue_victoires
@@ -285,7 +293,7 @@ Plateau = with InputContainer\extend
       insert lignes, {
         {
           text: (coche and "☑ " or "☐ ") .. V.LIBELLES[cle]
-          callback: =>
+          callback: ->
             if coche
               @vsel[cle] = nil
             else
@@ -301,11 +309,11 @@ Plateau = with InputContainer\extend
             insert lignes, {
               {
                 text: "    #{meta.libelle} : #{conf[p]}  (régler)"
-                callback: => @regler_param cle, p
+                callback: -> @regler_param cle, p
               }
             }
-    insert lignes, {{ text: "✔ Valider", callback: => @valider_victoires! }}
-    insert lignes, {{ text: "Annuler / défaut (bonis 100)", callback: =>
+    insert lignes, {{ text: "✔ Valider", callback: -> @valider_victoires! }}
+    insert lignes, {{ text: "Annuler / défaut (bonis 100)", callback: ->
       @vsel = V.selection_depuis_config V.defaut!
       @afficher_victoires!
     }}
@@ -323,7 +331,7 @@ Plateau = with InputContainer\extend
       description: "Entier ≥ #{meta.min}"
       buttons: {{
         { text: "Annuler", callback: -> UIManager\close dlg }
-        { text: "OK", callback: =>
+        { text: "OK", callback: ->
           txt = dlg.getInputText and dlg\getInputText! or dlg.input
           n = tonumber txt
           if n and n == floor(n) and n >= meta.min
@@ -356,7 +364,7 @@ Plateau = with InputContainer\extend
         titre: "Rithmomachie"
         niveau: @niveau
         machine_possible: true
-        rappel: (cfg) => @appliquer_config cfg
+        rappel: (cfg) -> @appliquer_config cfg
       }
     else
       @message = "Dialogue indisponible : partie à deux joueurs."
@@ -399,7 +407,7 @@ Plateau = with InputContainer\extend
     return unless @jeu.trait == (@couleur_humain == BLANC and NOIR or BLANC)
     @reflexion = true
     @dessiner_etat!
-    @adversaire\reflechir @jeu, (coup) => @reponse_machine coup
+    @adversaire\reflechir @jeu, (coup) -> @reponse_machine coup
 
   .reponse_machine = (coup) =>
     @reflexion = false
@@ -512,7 +520,7 @@ Plateau = with InputContainer\extend
     for entry in *reserve
       insert lignes, {{
         text: "Réintroduire #{V.etiquette_piece entry}"
-        callback: =>
+        callback: ->
           UIManager\close @dialogue_reserve
           @reserve_selection = entry
           @selection, @dests = nil, nil
@@ -585,7 +593,7 @@ Plateau = with InputContainer\extend
       desc = @decrire_coup c
       insert lignes, {{
         text: desc
-        callback: =>
+        callback: ->
           UIManager\close @dialogue_choix
           @jouer_coup c
       }}
@@ -641,24 +649,27 @@ Plateau = with InputContainer\extend
 
   .onShow = =>
     UIManager\setDirty @, -> "ui", @[1].dimen
+    unless @reprise or @_demande_faite
+      @_demande_faite = true
+      @demander_victoires!
     true
 
   -- ===================== menu =====================
   .show_menu = =>
     UIManager\close @menu_dialog if @menu_dialog
     lignes = {
-      {{ text: "Nouvelle partie", callback: =>
+      {{ text: "Nouvelle partie", callback: ->
         UIManager\close @menu_dialog
         @effacer_sauvegarde!
         @selection, @dests, @reserve_selection = nil, nil, nil
         @vsel = V.selection_depuis_config @victoires
         @demander_victoires!
       }}
-      {{ text: "Rapprocher la dernière sauvegarde", callback: =>
+      {{ text: "Rapprocher la dernière sauvegarde", callback: ->
         UIManager\close @menu_dialog
         @charger!
       }}
-      {{ text: "Règles du jeu", callback: =>
+      {{ text: "Règles du jeu", callback: ->
         UIManager\close @menu_dialog
         @show_rules!
       }}
