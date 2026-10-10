@@ -14,7 +14,12 @@
 --      réintroduction depuis la réserve, réserves et valeurs affichées,
 --      fin de partie avec raison_fin! / vainqueur!) ;
 --   4. adversaire machine via dialogue_partie + adversaire.moon, taps bloqués
---      pendant la réflexion, fermeture propre.
+--      pendant la réflexion, fermeture propre ;
+--   5. ouverture SANS dialogue (module partagé bg_ouverture) : reprise directe
+--      d'une partie non terminée, sinon nouvelle partie à deux joueurs avec les
+--      conditions de victoire mémorisées ; le bouton « Nouvelle partie… » de
+--      l'écran ouvre, dans l'ordre, l'écran des conditions puis le dialogue
+--      adversaire/couleur/niveau (avec confirmation en cas d'abandon).
 
 Blitbuffer = require "ffi/blitbuffer"
 Device = require "device"
@@ -46,12 +51,25 @@ import open from io
 
 Moteur = require "ai_rithmomachia"
 V = require "victoires_ui"
+BG = require "bg_ouverture"
 BLANC, NOIR = V.BLANC, V.NOIR
 ROWS, COLS = V.ROWS, V.COLS
 
 -- Fichier de sauvegarde dédié (ne lit plus l'ancien format de rithmomachia.moon).
+-- Suffixe .sav : c'est ce que le parcours de fumée SMOKE_NOSAVES efface
+-- (test/smoke_emulateur.sh) pour tester une ouverture « sans partie en cours ».
 ok_ds, DataStorage = pcall require, "datastorage"
-SAV = ok_ds and "#{DataStorage.getDataDir!}/rithmomachia_partie.txt" or nil
+SAV = ok_ds and "#{DataStorage.getDataDir!}/rithmomachia_partie.sav" or nil
+
+-- Trace de journal pour les parcours de fumée : `logger` n'existe pas en test
+-- pur (pcall), et le mode d'ouverture doit apparaître dans emulateur.log.
+dbg = (msg, mode) ->
+  ok, logger = pcall require, "logger"
+  return unless ok and logger and logger.dbg
+  if mode
+    logger.dbg msg, mode
+  else
+    logger.dbg msg
 
 -- Valeur d'une pièce du moteur (somme des étages pour une pyramide).
 valeur_de = (p) ->
@@ -60,6 +78,33 @@ valeur_de = (p) ->
   s = 0
   s += e.valeur for e in *p.etages
   s
+
+-- Deux pièces strictement identiques (forme, couleur, valeur/étages) ?
+meme_piece = (a, b) ->
+  return false if (a == nil) != (b == nil)
+  return true if a == nil
+  return false unless a.forme == b.forme and a.couleur == b.couleur
+  if a.forme == "pyramide"
+    return false unless a.etages and b.etages and #a.etages == #b.etages
+    for i = 1, #a.etages
+      ea, eb = a.etages[i], b.etages[i]
+      return false unless ea.forme == eb.forme and ea.valeur == eb.valeur
+    return true
+  a.valeur == b.valeur
+
+-- Nombre de coups « au moins joués » d'après la position seule : les
+-- sauvegardes anciennes ne portent pas le compteur (ligne `coups=`), et la
+-- confirmation d'abandon n'a besoin que de savoir si UN coup a été joué.
+estimer_coups = (jeu) ->
+  ref = Moteur.nouveau {victoires: jeu.victoires, nul_apres: jeu.nul_apres}
+  return 1 if jeu.trait != ref.trait
+  for j in *{BLANC, NOIR}
+    return 1 if #(jeu.reserve[j] or {}) != #(ref.reserve[j] or {})
+    return 1 if #(jeu.capturees[j] or {}) != #(ref.capturees[j] or {})
+  for y = 1, ROWS
+    for x = 1, COLS
+      return 1 unless meme_piece ref\piece(x, y), jeu\piece(x, y)
+  0
 
 -- ===========================================================================
 -- Rendu des pièces (batch buffer par pièce)
@@ -135,6 +180,9 @@ Plateau = with InputContainer\extend
   parent: nil
   width: Screen\getWidth!
   height: Screen\getHeight!
+  -- Chemin de la sauvegarde de partie ; nil = chemin par défaut (datadir).
+  -- Champ injectable pour les tests, comme Reglages.data_dir en amont.
+  chemin_sauvegarde: nil
 
   .init = =>
     return unless Device\isTouchDevice!
@@ -163,7 +211,14 @@ Plateau = with InputContainer\extend
     @couleur_humain = BLANC
     @niveau = 5
     @nul_apres = 100
-    @victoires = V.defaut!
+    @coups_joues = 0
+
+    -- Réglages mémorisés (bg_ouverture.Reglages) : niveau, couleur et
+    -- conditions de victoire du dernier choix ; conditions par défaut
+    -- {bonis, seuil 100} si rien n'est mémorisé.
+    @reglages = @_charger_reglages!
+    @niveau = @reglages.niveau or 5
+    @victoires = @reglages.victoires or V.defaut!
     @vsel = V.selection_depuis_config @victoires
 
     -- Boutons de la colonne latérale.
@@ -184,6 +239,24 @@ Plateau = with InputContainer\extend
       bordersize: 0, padding: 4
       callback: -> @mode_reintroduction!
     }
+
+    -- Bouton « Nouvelle partie… » : remplace l'appui long, qui remettait la
+    -- partie à zéro sans prévenir. Position FIXE (overlap_offset)
+    -- dans la colonne de droite : ses coordonnées ne bougent pas avec la
+    -- ligne d'état, ce qui rend le clic vérifiable en parcours de fumée.
+    @nouvelle_partie_button = BG.Ouverture.bouton_nouvelle_partie {
+      texte: "Nouvelle partie…"
+      rappel: -> @nouvelle_partie!
+    }
+    @nouvelle_partie_button.overlap_offset = {@sidebar_x + 8, @height - 64}
+    -- Coordonnées exactes du bouton pour le parcours de fumée :
+    -- "rithmomachie : bouton_nouvelle_partie x,y,l,h" (haut gauche + taille).
+    -- pcall : le double de widget des tests n'a pas de getSize.
+    _off = @nouvelle_partie_button.overlap_offset
+    _ok_taille, _taille = pcall -> @nouvelle_partie_button\getSize!
+    if _ok_taille and _taille and _taille.w and _taille.h
+      dbg "rithmomachie : bouton_nouvelle_partie", "#{_off[1]},#{_off[2]},#{_taille.w},#{_taille.h}"
+
     @event_text_widget = TextWidget\new {
       text: @message
       face: Font\getFace("scfont", 14)
@@ -220,6 +293,7 @@ Plateau = with InputContainer\extend
             }
           }
         }
+        @nouvelle_partie_button
       }
     }
 
@@ -227,61 +301,159 @@ Plateau = with InputContainer\extend
       GestureRange\new ges: "tap", range: Geom\new x: 0, y: 0, w: board_w, h: @height
     }
 
-    -- État initial sûr : toute redraw avant le dialogue est valide.
+    -- État initial sûr : toute redraw avant le choix d'ouverture est valide.
     @jeu = Moteur.nouveau {victoires: @victoires, nul_apres: @nul_apres}
 
-    -- Reprise d'une sauvegarde (config mémorisée) ou nouvelle partie. Le
-    -- dialogue de victoires s'ouvre depuis .onShow (jamais depuis .init, sinon
-    -- le plateau montré ensuite masquerait le dialogue).
-    @_demande_faite = false
-    @reprise = @charger!
+    -- Ouverture SANS aucun dialogue : reprise directe d'une partie non
+    -- terminée, sinon nouvelle partie à deux joueurs (logique pure
+    -- bg_ouverture). Trace `rithmomachie : ouverture <mode>` pour le
+    -- parcours de fumée.
+    @_ouvrir_partie!
 
-  -- ===================== sauvegarde / reprise =====================
-  .charger = =>
-    return false unless SAV
-    f = open SAV, "r"
-    return false unless f
-    txt = f\read "*a"
-    f\close!
-    return false unless txt and txt\find "rithmo"
-    cfg = nil
-    for ligne in txt\gmatch "[^\n]+"
-      if ligne\match "^cfg="
-        vals = [tonumber m for m in ligne\sub(5)\gmatch "[^,]+"]
-        cfg = {machine: vals[1] == 1, joueur: vals[2] or BLANC, niveau: vals[3] or 5, nul: vals[4] or 100}
-    ok, jeu = pcall Moteur.importer, txt
-    return false unless ok and jeu
-    @jeu = jeu
-    @victoires = jeu.victoires
+  -- ===================== réglages mémorisés =====================
+
+  -- Charge les réglages du jeu (niveau, couleur, conditions de victoire).
+  -- Une config de victoires illisible est écartée : on retombe alors sur
+  -- {bonis, seuil 100}.
+  ._charger_reglages = =>
+    ok, r = pcall BG.Reglages.charger, "rithmomachia"
+    r = {} unless ok and type(r) == "table"
+    if type(r.victoires) == "table"
+      valide, cfg = V.valider V.selection_depuis_config r.victoires
+      if valide
+        r.victoires = cfg
+      else
+        r.victoires = nil
+    else
+      r.victoires = nil
+    r.niveau = 5 if r.niveau == nil
+    r.joueur = 1 if r.joueur == nil
+    r
+
+  -- Mémorise les derniers réglages choisis : ils servent de valeurs par
+  -- défaut au dialogue suivant (niveau, couleur, conditions de victoire).
+  ._memoriser_reglages = =>
+    @reglages = {niveau: @niveau, joueur: @couleur_humain, victoires: @victoires}
+    pcall BG.Reglages.sauver, "rithmomachia", @reglages
+    true
+
+  -- ===================== ouverture =====================
+
+  -- Décide de l'ouverture avec la logique partagée : partie en cours non
+  -- terminée -> reprise directe ; sinon nouvelle partie à deux joueurs.
+  ._ouvrir_partie = =>
+    sauvegarde = @lire_sauvegarde!
+    finie = false
+    finie = sauvegarde.finie if sauvegarde
+    choix = BG.Ouverture.choisir {
+      existe: sauvegarde != nil
+      finie: finie
+      config: sauvegarde and sauvegarde.cfg
+      defauts: @reglages
+    }
+    dbg "rithmomachie : ouverture", choix.mode
+    if sauvegarde and choix.mode == "reprendre"
+      @appliquer_reprise sauvegarde
+    else
+      @nouvelle_directe choix.config
+
+  -- Reprend la partie sauvegardée telle quelle (adversaire, couleur, niveau,
+  -- conditions de victoire) ; si c'est le tour de la machine, elle remet en
+  -- réflexion.
+  .appliquer_reprise = (s) =>
+    @jeu = s.jeu
+    @victoires = @jeu.victoires or V.defaut!
     @vsel = V.selection_depuis_config @victoires
-    @nul_apres = jeu.nul_apres
-    if cfg
-      @machine = cfg.machine
-      @couleur_humain = cfg.joueur
-      @niveau = cfg.niveau
+    @nul_apres = @jeu.nul_apres
+    cfg = s.cfg or {}
+    @machine = cfg.machine and true or false
+    @couleur_humain = cfg.joueur or BLANC
+    @niveau = cfg.niveau or @reglages.niveau or 5
+    @coups_joues = s.coups or 0
+    @selection, @dests, @reserve_selection = nil, nil, nil
+    @message = ""
     @_preparer_adversaire!
     @dessiner!
     @jouer_machine!
     true
 
+  -- Nouvelle partie à deux joueurs posée directement sur le plateau, sans
+  -- aucun dialogue : conditions de victoire mémorisées ou défaut
+  -- {bonis, seuil 100}.
+  .nouvelle_directe = (config) =>
+    config or= {}
+    @machine = config.machine and true or false
+    @couleur_humain = config.joueur or BLANC
+    @niveau = config.niveau or @reglages.niveau or 5
+    @victoires = @reglages.victoires or V.defaut!
+    @vsel = V.selection_depuis_config @victoires
+    @coups_joues = 0
+    @selection, @dests, @reserve_selection = nil, nil, nil
+    @message = ""
+    @fermer_adversaire!
+    @jeu = Moteur.nouveau {victoires: @victoires, nul_apres: @nul_apres}
+    @_preparer_adversaire!
+    @dessiner!
+    true
+
+  -- ===================== sauvegarde / reprise =====================
+
+  -- Lecture seule de la sauvegarde : {cfg, jeu, coups, finie} ou nil.
+  -- « finie » = marqueur `finie=1` OU vainqueur! non nil dans l'état.
+  .lire_sauvegarde = =>
+    chemin = @chemin_sauvegarde or SAV
+    return nil unless chemin
+    f = open chemin, "r"
+    return nil unless f
+    txt = f\read "*a"
+    f\close!
+    return nil unless txt and txt\find "rithmo"
+    cfg, coups, finie = nil, nil, nil
+    for ligne in txt\gmatch "[^\n]+"
+      if ligne\match "^cfg="
+        vals = [tonumber m for m in ligne\sub(5)\gmatch "[^,]+"]
+        cfg = {machine: vals[1] == 1, joueur: vals[2] or BLANC, niveau: vals[3] or 5, nul: vals[4] or 100}
+      elseif ligne\match "^coups="
+        coups = tonumber ligne\sub(7)
+      elseif ligne\match "^finie="
+        finie = ligne\sub(7) == "1"
+    ok, jeu = pcall Moteur.importer, txt
+    return nil unless ok and jeu
+    finie = true if jeu\vainqueur! != nil
+    coups = estimer_coups jeu if coups == nil
+    {cfg: cfg, jeu: jeu, coups: coups, finie: finie and true or false}
+
+  -- Recharge la sauvegarde sur le plateau (menu « Rapprocher la dernière
+  -- sauvegarde »).
+  .charger = =>
+    s = @lire_sauvegarde!
+    return false unless s
+    @appliquer_reprise s
+    true
+
   .sauver = =>
-    return unless SAV
-    f = open SAV, "w"
+    chemin = @chemin_sauvegarde or SAV
+    return unless chemin
+    f = open chemin, "w"
     return unless f
     f\write @jeu\exporter!
     f\write "\ncfg=#{@machine and 1 or 0},#{@couleur_humain},#{@niveau},#{@nul_apres}"
+    f\write "\ncoups=#{@coups_joues or 0}"
+    f\write "\nfinie=#{@jeu\vainqueur! != nil and 1 or 0}"
     f\close!
 
   .effacer_sauvegarde = =>
-    return unless SAV
-    os.remove SAV
+    chemin = @chemin_sauvegarde or SAV
+    return unless chemin
+    os.remove chemin
 
   -- ===================== écran de choix des victoires =====================
 
-  -- Ouvre l'écran de choix des victoires (appelé depuis .onShow au premier
-  -- affichage, depuis onHold et du menu Nouvelle partie).
+  -- Ouvre l'écran de choix des victoires : première étape du bouton
+  -- « Nouvelle partie… » (le dialogue adversaire suit à la validation).
   .demander_victoires = =>
     @selection, @dests, @reserve_selection = nil, nil, nil
+    dbg "rithmomachie : victoires"
     @afficher_victoires!
 
   -- Reconstruit le dialogue (toute modification le rouvre).
@@ -351,32 +523,46 @@ Plateau = with InputContainer\extend
       @dessiner_etat!
       return
     UIManager\close @dialogue_victoires
-    @victoires = res
+    -- Les conditions ne sont engagées qu'à la fin du parcours (annulation
+    -- du dialogue adversaire = partie en cours intacte).
+    @victoires_attente = res
     @ouvrir_dialogue!
 
   -- ===================== dialogue adversaire / couleur / niveau =====================
+  -- Deuxième étape de « Nouvelle partie… ». Modal et rappel en `->`.
+  -- Aucun état de la partie n'est touché ici : c'est appliquer_config qui
+  -- crée la nouvelle partie quand l'utilisateur a fini de choisir.
   .ouvrir_dialogue = =>
-    @jeu = Moteur.nouveau {victoires: @victoires, nul_apres: @nul_apres}
-    @selection, @dests, @reserve_selection = nil, nil, nil
-    @fermer_adversaire!
     ok, dlg = pcall require, "dialogue_partie"
     if ok and type(dlg) == "table" and dlg.ouvrir
+      dbg "rithmomachie : dialogue"
       dlg.ouvrir {
         titre: "Rithmomachie"
-        niveau: @niveau
+        niveau: @reglages.niveau or @niveau or 5
         machine_possible: true
         rappel: (cfg) -> @appliquer_config cfg
       }
     else
-      @message = "Dialogue indisponible : partie à deux joueurs."
       @appliquer_config {machine: false, joueur: BLANC, niveau: @niveau}
+      @message = "Dialogue indisponible : partie à deux joueurs."
+      @dessiner_etat!
 
+  -- Applique la configuration choisie : crée la nouvelle partie, mémorise les
+  -- réglages (valeurs par défaut du dialogue suivant), prépare l'adversaire
+  -- et le fait jouer d'emblée quand la main est à la machine (les Noirs
+  -- commencent : c'est le cas quand l'humain prend les Blancs).
   .appliquer_config = (cfg) =>
     cfg or= {}
     @machine = cfg.machine and true or false
     @couleur_humain = cfg.joueur or BLANC
     @niveau = cfg.niveau or @niveau or 5
+    @victoires = @victoires_attente or @victoires
+    @victoires_attente = nil
+    @vsel = V.selection_depuis_config @victoires
+    @_memoriser_reglages!
+    @coups_joues = 0
     @selection, @dests, @reserve_selection = nil, nil, nil
+    @message = ""
     @fermer_adversaire!
     @jeu = Moteur.nouveau {victoires: @victoires, nul_apres: @nul_apres}
     @_preparer_adversaire!
@@ -413,7 +599,9 @@ Plateau = with InputContainer\extend
   .reponse_machine = (coup) =>
     @reflexion = false
     return unless @machine and @adversaire
-    @jeu\jouer coup if coup
+    if coup
+      @jeu\jouer coup
+      @coups_joues = (@coups_joues or 0) + 1
     @selection, @dests, @reserve_selection = nil, nil, nil
     @dessiner!
     @sauver!
@@ -556,7 +744,10 @@ Plateau = with InputContainer\extend
       if res == nil
         @selectionner x, y
         return
-      if res.choix
+      -- Piège du moteur : tout coup porte un champ `choix` (table VIDE pour
+      -- un mouvement, entrée de réserve pour un retour). Seule une
+      -- destination ambiguë fournit une liste non vide de coups.
+      if res.choix and #res.choix > 0
         @choisir_coup res.choix
         return
       @jouer_coup res
@@ -619,17 +810,46 @@ Plateau = with InputContainer\extend
 
   .jouer_coup = (coup) =>
     @jeu\jouer coup
+    @coups_joues = (@coups_joues or 0) + 1
     @selection, @dests, @reserve_selection, @dialogue_choix = nil, nil, nil, nil
     @message = ""
     @dessiner!
     @sauver!
     @jouer_machine!
 
-  .onHold = =>
+  -- ===================== nouvelle partie (bouton / menu) =====================
+
+  -- Bouton « Nouvelle partie… » : confirmation si une partie est déjà en
+  -- cours (au moins un coup et non terminée), puis écran des conditions de
+  -- victoire, puis dialogue adversaire / couleur / niveau.
+  .nouvelle_partie = =>
+    en_cours = BG.Ouverture.doit_confirmer {
+      coups_joues: @coups_joues or 0
+      finie: @jeu != nil and @jeu\vainqueur! != nil
+    }
+    if en_cours
+      ok, ConfirmBox = pcall require, "ui/widget/confirmbox"
+      if ok and ConfirmBox
+        @dialogue_abandon = ConfirmBox\new {
+          text: "Abandonner la partie en cours ?"
+          modal: true
+          ok_text: "Oui"
+          cancel_text: "Non"
+          ok_callback: -> @lancer_nouvelle_partie!
+        }
+        UIManager\show @dialogue_abandon
+        return
+    @lancer_nouvelle_partie!
+
+  -- Étape suivante : conditions de victoire (défaut = dernier choix mémorisé)
+  -- puis dialogue adversaire (ouvert depuis le plateau déjà affiché).
+  .lancer_nouvelle_partie = =>
+    if @dialogue_abandon
+      UIManager\close @dialogue_abandon
+      @dialogue_abandon = nil
     @selection, @dests, @reserve_selection = nil, nil, nil
-    @vsel = V.selection_depuis_config @victoires
+    @vsel = V.selection_depuis_config(@reglages.victoires or @victoires or V.defaut!)
     @demander_victoires!
-    true
 
   .onTapClose = =>
     @sauver!
@@ -641,6 +861,7 @@ Plateau = with InputContainer\extend
     UIManager\close @dialogue_victoires if @dialogue_victoires
     UIManager\close @dialogue_choix if @dialogue_choix
     UIManager\close @dialogue_reserve if @dialogue_reserve
+    UIManager\close @dialogue_abandon if @dialogue_abandon
     UIManager\close @menu_dialog if @menu_dialog
     for _, sprite in pairs @sprites
       sprite\free!
@@ -649,22 +870,18 @@ Plateau = with InputContainer\extend
     UIManager\setDirty nil, "full"
 
   .onShow = =>
+    -- Plus aucun dialogue à l'ouverture : la reprise / la nouvelle partie
+    -- sont déjà posées dans .init (voir @_ouvrir_partie).
     UIManager\setDirty @, -> "ui", @[1].dimen
-    unless @reprise or @_demande_faite
-      @_demande_faite = true
-      @demander_victoires!
     true
 
   -- ===================== menu =====================
   .show_menu = =>
     UIManager\close @menu_dialog if @menu_dialog
     lignes = {
-      {{ text: "Nouvelle partie", callback: ->
+      {{ text: "Nouvelle partie…", callback: ->
         UIManager\close @menu_dialog
-        @effacer_sauvegarde!
-        @selection, @dests, @reserve_selection = nil, nil, nil
-        @vsel = V.selection_depuis_config @victoires
-        @demander_victoires!
+        @nouvelle_partie!
       }}
       {{ text: "Rapprocher la dernière sauvegarde", callback: ->
         UIManager\close @menu_dialog
