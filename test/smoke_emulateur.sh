@@ -47,6 +47,7 @@ restore() {
 trap restore EXIT INT TERM
 ln -sfn "$HERE" "$LINK"
 
+# (Le dossier personnel est passé en argument : sans lui KOReader démarre sur l'historique.)
 # On NE passe PAS par `nix run .#run-custom-plugins` / `make run` : l'étape « Install plugins »
 # fait `rm -rf plugins` puis recrée les liens vers custom_plugins/, ce qui écraserait la
 # redirection ci-dessus (on testerait alors le code du checkout principal, pas le worktree).
@@ -69,7 +70,7 @@ unset WAYLAND_DISPLAY
 setsid env PATH="$WPATH:$PATH" LC_MESSAGES=C SDL_VIDEODRIVER=x11 \
   EMULATE_READER_W=800 EMULATE_READER_H=1100 EMULATE_READER_DPI=160 \
   LD_LIBRARY_PATH="$SDL_LIB:${LD_LIBRARY_PATH:-}" \
-  sh -c 'cd "$1" && exec ./luajit reader.lua -d' sh "$EMU" >"$LOG" 2>&1 &
+  sh -c 'cd "$1" && exec ./luajit reader.lua -d "$2"' sh "$EMU" "$HOME" >"$LOG" 2>&1 &
 EPID=$!
 
 # attend le premier rafraîchissement d'écran (max 120 s)
