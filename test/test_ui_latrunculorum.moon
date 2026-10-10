@@ -1,40 +1,20 @@
 -- Tests de la logique pure de l'interface latrunculorum (module `Logique` de
 -- board_games_latrunculorum.moon) : conversion tap→coup, sélection,
 -- enchaînement de sauts, capture forcée, retrait différé visible, message de
--- fin, retournement du plateau. Le fichier d'interface COMPILE (moonc) et
--- chaque require KOReader est résolu par des stubs (package.preload) ; la
--- logique ne touche pas KOReader.
+-- fin, retournement du plateau (convention bg_plateau : inversion des lignes),
+-- table pure joueur→couleur des pions, disposition du plateau maximal.
+--
+-- Depuis la migration sur bg_plateau, le module d'interface chargé déclenche
+-- aussi `require "bg_plateau"` : les doubles KOReader sont fournis par
+-- test.faux_koreader (datastorage est préchargé par test.helpers).
 helpers = require "test.helpers"
+faux = require "test.faux_koreader"
 Latrunculorum = require "ai_latrunculorum"
-
--- Stubs des modules KOReader requis par board_games_latrunculorum.
-stub = (nom) -> package.preload[nom] = ->
-  if nom == "gettext"
-    return (s) -> s
-  if nom == "device"
-    return {screen: {getWidth: (-> 800), getHeight: (-> 600)}}
-  {extend: (t) -> t}
-stub "ffi/blitbuffer"
-stub "device"
-stub "ui/font"
-stub "ui/widget/container/framecontainer"
-stub "ui/geometry"
-stub "ui/gesturerange"
-stub "ui/widget/imagewidget"
-stub "ui/widget/container/inputcontainer"
-stub "ui/size"
-stub "ui/widget/textboxwidget"
-stub "ui/uimanager"
-stub "ui/widget/verticalgroup"
-stub "ui/widget/horizontalgroup"
-stub "ui/widget/container/widgetcontainer"
-stub "ui/widget/container/topcontainer"
-stub "ui/widget/container/centercontainer"
-stub "ui/widget/button"
-stub "gettext"
+D = require("bg_disposition").Disposition
 
 Ui = require "board_games_latrunculorum"
 Logique = Ui.Logique
+couleur_pion = Ui.couleur_pion
 assert Logique, "Logique non exporté"
 Adversaire = require "adversaire"
 FauxUIManager = require "test.faux_uimanager"
@@ -153,14 +133,17 @@ push helpers.runTest "ui latrunculorum : message de fin (vainqueur + raison)", -
   etat2 = construire {{1, 1, 1}, {8, 1, 1}, {1, 8, 2}, {8, 8, 2}}, 1, {nul_apres: 2}
   helpers.assertEqual etat2.jeu\fin!, nil, "pas encore fin"
 
--- 8. Retournement du plateau (vue noire) : symétrie des conversions.
+-- 8. Retournement du plateau (vue noire) : meme convention que
+--    bg_plateau.vers_case (inversion des LIGNES seulement), aller-retour.
 push helpers.runTest "ui latrunculorum : retournement du plateau (vers_jeu/vers_ecran)", ->
   je, ec = Logique.vers_jeu(1, 1, false), Logique.vers_ecran(1, 1, false)
   helpers.assertEqual je[1], 1, "(1,1) non retourné"
+  helpers.assertEqual je[2], 1, "(1,1) non retourné y"
   dr, dc = Logique.vers_jeu(1, 1, true), Logique.vers_ecran(1, 1, true)
-  helpers.assertEqual dr[1], 8, "case écran (1,1) -> moteur (8,8)"
-  helpers.assertEqual dr[2], 8, "case écran (1,1) -> moteur (8,8) y"
-  helpers.assertEqual dc[1], 8, "moteur (1,1) -> écran (8,8)"
+  helpers.assertEqual dr[1], 1, "colonne conservée en vue retournée"
+  helpers.assertEqual dr[2], 8, "ligne inversée en vue retournée"
+  helpers.assertEqual dc[1], 1, "colonne conservée au dessin"
+  helpers.assertEqual dc[2], 8, "ligne inversée au dessin"
   -- aller-retour
   for x = 1, 8
     for y = 1, 8
@@ -168,6 +151,23 @@ push helpers.runTest "ui latrunculorum : retournement du plateau (vers_jeu/vers_
       {jx, jy} = Logique.vers_jeu sx, sy, true
       helpers.assertEqual jx, x, "aller-retour x (#{x},#{y})"
       helpers.assertEqual jy, y, "aller-retour y (#{x},#{y})"
+
+-- 8bis. Table pure joueur -> couleurs du pion (bug corrigé : un pion blanc
+--       s'affichait noir car le contour remplissait le disque interieur). En
+--       mode nuit l'affichage inverse noir et blanc : les deux sont échangés.
+push helpers.runTest "ui latrunculorum : couleur_pion (blanc/noir, jour/nuit)", ->
+  bj = couleur_pion 1, false
+  helpers.assertEqual bj.remplissage, "blanc", "pion blanc : disque blanc"
+  helpers.assertEqual bj.contour, "noir", "pion blanc : contour noir"
+  nj = couleur_pion 2, false
+  helpers.assertEqual nj.remplissage, "noir", "pion noir : disque noir"
+  helpers.assertEqual nj.contour, "blanc", "pion noir : contour blanc"
+  bn = couleur_pion 1, true
+  helpers.assertEqual bn.remplissage, "noir", "mode nuit : blanc inversé en noir littéral"
+  helpers.assertEqual bn.contour, "blanc", "mode nuit : contour inversé"
+  nn = couleur_pion 2, true
+  helpers.assertEqual nn.remplissage, "blanc", "mode nuit : noir inversé en blanc littéral"
+  helpers.assertEqual nn.contour, "noir", "mode nuit : contour noir littéral"
 
 -- 9. Adversaire machine : position = le moteur lui-même ; la machine renvoie
 --    un coup légal, appliqué par jeu\jouer, et le trait bascule.
@@ -196,39 +196,27 @@ push helpers.runTest "ui latrunculorum : machine, coup renvoyé appliqué par je
   helpers.assertEqual jeu.trait, 3 - trait, "trait basculé après le coup machine"
   adv\fermer!
 
--- 10. Mise en page de la zone sous le plateau (largeurs <= largeur de l'écran).
-push helpers.runTest "ui latrunculorum : largeur_panneau (marges symétriques)", ->
-  helpers.assertEqual Logique.largeur_panneau(800, 15), 770, "800 - 2*15"
-  helpers.assertEqual Logique.largeur_panneau(600, 10), 580, "600 - 2*10"
-
-push helpers.runTest "ui latrunculorum : grouper_boutons (une seule rangée)", ->
-  rangees = Logique.grouper_boutons {200, 102, 26}, 770, 15
-  helpers.assertEqual #rangees, 1, "tout tient sur une rangée"
-  helpers.assertEqual rangees[1][1], 1
-  helpers.assertEqual rangees[1][3], 3
-
-push helpers.runTest "ui latrunculorum : grouper_boutons (retours à la ligne)", ->
-  -- Largeurs réelles des boutons latrunculorum + marge : tiennent sur une
-  -- rangée (267 px) ; un cas pathologique large force deux rangées.
-  rangees = Logique.grouper_boutons {500, 500, 26}, 770, 15
-  helpers.assertEqual #rangees, 2, "deux rangées nécessaires"
-  helpers.assertEqual #rangees[1], 1, "500 trop large : seul"
-  helpers.assertEqual #rangees[2], 2, "500 + 26 tient avec 15 d'espacement"
-
-push helpers.runTest "ui latrunculorum : plan_zone_basse, tout tient dans l'écran", ->
-  -- largeurs : Terminer + Nouvelle partie… + X, marge 15 sur 800x1100.
-  plan = Logique.plan_zone_basse 800, 15, {102, 200, 26}, 15
-  helpers.assertEqual plan.dispo, 770, "largeur disponible"
-  helpers.assertTrue plan.tient, "aucune largeur de rangée ne dépasse l'écran"
-  for w in *plan.rangees
-    helpers.assertTrue w <= 800, "rangée #{w} <= 800"
-  helpers.assertEqual #plan.groupes, 1, "un seul groupe"
-
-push helpers.runTest "ui latrunculorum : plan_zone_basse, pas de débordement même serré", ->
-  for grande = 100, 780, 40
-    plan = Logique.plan_zone_basse 800, 15, {grande, grande}, 15
-    for w in *plan.rangees
-      helpers.assertTrue w <= 800, "rangée #{w} <= 800 (grande=#{grande})"
+-- 10. Mise en page : le plateau maximal et la barre (5 boutons : 4 standard +
+--     « Terminer ») tiennent dans l'écran (remplace les anciens tests de la
+--     zone basse maison, désormais fournie par bg_disposition).
+push helpers.runTest "ui latrunculorum : disposition 8x8 + barre de 5 boutons dans l'écran", ->
+  d = D.calculer {ecran_w: 800, ecran_h: 1100, colonnes: 8, lignes: 8, nb_boutons: 5, taille_min_icone: 40, marge: 8}
+  helpers.assertTrue d.plateau.u > 0, "taille de case positive"
+  helpers.assertEqual d.plateau.w, d.plateau.h, "plateau carré 8x8"
+  helpers.assertTrue d.plateau.x >= 0 and d.plateau.y >= 0, "plateau dans l'écran"
+  helpers.assertTrue d.plateau.x + d.plateau.w <= 800, "plateau dans la largeur"
+  helpers.assertTrue d.plateau.y + d.plateau.h <= 1100, "plateau dans la hauteur"
+  helpers.assertTrue d.barre and d.barre.icone >= 40, "icônes >= taille minimale"
+  for i = 1, 5
+    r = D.bouton_rect d, i
+    helpers.assertTrue r.x >= 0 and r.x + r.w <= 800, "bouton #{i} dans l'écran (x)"
+    helpers.assertTrue r.y >= 0 and r.y + r.h <= 1100, "bouton #{i} dans l'écran (y)"
+  -- paysage aussi (le plateau reste entier)
+  d2 = D.calculer {ecran_w: 1100, ecran_h: 800, colonnes: 8, lignes: 8, nb_boutons: 5, taille_min_icone: 40, marge: 8}
+  for i = 1, 5
+    r = D.bouton_rect d2, i
+    helpers.assertTrue r.x >= 0 and r.x + r.w <= 1100, "bouton #{i} paysage (x)"
+    helpers.assertTrue r.y >= 0 and r.y + r.h <= 800, "bouton #{i} paysage (y)"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -1,187 +1,161 @@
 -- test/test_ouverture_latrunculorum.moon
--- Tests du comportement d'ouverture du plateau latrunculorum (branche t24) :
---   * ouverture SANS dialogue : reprise d'une partie sauvegardée non terminée,
---     nouvelle partie à deux joueurs sinon ;
---   * confirmation d'abandon avant « Nouvelle partie… » si au moins un coup
---     a été joué et la partie n'est pas finie ;
---   * réglages mémorisés servis au dialogue et re-sauvegardés à la validation.
+-- Tests de l'ouverture et de la persistance du latrunculorum apres migration
+-- sur bg_plateau :
+--   * la sauvegarde moteur (latrunculorum_machine.sav, format exporter!) est
+--     relue par le `def` et reecrite a l'identique ;
+--   * la decision d'ouverture (reprendre / nouvelle humaine) de la base
+--     fonctionne avec le `def` latrunculorum (meme fichier de partie) ;
+--   * confirmation d'abandon avant « Nouvelle partie… » si un coup a ete joue ;
+--   * niveau memorise servi au dialogue et resauvegarde a la validation.
 --
--- Le plateau (InputContainer, chez KOReader) est instancié via setmetatable
--- sans exécuter .init (les entrées E/S et l'adversaire sont des doublables) ;
--- on remplace lire_sauvegarde/lire_config/appliquer_config pour observer les
--- décisions sans dépendre des fichiers ni du dessin.
+-- Adaptation : l'ancien test pilotait les methodes maison `ouvrir!`/
+-- `nouvelle_partie!` du module ; ces methodes ont disparu au profit de la base
+-- (deja couverte par test_bg_plateau). On verifie ici les MEMES intentions
+-- (reprise, nouvelle, confirmation, reglages) a travers le `def` et la base.
 helpers = require "test.helpers"
 faux = require "test.faux_koreader"
 B = require "bg_ouverture"
 Reglages = B.Reglages
--- TopContainer est requis par board_games_latrunculorum mais absent du faux
--- KOReader minimal ; on le fournit AVANT le require du module d'interface.
-package.loaded["ui/widget/container/topcontainer"] = faux.widget!
-Plateau = require("board_games_latrunculorum").Plateau
-Logique = require("board_games_latrunculorum").Logique
+Historique = require("bg_historique").Historique
+Latrunculorum = require "ai_latrunculorum"
+Ui = require "board_games_latrunculorum"
+Plateau = Ui.Plateau
+def = Ui.def
 
--- Stockage des réglages injecté (pas de datastorage en test pur).
-Reglages.data_dir = "/tmp/bg_test_reglages_latr"
-faux_store = {}
-faux_store_open = (chemin) ->
+-- Reglages : stockage injecte (pas de LuaSettings en test pur).
+store = {}
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = (chemin) ->
+  store[chemin] or= {}
+  d = store[chemin]
   {
-    readSetting: (_, cle) -> faux_store[cle]
-    saveSetting: (_, cle, v) -> faux_store[cle] = v
+    readSetting: (_, cle) -> d[cle]
+    saveSetting: (_, cle, v) -> d[cle] = v
     flush: -> true
     close: -> true
   }
-Reglages.new_settings = faux_store_open
+os.execute "mkdir -p tests/tmp"
+DOSSIER = (require "datastorage")\getDataDir!
+SAV = "#{DOSSIER}/latrunculorum_machine.sav"
+CSAV = "#{DOSSIER}/latrunculorum_config.sav"
 
 results = {}
 push = (v) -> results[#results + 1] = v
 
-nouveau_plateau = ->
-  setmetatable {}, {__index: Plateau}
+-- Objet nu : la base sans init (I/O et dessin remplaces par des doubles).
+plateau_nu = ->
+  o = setmetatable {}, {__index: Plateau}
+  o.def = def
+  o.config = {delai: 0.3}
+  o.historique = Historique.nouveau!
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o
 
-jeu_non_fini = {pile: {1, 2}, vainqueur: -> nil}
-jeu_fini = {pile: {1, 2, 3}, vainqueur: -> "nul"}
-
-recueilli = (p) ->
-  out = {configs: {}}
-  p.appliquer_config = (cfg) => out.configs[#out.configs + 1] = cfg
-  p.dessinerPieces = ->
-  p.sauver_config = ->
-  out
+ecrire_sauvegarde = (j) ->
+  f = io.open SAV, "w"
+  f\write j\exporter!
+  f\close!
 
 -- --------------------------------------------------------------------------
--- Ouverture : reprise d'une partie en cours, sans dialogue.
+-- Persistance du moteur (fichiers/formats d'avant la base).
 -- --------------------------------------------------------------------------
-push helpers.runTest "ouverture latrunculorum : sauvegarde non finie -> reprendre", ->
-  p = nouveau_plateau!
-  obs = recueilli p
-  p.lire_sauvegarde = -> jeu_non_fini
-  p.lire_config = -> {machine: true, joueur: 2, niveau: 9}
-  p\ouvrir!
-  helpers.assertEqual #obs.configs, 1, "config appliquée une fois"
-  cfg = obs.configs[1]
-  helpers.assertEqual cfg.machine, true, "adversaire machine repris"
-  helpers.assertEqual cfg.joueur, 2, "couleur noire reprise"
-  helpers.assertEqual cfg.niveau, 9, "niveau 9 repris"
-  helpers.assertEqual p.etat.jeu, jeu_non_fini, "jeu sauvegardé repris tel quel"
+push helpers.runTest "latrunculorum : sauver/charger_sauvegarde sur le fichier moteur", ->
+  def.nouvelle_partie_humaine!
+  def.tap 1, 1
+  helpers.assertEqual def.coups_joues!, 1, "une pose jouée"
+  def.sauver_sauvegarde!
+  f = io.open SAV, "r"
+  helpers.assertTrue f, "fichier latrunculorum_machine.sav écrit"
+  entete = f\read!
+  f\close!
+  helpers.assertEqual entete, "LATRUN 1", "en-tête du format moteur"
+  def.nouvelle_partie_humaine!
+  helpers.assertEqual def.coups_joues!, 0, "partie réinitialisée"
+  def.charger_sauvegarde!
+  helpers.assertEqual def.coups_joues!, 1, "sauvegarde relue : une pose"
+  helpers.assertFalse def.est_finie!, "partie non finie en phase 1"
+  os.remove SAV
 
-push helpers.runTest "ouverture latrunculorum : aucune sauvegarde -> nouvelle humaine", ->
-  p = nouveau_plateau!
-  obs = recueilli p
-  p.lire_sauvegarde = -> nil
-  p.lire_config = -> {}
-  p\ouvrir!
-  cfg = obs.configs[1]
-  helpers.assertEqual cfg.machine, false, "humain contre humain"
-  helpers.assertEqual cfg.joueur, 1, "joueur premier"
-  helpers.assertEqual p.etat.jeu.phase, 1, "nouveau jeu en phase de pose"
+push helpers.runTest "latrunculorum : exporter/importer restauré à l'identique", ->
+  def.nouvelle_partie_humaine!
+  def.tap 3, 3
+  s = def.exporter!
+  def.nouvelle_partie_humaine!
+  helpers.assertEqual def.coups_joues!, 0
+  helpers.assertTrue def.importer(s), "import réussi"
+  helpers.assertEqual def.coups_joues!, 1, "état restauré"
 
-push helpers.runTest "ouverture latrunculorum : partie terminée -> nouvelle humaine", ->
-  p = nouveau_plateau!
-  obs = recueilli p
-  p.lire_sauvegarde = -> jeu_fini
-  p.lire_config = -> {machine: true, joueur: 1, niveau: 7}
-  p\ouvrir!
-  cfg = obs.configs[1]
-  helpers.assertEqual cfg.machine, false, "partie terminée : pas de reprise machine"
-  helpers.assertFalse p.etat.jeu == jeu_fini, "la partie finie n'est pas relancée"
+push helpers.runTest "latrunculorum : importer rejette une chaîne illisible", ->
+  helpers.assertFalse def.importer("b x"), "import invalide -> faux"
 
-push helpers.runTest "ouverture latrunculorum : niveau par défaut des réglages pour nouvelle", ->
-  faux_store.niveau = 7
-  p = nouveau_plateau!
-  obs = recueilli p
-  p.lire_sauvegarde = -> nil
-  p.lire_config = -> {}
-  p\ouvrir!
-  helpers.assertEqual obs.configs[1].niveau, 7, "niveau mémorisé (7) servi par défaut"
-  faux_store.niveau = nil
+-- --------------------------------------------------------------------------
+-- Décision d'ouverture de la base avec le def latrunculorum.
+-- --------------------------------------------------------------------------
+push helpers.runTest "ouverture : sauvegarde non finie -> reprendre", ->
+  j = Latrunculorum.nouveau!
+  j\jouer {type: "placement", x: 1, y: 1}
+  ecrire_sauvegarde j
+  o = plateau_nu!
+  o.config = {machine: true, joueur: 2, niveau: 9}
+  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, false, "plateau conservé (reprise)"
+  helpers.assertTrue o._recu.cfg == o.config, "config de reprise conservée"
+  os.remove SAV
+
+push helpers.runTest "ouverture : aucune sauvegarde -> nouvelle humaine", ->
+  os.remove SAV
+  o = plateau_nu!
+  o.config = {}
+  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, true, "plateau remis à zéro"
+  helpers.assertEqual o._recu.cfg.machine, false, "deux joueurs par défaut"
 
 -- --------------------------------------------------------------------------
 -- Confirmation d'abandon avant « Nouvelle partie… ».
 -- --------------------------------------------------------------------------
-push helpers.runTest "Nouvelle partie… : confirmation modale si coup(s) joué(s) non fini", ->
-  p = nouveau_plateau!
-  p.etat = {jeu: {pile: {1}, vainqueur: -> nil}}
-  pending = nil
-  p.lancer_dialogue = -> pending = true
+push helpers.runTest "Nouvelle partie… : confirmation modale si un coup est joué", ->
+  def.nouvelle_partie_humaine!
+  def.tap 1, 1
+  o = plateau_nu!
   faux.UIManager.affichages = {}
-  p\nouvelle_partie!
-  d = faux.UIManager.affichages[1]
-  helpers.assertTrue pending == nil, "le dialogue n'est pas encore ouvert (confirmation d'abord)"
-  helpers.assertTrue d.modal, "ConfirmBox modale"
-  helpers.assertTrue d.ok_callback != nil, "un rappel « Abandonner » est posé"
-  helpers.assertTrue d.cancel_callback != nil, "un rappel « Continuer » est posé"
-
-push helpers.runTest "Nouvelle partie… : confirmation puis abandon ouvre le dialogue", ->
-  p = nouveau_plateau!
-  p.etat = {jeu: {pile: {1}, vainqueur: -> nil}}
-  p.appliquer_config = ->
-  p.dessinerPieces = ->
-  faux.UIManager.affichages = {}
-  p\nouvelle_partie!
-  d = faux.UIManager.affichages[1]
+  n = #faux.DialoguePartieCaptures.tous
+  o\ouvrir_nouvelle_partie!
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d and d.modal, "ConfirmBox modale"
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation"
   d.ok_callback!
-  helpers.assertTrue faux.DialoguePartieCaptures.dernier != nil, "dialogue ouvert après abandon"
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue après confirmation"
 
-push helpers.runTest "Nouvelle partie… : sans coup joué, dialogue direct (pas de confirmation)", ->
-  p = nouveau_plateau!
-  p.etat = {jeu: {pile: {}, vainqueur: -> nil}}
-  p.appliquer_config = ->
-  faux.DialoguePartieCaptures.dernier = nil
-  faux.UIManager.affichages = {}
-  p\nouvelle_partie!
-  helpers.assertTrue faux.DialoguePartieCaptures.dernier != nil, "dialogue ouvert sans confirmation"
-
-push helpers.runTest "Nouvelle partie… : partie finie -> dialogue direct", ->
-  p = nouveau_plateau!
-  p.etat = {jeu: {pile: {1, 2}, vainqueur: -> "nul"}}
-  p.appliquer_config = ->
-  faux.DialoguePartieCaptures.dernier = nil
-  faux.UIManager.affichages = {}
-  p\nouvelle_partie!
-  helpers.assertTrue faux.DialoguePartieCaptures.dernier != nil, "dialogue ouvert (partie finie)"
+push helpers.runTest "Nouvelle partie… : dialogue direct sans coup joué", ->
+  def.nouvelle_partie_humaine!
+  o = plateau_nu!
+  n = #faux.DialoguePartieCaptures.tous
+  o\ouvrir_nouvelle_partie!
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue direct"
 
 -- --------------------------------------------------------------------------
--- Réglages mémorisés servis au dialogue et resauvegardés à la validation.
+-- Reglages memorises.
 -- --------------------------------------------------------------------------
-push helpers.runTest "Nouvelle partie… : dialogue reçoit le niveau mémorisé", ->
-  faux_store.niveau = 6
-  p = nouveau_plateau!
-  p.etat = {jeu: {pile: {}, vainqueur: -> nil}}
-  p.appliquer_config = ->
-  faux.DialoguePartieCaptures.dernier = nil
-  p\nouvelle_partie!
+push helpers.runTest "dialogue : niveau mémorisé servi et resauvegardé", ->
+  store[Reglages.chemin "latrunculorum"] = {niveau: 6}
+  def.nouvelle_partie_humaine!
+  o = plateau_nu!
+  recu = {}
+  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
+  o\ouvrir_dialogue!
   opts = faux.DialoguePartieCaptures.dernier
+  helpers.assertEqual opts.titre, "Latrunculorum", "titre du dialogue"
+  helpers.assertTrue opts.machine_possible, "machine proposée"
   helpers.assertEqual opts.niveau, 6, "niveau 6 mémorisé passé au dialogue"
-  faux_store.niveau = nil
-
-push helpers.runTest "Nouvelle partie… : validation du dialogue mémorise niveau et couleur", ->
-  p = nouveau_plateau!
-  p.etat = {jeu: {pile: {}, vainqueur: -> nil}}
-  applique = nil
-  p.appliquer_config = (cfg) =>
-    applique = cfg
-    @niveau = cfg.niveau or @niveau or 5
-    @couleur_humain = cfg.joueur or 1
-  faux.DialoguePartieCaptures.dernier = nil
-  p\nouvelle_partie!
-  opts = faux.DialoguePartieCaptures.dernier
   opts.rappel {machine: true, joueur: 2, niveau: 8}
-  helpers.assertEqual applique.joueur, 2, "config validée appliquée"
-  helpers.assertEqual faux_store.niveau, 8, "niveau mémorisé après validation"
-  helpers.assertEqual faux_store.joueur, 2, "couleur mémorisée après validation"
-
--- --------------------------------------------------------------------------
--- Bouton « Nouvelle partie… » construit par le module partagé.
--- --------------------------------------------------------------------------
-push helpers.runTest "bouton « Nouvelle partie… » : texte et rappel du plateau", ->
-  p = nouveau_plateau!
-  btn = B.Ouverture.bouton_nouvelle_partie {rappel: -> p\nouvelle_partie!}
-  helpers.assertEqual btn.text, "Nouvelle partie…", "texte du bouton"
-  p.etat = {jeu: {pile: {}, vainqueur: -> nil}}
-  p.appliquer_config = ->
-  faux.DialoguePartieCaptures.dernier = nil
-  btn.callback!
-  helpers.assertTrue faux.DialoguePartieCaptures.dernier != nil, "le rappel ouvre le dialogue"
+  helpers.assertEqual o._recu.cfg.niveau, 8, "config appliquée"
+  r = Reglages.charger "latrunculorum"
+  helpers.assertEqual r.niveau, 8, "niveau resauvegardé"
+  store[Reglages.chemin "latrunculorum"] = nil
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -1,52 +1,10 @@
 local helpers = require("test.helpers")
+local faux = require("test.faux_koreader")
 local Latrunculorum = require("ai_latrunculorum")
-local stub
-stub = function(nom)
-  package.preload[nom] = function()
-    if nom == "gettext" then
-      return function(s)
-        return s
-      end
-    end
-    if nom == "device" then
-      return {
-        screen = {
-          getWidth = (function()
-            return 800
-          end),
-          getHeight = (function()
-            return 600
-          end)
-        }
-      }
-    end
-    return {
-      extend = function(t)
-        return t
-      end
-    }
-  end
-end
-stub("ffi/blitbuffer")
-stub("device")
-stub("ui/font")
-stub("ui/widget/container/framecontainer")
-stub("ui/geometry")
-stub("ui/gesturerange")
-stub("ui/widget/imagewidget")
-stub("ui/widget/container/inputcontainer")
-stub("ui/size")
-stub("ui/widget/textboxwidget")
-stub("ui/uimanager")
-stub("ui/widget/verticalgroup")
-stub("ui/widget/horizontalgroup")
-stub("ui/widget/container/widgetcontainer")
-stub("ui/widget/container/topcontainer")
-stub("ui/widget/container/centercontainer")
-stub("ui/widget/button")
-stub("gettext")
+local D = require("bg_disposition").Disposition
 local Ui = require("board_games_latrunculorum")
 local Logique = Ui.Logique
+local couleur_pion = Ui.couleur_pion
 assert(Logique, "Logique non exporté")
 local Adversaire = require("adversaire")
 local FauxUIManager = require("test.faux_uimanager")
@@ -363,10 +321,12 @@ end))
 push(helpers.runTest("ui latrunculorum : retournement du plateau (vers_jeu/vers_ecran)", function()
   local je, ec = Logique.vers_jeu(1, 1, false), Logique.vers_ecran(1, 1, false)
   helpers.assertEqual(je[1], 1, "(1,1) non retourné")
+  helpers.assertEqual(je[2], 1, "(1,1) non retourné y")
   local dr, dc = Logique.vers_jeu(1, 1, true), Logique.vers_ecran(1, 1, true)
-  helpers.assertEqual(dr[1], 8, "case écran (1,1) -> moteur (8,8)")
-  helpers.assertEqual(dr[2], 8, "case écran (1,1) -> moteur (8,8) y")
-  helpers.assertEqual(dc[1], 8, "moteur (1,1) -> écran (8,8)")
+  helpers.assertEqual(dr[1], 1, "colonne conservée en vue retournée")
+  helpers.assertEqual(dr[2], 8, "ligne inversée en vue retournée")
+  helpers.assertEqual(dc[1], 1, "colonne conservée au dessin")
+  helpers.assertEqual(dc[2], 8, "ligne inversée au dessin")
   for x = 1, 8 do
     for y = 1, 8 do
       local sx, sy
@@ -383,6 +343,20 @@ push(helpers.runTest("ui latrunculorum : retournement du plateau (vers_jeu/vers_
       helpers.assertEqual(jy, y, "aller-retour y (" .. tostring(x) .. "," .. tostring(y) .. ")")
     end
   end
+end))
+push(helpers.runTest("ui latrunculorum : couleur_pion (blanc/noir, jour/nuit)", function()
+  local bj = couleur_pion(1, false)
+  helpers.assertEqual(bj.remplissage, "blanc", "pion blanc : disque blanc")
+  helpers.assertEqual(bj.contour, "noir", "pion blanc : contour noir")
+  local nj = couleur_pion(2, false)
+  helpers.assertEqual(nj.remplissage, "noir", "pion noir : disque noir")
+  helpers.assertEqual(nj.contour, "blanc", "pion noir : contour blanc")
+  local bn = couleur_pion(1, true)
+  helpers.assertEqual(bn.remplissage, "noir", "mode nuit : blanc inversé en noir littéral")
+  helpers.assertEqual(bn.contour, "blanc", "mode nuit : contour inversé")
+  local nn = couleur_pion(2, true)
+  helpers.assertEqual(nn.remplissage, "blanc", "mode nuit : noir inversé en blanc littéral")
+  return helpers.assertEqual(nn.contour, "noir", "mode nuit : contour noir littéral")
 end))
 local cle_coup
 cle_coup = function(c)
@@ -461,56 +435,40 @@ push(helpers.runTest("ui latrunculorum : machine, coup renvoyé appliqué par je
   helpers.assertEqual(jeu.trait, 3 - trait, "trait basculé après le coup machine")
   return adv:fermer()
 end))
-push(helpers.runTest("ui latrunculorum : largeur_panneau (marges symétriques)", function()
-  helpers.assertEqual(Logique.largeur_panneau(800, 15), 770, "800 - 2*15")
-  return helpers.assertEqual(Logique.largeur_panneau(600, 10), 580, "600 - 2*10")
-end))
-push(helpers.runTest("ui latrunculorum : grouper_boutons (une seule rangée)", function()
-  local rangees = Logique.grouper_boutons({
-    200,
-    102,
-    26
-  }, 770, 15)
-  helpers.assertEqual(#rangees, 1, "tout tient sur une rangée")
-  helpers.assertEqual(rangees[1][1], 1)
-  return helpers.assertEqual(rangees[1][3], 3)
-end))
-push(helpers.runTest("ui latrunculorum : grouper_boutons (retours à la ligne)", function()
-  local rangees = Logique.grouper_boutons({
-    500,
-    500,
-    26
-  }, 770, 15)
-  helpers.assertEqual(#rangees, 2, "deux rangées nécessaires")
-  helpers.assertEqual(#rangees[1], 1, "500 trop large : seul")
-  return helpers.assertEqual(#rangees[2], 2, "500 + 26 tient avec 15 d'espacement")
-end))
-push(helpers.runTest("ui latrunculorum : plan_zone_basse, tout tient dans l'écran", function()
-  local plan = Logique.plan_zone_basse(800, 15, {
-    102,
-    200,
-    26
-  }, 15)
-  helpers.assertEqual(plan.dispo, 770, "largeur disponible")
-  helpers.assertTrue(plan.tient, "aucune largeur de rangée ne dépasse l'écran")
-  local _list_0 = plan.rangees
-  for _index_0 = 1, #_list_0 do
-    local w = _list_0[_index_0]
-    helpers.assertTrue(w <= 800, "rangée " .. tostring(w) .. " <= 800")
+push(helpers.runTest("ui latrunculorum : disposition 8x8 + barre de 5 boutons dans l'écran", function()
+  local d = D.calculer({
+    ecran_w = 800,
+    ecran_h = 1100,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 5,
+    taille_min_icone = 40,
+    marge = 8
+  })
+  helpers.assertTrue(d.plateau.u > 0, "taille de case positive")
+  helpers.assertEqual(d.plateau.w, d.plateau.h, "plateau carré 8x8")
+  helpers.assertTrue(d.plateau.x >= 0 and d.plateau.y >= 0, "plateau dans l'écran")
+  helpers.assertTrue(d.plateau.x + d.plateau.w <= 800, "plateau dans la largeur")
+  helpers.assertTrue(d.plateau.y + d.plateau.h <= 1100, "plateau dans la hauteur")
+  helpers.assertTrue(d.barre and d.barre.icone >= 40, "icônes >= taille minimale")
+  for i = 1, 5 do
+    local r = D.bouton_rect(d, i)
+    helpers.assertTrue(r.x >= 0 and r.x + r.w <= 800, "bouton " .. tostring(i) .. " dans l'écran (x)")
+    helpers.assertTrue(r.y >= 0 and r.y + r.h <= 1100, "bouton " .. tostring(i) .. " dans l'écran (y)")
   end
-  return helpers.assertEqual(#plan.groupes, 1, "un seul groupe")
-end))
-push(helpers.runTest("ui latrunculorum : plan_zone_basse, pas de débordement même serré", function()
-  for grande = 100, 780, 40 do
-    local plan = Logique.plan_zone_basse(800, 15, {
-      grande,
-      grande
-    }, 15)
-    local _list_0 = plan.rangees
-    for _index_0 = 1, #_list_0 do
-      local w = _list_0[_index_0]
-      helpers.assertTrue(w <= 800, "rangée " .. tostring(w) .. " <= 800 (grande=" .. tostring(grande) .. ")")
-    end
+  local d2 = D.calculer({
+    ecran_w = 1100,
+    ecran_h = 800,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 5,
+    taille_min_icone = 40,
+    marge = 8
+  })
+  for i = 1, 5 do
+    local r = D.bouton_rect(d2, i)
+    helpers.assertTrue(r.x >= 0 and r.x + r.w <= 1100, "bouton " .. tostring(i) .. " paysage (x)")
+    helpers.assertTrue(r.y >= 0 and r.y + r.h <= 800, "bouton " .. tostring(i) .. " paysage (y)")
   end
 end))
 if not helpers.report(results) then
