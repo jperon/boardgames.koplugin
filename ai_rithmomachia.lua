@@ -651,6 +651,72 @@ creer_pyramide = function(coul, codes)
     end)()
   }
 end
+local encode_piece
+encode_piece = function(p)
+  if p.forme == "pyramide" then
+    local stages
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = p.etages
+      for _index_0 = 1, #_list_0 do
+        local e = _list_0[_index_0]
+        _accum_0[_len_0] = tostring(FORME_LETTRE[e.forme]) .. tostring(e.valeur)
+        _len_0 = _len_0 + 1
+      end
+      stages = _accum_0
+    end
+    return (tostring(p.couleur) .. "P") .. concat(stages, "+")
+  else
+    return tostring(p.couleur) .. tostring(FORME_LETTRE[p.forme]) .. tostring(p.valeur)
+  end
+end
+local decode_piece
+decode_piece = function(s)
+  local coul = tonumber(s:sub(1, 1))
+  local lettre = s:sub(2, 2)
+  if lettre == "P" then
+    local stages = { }
+    for part in s:sub(3):gmatch("[^+]+") do
+      stages[#stages + 1] = {
+        forme = LETTRE_FORME[part:sub(1, 1)],
+        couleur = coul,
+        valeur = tonumber(part:sub(2))
+      }
+    end
+    return {
+      forme = "pyramide",
+      couleur = coul,
+      etages = stages
+    }
+  else
+    return {
+      forme = LETTRE_FORME[lettre],
+      couleur = coul,
+      valeur = tonumber(s:sub(3))
+    }
+  end
+end
+local split_slug
+split_slug = function(s)
+  local _accum_0 = { }
+  local _len_0 = 1
+  for t in s:gmatch("[^,]+") do
+    _accum_0[_len_0] = t
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
+end
+local split_esp
+split_esp = function(s)
+  local _accum_0 = { }
+  local _len_0 = 1
+  for t in s:gmatch("[^ ]+") do
+    _accum_0[_len_0] = t
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
+end
 local chemin_libre
 chemin_libre = function(c, x0, y0, x1, y1)
   local dx = signe(x1 - x0)
@@ -1069,6 +1135,93 @@ local ORDRE_VICTOIRES = {
   "superieure",
   "excellentissima"
 }
+local encode_victoires
+encode_victoires = function(v)
+  if not (v) then
+    return ""
+  end
+  local parts = { }
+  for _index_0 = 1, #ORDRE_VICTOIRES do
+    local _continue_0 = false
+    repeat
+      local cle = ORDRE_VICTOIRES[_index_0]
+      local conf = v[cle]
+      if not (conf) then
+        _continue_0 = true
+        break
+      end
+      if type(conf) == "table" then
+        local ks
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for k in pairs(conf) do
+            _accum_0[_len_0] = k
+            _len_0 = _len_0 + 1
+          end
+          ks = _accum_0
+        end
+        sort(ks)
+        local params
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for _index_1 = 1, #ks do
+            local k = ks[_index_1]
+            _accum_0[_len_0] = tostring(k) .. "=" .. tostring(conf[k])
+            _len_0 = _len_0 + 1
+          end
+          params = _accum_0
+        end
+        parts[#parts + 1] = (tostring(cle) .. "(") .. concat(params, ",") .. ")"
+      else
+        parts[#parts + 1] = cle
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return concat(parts, ";")
+end
+local decode_victoires
+decode_victoires = function(s)
+  local v = { }
+  if not s or s == "" then
+    return v
+  end
+  for ent in s:gmatch("[^;]+") do
+    local _continue_0 = false
+    repeat
+      local cle, params = ent:match("([%a_]+)%((.*)%)")
+      if not (cle) then
+        v[ent] = { }
+        _continue_0 = true
+        break
+      end
+      local conf = { }
+      if params and params ~= "" then
+        for kv in params:gmatch("[^,]+") do
+          local k, val = kv:match("([%a_]+)=(.+)")
+          if val == "true" then
+            conf[k] = true
+          elseif val == "false" then
+            conf[k] = false
+          else
+            conf[k] = tonumber(val)
+          end
+        end
+      end
+      v[cle] = conf
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return v
+end
 local TYPES3 = {
   "arithmetique",
   "geometrique",
@@ -1209,6 +1362,106 @@ do
     end
     j.victoires = v
     j.nul_apres = opts.nul_apres or 100
+    j:recalculer_hachage()
+    return j
+  end
+  _with_0.importer = function(chaine)
+    local j = etat_vide()
+    setmetatable(j, {
+      __index = _with_0.methodes
+    })
+    for ligne in chaine:gmatch("[^\n]+") do
+      local _continue_0 = false
+      repeat
+        local cle, val = ligne:match("([^=]+)=(.*)")
+        if not (cle) then
+          _continue_0 = true
+          break
+        end
+        local by = cle:match("^b(%d+)$")
+        if by then
+          local y = tonumber(by)
+          local xs = split_esp(val)
+          for x = 1, COLS do
+            local t = xs[x]
+            if t and t ~= "." then
+              j.c[idx(x, y)] = decode_piece(t)
+            end
+          end
+        elseif cle == "trait" then
+          j.trait = tonumber(val)
+        elseif cle == "nul" then
+          j.nul_apres = tonumber(val)
+        elseif cle == "sans" then
+          j.sans_progres = tonumber(val)
+        elseif cle == "gagnant" then
+          j._gagnant = val ~= "" and tonumber(val) or nil
+          if val == "nul" then
+            j._gagnant = val
+          end
+        elseif cle == "raison" then
+          j._raison_fin = val ~= "" and val or nil
+        elseif cle == "victoires" then
+          j.victoires = decode_victoires(val)
+        elseif cle == "reserve1" then
+          do
+            local _accum_0 = { }
+            local _len_0 = 1
+            local _list_0 = split_slug(val)
+            for _index_0 = 1, #_list_0 do
+              local c = _list_0[_index_0]
+              _accum_0[_len_0] = decode_piece(c)
+              _len_0 = _len_0 + 1
+            end
+            j.reserve[BLANC] = _accum_0
+          end
+        elseif cle == "reserve2" then
+          do
+            local _accum_0 = { }
+            local _len_0 = 1
+            local _list_0 = split_slug(val)
+            for _index_0 = 1, #_list_0 do
+              local c = _list_0[_index_0]
+              _accum_0[_len_0] = decode_piece(c)
+              _len_0 = _len_0 + 1
+            end
+            j.reserve[NOIR] = _accum_0
+          end
+        elseif cle == "capturees1" then
+          do
+            local _accum_0 = { }
+            local _len_0 = 1
+            local _list_0 = split_slug(val)
+            for _index_0 = 1, #_list_0 do
+              local c = _list_0[_index_0]
+              _accum_0[_len_0] = tonumber(c)
+              _len_0 = _len_0 + 1
+            end
+            j.capturees[BLANC] = _accum_0
+          end
+        elseif cle == "capturees2" then
+          do
+            local _accum_0 = { }
+            local _len_0 = 1
+            local _list_0 = split_slug(val)
+            for _index_0 = 1, #_list_0 do
+              local c = _list_0[_index_0]
+              _accum_0[_len_0] = tonumber(c)
+              _len_0 = _len_0 + 1
+            end
+            j.capturees[NOIR] = _accum_0
+          end
+        elseif cle == "pyramide1" then
+          j.pyramide_capturee[BLANC] = val == "1"
+        elseif cle == "pyramide2" then
+          j.pyramide_capturee[NOIR] = val == "1"
+        end
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
     j:recalculer_hachage()
     return j
   end
@@ -2113,6 +2366,60 @@ do
         valeur = valeur
       })
       return self:recalculer_hachage()
+    end,
+    exporter = function(self)
+      local L = {
+        "rithmo1"
+      }
+      L[#L + 1] = "trait=" .. tostring(self.trait)
+      L[#L + 1] = "nul=" .. tostring(self.nul_apres)
+      L[#L + 1] = "sans=" .. tostring(self.sans_progres)
+      L[#L + 1] = "gagnant=" .. tostring(self._gagnant or '')
+      L[#L + 1] = "raison=" .. tostring(self._raison_fin or '')
+      L[#L + 1] = "victoires=" .. tostring(encode_victoires(self.victoires))
+      local _list_0 = {
+        BLANC,
+        NOIR
+      }
+      for _index_0 = 1, #_list_0 do
+        local j = _list_0[_index_0]
+        local codes
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          local _list_1 = self.reserve[j]
+          for _index_1 = 1, #_list_1 do
+            local p = _list_1[_index_1]
+            _accum_0[_len_0] = encode_piece(p)
+            _len_0 = _len_0 + 1
+          end
+          codes = _accum_0
+        end
+        local caps
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          local _list_1 = self.capturees[j]
+          for _index_1 = 1, #_list_1 do
+            local v = _list_1[_index_1]
+            _accum_0[_len_0] = tostring(v)
+            _len_0 = _len_0 + 1
+          end
+          caps = _accum_0
+        end
+        L[#L + 1] = "reserve" .. tostring(j) .. "=" .. tostring(concat(codes, ','))
+        L[#L + 1] = "capturees" .. tostring(j) .. "=" .. tostring(concat(caps, ','))
+        L[#L + 1] = "pyramide" .. tostring(j) .. "=" .. tostring(self.pyramide_capturee[j] and 1 or 0)
+      end
+      for y = 1, ROWS do
+        local row = { }
+        for x = 1, COLS do
+          local p = self.c[idx(x, y)]
+          row[#row + 1] = p and encode_piece(p) or "."
+        end
+        L[#L + 1] = "b" .. tostring(y) .. "=" .. tostring(concat(row, ' '))
+      end
+      return concat(L, "\n")
     end
   }
   return _with_0

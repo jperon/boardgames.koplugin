@@ -1005,6 +1005,91 @@ push(helpers.runTest("hachage : identique pour deux constructions identiques", f
   local hc1, hc2 = c:hachage()
   return helpers.assertNotEqual(tostring(ha1) .. "," .. tostring(ha2), tostring(hc1) .. "," .. tostring(hc2), "hachages identiques")
 end))
+local coup_chaine
+coup_chaine = function(c)
+  if c.type == "retour" then
+    return "R" .. tostring(c.arrivee[1]) .. "," .. tostring(c.arrivee[2]) .. "," .. tostring(code(c.choix.entry))
+  else
+    local vs
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = c.victimes
+      for _index_0 = 1, #_list_0 do
+        local v = _list_0[_index_0]
+        _accum_0[_len_0] = tostring(v.pos[1]) .. "," .. tostring(v.pos[2]) .. "," .. tostring(v.etage or 0)
+        _len_0 = _len_0 + 1
+      end
+      vs = _accum_0
+    end
+    sort(vs)
+    return "M" .. tostring(c.depart[1]) .. "," .. tostring(c.depart[2]) .. ">" .. tostring(c.arrivee[1]) .. "," .. tostring(c.arrivee[2]) .. "," .. tostring(concat(vs, ';'))
+  end
+end
+local coups_chaine
+coups_chaine = function(obj)
+  local cs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = obj:coups()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      _accum_0[_len_0] = coup_chaine(c)
+      _len_0 = _len_0 + 1
+    end
+    cs = _accum_0
+  end
+  sort(cs)
+  return concat(cs, " ")
+end
+push(helpers.runTest("exporter/importer : aller-retour sur 50 parties aléatoires", function()
+  math.randomseed(20261010)
+  for partie = 1, 50 do
+    local ai = Ai.nouveau()
+    local plys = math.random(3, 30)
+    for ply = 1, plys do
+      if ai:fin() then
+        break
+      end
+      local cs = ai:coups()
+      if #cs == 0 then
+        break
+      end
+      ai:jouer(cs[math.random(#cs)])
+    end
+    local ch = ai:exporter()
+    local b = Ai.importer(ch)
+    helpers.assertEqual(coups_chaine(ai), coups_chaine(b), "coups légaux différents (partie " .. tostring(partie) .. ")")
+    helpers.assertEqual(tostring(ai:fin()), tostring(b:fin()), "fin! différent (partie " .. tostring(partie) .. ")")
+    helpers.assertEqual(tostring(ai:vainqueur()), tostring(b:vainqueur()), "vainqueur! différent (partie " .. tostring(partie) .. ")")
+    helpers.assertEqual(tostring(ai:raison_fin()), tostring(b:raison_fin()), "raison_fin! différent (partie " .. tostring(partie) .. ")")
+    local a1, a2 = ai:hachage()
+    local b1, b2 = b:hachage()
+    helpers.assertEqual(tostring(a1) .. "," .. tostring(a2), tostring(b1) .. "," .. tostring(b2), "hachage différent (partie " .. tostring(partie) .. ")")
+  end
+end))
+push(helpers.runTest("exporter/importer : config victoires et nul conservées", function()
+  local ai = Ai.nouveau({
+    victoires = {
+      corpore = {
+        seuil = 3
+      },
+      magna = {
+        geometrie = false
+      }
+    },
+    nul_apres = 42
+  })
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai.trait = B
+  local b = Ai.importer(ai:exporter())
+  helpers.assertEqual(b.nul_apres, 42, "nul_apres conservé")
+  helpers.assertEqual(b.victoires.corpore.seuil, 3, "seuil corpore conservé")
+  helpers.assertEqual(b.victoires.magna.geometrie, false, "geometrie magna conservée")
+  return helpers.assertTrue(b.victoires.bonis == nil, "bonis absent conservé")
+end))
 local position_symetrique
 position_symetrique = function()
   local ai = Ai.vide()

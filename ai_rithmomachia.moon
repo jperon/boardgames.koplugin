@@ -284,6 +284,38 @@ creer_pyramide = (coul, codes) ->
   {forme: "pyramide", couleur: coul, etages: [parse_code(c) for c in *codes]}
 
 -- ===========================================================================
+-- Sérialisation (exporter! / Moteur.importer) : AUCUNE règle, seulement
+-- l'aller-retour d'un état. Ne modifie ni coups!/jouer/annuler ni l'évaluation.
+-- ===========================================================================
+
+-- Code d'une pièce : couleur (1|2) + lettre de forme + valeur ; une pyramide
+-- encode ses étages restants joints par « + » (ex. « 1P R16+C36 »).
+encode_piece = (p) ->
+  if p.forme == "pyramide"
+    stages = ["#{FORME_LETTRE[e.forme]}#{e.valeur}" for e in *p.etages]
+    "#{p.couleur}P" .. concat(stages, "+")
+  else
+    "#{p.couleur}#{FORME_LETTRE[p.forme]}#{p.valeur}"
+
+decode_piece = (s) ->
+  coul = tonumber s\sub(1, 1)
+  lettre = s\sub(2, 2)
+  if lettre == "P"
+    stages = {}
+    for part in s\sub(3)\gmatch "[^+]+"
+      stages[#stages + 1] = {
+        forme: LETTRE_FORME[part\sub(1, 1)]
+        couleur: coul
+        valeur: tonumber part\sub(2)
+      }
+    {forme: "pyramide", couleur: coul, etages: stages}
+  else
+    {forme: LETTRE_FORME[lettre], couleur: coul, valeur: tonumber s\sub(3)}
+
+split_slug = (s) -> [t for t in s\gmatch "[^,]+"]
+split_esp = (s) -> [t for t in s\gmatch "[^ ]+"]
+
+-- ===========================================================================
 -- Géométrie
 -- ===========================================================================
 
@@ -527,6 +559,45 @@ ORDRE_VICTOIRES = {
   "pyramide", "magna", "superieure", "excellentissima"
 }
 
+-- Config de victoires -> texte stable : « cle(param=val,…);cle2(…) ». Les
+-- paramètres sont triés par nom pour un aller-retour déterministe. (Défini ici
+-- car il dépend de ORDRE_VICTOIRES.)
+encode_victoires = (v) ->
+  return "" unless v
+  parts = {}
+  for cle in *ORDRE_VICTOIRES
+    conf = v[cle]
+    continue unless conf
+    if type(conf) == "table"
+      ks = [k for k in pairs conf]
+      sort ks
+      params = ["#{k}=#{conf[k]}" for k in *ks]
+      parts[#parts + 1] = "#{cle}(" .. concat(params, ",") .. ")"
+    else
+      parts[#parts + 1] = cle
+  concat parts, ";"
+
+decode_victoires = (s) ->
+  v = {}
+  return v if not s or s == ""
+  for ent in s\gmatch "[^;]+"
+    cle, params = ent\match "([%a_]+)%((.*)%)"
+    unless cle
+      v[ent] = {}
+      continue
+    conf = {}
+    if params and params != ""
+      for kv in params\gmatch "[^,]+"
+        k, val = kv\match "([%a_]+)=(.+)"
+        if val == "true"
+          conf[k] = true
+        elseif val == "false"
+          conf[k] = false
+        else
+          conf[k] = tonumber val
+    v[cle] = conf
+  v
+
 TYPES3 = {"arithmetique", "geometrique", "harmonique"}
 PERMS3 = {{1, 2, 3}, {1, 3, 2}, {2, 1, 3}, {2, 3, 1}, {3, 1, 2}, {3, 2, 1}}
 
@@ -591,6 +662,52 @@ with {}
       v = {bonis: {seuil: 100}}
     j.victoires = v
     j.nul_apres = opts.nul_apres or 100
+    j\recalculer_hachage!
+    j
+
+  -- Reconstruit une partie depuis la chaîne produite par jeu\exporter!.
+  -- L'état (plateau, réserves, captures, trait, config de victoires et nul,
+  -- marques de fin) est restauré à l'identique ; l'historique d'annulation
+  -- repart vide (annuler! ne remonte qu'aux coups joués après l'import).
+  .importer = (chaine) ->
+    j = etat_vide!
+    setmetatable j, __index: .methodes
+    for ligne in chaine\gmatch "[^\n]+"
+      cle, val = ligne\match "([^=]+)=(.*)"
+      continue unless cle
+      by = cle\match "^b(%d+)$"
+      if by
+        y = tonumber by
+        xs = split_esp val
+        for x = 1, COLS
+          t = xs[x]
+          if t and t != "."
+            j.c[idx(x, y)] = decode_piece t
+      elseif cle == "trait"
+        j.trait = tonumber val
+      elseif cle == "nul"
+        j.nul_apres = tonumber val
+      elseif cle == "sans"
+        j.sans_progres = tonumber val
+      elseif cle == "gagnant"
+        j._gagnant = val != "" and tonumber(val) or nil
+        j._gagnant = val if val == "nul"
+      elseif cle == "raison"
+        j._raison_fin = val != "" and val or nil
+      elseif cle == "victoires"
+        j.victoires = decode_victoires val
+      elseif cle == "reserve1"
+        j.reserve[BLANC] = [decode_piece c for c in *split_slug val]
+      elseif cle == "reserve2"
+        j.reserve[NOIR] = [decode_piece c for c in *split_slug val]
+      elseif cle == "capturees1"
+        j.capturees[BLANC] = [tonumber c for c in *split_slug val]
+      elseif cle == "capturees2"
+        j.capturees[NOIR] = [tonumber c for c in *split_slug val]
+      elseif cle == "pyramide1"
+        j.pyramide_capturee[BLANC] = val == "1"
+      elseif cle == "pyramide2"
+        j.pyramide_capturee[NOIR] = val == "1"
     j\recalculer_hachage!
     j
 
@@ -1103,3 +1220,26 @@ with {}
     donner_reserve: (coul, forme, valeur) =>
       insert @reserve[coul], {forme: forme, couleur: coul, valeur: valeur}
       @recalculer_hachage!
+
+    -- Chaîne texte reconstruisant l'état complet (voir Moteur.importer).
+    exporter: =>
+      L = {"rithmo1"}
+      L[#L + 1] = "trait=#{@trait}"
+      L[#L + 1] = "nul=#{@nul_apres}"
+      L[#L + 1] = "sans=#{@sans_progres}"
+      L[#L + 1] = "gagnant=#{@_gagnant or ''}"
+      L[#L + 1] = "raison=#{@_raison_fin or ''}"
+      L[#L + 1] = "victoires=#{encode_victoires @victoires}"
+      for j in *{BLANC, NOIR}
+        codes = [encode_piece p for p in *@reserve[j]]
+        caps = [tostring(v) for v in *@capturees[j]]
+        L[#L + 1] = "reserve#{j}=#{concat codes, ','}"
+        L[#L + 1] = "capturees#{j}=#{concat caps, ','}"
+        L[#L + 1] = "pyramide#{j}=#{@pyramide_capturee[j] and 1 or 0}"
+      for y = 1, ROWS
+        row = {}
+        for x = 1, COLS
+          p = @c[idx(x, y)]
+          row[#row + 1] = p and encode_piece(p) or "."
+        L[#L + 1] = "b#{y}=#{concat row, ' '}"
+      concat L, "\n"

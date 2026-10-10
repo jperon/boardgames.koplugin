@@ -709,6 +709,58 @@ push helpers.runTest "hachage : identique pour deux constructions identiques", -
   hc1, hc2 = c\hachage!
   helpers.assertNotEqual "#{ha1},#{ha2}", "#{hc1},#{hc2}", "hachages identiques"
 
+-- ===================== exporter / importer (jalon 1 interface) =====================
+
+-- Encodage canonique d'un coup, indépendant de l'ordre, pour comparer deux
+-- ensembles de coups légaux.
+coup_chaine = (c) ->
+  if c.type == "retour"
+    "R#{c.arrivee[1]},#{c.arrivee[2]},#{code c.choix.entry}"
+  else
+    vs = ["#{v.pos[1]},#{v.pos[2]},#{v.etage or 0}" for v in *c.victimes]
+    sort vs
+    "M#{c.depart[1]},#{c.depart[2]}>#{c.arrivee[1]},#{c.arrivee[2]},#{concat vs, ';'}"
+
+coups_chaine = (obj) ->
+  cs = [coup_chaine c for c in *obj\coups!]
+  sort cs
+  concat cs, " "
+
+-- « exporter! renvoie une chaîne texte » ; « importer reconstruit la partie » ;
+-- aller-retour sur 50 parties aléatoires -> mêmes coups légaux, même fin! et
+-- même hachage.
+push helpers.runTest "exporter/importer : aller-retour sur 50 parties aléatoires", ->
+  math.randomseed 20261010
+  for partie = 1, 50
+    ai = Ai.nouveau!
+    plys = math.random 3, 30
+    for ply = 1, plys
+      break if ai\fin!
+      cs = ai\coups!
+      break if #cs == 0
+      ai\jouer cs[math.random #cs]
+    ch = ai\exporter!
+    b = Ai.importer ch
+    helpers.assertEqual coups_chaine(ai), coups_chaine(b), "coups légaux différents (partie #{partie})"
+    helpers.assertEqual "#{ai\fin!}", "#{b\fin!}", "fin! différent (partie #{partie})"
+    helpers.assertEqual "#{ai\vainqueur!}", "#{b\vainqueur!}", "vainqueur! différent (partie #{partie})"
+    helpers.assertEqual "#{ai\raison_fin!}", "#{b\raison_fin!}", "raison_fin! différent (partie #{partie})"
+    a1, a2 = ai\hachage!
+    b1, b2 = b\hachage!
+    helpers.assertEqual "#{a1},#{a2}", "#{b1},#{b2}", "hachage différent (partie #{partie})"
+
+-- La config de victoires et le compteur de nul survivent à l'aller-retour.
+push helpers.runTest "exporter/importer : config victoires et nul conservées", ->
+  ai = Ai.nouveau {victoires: {corpore: {seuil: 3}, magna: {geometrie: false}}, nul_apres: 42}
+  ai\placer "rond", B, 5, 3, 3
+  ai\placer "rond", N, 5, 5, 5
+  ai.trait = B
+  b = Ai.importer ai\exporter!
+  helpers.assertEqual b.nul_apres, 42, "nul_apres conservé"
+  helpers.assertEqual b.victoires.corpore.seuil, 3, "seuil corpore conservé"
+  helpers.assertEqual b.victoires.magna.geometrie, false, "geometrie magna conservée"
+  helpers.assertTrue b.victoires.bonis == nil, "bonis absent conservé"
+
 -- ===================== force =====================
 
 -- Test de force sur une position SYNÉTRIQUE (miroir y -> 17-y), et non sur la
