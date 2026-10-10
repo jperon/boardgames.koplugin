@@ -386,6 +386,53 @@ push(helpers.runTest("bouton sans vérification : bascule et icone", function()
   local extra2 = def.boutons_extra(p)[1]
   return helpers.assertNotEqual(extra2.icone, extra.icone, "icone inversee")
 end))
+push(helpers.runTest("rect_case : les 64 cases dans le tampon (8u), deux orientations", function()
+  local u = 95
+  for _ = 1, 2 do
+    for cy = 1, 8 do
+      for cx = 1, 8 do
+        local r = ChessModule.rect_case(cx, cy, u, 0, 0, false)
+        helpers.assertTrue(r.x >= 0 and r.y >= 0, "origine dans le tampon")
+        helpers.assertTrue(r.x + r.w <= 8 * u and r.y + r.h <= 8 * u, "case dans le tampon")
+        helpers.assertEqual(r.w, u)
+        helpers.assertEqual(r.h, u)
+      end
+    end
+  end
+end))
+push(helpers.runTest("rect_case : l'orientation n'altere pas le repere d'ecran", function()
+  local u = 95
+  local a = ChessModule.rect_case(3, 5, u, 0, 0, false)
+  local b = ChessModule.rect_case(3, 5, u, 0, 0, true)
+  helpers.assertEqual(a.x, b.x, "colonne inchangee")
+  return helpers.assertEqual(a.y, b.y, "ligne inchangee")
+end))
+push(helpers.runTest("case_depuis_point : clic au centre -> meme case (aller-retour)", function()
+  local u = 95
+  for cy = 1, 8 do
+    for cx = 1, 8 do
+      local r = ChessModule.rect_case(cx, cy, u, 0, 0, false)
+      local px, py = ChessModule.case_depuis_point(r.x + r.w / 2, r.y + r.h / 2, u, 0, 0, false)
+      helpers.assertEqual(px, cx, "colonne aller-retour")
+      helpers.assertEqual(py, cy, "ligne aller-retour")
+    end
+  end
+end))
+push(helpers.runTest("piece_origine : centre du glyphe = centre de la case (<= 1 px)", function()
+  local u = 95
+  for cy = 1, 8 do
+    for cx = 1, 8 do
+      local r = ChessModule.rect_case(cx, cy, u, 0, 0, false)
+      local x, baseline = ChessModule.piece_origine(r, 3, 40, 70, 90)
+      local cxg = x + 3 + 70 / 2
+      local cyg = baseline - 40 + 90 / 2
+      helpers.assertTrue(math.abs(cxg - (r.x + r.w / 2)) <= 1, "centre horizontal aligne")
+      helpers.assertTrue(math.abs(cyg - (r.y + r.h / 2)) <= 1, "centre vertical aligne")
+      helpers.assertTrue(baseline - 40 >= r.y, "haut du glyphe dans la case")
+      helpers.assertTrue(baseline - 40 + 90 <= r.y + r.h, "bas du glyphe dans la case")
+    end
+  end
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

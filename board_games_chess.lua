@@ -9,10 +9,10 @@ local realpath
 realpath = require("ffi/util").realpath
 local open
 open = io.open
-local floor, max
+local floor, max, min
 do
   local _obj_0 = math
-  floor, max = _obj_0.floor, _obj_0.max
+  floor, max, min = _obj_0.floor, _obj_0.max, _obj_0.min
 end
 local format
 format = string.format
@@ -21,6 +21,8 @@ do
   local _obj_0 = table
   concat, remove = _obj_0.concat, _obj_0.remove
 end
+local unicode
+unicode = require("bg_utf8").unicode
 local jeu = require("bg_echecs")
 local AdversaireUci = require("adversaire_uci")
 local CoupsUci = require("coups_uci")
@@ -30,6 +32,27 @@ local blancs, noirs = 1, 2
 local gray = Blitbuffer.COLOR_GRAY_B
 local lightgray = Blitbuffer.COLOR_GRAY_D
 local white = Blitbuffer.COLOR_WHITE
+local rect_case
+rect_case = function(cx, cy, u, marge_x, marge_y, orientation)
+  return {
+    x = marge_x + (cx - 1) * u,
+    y = marge_y + (cy - 1) * u,
+    w = u,
+    h = u
+  }
+end
+local case_depuis_point
+case_depuis_point = function(x, y, u, marge_x, marge_y, orientation)
+  local cx = min(8, max(1, (floor((x - marge_x) / u) + 1)))
+  local cy = min(8, max(1, (floor((y - marge_y) / u) + 1)))
+  return cx, cy
+end
+local piece_origine
+piece_origine = function(rect, l, t, w, h)
+  local x = rect.x + (rect.w - w) / 2 - l
+  local baseline = rect.y + rect.h / 2 + t - h / 2
+  return x, baseline
+end
 local trace
 trace = function(...)
   local ok, logger = pcall(require, "logger")
@@ -314,12 +337,14 @@ local dessiner_coordonnees
 dessiner_coordonnees = function(bb, u)
   local face = Font:getFace("scfont", max(6, floor(u / 5)))
   for i = 1, 8 do
+    local rect_ch = rect_case(1, i, u, 0, 0, retourne)
     local y = retourne and 9 - i or i
     local chiffre = tostring(9 - y)
-    RenderText:renderUtf8Text(bb, floor(u * .06), floor((i - .72) * u), face, chiffre, true)
+    RenderText:renderUtf8Text(bb, rect_ch.x + floor(u * .06), rect_ch.y + u * .28, face, chiffre, true)
+    local rect_let = rect_case(i, 8, u, 0, 0, retourne)
     local x = retourne and 9 - i or i
     local lettre = string.char(96 + x)
-    RenderText:renderUtf8Text(bb, floor((i - .78) * u), floor(8 * u - u * .34), face, lettre, true)
+    RenderText:renderUtf8Text(bb, rect_let.x + floor(u * .22), rect_let.y + u * .66, face, lettre, true)
   end
   return true
 end
@@ -517,11 +542,25 @@ local def = {
           x, y = _obj_0[1], _obj_0[2]
         end
         local cellule = jeu.plateau and jeu.plateau[y] and jeu.plateau[y][x]
+        local rect = rect_case(cx, cy, u, 0, 0, retourne)
         local en_surbrillance = cellule and jeu.piece and cellule == jeu.piece
         local couleur = en_surbrillance and lightgray or ((x + y) % 2 == 0 and white or gray)
-        bb:paintRect(((cx - 1) * u + 1), ((cy - 1) * u + 1), u - 1, u - 1, couleur)
+        bb:paintRect(rect.x + 1, rect.y + 1, rect.w - 1, rect.h - 1, couleur)
         if cellule then
-          RenderText:renderUtf8Text(bb, ((cx - 1) * u + floor(u * .07)), ((cy - 1) * u + floor(u * .15)), face, tostring(cellule), true)
+          local symbole = tostring(cellule)
+          local code = unicode(symbole, 1, 1)
+          local glyph = nil
+          if code and RenderText.getGlyph then
+            glyph = RenderText:getGlyph(face, code, false)
+          end
+          local ox, obase = nil, nil
+          if glyph and glyph.l and glyph.t and glyph.bb then
+            ox, obase = piece_origine(rect, glyph.l, glyph.t, glyph.bb:getWidth(), glyph.bb:getHeight())
+          else
+            ox = rect.x + floor(u * .07)
+            obase = rect.y + u * .85
+          end
+          RenderText:renderUtf8Text(bb, ox, obase, face, symbole, true)
         end
       end
     end
@@ -701,5 +740,8 @@ local def = {
 local Plateau = BasePlateau.etendre(def)
 return {
   Plateau = Plateau,
-  def = def
+  def = def,
+  rect_case = rect_case,
+  case_depuis_point = case_depuis_point,
+  piece_origine = piece_origine
 }

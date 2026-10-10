@@ -23,9 +23,10 @@ dump = require"dump"
 time = require"ui/time"
 import realpath from require"ffi/util"
 import open from io
-import floor, max from math
+import floor, max, min from math
 import format from string
 import concat, remove from table
+import unicode from require"bg_utf8"
 jeu = require"bg_echecs"
 AdversaireUci = require"adversaire_uci"
 CoupsUci = require"coups_uci"
@@ -36,6 +37,41 @@ blancs, noirs = 1, 2
 gray = Blitbuffer.COLOR_GRAY_B
 lightgray = Blitbuffer.COLOR_GRAY_D
 white = Blitbuffer.COLOR_WHITE
+
+-- ==========================================================================
+-- Geometrie pure de l'echiquier : UN SEUL repere, partage par le dessin des
+-- cases, des pieces, des etiquettes et la conversion tap -> case.
+--   * (cx, cy) = case d'ECRAN (1..8, ligne 1 en haut) ;
+--   * le tampon fait 8u x 8u ; marge_x / marge_y decalent le repere (reserves
+--     aux etiquettes dans une marge) ;
+--   * l'orientation (plateau retourne) n'altere PAS l'emplacement du
+--     rectangle : c'est ecran_vers_jeu qui decide quelle piece est affichee
+--     dans quel rectangle (un seul repere evite le decalage pieces/cases).
+-- ==========================================================================
+
+-- Rectangle (px, dans le tampon) de la case d'ecran (cx, cy).
+rect_case = (cx, cy, u, marge_x, marge_y, orientation) ->
+  {
+    x: marge_x + (cx - 1) * u
+    y: marge_y + (cy - 1) * u
+    w: u
+    h: u
+  }
+
+-- Point (px, tampon) -> case d'ecran (cx, cy). Inverse de rect_case.
+case_depuis_point = (x, y, u, marge_x, marge_y, orientation) ->
+  cx = min 8, max 1, (floor((x - marge_x) / u) + 1)
+  cy = min 8, max 1, (floor((y - marge_y) / u) + 1)
+  cx, cy
+
+-- Origine du trace d'un glyphe de piece dont le glyphe a (l, t, w, h) — l et t
+-- = portees depuis la base/la ligne de base, w/h = boite du glyphe — pour que
+-- son CENTRE coïncide avec le centre de la case (tol. construction 0 px).
+-- Renvoie (x, baseline) a passer a renderUtf8Text.
+piece_origine = (rect, l, t, w, h) ->
+  x = rect.x + (rect.w - w) / 2 - l
+  baseline = rect.y + rect.h / 2 + t - h / 2
+  x, baseline
 
 -- Trace de journal : sert aux parcours de fumee a prouver chaque action.
 -- pcall : logger absent en test pur.
@@ -201,15 +237,18 @@ ouvrir_promotion = ->
 -- ==========================================================================
 
 -- Coordonnees (chiffres a gauche, lettres en bas), dessinees dans le plateau.
+-- Positionnees d'apres rect_case (meme repere que les cases et les pieces).
 dessiner_coordonnees = (bb, u) ->
   face = Font\getFace "scfont", max(6, floor(u / 5))
   for i = 1, 8
+    rect_ch = rect_case 1, i, u, 0, 0, retourne
     y = retourne and 9 - i or i
     chiffre = tostring 9 - y
-    RenderText\renderUtf8Text bb, floor(u*.06), floor((i - .72) * u), face, chiffre, true
+    RenderText\renderUtf8Text bb, rect_ch.x + floor(u*.06), rect_ch.y + u*.28, face, chiffre, true
+    rect_let = rect_case i, 8, u, 0, 0, retourne
     x = retourne and 9 - i or i
     lettre = string.char 96 + x
-    RenderText\renderUtf8Text bb, floor((i - .78) * u), floor(8 * u - u*.34), face, lettre, true
+    RenderText\renderUtf8Text bb, rect_let.x + floor(u*.22), rect_let.y + u*.66, face, lettre, true
   true
 
 def = {
@@ -335,11 +374,27 @@ def = {
       for cx = 1, 8
         {x, y} = CoupsUci.ecran_vers_jeu cx, cy, retourne
         cellule = jeu.plateau and jeu.plateau[y] and jeu.plateau[y][x]
+        rect = rect_case cx, cy, u, 0, 0, retourne
         en_surbrillance = cellule and jeu.piece and cellule == jeu.piece
         couleur = en_surbrillance and lightgray or ((x + y) % 2 == 0 and white or gray)
-        bb\paintRect ((cx-1)*u + 1), ((cy-1)*u + 1), u-1, u-1, couleur
+        bb\paintRect rect.x + 1, rect.y + 1, rect.w - 1, rect.h - 1, couleur
         if cellule
-          RenderText\renderUtf8Text bb, ((cx-1)*u + floor(u*.07)), ((cy-1)*u + floor(u*.15)), face, "#{cellule}", true
+          -- Glyphe centre dans la case (Un seul repere : rect_case).
+          symbole = "#{cellule}"
+          code = unicode symbole, 1, 1
+          glyph = nil
+          if code and RenderText.getGlyph
+            glyph = RenderText\getGlyph face, code, false
+          ox, obase = nil, nil
+          if glyph and glyph.l and glyph.t and glyph.bb
+            ox, obase = piece_origine rect, glyph.l, glyph.t, glyph.bb\getWidth!, glyph.bb\getHeight!
+          else
+            -- Repli (sans metriques du glyphe exploitables) : basse de ligne a
+            -- 85 % de la hauteur de case, l'ancien affichage correct (centre
+            -- approxime par la fonte), jamais au-dessus de la case.
+            ox = rect.x + floor(u*.07)
+            obase = rect.y + u*.85
+          RenderText\renderUtf8Text bb, ox, obase, face, symbole, true
     dessiner_coordonnees bb, u
     true
 
@@ -460,8 +515,11 @@ def = {
 
 Plateau = BasePlateau.etendre def
 
--- Export Plateau class for Board Games plugin
+-- Export Plateau class (Board Games plugin) + geometrie pure (tests).
 {
   :Plateau
   :def
+  :rect_case
+  :case_depuis_point
+  :piece_origine
 }

@@ -266,5 +266,51 @@ push helpers.runTest "bouton sans vérification : bascule et icone", ->
   extra2 = def.boutons_extra(p)[1]
   helpers.assertNotEqual extra2.icone, extra.icone, "icone inversee"
 
+-- --------------------------------------------------------------------------
+-- Geometrie pure : UN SEUL repere (rect_case / case_depuis_point / piece_origine)
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "rect_case : les 64 cases dans le tampon (8u), deux orientations", ->
+  u = 95
+  for _ = 1, 2
+    for cy = 1, 8
+      for cx = 1, 8
+        r = ChessModule.rect_case cx, cy, u, 0, 0, false
+        helpers.assertTrue r.x >= 0 and r.y >= 0, "origine dans le tampon"
+        helpers.assertTrue r.x + r.w <= 8 * u and r.y + r.h <= 8 * u, "case dans le tampon"
+        helpers.assertEqual r.w, u
+        helpers.assertEqual r.h, u
+
+push helpers.runTest "rect_case : l'orientation n'altere pas le repere d'ecran", ->
+  u = 95
+  a = ChessModule.rect_case 3, 5, u, 0, 0, false
+  b = ChessModule.rect_case 3, 5, u, 0, 0, true
+  helpers.assertEqual a.x, b.x, "colonne inchangee"
+  helpers.assertEqual a.y, b.y, "ligne inchangee"
+
+push helpers.runTest "case_depuis_point : clic au centre -> meme case (aller-retour)", ->
+  u = 95
+  for cy = 1, 8
+    for cx = 1, 8
+      r = ChessModule.rect_case cx, cy, u, 0, 0, false
+      px, py = ChessModule.case_depuis_point r.x + r.w / 2, r.y + r.h / 2, u, 0, 0, false
+      helpers.assertEqual px, cx, "colonne aller-retour"
+      helpers.assertEqual py, cy, "ligne aller-retour"
+
+push helpers.runTest "piece_origine : centre du glyphe = centre de la case (<= 1 px)", ->
+  u = 95
+  -- metriques synthetiques d'un glyphe : portees (l, t) et boite (w, h)
+  for cy = 1, 8
+    for cx = 1, 8
+      r = ChessModule.rect_case cx, cy, u, 0, 0, false
+      x, baseline = ChessModule.piece_origine r, 3, 40, 70, 90
+      cxg = x + 3 + 70 / 2
+      cyg = baseline - 40 + 90 / 2
+      helpers.assertTrue math.abs(cxg - (r.x + r.w / 2)) <= 1, "centre horizontal aligne"
+      helpers.assertTrue math.abs(cyg - (r.y + r.h / 2)) <= 1, "centre vertical aligne"
+      -- le glyphe tient dans la case (aucun rognage haut/bas)
+      helpers.assertTrue baseline - 40 >= r.y, "haut du glyphe dans la case"
+      helpers.assertTrue baseline - 40 + 90 <= r.y + r.h, "bas du glyphe dans la case"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
