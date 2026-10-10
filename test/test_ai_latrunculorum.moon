@@ -298,5 +298,35 @@ push helpers.runTest "latrunculorum : force, niveau 3 bat un joueur aléatoire (
     victoires += 1 if (w == 1 and lb == 3) or (w == 2 and ln == 3)
   helpers.assertTrue victoires >= 5, "niveau 3 doit gagner >= 5/6, obtenu #{victoires}"
 
+-- ---------------------------------------------------------------------------
+-- Sauvegarde/reprise : exporter!/importer sur 50 parties aleatoires. Apres
+-- aller-retour, memes coups legaux, meme fin (et vainqueur, raison), meme
+-- hachage, et historique d'annulation identique.
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : exporter!/importer, aller-retour sur 50 parties aleatoires", ->
+  math.randomseed 20261011
+  for partie = 1, 50
+    j = Latrunculorum.nouveau!
+    cible = math.random 1, 20
+    n = 0
+    while n < cible and j\fin! == nil
+      coups = j\coups!
+      break if #coups == 0
+      j\jouer coups[math.random #coups]
+      n += 1
+    texte = j\exporter!
+    j2 = Latrunculorum.importer texte
+    helpers.assertEqual liste_cles(j2\coups!), liste_cles(j\coups!), "memes coups legaux (partie #{partie})"
+    helpers.assertEqual j2\fin!, j\fin!, "meme fin! (partie #{partie})"
+    helpers.assertEqual j2\vainqueur!, j\vainqueur!, "meme vainqueur (partie #{partie})"
+    helpers.assertEqual j2\raison_fin!, j\raison_fin!, "meme raison de fin (partie #{partie})"
+    h1, h2 = j2\hachage!
+    helpers.assertEqual "#{h1},#{h2}", "#{j.h1},#{j.h2}", "meme hachage (partie #{partie})"
+    if #j.pile > 0
+      j\annuler!
+      j2\annuler!
+      helpers.assertEqual "#{j.h1},#{j.h2}", "#{j2.h1},#{j2.h2}", "annuler (partie #{partie})"
+      helpers.assertEqual liste_cles(j2\coups!), liste_cles(j\coups!), "coups apres annuler (partie #{partie})"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

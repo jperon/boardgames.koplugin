@@ -45,6 +45,7 @@
 --     non contredit par la reference).
 import bxor from require "bit"
 import abs, floor from math
+import concat from table
 Zobrist = require "zobrist"
 
 MAT = 1000000
@@ -160,6 +161,40 @@ enum_simples = (w, i, depart, out) ->
         prises: {}
       }
 
+-- Serialisation texte (exporter!/importer) : src encode sur 64 caracteres
+-- ("-" vide, "j" capture par saut, "e" capture par encerclement).
+src_chars = (src) ->
+  concat [(src[i] or "-") for i = 1, 64]
+
+parse_src = (s) ->
+  res = {}
+  for i = 1, #s
+    c = s\sub i, i
+    res[i] = c if c == "j" or c == "e"
+  res
+
+-- Un instantane de pile (`_instantane`) : b (64), trait, phase, pp,
+-- demi, h1, h2, src, raison (raison en dernier car elle peut contenir des
+-- espaces).
+parse_snapshot = (ligne) ->
+  mots = [m for m in ligne\gmatch "%S+"]
+  return nil unless mots[1] == "s"
+  b = [tonumber(mots[i + 1]) for i = 1, 64]
+  j = 66
+  o = {
+    b: b
+    trait: tonumber mots[j]
+    phase: tonumber mots[j + 1]
+    pp: {tonumber(mots[j + 2]), tonumber(mots[j + 3])}
+    demi: tonumber mots[j + 4]
+    h1: tonumber mots[j + 5]
+    h2: tonumber mots[j + 6]
+    src: parse_src mots[j + 7]
+  }
+  raison = concat [mots[k] for k = j + 8, #mots], " "
+  o.raison = (raison != "" and raison != "-") and raison or nil
+  o
+
 with {}
   .MAT = MAT
 
@@ -194,6 +229,42 @@ with {}
     o\recalculer_hachage!
     o
 
+  -- Reconstruction depuis une chaine produite par `exporter` : etat complet
+  -- (plateau, marques, trait, phase, reserve, compteur de nul, raison) et
+  -- historique d'annulation (pile d'instantanes) pour retrouver annuler!.
+  .importer = (chaine) ->
+    o = .nouveau!
+    o.b = [0 for _ = 1, 64]
+    o.src = {}
+    o.pile = {}
+    for ligne in chaine\gmatch "[^\n]+"
+      cle = ligne\match "^%S+"
+      if cle == "trait"
+        o.trait = tonumber ligne\match "(%d+)"
+      elseif cle == "phase"
+        o.phase = tonumber ligne\match "(%d+)"
+      elseif cle == "pp"
+        a, b = ligne\match "(%d+)%s+(%d+)"
+        o.pp = {tonumber(a), tonumber(b)}
+      elseif cle == "demi"
+        o.demi_sans_capture = tonumber ligne\match "(%-?%d+)"
+      elseif cle == "nul_apres"
+        o.nul_apres = tonumber ligne\match "(%d+)"
+      elseif cle == "raison"
+        r = ligne\match "^raison%s+(.*)$"
+        o.raison = (r != "-") and r or nil
+      elseif cle == "b"
+        mots = [m for m in ligne\gmatch "%S+"]
+        for i = 1, 64
+          o.b[i] = tonumber mots[i + 1]
+      elseif cle == "src"
+        o.src = parse_src ligne\match "src%s+(%S+)"
+      elseif cle == "s"
+        s = parse_snapshot ligne
+        o.pile[#o.pile + 1] = s if s
+    o\recalculer_hachage!
+    o
+
   .methodes =
     recalculer_hachage: =>
       h1, h2 = 0, 0
@@ -208,6 +279,24 @@ with {}
       @h1, @h2 = h1, h2
 
     hachage: => @h1, @h2
+
+    -- Sauvegarde texte de l'etat complet (voir `.importer`).
+    exporter: =>
+      lignes = {
+        "LATRUN 1"
+        "trait #{@trait}"
+        "phase #{@phase}"
+        "pp #{@pp[1]} #{@pp[2]}"
+        "demi #{@demi_sans_capture}"
+        "nul_apres #{@nul_apres}"
+        "raison #{@raison or '-'}"
+        "b #{concat @b, ' '}"
+        "src #{src_chars @src}"
+        "pile #{#@pile}"
+      }
+      for s in *@pile
+        lignes[#lignes + 1] = "s #{concat s.b, ' '} #{s.trait} #{s.phase} #{s.pp[1]} #{s.pp[2]} #{s.demi} #{s.h1} #{s.h2} #{src_chars s.src} #{s.raison or '-'}"
+      concat lignes, "\n"
 
     -- Cases marquees du joueur au trait (§4.4), a retirer par son prochain coup.
     pieces_a_retirer: =>
