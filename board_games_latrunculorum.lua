@@ -395,10 +395,11 @@ do
     local padding = Size.padding.fullscreen
     local screen_h, screen_w = Screen:getHeight(), Screen:getWidth()
     local vertical = screen_h > screen_w
+    local size = 0
     if vertical then
-      local size = min(screen_w - 2 * padding, (screen_h - 100) - 2 * padding)
+      size = min(screen_w - 2 * padding, (screen_h - 100) - 2 * padding)
     else
-      local size = min(screen_h - 2 * padding, (screen_w - 200) - 2 * padding)
+      size = min(screen_h - 2 * padding, (screen_w - 200) - 2 * padding)
     end
     local u = size / 8
     local face = Font:getFace("scfont", 24)

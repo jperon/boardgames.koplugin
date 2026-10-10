@@ -259,6 +259,7 @@ Plateau = with InputContainer\extend
     padding = Size.padding.fullscreen
     screen_h, screen_w = Screen\getHeight!, Screen\getWidth!
     vertical = screen_h > screen_w
+    size = 0
 
     if vertical
       size = min(screen_w - 2*padding, (screen_h - 100) - 2*padding)
