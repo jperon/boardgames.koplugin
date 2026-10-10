@@ -15,10 +15,13 @@ push = (v) -> Results[#Results + 1] = v
 dernieraffiche = -> faux.UIManager.affichages[#faux.UIManager.affichages]
 reinitialiser = -> faux.UIManager.affichages = {}
 
-plateau_rithmo = ->
-  p = setmetatable({}, {__index: require("board_games_rithmomachia").Plateau})
-  p.vsel = V.selection_depuis_config V.defaut!
-  p
+-- Adaptation post-migration : la rithmomachie est un `def` fourni a bg_plateau.
+-- Les dialogues propres au jeu (conditions de victoire, réintroduction, choix
+-- ambigu, réglage d'un paramètre) sont désormais des fonctions du module
+-- (exposées via Rithmo.UI) et non plus des méthodes du plateau. Chaque
+-- ouverture doit rester modal: true (le plateau est un InputContainer modal).
+Rithmo = require "board_games_rithmomachia"
+RUI = Rithmo.UI
 
 -- ===================== dames / checkers =====================
 -- Deux variantes indépendantes du def (8×8 / 10×10), adoptees de la base
@@ -46,16 +49,14 @@ push helpers.runTest "dames : le bouton « Capture » (extra) ouvre une InfoMess
 
 -- ===================== rithmomachie =====================
 
-push helpers.runTest "rithmomachie : menu (ButtonDialog) modal", ->
+push helpers.runTest "rithmomachie : conditions de victoire (InfoMessage) modale", ->
   reinitialiser!
-  p = plateau_rithmo!
-  p\show_menu!
-  helpers.assertTrue dernieraffiche!.modal, "menu_dialog modale"
+  RUI.afficher_conditions!
+  helpers.assertTrue dernieraffiche!.modal, "InfoMessage des conditions modale"
 
 push helpers.runTest "rithmomachie : écran de victoires (ButtonDialog) modal", ->
   reinitialiser!
-  p = plateau_rithmo!
-  p\afficher_victoires!
+  RUI.afficher_victoires!
   helpers.assertTrue dernieraffiche!.modal, "dialogue_victoires modal"
 
 push helpers.runTest "rithmomachie : réintroduction (ButtonDialog) modal", ->
@@ -63,23 +64,20 @@ push helpers.runTest "rithmomachie : réintroduction (ButtonDialog) modal", ->
   ai = Moteur.vide!
   ai\donner_reserve Moteur.BLANC, "rond", 5
   ai.trait = Moteur.BLANC
-  p = plateau_rithmo!
-  p.jeu = ai
-  p.machine = false
-  p.couleur_humain = Moteur.BLANC
-  p\mode_reintroduction!
+  Rithmo.S.jeu = ai
+  Rithmo.S.cfg_actuel = {machine: false, joueur: Moteur.BLANC}
+  RUI.mode_reintroduction!
   helpers.assertTrue dernieraffiche!.modal, "dialogue_reserve modal"
 
 push helpers.runTest "rithmomachie : choix ambigu (ButtonDialog) modal", ->
   reinitialiser!
-  p = plateau_rithmo!
-  p\choisir_coup {{type: "mouvement", arrivee: {3, 4}, victimes: {}}}
+  RUI.ouvrir_choix {{type: "mouvement", arrivee: {3, 4}, victimes: {}}}
   helpers.assertTrue dernieraffiche!.modal, "dialogue_choix modal"
 
 push helpers.runTest "rithmomachie : réglage de paramètre (InputDialog) modal", ->
   reinitialiser!
-  p = plateau_rithmo!
-  p\regler_param "bonis", "seuil"
+  Rithmo.S.vsel = V.selection_depuis_config V.defaut!
+  RUI.regler_param "bonis", "seuil"
   helpers.assertTrue dernieraffiche!.modal, "InputDialog de réglage modale"
 
 os.exit 1 if not helpers.report Results

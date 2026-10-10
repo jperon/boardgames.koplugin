@@ -70,100 +70,58 @@ push helpers.runTest "interface pure : état sérialisé après coup", ->
   helpers.assertTrue txt\find("Trait aux Noirs", 1, true), "trait noir après le coup"
   helpers.assertTrue txt\find("Réserve", 1, true), "réserve affichée"
 
--- ===================== 2) chargement de l'interface (stubs KOReader) =====================
+-- ===================== 2) chargement de l'interface (faux KOReader) =====================
 
--- Stubs minimaux. Le fichier d'interface n'utilise qu'au chargement :
--- Device.screen.getWidth/getHeight, les tables de classes (extend) et les
--- fontions fabriques (new). Le reste est paresseux.
-stub_widget = ->
-  new: ->
-  extend: -> {}
-stubs = {
-  "ffi/blitbuffer": {
-    COLOR_BLACK: 0, COLOR_WHITE: 1, COLOR_GRAY_A: 2, COLOR_GRAY_E: 3, COLOR_GRAY_8: 4
-    new: -> {
-      fill: ->
-      paintRect: ->
-      paintCircle: ->
-      blitFrom: ->
-      free: ->
-      getWidth: -> 1
-      getHeight: -> 1
-    }
-  }
-  "device": {
-    screen: {
-      getWidth: -> 800
-      getHeight: -> 1200
-    }
-    isTouchDevice: -> true
-  }
-  "dispatcher": {registerAction: ->}
-  "ui/font": {getFace: -> {}}
-  "ui/geometry": {new: (o) -> o or {}}
-  "ui/gesturerange": {new: (o) -> o or {}}
-  "ui/rendertext": {renderUtf8Text: ->}
-  "ui/size": {padding: {fullscreen: 10}}
-  "ui/uimanager": {show: ->, close: ->, setDirty: ->, scheduleIn: ->, unschedule: ->}
-  "ui/widget/imagewidget": stub_widget!
-  "ui/widget/textwidget": stub_widget!
-  "ui/widget/button": stub_widget!
-  "ui/widget/buttondialog": stub_widget!
-  "ui/widget/verticalgroup": stub_widget!
-  "ui/widget/horizontalgroup": stub_widget!
-  "ui/widget/overlapgroup": stub_widget!
-  "ui/widget/container/inputcontainer": stub_widget!
-  "ui/widget/container/framecontainer": stub_widget!
-  "ui/widget/container/centercontainer": stub_widget!
-  "ui/widget/container/rightcontainer": stub_widget!
-  "ui/widget/container/widgetcontainer": stub_widget!
-  "gettext": (s) -> s
-}
-
-push helpers.runTest "interface : require avec stubs KOReader résout Plateau", ->
-  for mod, val in pairs stubs
-    package.loaded[mod] = val
+-- Adaptation post-migration : le module est un `def` fourni a bg_plateau, qui
+-- charge beaucoup de modules KOReader (widgets, datastorage, dialogue_partie…).
+-- Le jeu de stubs minimal d'avant ne suffit plus ; on utilise le faux KOReader
+-- partage (test.faux_koreader), deja employe par test_bg_plateau et
+-- test_ouverture_latrunculorum.
+push helpers.runTest "interface : require avec faux KOReader résout Plateau + def", ->
+  require "test.faux_koreader"
   ok, mod = pcall require, "board_games_rithmomachia"
   if not ok
     error "require board_games_rithmomachia a échoué : #{mod}"
   helpers.assertTrue type(mod) == "table" and mod.Plateau != nil, "Plateau exporté"
+  helpers.assertTrue type(mod.def) == "table", "def exporté"
+  helpers.assertEqual mod.def.nom, "rithmomachia", "nom du jeu"
+  helpers.assertEqual mod.def.colonnes, 8, "8 colonnes"
+  helpers.assertEqual mod.def.lignes, 16, "16 lignes"
 
 -- ===================== rappels en fermeture (point 3) =====================
 
--- Un rappel stocké et appelé comme dialogue_partie le fait — `rappel(cfg)`,
--- fonction simple à un argument — doit recevoir l'argument. La forme
--- `(cfg) ->` (fermeture capturant @) est sûre ; `(cfg) =>` (flèche épaisse)
--- deviendrait `function(self, cfg)` et `rappel(cfg)` perdrait l'argument
--- réel (il serait pris pour self).
+-- Un rappel stocké et appelé par un module consommateur comme fonction simple
+-- `rappel(cfg)` doit recevoir l'argument. La base fournit ce rappel
+-- (`rappel: (cfg) ->` dans bg_plateau) ; on vérifie le contrat au niveau du
+-- `def` : ses propres callbacks sont des flèches fines et reçoivent bien leur
+-- argument unique.
 push helpers.runTest "rappel : appelé en fonction simple, l'argument est reçu", ->
-  plateau = {vue: false, dernier: nil}
-  -- Méthode du plateau (théoriquement `.appliquer_config = (cfg) => …` =
-  -- function(self, cfg) …) appelée par un rappel en fermeture.
-  plateau.appliquer_config = (self, cfg) ->
-    plateau.vue = true
-    plateau.dernier = cfg
-  -- Équivalent de ce que l'interface produit : `(cfg) -> @appliquer_config cfg`.
-  rappel = (cfg) -> plateau\appliquer_config cfg
+  fige = {vue: false, dernier: nil}
+  -- callback de dialogue (flèche fine) : reçoit son argument unique.
+  cb = (cfg) ->
+    fige.vue = true
+    fige.dernier = cfg
   cfg = {machine: true, joueur: 2}
-  rappel cfg
-  helpers.assertTrue plateau.vue, "le rappel a été appelé"
-  helpers.assertEqual plateau.dernier, cfg, "l'unique argument est transmis"
+  cb cfg
+  helpers.assertTrue fige.vue, "le callback a été appelé"
+  helpers.assertEqual fige.dernier, cfg, "l'unique argument est transmis"
 
--- Garde-fou sur la SOURCE : l'interface ne doit contenir aucune flèche épaisse
--- dans un rappel / callback d'option (rappel: (cfg) =>, callback: =>), ni dans
--- le rappel machine (:reflechir …, (coup) =>), et demander_victoires doit être
--- définie. Recherches LITTÉRALES (true) pour éviter les faux positifs.
-push helpers.runTest "interface : rappels en ->, méthode demander_victoires définie", ->
+-- Garde-fou sur la SOURCE : le `def` ne doit contenir aucune flèche épaisse
+-- dans un rappel / callback d'option, ni de méthode où la base appellerait une
+-- fonction simple. Adaptation : les dialogues communs (partie) et le rappel
+-- machine sont désormais dans bg_plateau/bg_adversaire ; on cible les flèches
+-- épaisses du fichier et les contrats propres au `def`.
+push helpers.runTest "interface : callbacks en ->, avant_dialogue défini", ->
   f = io.open "board_games_rithmomachia.moon", "r"
   helpers.assertTrue f, "fichier d'interface présent dans le worktree"
   src = f\read "*a"
   f\close!
-  helpers.assertTrue src\find("rappel: (cfg) ->", 1, true), "rappel en fermeture -> attendu"
-  helpers.assertFalse src\find("rappel: (cfg) =>", 1, true), "rappel: (cfg) => interdit"
   helpers.assertFalse src\find("callback: =>", 1, true), "callback: => interdit dans les options"
-  helpers.assertTrue src\find("reflechir @jeu, (coup) ->", 1, true), "rappel machine -> attendu"
-  helpers.assertFalse src\find("reflechir @jeu, (coup) =>", 1, true), "rappel machine => interdit"
-  helpers.assertTrue src\find("demander_victoires = =>", 1, true), "demander_victoires défini"
+  helpers.assertTrue src\find("callback: ->", 1, true), "callbacks en fermeture -> attendus"
+  helpers.assertFalse src\find("rappel: (cfg) =>", 1, true), "rappel: (cfg) => interdit"
+  helpers.assertTrue src\find("avant_dialogue: (ouvrir) ->", 1, true), "avant_dialogue défini (conditions avant le dialogue)"
+  helpers.assertTrue src\find("BasePlateau.etendre def", 1, true), "adopte la base bg_plateau"
+  helpers.assertEqual src\find("class ", 1, true), nil, "aucun mot-cle class (module KOReader)"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
