@@ -1,28 +1,58 @@
--- test/faux_uimanager.moon
--- Faux UIManager pour tester les modules qui planifient des tâches
--- (contrôleurs d'adversaire) sans environnement KOReader.
--- Tâches collectées dans @queue ; @drain! relance tout jusqu'à vidange.
-FauxUIManager = {}
-FauxUIManager.__index = FauxUIManager
+-- Faux UIManager pour tests purs (pas de KOReader). Version unifiée (U1 + U2).
+--   u\scheduleIn delai, fn  -- enregistre la tâche {delai, fn}, renvoie fn
+--   u\unschedule fn         -- retire la tâche (fn ou valeur renvoyée par scheduleIn)
+--   u\setDirty / u\close    -- sans effet, journalisés (u.dirty, u.fermes)
+--   u\avancer! [max]        -- exécute les tâches planifiées jusqu'à épuisement
+--   u\drain!                -- alias de avancer!
+--   u\pending!              -- nombre de tâches en attente
+-- Les tâches sont dans u.planifies, aussi accessible sous le nom u.queue (même table).
+with {}
+  .nouveau = (opts={}) ->
+    file = {}
+    u = {
+      planifies: file
+      queue: file
+      dirty: {}
+      fermes: {}
+      taches_executees: 0
+    }
+    setmetatable u, __index: .methodes
+    u
 
-FauxUIManager.new = ->
-  setmetatable {queue: {}, handles: 0}, FauxUIManager
+  .new = .nouveau
 
-FauxUIManager.scheduleIn = (ms, fn) =>
-  @handles += 1
-  @queue[#@queue + 1] = {h: @handles, fn: fn}
-  @handles
+  .methodes =
+    scheduleIn: (delai, fn) =>
+      @planifies[#@planifies + 1] = {delai: delai, fn: fn}
+      fn
 
-FauxUIManager.unschedule = (handle) =>
-  return unless handle
-  @queue = [t for t in *@queue when t.h != handle]
+    unschedule: (fn) =>
+      return nil unless fn
+      i = 1
+      while i <= #@planifies
+        if @planifies[i].fn == fn
+          table.remove @planifies, i
+        else
+          i += 1
+      nil
 
--- Exécute toutes les tâches en attente, dans l'ordre, jusqu'à vidange.
-FauxUIManager.drain = =>
-  while #@queue > 0
-    t = table.remove @queue, 1
-    t.fn!
+    setDirty: (widget, ...) =>
+      @dirty[#@dirty + 1] = widget
+      true
 
-FauxUIManager.pending = => #@queue
+    close: (widget) =>
+      @fermes[#@fermes + 1] = widget
+      true
 
-FauxUIManager
+    pending: => #@planifies
+
+    avancer: (max=10000) =>
+      n = 0
+      while #@planifies > 0 and n < max
+        p = table.remove @planifies, 1
+        p.fn!
+        n += 1
+      @taches_executees += n
+      n
+
+    drain: (max) => @avancer max
