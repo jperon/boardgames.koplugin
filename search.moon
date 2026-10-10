@@ -1,5 +1,15 @@
 -- Recherche commune : negamax alpha-bêta, approfondissement itératif,
 -- table de transposition, limite de temps, exécution par tranches.
+--
+-- Contrat « jeu » (méthodes obligatoires) : coups!, jouer, annuler, fin!,
+-- evaluer!, hachage!. Méthodes optionnelles :
+--   jeu.ordre coup → priorité de tri (plus grand = d'abord) ; si absente,
+--     le moteur ordonne avec les coups tueurs (2 par profondeur) et
+--     l'historique des coupes ;
+--   jeu.calme! → vrai si la position est calme (aucun coup tactique) ;
+--   jeu.coups_tactiques! → liste des coups tactiques (ex. captures) pour
+--     la recherche de quiétude. Si l'une ou l'autre est fournie, les
+--     feuilles sont prolongées jusqu'à 6 plis de quiétude.
 import abs, huge, max, min from math
 import clock from os
 import create, resume, yield, status from coroutine
@@ -37,6 +47,9 @@ Recherche.nouveau = (jeu, opts={}) ->
     rng: opts.rng or math.random
     tt: {}
     tt_n: 0
+    killers: {}
+    histe: {}
+    histe_n: 0
     noeuds: 0
     profondeur_atteinte: 0
     fini: false
@@ -69,11 +82,23 @@ Recherche.verifier = =>
   elseif t >= @fin_tranche
     yield!
 
-Recherche.ordonner = (coups, coup_tt) =>
-  return unless @jeu.ordre or coup_tt != nil
+Recherche.ordonner = (coups, coup_tt, ply) =>
+  sans_ordre = not @jeu.ordre
+  return unless coup_tt != nil or sans_ordre
+  ks = sans_ordre and @killers[ply or 1]
   cles = {}
   for c in *coups
-    cles[c] = (c == coup_tt) and huge or (@jeu.ordre and @jeu\ordre(c) or 0)
+    v = 0
+    if c == coup_tt
+      v = huge
+    elseif sans_ordre
+      if ks
+        v = huge - 1 if ks[1] != nil and c == ks[1]
+        v = huge - 2 if v == 0 and ks[2] != nil and c == ks[2]
+      v = (@histe[c] or 0) if v == 0
+    else
+      v = @jeu\ordre c
+    cles[c] = v
   sort coups, (a, b) -> cles[a] > cles[b]
 
 Recherche._iterer = =>
@@ -132,7 +157,7 @@ Recherche.negamax = (prof, alpha, beta, ply) =>
       return e.score if alpha >= beta
   coups = @jeu\coups!
   return @jeu\evaluer! if #coups == 0
-  @ordonner coups, coup_tt
+  @ordonner coups, coup_tt, ply
   alpha0 = alpha
   meilleur_s, meilleur_c = -huge, nil
   for coup in *coups
@@ -143,7 +168,21 @@ Recherche.negamax = (prof, alpha, beta, ply) =>
     if s > meilleur_s
       meilleur_s, meilleur_c = s, coup
     alpha = s if s > alpha
-    break if alpha >= beta
+    if alpha >= beta
+      unless @jeu.ordre
+        ks = @killers[ply]
+        unless ks
+          ks = {}
+          @killers[ply] = ks
+        if ks[1] != coup
+          ks[2] = ks[1]
+          ks[1] = coup
+        if @histe_n > 50000
+          @histe, @histe_n = {}, 0
+        old = @histe[coup] or 0
+        @histe[coup] = old + prof * prof
+        @histe_n += 1 if old == 0
+      break
   drap = (meilleur_s <= alpha0 and 2) or (meilleur_s >= beta and 1) or 0
   if @tt_n >= TT_MAX
     @tt, @tt_n = {}, 0

@@ -92,6 +92,9 @@ Recherche.nouveau = function(jeu, opts)
     rng = opts.rng or math.random,
     tt = { },
     tt_n = 0,
+    killers = { },
+    histe = { },
+    histe_n = 0,
     noeuds = 0,
     profondeur_atteinte = 0,
     fini = false
@@ -135,14 +138,34 @@ Recherche.verifier = function(self)
     return yield()
   end
 end
-Recherche.ordonner = function(self, coups, coup_tt)
-  if not (self.jeu.ordre or coup_tt ~= nil) then
+Recherche.ordonner = function(self, coups, coup_tt, ply)
+  local sans_ordre = not self.jeu.ordre
+  if not (coup_tt ~= nil or sans_ordre) then
     return 
   end
+  local ks = sans_ordre and self.killers[ply or 1]
   local cles = { }
   for _index_0 = 1, #coups do
     local c = coups[_index_0]
-    cles[c] = (c == coup_tt) and huge or (self.jeu.ordre and self.jeu:ordre(c) or 0)
+    local v = 0
+    if c == coup_tt then
+      v = huge
+    elseif sans_ordre then
+      if ks then
+        if ks[1] ~= nil and c == ks[1] then
+          v = huge - 1
+        end
+        if v == 0 and ks[2] ~= nil and c == ks[2] then
+          v = huge - 2
+        end
+      end
+      if v == 0 then
+        v = (self.histe[c] or 0)
+      end
+    else
+      v = self.jeu:ordre(c)
+    end
+    cles[c] = v
   end
   return sort(coups, function(a, b)
     return cles[a] > cles[b]
@@ -239,7 +262,7 @@ Recherche.negamax = function(self, prof, alpha, beta, ply)
   if #coups == 0 then
     return self.jeu:evaluer()
   end
-  self:ordonner(coups, coup_tt)
+  self:ordonner(coups, coup_tt, ply)
   local alpha0 = alpha
   local meilleur_s, meilleur_c = -huge, nil
   for _index_0 = 1, #coups do
@@ -257,6 +280,25 @@ Recherche.negamax = function(self, prof, alpha, beta, ply)
       alpha = s
     end
     if alpha >= beta then
+      if not (self.jeu.ordre) then
+        local ks = self.killers[ply]
+        if not (ks) then
+          ks = { }
+          self.killers[ply] = ks
+        end
+        if ks[1] ~= coup then
+          ks[2] = ks[1]
+          ks[1] = coup
+        end
+        if self.histe_n > 50000 then
+          self.histe, self.histe_n = { }, 0
+        end
+        local old = self.histe[coup] or 0
+        self.histe[coup] = old + prof * prof
+        if old == 0 then
+          self.histe_n = self.histe_n + 1
+        end
+      end
       break
     end
   end
