@@ -21,6 +21,7 @@ ouvrir = function(opts)
   end
   local terminer
   terminer = function()
+    fermer_etape()
     local cfg = {
       machine = config.machine,
       joueur = config.joueur,
@@ -53,6 +54,7 @@ ouvrir = function(opts)
     fermer_etape()
     etape = ButtonDialog:new({
       title = titre,
+      modal = true,
       buttons = boutons_niveau()
     })
     return UIManager:show(etape)
@@ -91,6 +93,7 @@ ouvrir = function(opts)
     }
     etape = ButtonDialog:new({
       title = titre,
+      modal = true,
       buttons = lignes
     })
     return UIManager:show(etape)
@@ -118,6 +121,7 @@ ouvrir = function(opts)
   }
   etape = ButtonDialog:new({
     title = titre,
+    modal = true,
     buttons = lignes1
   })
   return UIManager:show(etape)

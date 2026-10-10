@@ -225,6 +225,53 @@ Dispatcher\registerAction("chess_show", {...})
 ChessModule.Plateau\new parent: @
 ```
 
+## Rappels et flèches
+
+Un rappel (callback) passé à **un autre module** comme **fonction simple** ne
+doit **jamais** être une flèche épaisse `=>`. La flèche épaisse injecte `self`
+(via `@`) comme **premier argument** : si l'appelant invoque le rappel comme
+une fonction simple `rappel(cfg)`, alors `self` reçoit `cfg` et le vrai
+argument est perdu/décalé. C'est exactement pourquoi `rappel: (cfg) => ...`
+dans `dialogue_partie.ouvrir` faisait arriver `cfg` dans `self` et `nil` dans
+`cfg`.
+
+Pour un rappel appelé comme fonction, écrire une **flèche fine `->`** et
+capturer l'objet voulu dans une **fermeture** (plutôt qu'avec `@`), ou
+recevoir l'argument explicitement :
+
+```moonscript
+rocksolid
+  rappel: (cfg) ->
+    plateau\appliquer_config cfg, true     -- `->` : self non injecté, cfg reçu
+```
+
+Ces rappels sont appelés par le module consommateur, pas en méthode, donc ils
+ne doivent rien attendre de `self`. Avant de définir un rappel, demander :
+*qui* l'appelle et *comment* (fonction simple vs méthode). Si l'appelant fait
+`rappel x`, l'argument vaudra `self` avec `=>` — bug silencieux.
+
+## Dialogues sur un plateau modal
+
+Les plateaux (`Plateau = InputContainer\extend modal: true`) sont des fenêtres
+modales. `UIManager.show` place toute fenêtre **non modale sous la première
+fenêtre modale** de la pile (`frontend/ui/uimanager.lua` : `elseif
+widget.modal or not top_window or not top_window.widget.modal then insert`).
+Une boîte de dialogue non modale est donc invisible (cachée sous le plateau).
+
+Règles :
+
+1. **`modal: true` obligatoire** sur toute fenêtre ouverte depuis un plateau :
+   `ButtonDialog`, `InputDialog`, `MultiInputDialog`, `ConfirmBox`,
+   `InfoMessage`, `Menu`. Un `ButtonDialog`/`InputDialog` récent sans
+   `modal` non plus : ne pas supposer qu'ils sont modaux par défaut,
+   mettre le champ explicitement.
+2. **Ouvrir depuis `onShow`**, pas depuis le constructeur/`init` : le dialogue
+   doit arriver **après** que le plateau est empilé pour se placer au-dessus.
+   `onShow` est notifié par le `UIManager:show` du plateau (voir
+   `board_games_checkers.moon`/`board_games_othello.moon`).
+3. Un client réclame « au-dessus du plateau » en vérifiant que chaque ouverture
+   porte le champ `modal` à la construction (voir `test/test_ui_modal.moon`).
+
 ## Code Examples
 
 ### Bad (Lua-ism)

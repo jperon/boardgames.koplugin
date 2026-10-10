@@ -96,11 +96,13 @@ CheckersPlugin = InputContainer\extend {
           UIManager\show(InfoMessage\new{
             text: "Capture enregistrée:\n" .. filename
             timeout: 3
+            modal: true
           })
         else
           UIManager\show(InfoMessage\new{
             text: "Erreur capture"
             timeout: 3
+            modal: true
           })
       bordersize: 1
       padding: 5
@@ -256,6 +258,7 @@ CheckersPlugin = InputContainer\extend {
         text: "Partie terminée! Vainqueur: " .. (@game.winner == 1 and "Blancs" or "Noirs"),
         ok_text: "Nouvelle partie",
         cancel_text: "Fermer",
+        modal: true,
         ok_callback: ->
             @game\reset!
             @save_game!
@@ -414,6 +417,7 @@ CheckersPlugin = InputContainer\extend {
                 text: "Partie terminée! Vainqueur: " .. (@game.winner == 1 and "Blancs" or "Noirs"),
                 ok_text: "Nouvelle partie",
                 cancel_text: "Fermer",
+                modal: true,
                 ok_callback: ->
                     @game\reset!
                     @save_game!
@@ -469,7 +473,7 @@ CheckersPlugin = InputContainer\extend {
           }
         }
     }
-    @menu_dialog = ButtonDialog\new{buttons: buttons}
+    @menu_dialog = ButtonDialog\new{buttons: buttons, modal: true}
     UIManager\show(@menu_dialog)
 
 
@@ -542,7 +546,7 @@ Checkers = with WidgetContainer\extend
         }
       }
     }
-    @mode_dialog = ButtonDialog\new{buttons: buttons}
+    @mode_dialog = ButtonDialog\new{buttons: buttons, modal: true}
     UIManager\show(@mode_dialog)
 
   .demander_config = (board_size) =>

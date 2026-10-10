@@ -43,6 +43,11 @@ pour_widget = {
   "ui/widget/buttondialog"
   "ui/widget/confirmbox"
   "ui/widget/infomessage"
+  "ui/widget/inputdialog"
+  "ui/widget/multiinputdialog"
+  "ui/widget/textwidget"
+  "ui/widget/overlapgroup"
+  "ui/widget/container/rightcontainer"
   "ui/widget/container/centercontainer"
 }
 for nom in *pour_widget
