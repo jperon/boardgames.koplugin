@@ -171,6 +171,94 @@ push(helpers.runTest("sans binaire : demarrer échoue proprement", function()
   helpers.assertTrue(err, "un message doit expliquer l'absence de moteur")
   return helpers.assertFalse(adv:disponible())
 end))
+push(helpers.runTest("intégration réelle Stockfish (SF_STOCKFISH)", function()
+  local chemin = os.getenv("SF_STOCKFISH")
+  if not (chemin) then
+    print("(SF_STOCKFISH non défini : test d'intégration sauté)")
+    return 
+  end
+  local ffi = require("ffi")
+  local jeu = require("echecs")
+  local CoupsUci = require("coups_uci")
+  local file = { }
+  local um = {
+    scheduleIn = function(self, delai, fn)
+      file[#file + 1] = fn
+      return fn
+    end,
+    unschedule = function(self, fn)
+      do
+        local _accum_0 = { }
+        local _len_0 = 1
+        for _index_0 = 1, #file do
+          local f = file[_index_0]
+          if f ~= fn then
+            _accum_0[_len_0] = f
+            _len_0 = _len_0 + 1
+          end
+        end
+        file = _accum_0
+      end
+    end,
+    setDirty = function()
+      return true
+    end,
+    close = function()
+      return true
+    end
+  }
+  local adv = AdversaireUci.nouveau({
+    niveau = 3,
+    chemin = chemin,
+    uimanager = um
+  })
+  local ok, err = adv:demarrer()
+  helpers.assertTrue(ok, "démarrage Stockfish : " .. tostring(err))
+  jeu:commencer()
+  local coups = { }
+  local _list_0 = {
+    "e2e4",
+    "g1f3",
+    "f1c4",
+    "b1c3",
+    "d2d3"
+  }
+  for _index_0 = 1, #_list_0 do
+    local coup_h = _list_0[_index_0]
+    local okh, errh = CoupsUci.appliquer(jeu, coup_h)
+    helpers.assertTrue(okh, "coup humain " .. tostring(coup_h) .. " refusé : " .. tostring(errh))
+    coups[#coups + 1] = coup_h
+    local rep = nil
+    adv:reflechir({
+      coups_uci = coups,
+      fen = nil
+    }, function(c)
+      rep = c
+    end)
+    local garde = 0
+    while rep == nil and garde < 5000 do
+      local taches = file
+      file = { }
+      for _index_1 = 1, #taches do
+        local f = taches[_index_1]
+        f()
+      end
+      if rep == nil then
+        pcall(function()
+          return ffi.C.usleep(10000)
+        end)
+      end
+      garde = garde + 1
+    end
+    helpers.assertTrue(rep, "réponse de la machine attendue")
+    local okm, errm = CoupsUci.appliquer(jeu, rep)
+    helpers.assertTrue(okm, "coup machine " .. tostring(rep) .. " refusé : " .. tostring(errm))
+    coups[#coups + 1] = rep
+  end
+  helpers.assertEqual(#coups, 10, "10 demi-coups joués")
+  adv:fermer()
+  return helpers.assertFalse(adv:disponible())
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

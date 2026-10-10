@@ -102,5 +102,54 @@ push helpers.runTest "sans binaire : demarrer échoue proprement", ->
   helpers.assertTrue err, "un message doit expliquer l'absence de moteur"
   helpers.assertFalse adv\disponible!
 
+-- Test d'intégration réel, hors suite rapide : à activer avec
+-- SF_STOCKFISH=/chemin/vers/stockfish. Joue 10 demi-coups (5 coups humains
+-- simulés) contre Stockfish niveau 3 ; chaque réponse de la machine est
+-- convertie puis acceptée par echecs.moon.
+push helpers.runTest "intégration réelle Stockfish (SF_STOCKFISH)", ->
+  chemin = os.getenv "SF_STOCKFISH"
+  unless chemin
+    print "(SF_STOCKFISH non défini : test d'intégration sauté)"
+    return
+  ffi = require "ffi"
+  jeu = require "echecs"
+  CoupsUci = require "coups_uci"
+  file = {}
+  um = {
+    scheduleIn: (delai, fn) =>
+      file[#file + 1] = fn
+      fn
+    unschedule: (fn) =>
+      file = [f for f in *file when f != fn]
+    setDirty: -> true
+    close: -> true
+  }
+  adv = AdversaireUci.nouveau {niveau: 3, chemin: chemin, uimanager: um}
+  ok, err = adv\demarrer!
+  helpers.assertTrue ok, "démarrage Stockfish : #{err}"
+  jeu\commencer!
+  coups = {}
+  for coup_h in *{"e2e4", "g1f3", "f1c4", "b1c3", "d2d3"}
+    okh, errh = CoupsUci.appliquer jeu, coup_h
+    helpers.assertTrue okh, "coup humain #{coup_h} refusé : #{errh}"
+    coups[#coups + 1] = coup_h
+    rep = nil
+    adv\reflechir {coups_uci: coups, fen: nil}, (c) -> rep = c
+    garde = 0
+    while rep == nil and garde < 5000
+      taches = file
+      file = {}
+      f! for f in *taches
+      if rep == nil
+        pcall -> ffi.C.usleep 10000
+      garde += 1
+    helpers.assertTrue rep, "réponse de la machine attendue"
+    okm, errm = CoupsUci.appliquer jeu, rep
+    helpers.assertTrue okm, "coup machine #{rep} refusé : #{errm}"
+    coups[#coups + 1] = rep
+  helpers.assertEqual #coups, 10, "10 demi-coups joués"
+  adv\fermer!
+  helpers.assertFalse adv\disponible!
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
