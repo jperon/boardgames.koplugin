@@ -652,6 +652,9 @@ do
     end
     self.coups_uci[#self.coups_uci + 1] = coup
     self.joueur = jeu.joueur
+    if self.chrono then
+      self:chrono()
+    end
     self.message:setText(jeu.message or "Coup machine : " .. tostring(coup))
     self:dessinerPieces()
     return jeu:sauver()

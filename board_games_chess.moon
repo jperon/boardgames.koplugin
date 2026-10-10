@@ -446,6 +446,7 @@ Plateau = with InputContainer\extend
       return
     @coups_uci[#@coups_uci+1] = coup
     @joueur = jeu.joueur
+    @chrono! if @chrono
     @message\setText jeu.message or "Coup machine : #{coup}"
     @dessinerPieces!
     jeu\sauver!
