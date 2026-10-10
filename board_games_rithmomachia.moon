@@ -402,8 +402,10 @@ def = {
   lignes: ROWS
   fichier_partie: FICHIER_PARTIE
   fichier_config: FICHIER_CONFIG
-  -- Bande libre = colonne etroite a droite du plateau 8x16 : plafond d'icone
-  -- abaisse pour laisser plus de place au texte d'etat.
+  -- Bande libre = colonne etroite a droite du plateau 8x16 (portrait) : on
+  -- abaisse le min et le max (pixels, non mis a l'echelle) pour une colonne
+  -- d'icones etroite qui laisse au texte d'etat le maximum de largeur.
+  taille_min_icone: 32
   taille_max_icone: 44
   machine_possible: true
 

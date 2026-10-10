@@ -524,6 +524,7 @@ local def = {
   lignes = ROWS,
   fichier_partie = FICHIER_PARTIE,
   fichier_config = FICHIER_CONFIG,
+  taille_min_icone = 32,
   taille_max_icone = 44,
   machine_possible = true,
   orientation = function(cfg)
