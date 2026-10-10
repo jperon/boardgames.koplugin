@@ -2,11 +2,45 @@ helpers = require "test.helpers"
 Uci = require "bg_uci"
 FauxMoteur = require "test.faux_moteur"
 ffi = require "ffi"
+lfs = require "lfs"
 
 results = {}
 push = (v) -> results[#results + 1] = v
 
 derniere = (m) -> m.envoyees[#m.envoyees]
+
+-- Faux binaire UCI minimal (sh) : répond uciok/readyok/bestmove e2e4.
+moteur_factice = [[#!/bin/sh
+while read ligne; do
+  case "$ligne" in
+    uci) echo "id name Faux Moteur"; echo "uciok" ;;
+    isready) echo "readyok" ;;
+    go*) echo "bestmove e2e4" ;;
+    quit) exit 0 ;;
+  esac
+done
+]]
+
+dossier_temporaire = ->
+  base = "/tmp/test_bg_uci_#{os.time!}_#{math.random 1, 1000000}"
+  os.execute "mkdir -p '#{base}'"
+  base
+
+ecrire_binaire = (chemin, contenu, executable=true) ->
+  parent = chemin\match "^(.*)/[^/]+$"
+  os.execute "mkdir -p '#{parent}'" if parent
+  f = io.open chemin, "w"
+  f\write contenu
+  f\close!
+  os.execute "chmod #{executable and "755" or "644"} '#{chemin}'"
+
+avec_repertoire = (base, fn) ->
+  ancien = lfs.currentdir!
+  lfs.chdir base
+  ok, err = pcall fn
+  lfs.chdir ancien
+  error err unless ok
+
 
 trouver_chemin = (nom) ->
   chemin_path = os.getenv("PATH") or ""
@@ -156,6 +190,59 @@ push helpers.runTest "transport réel : fork/exec/pipe non bloquant (cat)", ->
   helpers.assertEqual t.pid, nil, "le fils doit être réapé (pas d'orphelin)"
   apres = t\lire!
   helpers.assertEqual #apres, 0, "lire! après fermer! renvoie {}"
+
+push helpers.runTest "emplacements! : liste les chemins essayés (dont resources/bin/stockfish)", ->
+  liste = Uci.emplacements!
+  helpers.assertEqual type(liste), "table", "emplacements! doit renvoyer une liste"
+  trouve = false
+  for e in *liste
+    trouve = true if e == "resources/bin/stockfish"
+  helpers.assertTrue trouve, "resources/bin/stockfish absent de la liste"
+  trouve = false
+  for e in *liste
+    trouve = true if e == "stockfish"
+  helpers.assertTrue trouve, "stockfish absent de la liste"
+
+push helpers.runTest "localiser_binaire! : nom relatif sans / puis transport réel (défaut 1)", ->
+  base = dossier_temporaire!
+  ecrire_binaire "#{base}/stockfish", moteur_factice
+  avec_repertoire base, ->
+    c = Uci.localiser_binaire!
+    helpers.assertEqual c, "stockfish", "candidat relatif sans / attendu"
+    t, err = Uci.transport_processus c
+    helpers.assertTrue type(t) == "table", "transport_processus a échoué : #{tostring err}"
+    u = Uci.nouveau t
+    demarre, derr = u\demarrer!
+    helpers.assertTrue demarre, "démarrage du moteur : #{tostring derr}"
+    u\position {"e2e4"}
+    u\chercher!
+    coup = nil
+    essais = 0
+    while coup == nil and essais < 1000
+      coup = u\sonder!
+      pcall -> ffi.C.usleep 10000
+      essais += 1
+    helpers.assertEqual coup, "e2e4", "bestmove attendu du moteur réel"
+    u\arreter!
+    helpers.assertTrue t.ferme, "transport fermé"
+
+push helpers.runTest "localiser_binaire! : candidat non exécutable ignoré", ->
+  base = dossier_temporaire!
+  ecrire_binaire "#{base}/stockfish", moteur_factice, false
+  avec_repertoire base, ->
+    helpers.assertEqual Uci.localiser_binaire!, nil, "un fichier non exécutable doit être sauté"
+
+push helpers.runTest "localiser_binaire! : ordre des candidats respecté", ->
+  base = dossier_temporaire!
+  ecrire_binaire "#{base}/resources/bin/stockfish", moteur_factice
+  ecrire_binaire "#{base}/stockfish", moteur_factice
+  ecrire_binaire "#{base}/koreader/stockfish", moteur_factice
+  avec_repertoire base, ->
+    helpers.assertEqual Uci.localiser_binaire!, "resources/bin/stockfish", "resources/bin en tête"
+    os.remove "#{base}/resources/bin/stockfish"
+    helpers.assertEqual Uci.localiser_binaire!, "stockfish", "stockfish ensuite"
+    os.remove "#{base}/stockfish"
+    helpers.assertEqual Uci.localiser_binaire!, "koreader/stockfish", "koreader/stockfish en dernier"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

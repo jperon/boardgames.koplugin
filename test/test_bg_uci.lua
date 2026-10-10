@@ -2,6 +2,7 @@ local helpers = require("test.helpers")
 local Uci = require("bg_uci")
 local FauxMoteur = require("test.faux_moteur")
 local ffi = require("ffi")
+local lfs = require("lfs")
 local results = { }
 local push
 push = function(v)
@@ -10,6 +11,46 @@ end
 local derniere
 derniere = function(m)
   return m.envoyees[#m.envoyees]
+end
+local moteur_factice = [[#!/bin/sh
+while read ligne; do
+  case "$ligne" in
+    uci) echo "id name Faux Moteur"; echo "uciok" ;;
+    isready) echo "readyok" ;;
+    go*) echo "bestmove e2e4" ;;
+    quit) exit 0 ;;
+  esac
+done
+]]
+local dossier_temporaire
+dossier_temporaire = function()
+  local base = "/tmp/test_bg_uci_" .. tostring(os.time()) .. "_" .. tostring(math.random(1, 1000000))
+  os.execute("mkdir -p '" .. tostring(base) .. "'")
+  return base
+end
+local ecrire_binaire
+ecrire_binaire = function(chemin, contenu, executable)
+  if executable == nil then
+    executable = true
+  end
+  local parent = chemin:match("^(.*)/[^/]+$")
+  if parent then
+    os.execute("mkdir -p '" .. tostring(parent) .. "'")
+  end
+  local f = io.open(chemin, "w")
+  f:write(contenu)
+  f:close()
+  return os.execute("chmod " .. tostring(executable and "755" or "644") .. " '" .. tostring(chemin) .. "'")
+end
+local avec_repertoire
+avec_repertoire = function(base, fn)
+  local ancien = lfs.currentdir()
+  lfs.chdir(base)
+  local ok, err = pcall(fn)
+  lfs.chdir(ancien)
+  if not (ok) then
+    return error(err)
+  end
 end
 local trouver_chemin
 trouver_chemin = function(nom)
@@ -181,6 +222,75 @@ push(helpers.runTest("transport réel : fork/exec/pipe non bloquant (cat)", func
   helpers.assertEqual(t.pid, nil, "le fils doit être réapé (pas d'orphelin)")
   local apres = t:lire()
   return helpers.assertEqual(#apres, 0, "lire! après fermer! renvoie {}")
+end))
+push(helpers.runTest("emplacements! : liste les chemins essayés (dont resources/bin/stockfish)", function()
+  local liste = Uci.emplacements()
+  helpers.assertEqual(type(liste), "table", "emplacements! doit renvoyer une liste")
+  local trouve = false
+  for _index_0 = 1, #liste do
+    local e = liste[_index_0]
+    if e == "resources/bin/stockfish" then
+      trouve = true
+    end
+  end
+  helpers.assertTrue(trouve, "resources/bin/stockfish absent de la liste")
+  trouve = false
+  for _index_0 = 1, #liste do
+    local e = liste[_index_0]
+    if e == "stockfish" then
+      trouve = true
+    end
+  end
+  return helpers.assertTrue(trouve, "stockfish absent de la liste")
+end))
+push(helpers.runTest("localiser_binaire! : nom relatif sans / puis transport réel (défaut 1)", function()
+  local base = dossier_temporaire()
+  ecrire_binaire(tostring(base) .. "/stockfish", moteur_factice)
+  return avec_repertoire(base, function()
+    local c = Uci.localiser_binaire()
+    helpers.assertEqual(c, "stockfish", "candidat relatif sans / attendu")
+    local t, err = Uci.transport_processus(c)
+    helpers.assertTrue(type(t) == "table", "transport_processus a échoué : " .. tostring(tostring(err)))
+    local u = Uci.nouveau(t)
+    local demarre, derr = u:demarrer()
+    helpers.assertTrue(demarre, "démarrage du moteur : " .. tostring(tostring(derr)))
+    u:position({
+      "e2e4"
+    })
+    u:chercher()
+    local coup = nil
+    local essais = 0
+    while coup == nil and essais < 1000 do
+      coup = u:sonder()
+      pcall(function()
+        return ffi.C.usleep(10000)
+      end)
+      essais = essais + 1
+    end
+    helpers.assertEqual(coup, "e2e4", "bestmove attendu du moteur réel")
+    u:arreter()
+    return helpers.assertTrue(t.ferme, "transport fermé")
+  end)
+end))
+push(helpers.runTest("localiser_binaire! : candidat non exécutable ignoré", function()
+  local base = dossier_temporaire()
+  ecrire_binaire(tostring(base) .. "/stockfish", moteur_factice, false)
+  return avec_repertoire(base, function()
+    return helpers.assertEqual(Uci.localiser_binaire(), nil, "un fichier non exécutable doit être sauté")
+  end)
+end))
+push(helpers.runTest("localiser_binaire! : ordre des candidats respecté", function()
+  local base = dossier_temporaire()
+  ecrire_binaire(tostring(base) .. "/resources/bin/stockfish", moteur_factice)
+  ecrire_binaire(tostring(base) .. "/stockfish", moteur_factice)
+  ecrire_binaire(tostring(base) .. "/koreader/stockfish", moteur_factice)
+  return avec_repertoire(base, function()
+    helpers.assertEqual(Uci.localiser_binaire(), "resources/bin/stockfish", "resources/bin en tête")
+    os.remove(tostring(base) .. "/resources/bin/stockfish")
+    helpers.assertEqual(Uci.localiser_binaire(), "stockfish", "stockfish ensuite")
+    os.remove(tostring(base) .. "/stockfish")
+    return helpers.assertEqual(Uci.localiser_binaire(), "koreader/stockfish", "koreader/stockfish en dernier")
+  end)
 end))
 if not helpers.report(results) then
   os.exit(1)

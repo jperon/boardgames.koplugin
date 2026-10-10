@@ -562,7 +562,7 @@ do
         end
       })
       if not (binaire) then
-        self.message:setText("Moteur Stockfish introuvable : placez le binaire dans koreader/stockfish (toutes plateformes), boardgames.koplugin/bin/stockfish (installation manuelle) ou libstockfish.so (Android). Partie à deux joueurs possible.")
+        self.message:setText("Moteur Stockfish introuvable : placez le binaire dans " .. concat(Uci.emplacements(), ", ") .. " (partie à deux joueurs possible).")
         return UIManager:setDirty(self, function()
           return "ui", self.message.dimen
         end)

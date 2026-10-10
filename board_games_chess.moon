@@ -390,7 +390,7 @@ Plateau = with InputContainer\extend
         rappel: (cfg) -> @appliquer_config cfg
       }
       unless binaire
-        @message\setText "Moteur Stockfish introuvable : placez le binaire dans koreader/stockfish (toutes plateformes), boardgames.koplugin/bin/stockfish (installation manuelle) ou libstockfish.so (Android). Partie à deux joueurs possible."
+        @message\setText "Moteur Stockfish introuvable : placez le binaire dans " .. concat(Uci.emplacements!, ", ") .. " (partie à deux joueurs possible)."
         UIManager\setDirty @, -> "ui", @message.dimen
     else
       @message\setText "Dialogue de partie indisponible : partie à deux joueurs."

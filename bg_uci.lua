@@ -2,6 +2,26 @@ local ffi = require("ffi")
 local C = ffi.C
 local concat
 concat = table.concat
+local lfs = nil
+local _list_0 = {
+  "libs/libkoreader-lfs",
+  "lfs"
+}
+for _index_0 = 1, #_list_0 do
+  local nom = _list_0[_index_0]
+  local ok, m = pcall(require, nom)
+  if ok and m and m.currentdir then
+    lfs = m
+    break
+  end
+end
+local journal
+journal = function(msg)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.warn then
+    return logger.warn("TRACE bg_uci: " .. tostring(msg))
+  end
+end
 pcall(ffi.cdef, [[typedef long ssize_t;
 int pipe(int[2]);
 int fork(void);
@@ -13,6 +33,7 @@ ssize_t read(int, void *, size_t);
 ssize_t write(int, const void *, size_t);
 int waitpid(int, int *, int);
 int kill(int, int);
+int access(const char *, int);
 void usleep(unsigned int);
 char *strerror(int);
 int errno;
@@ -23,6 +44,7 @@ local POLLIN = 0x001
 local WNOHANG = 1
 local SIGTERM = 15
 local SIGKILL = 9
+local X_OK = 1
 local TAILLE_TAMPON = 4096
 local erreurs
 erreurs = function(quoi)
@@ -43,6 +65,27 @@ fichier_existe = function(chemin)
   else
     return false
   end
+end
+local chemin_absolu
+chemin_absolu = function(chemin)
+  if chemin:sub(1, 1) == "/" then
+    return chemin
+  end
+  local base = (lfs and lfs.currentdir and lfs.currentdir()) or "."
+  return tostring(base) .. "/" .. tostring(chemin)
+end
+local fichier_executable
+fichier_executable = function(chemin)
+  if lfs and lfs.attributes then
+    if not (lfs.attributes(chemin, "mode") == "file") then
+      return false
+    end
+  else
+    if not (fichier_existe(chemin)) then
+      return false
+    end
+  end
+  return C.access(chemin_absolu(chemin), X_OK) == 0
 end
 local source_module = (debug.getinfo(1, "S")).source or ""
 local chemin_module = source_module:match("^@(.+)$")
@@ -79,6 +122,7 @@ Uci.methodes = {
       if not ok then
         return nil, err
       end
+      journal("moteur UCI démarré (uciok + readyok)")
     end
     return true
   end,
@@ -97,9 +141,9 @@ Uci.methodes = {
     return true
   end,
   sonder = function(self)
-    local _list_0 = self.transport:lire()
-    for _index_0 = 1, #_list_0 do
-      local ligne = _list_0[_index_0]
+    local _list_1 = self.transport:lire()
+    for _index_0 = 1, #_list_1 do
+      local ligne = _list_1[_index_0]
       self:analyser(ligne)
     end
     if self.bestmove ~= nil then
@@ -119,9 +163,10 @@ Uci.methodes = {
     elseif l == "readyok" then
       self.readyok = true
     else
-      local coup = l:match("^bestmove%s+(%S+)")
+      local coup = ligne:match("^bestmove%s+(%S+)")
       if coup then
         self.bestmove = coup
+        return journal("bestmove " .. tostring(coup))
       end
     end
   end,
@@ -186,6 +231,7 @@ Uci.transport_processus = function(chemin, args)
   if args == nil then
     args = { }
   end
+  chemin = chemin_absolu(chemin)
   local tube_in = ffi.new("int[2]")
   local tube_out = ffi.new("int[2]")
   if C.pipe(tube_in) ~= 0 then
@@ -312,23 +358,31 @@ TransportProcessus.fermer = function(self)
   end
   return nil
 end
-Uci.localiser_binaire = function()
+Uci.candidats = function()
   local candidats = { }
   local ok, module_android = pcall(require, "android")
   if ok and module_android and module_android.nativeLibraryDir then
     candidats[#candidats + 1] = module_android.nativeLibraryDir .. "/libstockfish.so"
   end
-  candidats[#candidats + 1] = "koreader/stockfish"
+  candidats[#candidats + 1] = "resources/bin/stockfish"
   candidats[#candidats + 1] = "stockfish"
+  candidats[#candidats + 1] = "koreader/stockfish"
   if repertoire_module then
     candidats[#candidats + 1] = repertoire_module .. "/bin/stockfish"
   end
-  for _index_0 = 1, #candidats do
-    local c = candidats[_index_0]
-    if fichier_existe(c) then
+  return candidats
+end
+Uci.localiser_binaire = function()
+  local _list_1 = Uci.candidats()
+  for _index_0 = 1, #_list_1 do
+    local c = _list_1[_index_0]
+    if fichier_executable(c) then
       return c
     end
   end
   return nil
+end
+Uci.emplacements = function()
+  return Uci.candidats()
 end
 return Uci

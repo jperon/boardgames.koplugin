@@ -10,6 +10,23 @@ C = ffi.C
 
 import concat from table
 
+-- lfs : répertoire courant et mode de fichier. Dans KOReader le module est
+-- libs/libkoreader-lfs ; en test hors KOReader, "lfs" système. On garde un
+-- repli (répertoire courant inchangé, aucun mode) si l'un et l'autre manquent.
+lfs = nil
+for nom in *{"libs/libkoreader-lfs", "lfs"}
+  ok, m = pcall require, nom
+  if ok and m and m.currentdir
+    lfs = m
+    break
+
+-- Journalisation facultative : présente seulement sous KOReader (l'émulateur
+-- écrit les warnings dans son journal). Inerte dans les tests unitaires.
+journal = (msg) ->
+  ok, logger = pcall require, "logger"
+  if ok and logger and logger.warn
+    logger.warn "TRACE bg_uci: #{msg}"
+
 -- Redéclarations possibles (KOReader déclare déjà certains de ces symboles) :
 -- LuaJIT refuse la redéclaration de struct, d'où les pcall. `poll` est déclaré
 -- avant `struct pollfd` : un pointeur vers un type incomplet est accepté, et
@@ -26,6 +43,7 @@ ssize_t read(int, void *, size_t);
 ssize_t write(int, const void *, size_t);
 int waitpid(int, int *, int);
 int kill(int, int);
+int access(const char *, int);
 void usleep(unsigned int);
 char *strerror(int);
 int errno;
@@ -37,6 +55,7 @@ POLLIN = 0x001
 WNOHANG = 1
 SIGTERM = 15
 SIGKILL = 9
+X_OK = 1
 TAILLE_TAMPON = 4096
 
 erreurs = (quoi) ->
@@ -52,6 +71,23 @@ fichier_existe = (chemin) ->
     true
   else
     false
+
+-- Résout un chemin relatif par rapport au répertoire courant du processus en
+-- chemin absolu. execvp n'exécute un chemin sans barre oblique que via le PATH
+-- (jamais le répertoire courant) : passer un absolu lève l'ambiguïté.
+chemin_absolu = (chemin) ->
+  return chemin if chemin\sub(1, 1) == "/"
+  base = (lfs and lfs.currentdir and lfs.currentdir!) or "."
+  "#{base}/#{chemin}"
+
+-- Exécutable et fichier régulier : mode "file" (exclut les répertoires) et
+-- permission d'exécution (access X_OK). Un candidat non exécutable est sauté.
+fichier_executable = (chemin) ->
+  if lfs and lfs.attributes
+    return false unless lfs.attributes(chemin, "mode") == "file"
+  else
+    return false unless fichier_existe chemin
+  C.access(chemin_absolu(chemin), X_OK) == 0
 
 -- Répertoire de uci.lua (les tests le chargent en "./uci.lua").
 -- Sans "/" dans le chemin, require a résolu depuis le répertoire courant :
@@ -88,6 +124,7 @@ Uci.methodes = {
       @transport\ecrire "isready"
       ok, err = @attendre "readyok"
       return nil, err if not ok
+      journal "moteur UCI démarré (uciok + readyok)"
     true
 
   -- Appelle `sonder!` jusqu'à ce que le champ `cle` soit posé.
@@ -122,8 +159,10 @@ Uci.methodes = {
     elseif l == "readyok"
       @readyok = true
     else
-      coup = l\match "^bestmove%s+(%S+)"
-      @bestmove = coup if coup
+      coup = ligne\match "^bestmove%s+(%S+)"
+      if coup
+        @bestmove = coup
+        journal "bestmove #{coup}"
 
   -- n = 1..10 : Skill Level = ⌊(n-1)*20/9⌋ (0 à 20), movetime = 100*n ms.
   niveau: (n) =>
@@ -184,6 +223,9 @@ fermer_tubes = (a, b) ->
   C.close b[1]
 
 Uci.transport_processus = (chemin, args={}) ->
+  -- Résolution AVANT fork : execvp doit recevoir un chemin absolu (un chemin
+  -- relatif sans "/" n'est cherché que dans le PATH, jamais à côté).
+  chemin = chemin_absolu chemin
   tube_in = ffi.new "int[2]"
   tube_out = ffi.new "int[2]"
   if C.pipe(tube_in) != 0
@@ -288,22 +330,31 @@ TransportProcessus.fermer = =>
       @pid = nil
   nil
 
--- Ordre spec l.38-41 : libstockfish.so Android, koreader/stockfish,
--- installation manuelle boardgames.koplugin/bin/stockfish, sinon nil.
--- « koreader/stockfish » est relatif au répertoire de lancement :
--- koreader.sh (platform/kobo/koreader.sh l.12) fait `cd` dans le répertoire
--- d'application `<racine>/koreader`, d'où les deux formes essayées.
-Uci.localiser_binaire = ->
+-- Ordre des candidats : libstockfish.so (Android), resources/bin/stockfish
+-- (emplacement hérité de kochess.koplugin), stockfish et koreader/stockfish
+-- (relatifs au répertoire de lancement : koreader.sh fait `cd` dans le
+-- répertoire d'application `<racine>/koreader`), puis installation manuelle
+-- <répertoire du plugin>/bin/stockfish.
+Uci.candidats = ->
   candidats = {}
   ok, module_android = pcall require, "android"
   if ok and module_android and module_android.nativeLibraryDir
     candidats[#candidats + 1] = module_android.nativeLibraryDir .. "/libstockfish.so"
-  candidats[#candidats + 1] = "koreader/stockfish"
+  candidats[#candidats + 1] = "resources/bin/stockfish"
   candidats[#candidats + 1] = "stockfish"
+  candidats[#candidats + 1] = "koreader/stockfish"
   if repertoire_module
     candidats[#candidats + 1] = repertoire_module .. "/bin/stockfish"
-  for c in *candidats
-    return c if fichier_existe c
+  candidats
+
+-- Retourne le premier candidat présent, régulier et exécutable, sinon nil.
+Uci.localiser_binaire = ->
+  for c in *Uci.candidats!
+    return c if fichier_executable c
   nil
+
+-- Liste (pour l'interface) des emplacements où l'on cherche le binaire.
+Uci.emplacements = ->
+  Uci.candidats!
 
 Uci
