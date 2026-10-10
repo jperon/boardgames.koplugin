@@ -8,18 +8,44 @@
 -- =========================================================================
 -- Donnees :
 --   def.nom                  cle de sauvegarde et des reglages (ex. "othello")
+--   def.fichier_partie       (option) nom du fichier de partie ; par defaut
+--                            "<nom>.sav" (permet de garder d'anciens noms,
+--                            ex. "latrunculorum_machine.sav")
+--   def.fichier_config       (option) nom du fichier de config ; par defaut
+--                            "<nom>_config.sav"
 --   def.titre                titre du dialogue de nouvelle partie
 --   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
 --   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
 --                            Screen:scaleBySize(40)
 --   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
---   def.boutons_extra        (option) [{icone, nom, rappel, actif}]
+--   def.boutons_extra        (option) [{icone, nom, rappel, actif}] ou une
+--                            fonction (base) -> liste (permet un bouton a
+--                            bascule dont l'icone suit l'etat courant)
+--   def.config_lire          (option) (base) -> remplit base.config depuis un
+--                            format propre au jeu (les sauvegardes d'avant la
+--                            base restent lisibles) ; prioritaire sur le
+--                            format generique
+--   def.config_ecrire        (option) (base) -> ecrit base.config au format
+--                            propre au jeu
+--   def.attacher             (option) (base) -> appele une fois a la fin de
+--                            init (demarrage d'un rafraichissement periodique,
+--                            reference vers l'instance pour un flux asynchrone)
+--   def.avant_fermeture      (option) (base) -> appele au debut de
+--                            onCloseWidget (arreter un rafraichissement
+--                            periodique, fermer des ressources propres)
+--   def.action_extra         (option) (nom, base) -> traite un bouton extra
+--                            AVEC la machinerie commune (historique,
+--                            sauvegarde, tour machine) via base\jouer_humain.
+--                            Remplace alors le rappel du bouton.
+--   def.extra_actif          (option) (nom) -> bouton extra actif ? (mis a jour
+--                            apres chaque coup)
 --   def.avant_dialogue       (option) fonction (ouvrir) -> écran préalable
 --                            (ex. victoires) avant le dialogue de partie
 -- Fonctions (toutes appelees par la base) :
 --   def.charger_sauvegarde!  (option) charge <nom>.sav
 --   def.sauver_sauvegarde!   (option) ecrit <nom>.sav
---   def.nouvelle_partie_humaine!   remet le jeu a neuf
+--   def.nouvelle_partie_humaine!   remet le jeu a neuf ; recoit la config
+--                            (machine/joueur/niveau) en argument
 --   def.exporter!            -> chaine (instantane complet pour l'annulation)
 --   def.importer! chaine     restaure un instantane
 --   def.est_finie!           -> vrai|faux
@@ -97,8 +123,10 @@ BasePlateau = with InputContainer\extend
     @position_ai = nil
     @orien = false
     @historique = Historique.nouveau!
-    @partie_sav = "#{DataStorage\getDataDir!}/#{@def.nom}.sav"
-    @config_sav = "#{DataStorage\getDataDir!}/#{@def.nom}_config.sav"
+    nom_partie = @def.fichier_partie or (@def.nom .. ".sav")
+    nom_config = @def.fichier_config or (@def.nom .. "_config.sav")
+    @partie_sav = "#{DataStorage\getDataDir!}/#{nom_partie}"
+    @config_sav = "#{DataStorage\getDataDir!}/#{nom_config}"
 
   ._fond = => if Device.screen.night_mode then Blitbuffer.COLOR_BLACK else Blitbuffer.COLOR_WHITE
 
@@ -113,7 +141,7 @@ BasePlateau = with InputContainer\extend
     @def.charger_sauvegarde! if @def.charger_sauvegarde
     @marge = Size.padding.fullscreen
     @taille_min_icone = @def.taille_min_icone or (Device.screen.scaleBySize and Device.screen\scaleBySize(40)) or 40
-    nb = #Barre.standard + #(@def.boutons_extra or {})
+    nb = #Barre.standard + #@_extras!
     @disposition = Disposition.calculer {
       ecran_w: @width
       ecran_h: @height
@@ -126,7 +154,7 @@ BasePlateau = with InputContainer\extend
     @u = @disposition.plateau.u
     @bb = Blitbuffer.new @disposition.plateau.w, @disposition.plateau.h
     @bb\fill @_couleur_opposee!
-    @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @def.boutons_extra}
+    @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @_extras!}
     @plateau_img = ImageWidget\new image: @bb
     @plateau_img.overlap_offset = {@disposition.plateau.x, @disposition.plateau.y}
     @texte = TextBoxWidget\new w: @disposition.texte.w, face: Font\getFace("scfont", 20), text: ""
@@ -135,6 +163,7 @@ BasePlateau = with InputContainer\extend
     groupe[#groupe + 1] = @plateau_img
     groupe[#groupe + 1] = @texte
     groupe[#groupe + 1] = Barre.widget @barre
+    @groupe = groupe
     @[1] = FrameContainer\new {
       background: @_couleur_opposee!
       WidgetContainer\new {
@@ -145,7 +174,15 @@ BasePlateau = with InputContainer\extend
     @init_gestes!
     @redessiner!
     @demarrer_ouverture!
+    @def.attacher @ if @def.attacher
     @
+
+  -- Liste des boutons extra du jeu, reevaluee si def.boutons_extra est une
+  -- fonction de l'instance (bouton a bascule).
+  ._extras = =>
+    e = @def.boutons_extra
+    e = e @ if type(e) == "function"
+    e or {}
 
   -- Zones tactiles : le plateau + un range tap/hold par bouton de la barre.
   -- Ranges tous sous les clefs Tap / Hold : onTap/onHold routent le point
@@ -162,12 +199,25 @@ BasePlateau = with InputContainer\extend
     true
 
   -- -- Configuration -------------------------------------------------------
+  -- Lit la config au format courant (une ligne "machine joueur niveau delai")
+  -- ou a l'ancien format multi-lignes "machine 1\njoueur 2\nniveau 5\n" pour
+  -- que les sauvegardes d'avant la base restent exploitables.
   .charger_config = =>
     @config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
-    if f = io.open @config_sav, "r"
-      ligne = f\read!
+    if @def.config_lire
+      @def.config_lire @
+    elseif f = io.open @config_sav, "r"
+      contenu = f\read "*a"
       f\close!
-      machine, joueur, niveau, delai = ligne\match "(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)"
+      machine, joueur, niveau, delai = nil, nil, nil, nil
+      if contenu
+        machine, joueur, niveau, delai = contenu\match "^%s*(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)"
+      unless machine
+        if contenu
+          machine = contenu\match "machine%s+(%d+)"
+          joueur = contenu\match "joueur%s+(%d+)"
+          niveau = contenu\match "niveau%s+(%d+)"
+          delai = contenu\match "delai%s+([%d%.]+)"
       if machine
         @config.machine = machine == "1"
         @config.joueur = tonumber(joueur) or 1
@@ -176,7 +226,9 @@ BasePlateau = with InputContainer\extend
     true
 
   .sauver_config = =>
-    if f = io.open @config_sav, "w"
+    if @def.config_ecrire
+      @def.config_ecrire @
+    elseif f = io.open @config_sav, "w"
       f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5} #{@config.delai or 0.3}\n"
       f\close!
     true
@@ -214,7 +266,7 @@ BasePlateau = with InputContainer\extend
     @orien = @def.orientation and @def.orientation(@config) or false
     if reset
       @historique = Historique.nouveau!
-      @def.nouvelle_partie_humaine!
+      @def.nouvelle_partie_humaine @config
     @sauver_config!
     @_maj_barre!
     @redessiner!
@@ -385,6 +437,24 @@ BasePlateau = with InputContainer\extend
       annuler.actif = @peut_annuler!
       annuler.dim = not annuler.actif
       annuler.icone_widget.dim = annuler.dim if annuler.icone_widget
+    if @def.extra_actif
+      for b in *@barre.boutons
+        if b.action == "extra"
+          b.actif = @def.extra_actif b.nom
+          b.dim = not b.actif
+          b.icone_widget.dim = b.dim if b.icone_widget
+    true
+
+  -- Reconstruit la barre d'icones (utile a un bouton extra a bascule dont
+  -- l'icone depend de l'etat) : nouvelles icones, nouvelles zones tactiles,
+  -- redessin. La disposition ne change pas (meme nombre de boutons).
+  .rafraichir_barre = =>
+    return false unless @barre and @groupe
+    @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @_extras!}
+    @groupe[#@groupe] = Barre.widget @barre
+    @init_gestes!
+    @_maj_barre!
+    @redessiner!
     true
 
   -- -- Interaction ---------------------------------------------------------
@@ -404,18 +474,24 @@ BasePlateau = with InputContainer\extend
   .taps_bloques = =>
     @config.machine and (@machine_reflechit or not @def.cote_humain(@config))
 
-  ._coup_humain = (x, y) =>
-    {c, r} = @vers_case x, y
+  -- Enveloppe une mutation humaine (un tap ou un bouton extra) : empile
+  -- l'instantane AVANT si l'etat a change, sauve, redessine et relance le tour
+  -- de machine. Utilisee par `_coup_humain` et par `def.action_extra`.
+  .jouer_humain = (fn) =>
     avant = @def.exporter!
-    change = @def.tap c, r
+    change = fn!
     if change
       @historique\pousser avant
-      trace @def.nom, ": coup joué", c, r
+      trace @def.nom, ": coup joué"
       @sauver!
     @_maj_barre!
     @redessiner!
     @tour! if change
     true
+
+  ._coup_humain = (x, y) =>
+    {c, r} = @vers_case x, y
+    @jouer_humain -> @def.tap c, r
 
   .action_bouton = (action) =>
     switch action
@@ -434,7 +510,10 @@ BasePlateau = with InputContainer\extend
     if b
       trace @def.nom, ": bouton", b.nom
       if b.action == "extra"
-        Barre.declencher b
+        if @def.action_extra
+          @def.action_extra b.nom, @
+        else
+          Barre.declencher b
       else
         @action_bouton b.action
       return true
@@ -460,6 +539,7 @@ BasePlateau = with InputContainer\extend
     true
 
   .onCloseWidget = =>
+    @def.avant_fermeture @ if @def.avant_fermeture
     @_annuler_reflexion!
     @ges_events = {}
     UIManager\setDirty nil, "full"

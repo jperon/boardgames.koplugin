@@ -48,8 +48,10 @@ do
     self.position_ai = nil
     self.orien = false
     self.historique = Historique.nouveau()
-    self.partie_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(self.def.nom) .. ".sav"
-    self.config_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(self.def.nom) .. "_config.sav"
+    local nom_partie = self.def.fichier_partie or (self.def.nom .. ".sav")
+    local nom_config = self.def.fichier_config or (self.def.nom .. "_config.sav")
+    self.partie_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(nom_partie)
+    self.config_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(nom_config)
   end
   _with_0._fond = function(self)
     if Device.screen.night_mode then
@@ -76,7 +78,7 @@ do
     end
     self.marge = Size.padding.fullscreen
     self.taille_min_icone = self.def.taille_min_icone or (Device.screen.scaleBySize and Device.screen:scaleBySize(40)) or 40
-    local nb = #Barre.standard + #(self.def.boutons_extra or { })
+    local nb = #Barre.standard + #self:_extras()
     self.disposition = Disposition.calculer({
       ecran_w = self.width,
       ecran_h = self.height,
@@ -92,7 +94,7 @@ do
     self.barre = Barre.construire({
       disposition = self.disposition,
       peut_annuler = self:peut_annuler(),
-      extras = self.def.boutons_extra
+      extras = self:_extras()
     })
     self.plateau_img = ImageWidget:new({
       image = self.bb
@@ -114,6 +116,7 @@ do
     groupe[#groupe + 1] = self.plateau_img
     groupe[#groupe + 1] = self.texte
     groupe[#groupe + 1] = Barre.widget(self.barre)
+    self.groupe = groupe
     self[1] = FrameContainer:new({
       background = self:_couleur_opposee(),
       WidgetContainer:new({
@@ -127,7 +130,17 @@ do
     self:init_gestes()
     self:redessiner()
     self:demarrer_ouverture()
+    if self.def.attacher then
+      self.def.attacher(self)
+    end
     return self
+  end
+  _with_0._extras = function(self)
+    local e = self.def.boutons_extra
+    if type(e) == "function" then
+      e = e(self)
+    end
+    return e or { }
   end
   _with_0.init_gestes = function(self)
     self.ges_events = { }
@@ -176,18 +189,33 @@ do
       niveau = 5,
       delai = 0.3
     }
-    do
-      local f = io.open(self.config_sav, "r")
-      if f then
-        local ligne = f:read()
-        f:close()
-        local machine, joueur, niveau, delai = ligne:match("(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)")
-        if machine then
-          self.config.machine = machine == "1"
-          self.config.joueur = tonumber(joueur) or 1
-          self.config.niveau = tonumber(niveau) or 5
-          if delai and delai ~= "" then
-            self.config.delai = tonumber(delai)
+    if self.def.config_lire then
+      self.def.config_lire(self)
+    else
+      do
+        local f = io.open(self.config_sav, "r")
+        if f then
+          local contenu = f:read("*a")
+          f:close()
+          local machine, joueur, niveau, delai = nil, nil, nil, nil
+          if contenu then
+            machine, joueur, niveau, delai = contenu:match("^%s*(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)")
+          end
+          if not (machine) then
+            if contenu then
+              machine = contenu:match("machine%s+(%d+)")
+              joueur = contenu:match("joueur%s+(%d+)")
+              niveau = contenu:match("niveau%s+(%d+)")
+              delai = contenu:match("delai%s+([%d%.]+)")
+            end
+          end
+          if machine then
+            self.config.machine = machine == "1"
+            self.config.joueur = tonumber(joueur) or 1
+            self.config.niveau = tonumber(niveau) or 5
+            if delai and delai ~= "" then
+              self.config.delai = tonumber(delai)
+            end
           end
         end
       end
@@ -195,11 +223,15 @@ do
     return true
   end
   _with_0.sauver_config = function(self)
-    do
-      local f = io.open(self.config_sav, "w")
-      if f then
-        f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. " " .. tostring(self.config.delai or 0.3) .. "\n")
-        f:close()
+    if self.def.config_ecrire then
+      self.def.config_ecrire(self)
+    else
+      do
+        local f = io.open(self.config_sav, "w")
+        if f then
+          f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. " " .. tostring(self.config.delai or 0.3) .. "\n")
+          f:close()
+        end
       end
     end
     return true
@@ -250,7 +282,7 @@ do
     self.orien = self.def.orientation and self.def.orientation(self.config) or false
     if reset then
       self.historique = Historique.nouveau()
-      self.def.nouvelle_partie_humaine()
+      self.def.nouvelle_partie_humaine(self.config)
     end
     self:sauver_config()
     self:_maj_barre()
@@ -527,6 +559,34 @@ do
         annuler.icone_widget.dim = annuler.dim
       end
     end
+    if self.def.extra_actif then
+      local _list_0 = self.barre.boutons
+      for _index_0 = 1, #_list_0 do
+        local b = _list_0[_index_0]
+        if b.action == "extra" then
+          b.actif = self.def.extra_actif(b.nom)
+          b.dim = not b.actif
+          if b.icone_widget then
+            b.icone_widget.dim = b.dim
+          end
+        end
+      end
+    end
+    return true
+  end
+  _with_0.rafraichir_barre = function(self)
+    if not (self.barre and self.groupe) then
+      return false
+    end
+    self.barre = Barre.construire({
+      disposition = self.disposition,
+      peut_annuler = self:peut_annuler(),
+      extras = self:_extras()
+    })
+    self.groupe[#self.groupe] = Barre.widget(self.barre)
+    self:init_gestes()
+    self:_maj_barre()
+    self:redessiner()
     return true
   end
   _with_0.vers_case = function(self, x, y)
@@ -550,17 +610,12 @@ do
   _with_0.taps_bloques = function(self)
     return self.config.machine and (self.machine_reflechit or not self.def.cote_humain(self.config))
   end
-  _with_0._coup_humain = function(self, x, y)
-    local c, r
-    do
-      local _obj_0 = self:vers_case(x, y)
-      c, r = _obj_0[1], _obj_0[2]
-    end
+  _with_0.jouer_humain = function(self, fn)
     local avant = self.def.exporter()
-    local change = self.def.tap(c, r)
+    local change = fn()
     if change then
       self.historique:pousser(avant)
-      trace(self.def.nom, ": coup joué", c, r)
+      trace(self.def.nom, ": coup joué")
       self:sauver()
     end
     self:_maj_barre()
@@ -569,6 +624,16 @@ do
       self:tour()
     end
     return true
+  end
+  _with_0._coup_humain = function(self, x, y)
+    local c, r
+    do
+      local _obj_0 = self:vers_case(x, y)
+      c, r = _obj_0[1], _obj_0[2]
+    end
+    return self:jouer_humain(function()
+      return self.def.tap(c, r)
+    end)
   end
   _with_0.action_bouton = function(self, action)
     local _exp_0 = action
@@ -594,7 +659,11 @@ do
     if b then
       trace(self.def.nom, ": bouton", b.nom)
       if b.action == "extra" then
-        Barre.declencher(b)
+        if self.def.action_extra then
+          self.def.action_extra(b.nom, self)
+        else
+          Barre.declencher(b)
+        end
       else
         self:action_bouton(b.action)
       end
@@ -631,6 +700,9 @@ do
     return true
   end
   _with_0.onCloseWidget = function(self)
+    if self.def.avant_fermeture then
+      self.def.avant_fermeture(self)
+    end
     self:_annuler_reflexion()
     self.ges_events = { }
     UIManager:setDirty(nil, "full")

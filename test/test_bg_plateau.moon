@@ -356,5 +356,108 @@ push helpers.runTest "appui long : affiche le nom du bouton", ->
   helpers.assertEqual d.text, o.barre.boutons[1].nom
   helpers.assertTrue d.modal
 
+push helpers.runTest "fichiers de partie/config surchargés (compat. sauvegardes)", ->
+  def.fichier_partie = "fauxjeu_machine.sav"
+  def.fichier_config = "fauxjeu_conf.sav"
+  o = construire!
+  helpers.assertEqual o.partie_sav\sub(-19), "fauxjeu_machine.sav", "fichier de partie surchargé"
+  helpers.assertEqual o.config_sav\sub(-16), "fauxjeu_conf.sav", "fichier de config surchargé"
+  def.fichier_partie = nil
+  def.fichier_config = nil
+
+push helpers.runTest "charger_config : ancien format multi-lignes", ->
+  f = io.open CSAV, "w"
+  f\write "machine 1\njoueur 2\nniveau 6\n"
+  f\close!
+  o = setmetatable {}, {__index: Plateau}
+  o.config_sav = CSAV
+  o\charger_config!
+  helpers.assertEqual o.config.machine, true, "machine reprise"
+  helpers.assertEqual o.config.joueur, 2, "joueur repris"
+  helpers.assertEqual o.config.niveau, 6, "niveau repris"
+  os.remove CSAV
+
+push helpers.runTest "extra : routé vers def.action_extra (nom, base)", ->
+  recu = nil
+  def.boutons_extra = {{icone: "check", nom: "Terminer", actif: true}}
+  def.action_extra = (nom, base) -> recu = {nom: nom, base: base}
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  helpers.assertEqual #o.barre.boutons, 5, "extra présent dans la barre"
+  b = o.barre.boutons[5]
+  helpers.assertEqual b.nom, "Terminer"
+  o\onTap nil, {pos: {x: b.rect.x + 1, y: b.rect.y + 1}}
+  helpers.assertTrue recu, "action_extra appelé"
+  helpers.assertEqual recu.nom, "Terminer", "nom transmis"
+  helpers.assertTrue recu.base == o, "base (plateau) transmise"
+  def.boutons_extra = nil
+  def.action_extra = nil
+
+push helpers.runTest "jouer_humain + extra_actif : instantané, maj du bouton extra", ->
+  vrai_extra = false
+  def.boutons_extra = {{icone: "check", nom: "Terminer", actif: false}}
+  def.extra_actif = (nom) -> nom == "Terminer" and vrai_extra
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  helpers.assertFalse o.barre.boutons[5].actif, "extra inactif au départ"
+  vrai_extra = true
+  o\jouer_humain ->
+    grille[1] = 1
+    true
+  helpers.assertEqual #o.historique.t, 1, "instantané empilé par jouer_humain"
+  helpers.assertTrue o.barre.boutons[5].actif, "extra actif après _maj_barre"
+  def.boutons_extra = nil
+  def.extra_actif = nil
+
+push helpers.runTest "attacher : appelé à l'init avec l'instance", ->
+  recu = nil
+  def.attacher = (p) -> recu = p
+  o = construire!
+  helpers.assertTrue recu == o, "attacher reçoit le plateau"
+  def.attacher = nil
+
+push helpers.runTest "avant_fermeture : appelé une fois à la fermeture", ->
+  n = 0
+  def.avant_fermeture = (p) -> n += 1
+  o = construire!
+  o\onCloseWidget!
+  helpers.assertEqual n, 1, "avant_fermeture appelé"
+  def.avant_fermeture = nil
+
+push helpers.runTest "config_lire / config_ecrire : format propre au jeu", ->
+  recu = nil
+  def.config_lire = (p) -> p.config = {machine: true, joueur: 2, niveau: 7, delai: 0.3}
+  def.config_ecrire = (p) -> recu = p.config
+  o = setmetatable {}, {__index: Plateau}
+  o.config_sav = CSAV
+  o\charger_config!
+  helpers.assertEqual o.config.machine, true, "config lue par le jeu"
+  helpers.assertEqual o.config.joueur, 2
+  o\sauver_config!
+  helpers.assertTrue recu == o.config, "config écrite par le jeu"
+  def.config_lire = nil
+  def.config_ecrire = nil
+
+push helpers.runTest "boutons_extra fonction : rafraichir_barre suit l'état", ->
+  etat = false
+  def.boutons_extra = (p) -> {{icone: etat and "close" or "check", nom: "Bascule", actif: true}}
+  o = construire!
+  helpers.assertEqual #o.barre.boutons, 5, "un extra"
+  helpers.assertEqual o.barre.boutons[5].icone, "check", "icône initiale"
+  etat = true
+  o\rafraichir_barre!
+  helpers.assertEqual o.barre.boutons[5].icone, "close", "icône après bascule"
+  helpers.assertEqual #o.ges_events.Tap, 1 + 5, "zones tactiles reconstruites"
+  def.boutons_extra = nil
+
+push helpers.runTest "nouvelle_partie_humaine reçoit la config", ->
+  recu = nil
+  original = def.nouvelle_partie_humaine
+  def.nouvelle_partie_humaine = (cfg) -> recu = cfg; reset!
+  o = construire {machine: true, joueur: 2, niveau: 6}
+  helpers.assertTrue recu ~= nil, "config transmise"
+  helpers.assertEqual recu.machine, true
+  helpers.assertEqual recu.joueur, 2
+  helpers.assertEqual recu.niveau, 6
+  def.nouvelle_partie_humaine = original
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
