@@ -1,0 +1,129 @@
+-- test/test_bg_ouverture.moon
+-- Tests purs du module partagé bg_ouverture : la logique d'ouverture
+-- (Ouverture.choisir, Ouverture.doit_confirmer), les réglages mémorisés
+-- (Reglages) et le bouton KOReader (testé avec le faux KOReader).
+--
+-- Les premiers tests ne chargent AUCUN module KOReader : bg_ouverture doit
+-- rester utilisable sans KOReader. Le faux KOReader n'est chargé qu'au moment
+-- de tester la construction du bouton.
+helpers = require "test.helpers"
+B = require "bg_ouverture"
+Ouverture = B.Ouverture
+Reglages = B.Reglages
+
+results = {}
+push = (v) -> results[#results + 1] = v
+
+-- --------------------------------------------------------------------------
+-- Ouverture.choisir
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "choisir : sauvegarde absente -> nouvelle humaine", ->
+  r = Ouverture.choisir {existe: false, finie: false, config: nil, defauts: {niveau: 7}}
+  helpers.assertEqual r.mode, "nouvelle_humaine", "mode"
+  helpers.assertEqual r.config.machine, false, "humain contre humain"
+  helpers.assertEqual r.config.joueur, 1, "joueur premier"
+  helpers.assertEqual r.config.niveau, 7, "niveau repris des défauts"
+
+push helpers.runTest "choisir : sauvegarde absente sans défauts -> niveau 5", ->
+  r = Ouverture.choisir {existe: false}
+  helpers.assertEqual r.mode, "nouvelle_humaine"
+  helpers.assertEqual r.config.niveau, 5
+
+push helpers.runTest "choisir : présente non finie (deux joueurs) -> reprendre, config identique", ->
+  cfg = {machine: false, joueur: 2, niveau: 3}
+  r = Ouverture.choisir {existe: true, finie: false, config: cfg, defauts: {niveau: 9}}
+  helpers.assertEqual r.mode, "reprendre"
+  helpers.assertTrue r.config == cfg, "la config rendue est celle fournie"
+
+push helpers.runTest "choisir : présente non finie contre machine avec config -> reprendre", ->
+  cfg = {machine: true, joueur: 2, niveau: 9}
+  r = Ouverture.choisir {existe: true, finie: false, config: cfg, defauts: {}}
+  helpers.assertEqual r.mode, "reprendre"
+  helpers.assertEqual r.config.machine, true
+  helpers.assertEqual r.config.joueur, 2
+  helpers.assertEqual r.config.niveau, 9
+
+push helpers.runTest "choisir : présente finie -> nouvelle humaine", ->
+  cfg = {machine: true, joueur: 2, niveau: 9}
+  r = Ouverture.choisir {existe: true, finie: true, config: cfg, defauts: {niveau: 4}}
+  helpers.assertEqual r.mode, "nouvelle_humaine"
+  helpers.assertEqual r.config.machine, false
+  helpers.assertEqual r.config.joueur, 1
+  helpers.assertEqual r.config.niveau, 4
+
+-- --------------------------------------------------------------------------
+-- Ouverture.doit_confirmer
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "doit_confirmer : aucun coup joué -> faux", ->
+  helpers.assertFalse Ouverture.doit_confirmer {coups_joues: 0, finie: false}
+  helpers.assertFalse Ouverture.doit_confirmer {finie: false}
+
+push helpers.runTest "doit_confirmer : coups joués et non finie -> vrai", ->
+  helpers.assertTrue Ouverture.doit_confirmer {coups_joues: 1, finie: false}
+
+push helpers.runTest "doit_confirmer : coups joués mais finie -> faux", ->
+  helpers.assertFalse Ouverture.doit_confirmer {coups_joues: 12, finie: true}
+
+-- --------------------------------------------------------------------------
+-- Reglages (stockage injecté)
+-- --------------------------------------------------------------------------
+
+faux_stores = {}
+faux_open = (chemin) ->
+  faux_stores[chemin] or= {}
+  data = faux_stores[chemin]
+  {
+    readSetting: (_, cle) -> data[cle]
+    saveSetting: (_, cle, v) -> data[cle] = v
+    flush: -> true
+    close: -> true
+  }
+Reglages.data_dir = "/tmp/bg_test_reglages"
+Reglages.new_settings = faux_open
+
+push helpers.runTest "Reglages.chemin : <datadir>/bg_reglages_<jeu>.lua", ->
+  helpers.assertEqual Reglages.chemin("othello"), "/tmp/bg_test_reglages/bg_reglages_othello.lua"
+  helpers.assertEqual Reglages.chemin("checkers"), "/tmp/bg_test_reglages/bg_reglages_checkers.lua"
+
+push helpers.runTest "Reglages.charger : défauts si aucun réglage mémorisé", ->
+  r = Reglages.charger "jeu_sans_reglages"
+  helpers.assertEqual r.niveau, 5
+  helpers.assertEqual r.joueur, 1
+  helpers.assertEqual r.victoires, nil
+
+push helpers.runTest "Reglages.sauver puis charger : niveau et couleur mémorisés", ->
+  Reglages.sauver "othello", {niveau: 8, joueur: 2}
+  r = Reglages.charger "othello"
+  helpers.assertEqual r.niveau, 8
+  helpers.assertEqual r.joueur, 2
+
+push helpers.runTest "Reglages.sauver puis charger : victoires optionnelles mémorisées", ->
+  Reglages.sauver "checkers", {niveau: 6, joueur: 1, victoires: 3}
+  r = Reglages.charger "checkers"
+  helpers.assertEqual r.niveau, 6
+  helpers.assertEqual r.joueur, 1
+  helpers.assertEqual r.victoires, 3
+
+-- --------------------------------------------------------------------------
+-- Bouton KOReader (faux KOReader chargé seulement ici)
+-- --------------------------------------------------------------------------
+
+require "test.faux_koreader"
+
+push helpers.runTest "bouton_nouvelle_partie : texte et rappel transmis", ->
+  appele = false
+  rappel = -> appele = true
+  btn = Ouverture.bouton_nouvelle_partie {rappel: rappel}
+  helpers.assertEqual btn.text, "Nouvelle partie…"
+  helpers.assertEqual btn.callback, rappel
+  btn.callback!
+  helpers.assertTrue appele, "le rappel est appelé par le bouton"
+
+push helpers.runTest "bouton_nouvelle_partie : texte personnalisable", ->
+  btn = Ouverture.bouton_nouvelle_partie {texte: "Autre", rappel: (->)}
+  helpers.assertEqual btn.text, "Autre"
+
+os.exit 1 if not helpers.report results
+print "All tests passed"

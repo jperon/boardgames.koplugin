@@ -22,7 +22,18 @@ local ui_common = require("ui_common")
 local AiCheckers = require("ai_checkers")
 local Adversaire = require("adversaire")
 local dialogue_partie = require("dialogue_partie")
+local bg_ouverture = require("bg_ouverture")
+local Ouverture = bg_ouverture.Ouverture
+local Reglages = bg_ouverture.Reglages
 local CONFIG_SAV = tostring(DataStorage:getDataDir()) .. "/checkers_config.sav"
+local PARTIE_SAV = tostring(DataStorage:getDataDir()) .. "/checkers_game.sav"
+local dbg
+dbg = function(msg, ...)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.dbg then
+    return logger.dbg(msg, ...)
+  end
+end
 local CheckersPlugin = InputContainer:extend({
   modal = true,
   show_hints = false,
@@ -35,10 +46,9 @@ local CheckersPlugin = InputContainer:extend({
     })
     self:load_game()
     self:charger_config()
-    self.dialogue_a_ouvrir = self.config.dialogue_a_ouvrir and true or false
     self.width = Screen:getWidth()
     self.height = Screen:getHeight()
-    local button_bar_height = 50
+    local button_bar_height = 70
     local num_squares = self.board_size
     local min_dim = math.min(self.width, self.height - button_bar_height)
     self.cell_size = math.floor((min_dim - 40) / num_squares)
@@ -78,13 +88,9 @@ local CheckersPlugin = InputContainer:extend({
       padding = 5
     })
     self.new_game_button = Button:new({
-      text = "↻ Nouveau",
+      text = "Nouvelle partie…",
       callback = function()
-        self.game:reset()
-        self.selected = nil
-        self:save_game()
-        self:draw_board()
-        return self:machine_tour()
+        return self:ouvrir_nouvelle_partie()
       end,
       bordersize = 1,
       padding = 5
@@ -144,7 +150,7 @@ local CheckersPlugin = InputContainer:extend({
       CenterContainer:new({
         dimen = Geom:new({
           w = self.width,
-          h = self.height - 60
+          h = self.height - 70
         }),
         self.image_widget
       })
@@ -165,56 +171,133 @@ local CheckersPlugin = InputContainer:extend({
       board_widget,
       button_group
     })
-    self:draw_board()
-    return self:machine_tour()
+    return self:demarrer_ouverture()
   end,
   charger_config = function(self)
-    self.config = self.config or {
+    self.config = {
       machine = false,
       joueur = 1,
       niveau = 5
     }
-    self.config.joueur = self.config.joueur or 1
-    self.config.niveau = self.config.niveau or 5
     self.machine_reflechit = false
     self.adversaire = nil
     self.position_ai = nil
-    if not self.config.frais then
-      self.config = {
-        machine = false,
-        joueur = 1,
-        niveau = 5
-      }
-      do
-        local f = io.open(CONFIG_SAV, "r")
-        if f then
-          local machine, joueur, niveau = (f:read()):match("(%d+)%s+(%d+)%s+(%d+)")
-          f:close()
-          if machine then
-            self.config.machine = machine == "1"
-            self.config.joueur = tonumber(joueur) or 1
-            self.config.niveau = tonumber(niveau) or 5
-          end
+    do
+      local f = io.open(CONFIG_SAV, "r")
+      if f then
+        local machine, joueur, niveau = (f:read()):match("(%d+)%s+(%d+)%s+(%d+)")
+        f:close()
+        if machine then
+          self.config.machine = machine == "1"
+          self.config.joueur = tonumber(joueur) or 1
+          self.config.niveau = tonumber(niveau) or 5
         end
       end
     end
     self:sauver_config()
     self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
   end,
-  appliquer_config = function(self, cfg)
+  appliquer_config = function(self, cfg, reset)
+    if reset == nil then
+      reset = false
+    end
     cfg = cfg or { }
     self:fermer_adversaire()
     self.config = {
       machine = cfg.machine and true or false,
       joueur = cfg.joueur or 1,
-      niveau = cfg.niveau or 5,
-      frais = true
+      niveau = cfg.niveau or 5
     }
+    if reset then
+      self.game:reset()
+    end
     self:sauver_config()
-    self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
     self:save_game()
     self:draw_board()
     return self:machine_tour()
+  end,
+  coups_joues = function(self)
+    local fresh = CheckersEngine({
+      board_size = self.board_size,
+      king_flying = self.board_size == 10,
+      pawn_captures_backward = self.board_size == 10
+    })
+    local cur, ref = self.game:serialize(), fresh:serialize()
+    for i = 2, self.board_size + 1 do
+      if cur[i] ~= ref[i] then
+        return 1
+      end
+    end
+    if cur[self.board_size + 2] ~= ref[self.board_size + 2] then
+      return 1
+    end
+    return 0
+  end,
+  demarrer_ouverture = function(self)
+    local existe = false
+    do
+      local f = io.open(PARTIE_SAV, "r")
+      if f then
+        existe = true
+        f:close()
+      end
+    end
+    local finie = self.game.winner ~= nil
+    local defauts = Reglages.charger("checkers")
+    local choix = Ouverture.choisir({
+      existe = existe,
+      finie = finie,
+      config = self.config,
+      defauts = defauts
+    })
+    dbg("checkers : ouverture", choix.mode)
+    if choix.mode == "reprendre" then
+      return self:appliquer_config(choix.config, false)
+    else
+      return self:appliquer_config(choix.config, true)
+    end
+  end,
+  ouvrir_dialogue = function(self)
+    local defauts = Reglages.charger("checkers")
+    local plateau = self
+    return dialogue_partie.ouvrir({
+      titre = (function()
+        if self.board_size == 10 then
+          return "Dames (10×10)"
+        else
+          return "Checkers (8×8)"
+        end
+      end)(),
+      machine_possible = true,
+      niveau = defauts.niveau or 5,
+      rappel = function(cfg)
+        Reglages.sauver("checkers", {
+          niveau = cfg.niveau,
+          joueur = cfg.joueur
+        })
+        return plateau:appliquer_config(cfg, true)
+      end
+    })
+  end,
+  ouvrir_nouvelle_partie = function(self)
+    if Ouverture.doit_confirmer({
+      coups_joues = self:coups_joues(),
+      finie = self.game.winner ~= nil
+    }) then
+      dbg("checkers : confirmation abandon")
+      UIManager:show(ConfirmBox:new({
+        text = "Abandonner la partie en cours ?",
+        ok_text = "Abandonner",
+        cancel_text = "Continuer",
+        modal = true,
+        ok_callback = function()
+          return self:ouvrir_dialogue()
+        end
+      }))
+    else
+      self:ouvrir_dialogue()
+    end
+    return true
   end,
   sauver_config = function(self)
     do
@@ -318,25 +401,13 @@ local CheckersPlugin = InputContainer:extend({
   end,
   onShow = function(self)
     UIManager:setDirty(self, "ui")
-    if self.dialogue_a_ouvrir then
-      self.dialogue_a_ouvrir = false
-      local plateau = self
-      return dialogue_partie.ouvrir({
-        titre = (function()
-          if self.board_size == 10 then
-            return "Dames (10×10)"
-          else
-            return "Checkers (8×8)"
-          end
-        end)(),
-        machine_possible = true,
-        niveau = 5,
-        rappel = function(cfg)
-          cfg.frais = true
-          return plateau:appliquer_config(cfg)
-        end
-      })
-    end
+    UIManager:scheduleIn(2, function()
+      local b = self.new_game_button
+      if b and b.dimen then
+        return dbg("checkers : bouton nouvelle partie", b.dimen.x, b.dimen.y, b.dimen.w, b.dimen.h)
+      end
+    end)
+    return true
   end,
   onClose = function(self) end,
   onCloseWidget = function(self)
@@ -631,12 +702,21 @@ do
       buttons = buttons,
       modal = true
     })
-    return UIManager:show(self.mode_dialog)
+    UIManager:show(self.mode_dialog)
+    return UIManager:scheduleIn(2, function()
+      local t = self.mode_dialog.buttontable
+      for i, ligne in ipairs((t and t.buttons_layout or { })) do
+        local b = ligne[1]
+        if b and b.dimen then
+          dbg("checkers : mode bouton", i, b.dimen.x, b.dimen.y, b.dimen.w, b.dimen.h)
+        end
+      end
+    end)
   end
   _with_0.demander_config = function(self, board_size)
     return self:newGame(board_size)
   end
-  _with_0.newGame = function(self, board_size, cfg)
+  _with_0.newGame = function(self, board_size)
     if board_size == nil then
       board_size = 10
     end
@@ -650,13 +730,9 @@ do
         os.remove(save_file)
       end
     end
-    cfg = cfg or { }
-    cfg.frais = true
-    cfg.dialogue_a_ouvrir = true
     local plugin = CheckersPlugin:new({
       parent = self,
-      board_size = board_size,
-      config = cfg
+      board_size = board_size
     })
     return UIManager:show(plugin)
   end
