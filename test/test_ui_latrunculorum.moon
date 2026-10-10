@@ -36,6 +36,8 @@ stub "gettext"
 Ui = require "board_games_latrunculorum"
 Logique = Ui.Logique
 assert Logique, "Logique non exporté"
+Adversaire = require "adversaire"
+FauxUIManager = require "test.faux_uimanager"
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -166,6 +168,33 @@ push helpers.runTest "ui latrunculorum : retournement du plateau (vers_jeu/vers_
       {jx, jy} = Logique.vers_jeu sx, sy, true
       helpers.assertEqual jx, x, "aller-retour x (#{x},#{y})"
       helpers.assertEqual jy, y, "aller-retour y (#{x},#{y})"
+
+-- 9. Adversaire machine : position = le moteur lui-même ; la machine renvoie
+--    un coup légal, appliqué par jeu\jouer, et le trait bascule.
+cle_coup = (c) ->
+  parts = {"#{c.depart[1]},#{c.depart[2]}:#{c.type}"}
+  for s in *c.chemin
+    parts[#parts + 1] = "#{s[1]},#{s[2]}"
+  table.concat parts, ">"
+
+push helpers.runTest "ui latrunculorum : machine, coup renvoyé appliqué par jeu\\jouer", ->
+  math.randomseed 20261012
+  etat = construire {{1, 1, 1}, {7, 7, 1}, {6, 6, 1}, {2, 1, 2}, {8, 8, 2}, {7, 2, 2}, {3, 3, 2}}, 1
+  jeu = etat.jeu
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim}
+  coup = nil
+  adv\reflechir jeu, (c) -> coup = c
+  uim\avancer!
+  helpers.assertTrue coup != nil, "la machine a rendu un coup"
+  legal = false
+  for c in *jeu\coups!
+    legal = true if cle_coup(c) == cle_coup(coup)
+  helpers.assertTrue legal, "coup machine légal"
+  trait = jeu.trait
+  jeu\jouer coup
+  helpers.assertEqual jeu.trait, 3 - trait, "trait basculé après le coup machine"
+  adv\fermer!
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

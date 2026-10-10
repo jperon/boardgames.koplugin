@@ -21,11 +21,23 @@ do
   local _obj_0 = math
   floor, min = _obj_0.floor, _obj_0.min
 end
+local open
+open = io.open
 local Latrunculorum = require("ai_latrunculorum")
 local joueurs = {
   'blancs',
   'noirs'
 }
+local CHEMIN_JEU
+do
+  local ok, DataStorage = pcall(require, "datastorage")
+  CHEMIN_JEU = ok and tostring(DataStorage:getDataDir()) .. "/latrunculorum_machine.sav"
+end
+local CHEMIN_CONFIG
+do
+  local ok, DataStorage = pcall(require, "datastorage")
+  CHEMIN_CONFIG = ok and tostring(DataStorage:getDataDir()) .. "/latrunculorum_config.sav"
+end
 local Logique
 do
   local _with_0 = { }
@@ -523,17 +535,171 @@ do
         main
       })
     })
-    self:nouvelle_partie()
+    local _scrap_0 = self:charger_partie() or self:nouvelle_partie()
     return self:dessinerPieces()
   end
   _with_0.nouvelle_partie = function(self)
+    self:fermer_adversaire()
     self.etat = Logique.nouvelle()
     self.message_actuel = nil
-    self:dessinerPieces()
+    self:ouvrir_dialogue()
     return true
   end
+  _with_0.charger_partie = function(self)
+    if not (CHEMIN_JEU) then
+      return false
+    end
+    local f = open(CHEMIN_JEU)
+    if not (f) then
+      return false
+    end
+    local txt = f:read("*a")
+    f:close()
+    local ok = pcall(function()
+      local jeu = Latrunculorum.importer(txt)
+      self.etat = {
+        jeu = jeu,
+        depart = nil,
+        chemin = { }
+      }
+    end)
+    if not (ok) then
+      return false
+    end
+    if #self.etat.jeu.pile == 0 then
+      return false
+    end
+    self:appliquer_config(self:lire_config())
+    return true
+  end
+  _with_0.ouvrir_dialogue = function(self)
+    local ok, dlg = pcall(require, "dialogue_partie")
+    if ok and type(dlg) == "table" and dlg.ouvrir then
+      return dlg.ouvrir({
+        titre = _("Latrunculorum"),
+        niveau = self.niveau or 5,
+        machine_possible = true,
+        rappel = function(self, cfg)
+          return self:appliquer_config(cfg)
+        end
+      })
+    else
+      return self:appliquer_config({
+        machine = false,
+        joueur = 1,
+        niveau = self.niveau or 5
+      })
+    end
+  end
+  _with_0.appliquer_config = function(self, cfg)
+    cfg = cfg or { }
+    self:fermer_adversaire()
+    self.machine = cfg.machine and true or false
+    self.couleur_humain = cfg.joueur or 1
+    self.niveau = cfg.niveau or self.niveau or 5
+    self.retourne = self.machine and self.couleur_humain == 2
+    self.couleur_machine = self.couleur_humain == 1 and 2 or 1
+    if self.machine then
+      local AdversaireMod = require("adversaire")
+      self.adversaire = AdversaireMod.nouveau({
+        niveau = self.niveau,
+        uim = UIManager
+      })
+    end
+    self:dessinerPieces()
+    self:sauver_config()
+    return self:jouer_machine()
+  end
+  _with_0.fermer_adversaire = function(self)
+    if self.adversaire then
+      self.adversaire:annuler()
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+  end
+  _with_0.jouer_machine = function(self)
+    if not (self.machine and self.adversaire) then
+      return 
+    end
+    if self.reflexion then
+      return 
+    end
+    if not (self.etat.jeu.trait == self.couleur_machine) then
+      return 
+    end
+    if self.etat.jeu:fin() ~= nil then
+      return 
+    end
+    self.reflexion = true
+    self.message_actuel = _("La machine réfléchit…")
+    self:dessinerPieces()
+    return self.adversaire:reflechir(self.etat.jeu, function(self, coup)
+      return self:reponse_machine(coup)
+    end)
+  end
+  _with_0.reponse_machine = function(self, coup)
+    self.reflexion = false
+    if not (self.machine and self.adversaire) then
+      return 
+    end
+    if coup then
+      self.etat.jeu:jouer(coup)
+      self.message_actuel = nil
+    else
+      self.message_actuel = _("La machine n'a pas trouvé de coup.")
+    end
+    return self:apres_coup()
+  end
+  _with_0.sauver = function(self)
+    if not (CHEMIN_JEU) then
+      return 
+    end
+    local f = open(CHEMIN_JEU, "w")
+    if not (f) then
+      return 
+    end
+    f:write(self.etat.jeu:exporter())
+    return f:close()
+  end
+  _with_0.sauver_config = function(self)
+    if not (CHEMIN_CONFIG) then
+      return 
+    end
+    local f = open(CHEMIN_CONFIG, "w")
+    if not (f) then
+      return 
+    end
+    f:write("machine " .. tostring(self.machine and 1 or 0) .. "\n")
+    f:write("joueur " .. tostring(self.couleur_humain or 1) .. "\n")
+    f:write("niveau " .. tostring(self.niveau or 5) .. "\n")
+    return f:close()
+  end
+  _with_0.lire_config = function(self)
+    if not (CHEMIN_CONFIG) then
+      return { }
+    end
+    local f = open(CHEMIN_CONFIG)
+    if not (f) then
+      return { }
+    end
+    local cfg = { }
+    for ligne in f:lines() do
+      local k, v = ligne:match("^(%S+)%s+(%S+)")
+      if k == "machine" then
+        cfg.machine = v == "1"
+      elseif k == "joueur" then
+        cfg.joueur = tonumber(v)
+      elseif k == "niveau" then
+        cfg.niveau = tonumber(v)
+      end
+    end
+    f:close()
+    return cfg
+  end
   _with_0.apres_coup = function(self)
-    return self:dessinerPieces()
+    self:dessinerPieces()
+    self:sauver()
+    return self:jouer_machine()
   end
   _with_0.dessinerPieces = function(self)
     local bb, u, etat = self.bb, self.u, self.etat
@@ -627,6 +793,8 @@ do
     return true
   end
   _with_0.onCloseWidget = function(self)
+    self:fermer_adversaire()
+    self.ges_events = { }
     return UIManager:setDirty(nil, "full")
   end
   _with_0.onHold = function(self)
@@ -635,6 +803,13 @@ do
   end
   _with_0.onTap = function(self, __, g)
     if self.reflexion then
+      self.message_actuel = _("La machine réfléchit…")
+      self:dessinerPieces()
+      return true
+    end
+    if self.machine and self.etat.jeu.trait ~= self.couleur_humain then
+      self.message_actuel = _("C'est à la machine de jouer.")
+      self:dessinerPieces()
       return true
     end
     local x, y
@@ -652,7 +827,9 @@ do
       end
       local res = Logique.tap(self.etat, ex, ey)
       self.message_actuel = res.message
-      if res.joue or res.message then
+      if res.joue then
+        self:apres_coup()
+      elseif res.message then
         self:dessinerPieces()
       end
     end
@@ -669,6 +846,8 @@ do
     return true
   end
   _with_0.onTapClose = function(self)
+    self:fermer_adversaire()
+    self:sauver()
     return UIManager:close(self)
   end
   Plateau = _with_0

@@ -32,8 +32,19 @@ CenterContainer = require"ui/widget/container/centercontainer"
 Button = require"ui/widget/button"
 _ = require"gettext"
 import floor, min from math
+import open from io
 Latrunculorum = require"ai_latrunculorum"
 joueurs = {'blancs', 'noirs'}
+
+-- Fichiers dédiés de sauvegarde (format exporter!/importer du moteur, plus la
+-- config de partie contre la machine). L'ancien format latrunculorum.moon
+-- (DataStorage) n'est plus lu.
+CHEMIN_JEU = do
+  ok, DataStorage = pcall require, "datastorage"
+  ok and "#{DataStorage\getDataDir!}/latrunculorum_machine.sav"
+CHEMIN_CONFIG = do
+  ok, DataStorage = pcall require, "datastorage"
+  ok and "#{DataStorage\getDataDir!}/latrunculorum_config.sav"
 
 -- ---------------------------------------------------------------------------
 -- Logique pure (aucune dépendance KOReader) : interaction tap→coup, sélection,
@@ -357,18 +368,125 @@ Plateau = with InputContainer\extend
       }
     }
 
-    @nouvelle_partie!
+    @charger_partie! or @nouvelle_partie!
     @dessinerPieces!
 
-  -- Nouvelle partie : moteur neuf.
+  -- Nouvelle partie (bouton ou hold) : moteur neuf + dialogue de configuration.
   .nouvelle_partie = =>
+    @fermer_adversaire!
     @etat = Logique.nouvelle!
     @message_actuel = nil
-    @dessinerPieces!
+    @ouvrir_dialogue!
     true
+
+  -- Reprise : recharge le jeu sauvegardé (exporter!) et la config machine, sans
+  -- ouvrir le dialogue. Renvoie faux si rien à reprendre.
+  .charger_partie = =>
+    return false unless CHEMIN_JEU
+    f = open CHEMIN_JEU
+    return false unless f
+    txt = f\read"*a"
+    f\close!
+    ok = pcall ->
+      jeu = Latrunculorum.importer txt
+      @etat = {jeu: jeu, depart: nil, chemin: {}}
+    return false unless ok
+    return false if #@etat.jeu.pile == 0
+    @appliquer_config @lire_config!
+    true
+
+  -- Ouvre le dialogue commun de nouvelle partie ; repli sans module : deux
+  -- joueurs.
+  .ouvrir_dialogue = =>
+    ok, dlg = pcall require, "dialogue_partie"
+    if ok and type(dlg) == "table" and dlg.ouvrir
+      dlg.ouvrir {
+        titre: _"Latrunculorum"
+        niveau: @niveau or 5
+        machine_possible: true
+        rappel: (cfg) => @appliquer_config cfg
+      }
+    else
+      @appliquer_config {machine: false, joueur: 1, niveau: @niveau or 5}
+
+  .appliquer_config = (cfg) =>
+    cfg or= {}
+    @fermer_adversaire!
+    @machine = cfg.machine and true or false
+    @couleur_humain = cfg.joueur or 1
+    @niveau = cfg.niveau or @niveau or 5
+    @retourne = @machine and @couleur_humain == 2
+    @couleur_machine = @couleur_humain == 1 and 2 or 1
+    if @machine
+      AdversaireMod = require "adversaire"
+      @adversaire = AdversaireMod.nouveau {niveau: @niveau, uim: UIManager}
+    @dessinerPieces!
+    @sauver_config!
+    @jouer_machine!
+
+  .fermer_adversaire = =>
+    if @adversaire
+      @adversaire\annuler!
+      @adversaire\fermer!
+      @adversaire = nil
+
+  -- La machine réfléchit si c'est son tour (position = le moteur lui-même).
+  .jouer_machine = =>
+    return unless @machine and @adversaire
+    return if @reflexion
+    return unless @etat.jeu.trait == @couleur_machine
+    return if @etat.jeu\fin! != nil
+    @reflexion = true
+    @message_actuel = _"La machine réfléchit…"
+    @dessinerPieces!
+    @adversaire\reflechir @etat.jeu, (coup) => @reponse_machine coup
+
+  .reponse_machine = (coup) =>
+    @reflexion = false
+    return unless @machine and @adversaire
+    if coup
+      @etat.jeu\jouer coup
+      @message_actuel = nil
+    else
+      @message_actuel = _"La machine n'a pas trouvé de coup."
+    @apres_coup!
+
+  .sauver = =>
+    return unless CHEMIN_JEU
+    f = open CHEMIN_JEU, "w"
+    return unless f
+    f\write @etat.jeu\exporter!
+    f\close!
+
+  .sauver_config = =>
+    return unless CHEMIN_CONFIG
+    f = open CHEMIN_CONFIG, "w"
+    return unless f
+    f\write "machine #{@machine and 1 or 0}\n"
+    f\write "joueur #{@couleur_humain or 1}\n"
+    f\write "niveau #{@niveau or 5}\n"
+    f\close!
+
+  .lire_config = =>
+    return {} unless CHEMIN_CONFIG
+    f = open CHEMIN_CONFIG
+    return {} unless f
+    cfg = {}
+    for ligne in f\lines!
+      k, v = ligne\match "^(%S+)%s+(%S+)"
+      if k == "machine"
+        cfg.machine = v == "1"
+      elseif k == "joueur"
+        cfg.joueur = tonumber v
+      elseif k == "niveau"
+        cfg.niveau = tonumber v
+    f\close!
+    cfg
 
   .apres_coup = =>
     @dessinerPieces!
+    @sauver!
+    @jouer_machine!
 
   .dessinerPieces = =>
     bb, u, etat = @bb, @u, @etat
@@ -426,6 +544,8 @@ Plateau = with InputContainer\extend
     true
 
   .onCloseWidget = =>
+    @fermer_adversaire!
+    @ges_events = {}
     UIManager\setDirty nil, "full"
 
   .onHold = =>
@@ -433,7 +553,14 @@ Plateau = with InputContainer\extend
     true
 
   .onTap = (__, g) =>
-    return true if @reflexion
+    if @reflexion
+      @message_actuel = _"La machine réfléchit…"
+      @dessinerPieces!
+      return true
+    if @machine and @etat.jeu.trait != @couleur_humain
+      @message_actuel = _"C'est à la machine de jouer."
+      @dessinerPieces!
+      return true
     :x, :y = g.pos
     bx = 1 + floor (x - @plateau_x) / @u
     by = 1 + floor (y - @plateau_y) / @u
@@ -441,7 +568,10 @@ Plateau = with InputContainer\extend
       {ex, ey} = Logique.vers_jeu bx, by, @retourne
       res = Logique.tap @etat, ex, ey
       @message_actuel = res.message
-      @dessinerPieces! if res.joue or res.message
+      if res.joue
+        @apres_coup!
+      elseif res.message
+        @dessinerPieces!
     true
 
   .onShow = =>
@@ -452,6 +582,8 @@ Plateau = with InputContainer\extend
     true
 
   .onTapClose = =>
+    @fermer_adversaire!
+    @sauver!
     UIManager\close @
 
 -- Export Plateau + Logique (pour tests purs) du plugin Board Games.

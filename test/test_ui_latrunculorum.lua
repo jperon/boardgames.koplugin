@@ -48,6 +48,8 @@ stub("gettext")
 local Ui = require("board_games_latrunculorum")
 local Logique = Ui.Logique
 assert(Logique, "Logique non exporté")
+local Adversaire = require("adversaire")
+local FauxUIManager = require("test.faux_uimanager")
 local results = { }
 local push
 push = function(v)
@@ -381,6 +383,83 @@ push(helpers.runTest("ui latrunculorum : retournement du plateau (vers_jeu/vers_
       helpers.assertEqual(jy, y, "aller-retour y (" .. tostring(x) .. "," .. tostring(y) .. ")")
     end
   end
+end))
+local cle_coup
+cle_coup = function(c)
+  local parts = {
+    tostring(c.depart[1]) .. "," .. tostring(c.depart[2]) .. ":" .. tostring(c.type)
+  }
+  local _list_0 = c.chemin
+  for _index_0 = 1, #_list_0 do
+    local s = _list_0[_index_0]
+    parts[#parts + 1] = tostring(s[1]) .. "," .. tostring(s[2])
+  end
+  return table.concat(parts, ">")
+end
+push(helpers.runTest("ui latrunculorum : machine, coup renvoyé appliqué par jeu\\jouer", function()
+  math.randomseed(20261012)
+  local etat = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      7,
+      7,
+      1
+    },
+    {
+      6,
+      6,
+      1
+    },
+    {
+      2,
+      1,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      7,
+      2,
+      2
+    },
+    {
+      3,
+      3,
+      2
+    }
+  }, 1)
+  local jeu = etat.jeu
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim
+  })
+  local coup = nil
+  adv:reflechir(jeu, function(c)
+    coup = c
+  end)
+  uim:avancer()
+  helpers.assertTrue(coup ~= nil, "la machine a rendu un coup")
+  local legal = false
+  local _list_0 = jeu:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if cle_coup(c) == cle_coup(coup) then
+      legal = true
+    end
+  end
+  helpers.assertTrue(legal, "coup machine légal")
+  local trait = jeu.trait
+  jeu:jouer(coup)
+  helpers.assertEqual(jeu.trait, 3 - trait, "trait basculé après le coup machine")
+  return adv:fermer()
 end))
 if not helpers.report(results) then
   os.exit(1)
