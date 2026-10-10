@@ -235,23 +235,24 @@ package.loaded["ai_checkers"] = {
     return { }
   end
 }
-local CheckersEngine = require("bg_checkers")
-local Checkers = require("board_games_checkers").CheckersPlugin
-local CSAV = "./tests/tmp/checkers_game.sav"
+local Ck = require("board_games_checkers")
+local Dames = Ck.PlateauDames
+local Checkers8 = Ck.PlateauCheckers
+local DV = "./tests/tmp/dames.sav"
+local exporter = Dames.def.exporter()
 local construire_checkers
-construire_checkers = function(config, winner)
+construire_checkers = function(Plateau, config)
   local c = setmetatable({ }, {
-    __index = Checkers
+    __index = Plateau
   })
-  c.board_size = 10
+  c.def = Plateau.def
   c.config = config or {
     machine = false,
     joueur = 1,
     niveau = 5
   }
-  c.game = {
-    winner = winner
-  }
+  c.partie_sav = "./tests/tmp/" .. tostring(c.def.nom) .. ".sav"
+  c.config_sav = "./tests/tmp/" .. tostring(c.def.nom) .. "_config.sav"
   c.appliquer_config = function(self, cfg, reset)
     self._recu = {
       cfg = cfg,
@@ -260,10 +261,11 @@ construire_checkers = function(config, winner)
   end
   return c
 end
-push(helpers.runTest("dames : sans sauvegarde -> nouvelle humaine, sans dialogue", function()
-  os.remove(CSAV)
+push(helpers.runTest("dames : pas de sauvegarde -> nouvelle humaine, sans dialogue", function()
+  os.remove(DV)
+  Dames.def.nouvelle_partie_humaine()
   local n = #faux.DialoguePartieCaptures.tous
-  local c = construire_checkers({
+  local c = construire_checkers(Dames, {
     machine = true,
     joueur = 2,
     niveau = 7
@@ -275,99 +277,85 @@ push(helpers.runTest("dames : sans sauvegarde -> nouvelle humaine, sans dialogue
   helpers.assertEqual(c._recu.cfg.niveau, 5)
   return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
 end))
-push(helpers.runTest("dames : sauvegarde non finie -> reprendre la config, sans dialogue", function()
-  local f = io.open(CSAV, "w")
-  f:write("10\n")
+push(helpers.runTest("dames : sauvegarde non finie -> reprise (reset=false), sans dialogue", function()
+  local f = io.open(DV, "w")
+  f:write(exporter)
   f:close()
   local n = #faux.DialoguePartieCaptures.tous
-  local c = construire_checkers({
+  local c = construire_checkers(Dames, {
     machine = true,
     joueur = 2,
     niveau = 7
-  }, nil)
+  })
   c:demarrer_ouverture()
   helpers.assertEqual(c._recu.reset, false, "partie conservée")
   helpers.assertTrue(c._recu.cfg == c.config, "config reprise")
-  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
+  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
+  return os.remove(DV)
 end))
-push(helpers.runTest("dames : sauvegarde terminée (vainqueur) -> nouvelle humaine", function()
-  local f = io.open(CSAV, "w")
-  f:write("10\n")
+push(helpers.runTest("checkers (8×8) : sauvegarde non finie -> reprise aussi", function()
+  local f = io.open("./tests/tmp/checkers.sav", "w")
+  f:write(exporter)
   f:close()
-  local c = construire_checkers({
-    machine = true,
-    joueur = 2,
-    niveau = 7
-  }, 1)
+  local c = construire_checkers(Checkers8, {
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
   c:demarrer_ouverture()
-  helpers.assertEqual(c._recu.reset, true)
-  helpers.assertEqual(c._recu.cfg.machine, false)
-  helpers.assertEqual(c._recu.cfg.joueur, 1)
-  return os.remove(CSAV)
+  helpers.assertEqual(c._recu.reset, false, "partie conservée")
+  return os.remove("./tests/tmp/checkers.sav")
+end))
+push(helpers.runTest("dames : nouvelle_partie_humaine + est_finie faux sur une partie neuve", function()
+  Dames.def.nouvelle_partie_humaine()
+  return helpers.assertFalse(Dames.def.est_finie(), "partie neuve non finie")
 end))
 push(helpers.runTest("dames : coups_joues 0 au départ, 1 après un coup", function()
-  local c = setmetatable({ }, {
-    __index = Checkers
-  })
-  c.board_size = 10
-  c.game = CheckersEngine({
-    board_size = 10
-  })
-  c.coups_joues = Checkers.coups_joues
-  helpers.assertEqual(c:coups_joues(), 0)
-  local m = c.game.valid_moves[1]
-  c.game:select_piece(m.start[1], m.start[2])
-  c.game:move(m.dest[1], m.dest[2])
-  return helpers.assertEqual(c:coups_joues(), 1)
+  Dames.def.nouvelle_partie_humaine()
+  helpers.assertEqual(Dames.def.coups_joues(), 0)
+  helpers.assertFalse(Dames.def.tap(2, 7), "sélection : pas de coup")
+  helpers.assertTrue(Dames.def.tap(1, 6), "déplacement : coup joué")
+  return helpers.assertEqual(Dames.def.coups_joues(), 1)
 end))
-push(helpers.runTest("dames : bouton, partie en cours avec un coup -> ConfirmBox modale", function()
-  local c = construire_checkers()
-  c.coups_joues = function(self)
-    return 2
-  end
-  c.ouvrir_dialogue = function(self)
-    self._dlg = true
-  end
-  c:ouvrir_nouvelle_partie()
-  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
-  helpers.assertTrue(d.modal, "ConfirmBox modale")
-  helpers.assertFalse(c._dlg, "pas de dialogue avant confirmation")
-  d.ok_callback()
-  return helpers.assertTrue(c._dlg, "dialogue après confirmation")
+push(helpers.runTest("checkers (8×8) : coups_joues 0 au départ, 1 après un coup", function()
+  Checkers8.def.nouvelle_partie_humaine()
+  helpers.assertEqual(Checkers8.def.coups_joues(), 0)
+  helpers.assertFalse(Checkers8.def.tap(1, 6), "sélection")
+  helpers.assertTrue(Checkers8.def.tap(2, 5), "déplacement")
+  return helpers.assertEqual(Checkers8.def.coups_joues(), 1)
 end))
-push(helpers.runTest("dames : bouton, aucun coup -> dialogue direct", function()
-  local c = construire_checkers()
-  c.coups_joues = function(self)
-    return 0
-  end
-  c.ouvrir_dialogue = function(self)
-    self._dlg = true
-  end
-  c:ouvrir_nouvelle_partie()
-  return helpers.assertTrue(c._dlg, "dialogue sans confirmation")
+push(helpers.runTest("dames : export puis import préserve l'état (aller-retour)", function()
+  Dames.def.nouvelle_partie_humaine()
+  Dames.def.tap(2, 7)
+  Dames.def.tap(1, 6)
+  local coups = Dames.def.coups_joues()
+  helpers.assertEqual(coups, 1)
+  local etat = Dames.def.exporter()
+  Dames.def.importer(etat)
+  return helpers.assertEqual(Dames.def.coups_joues(), coups, "état préservé par import")
 end))
-push(helpers.runTest("dames : ouvrir_dialogue niveau mémorisé + rappel ->", function()
-  store = { }
-  Reglages.data_dir = "./tests/tmp"
-  Reglages.sauver("checkers", {
-    niveau = 9,
-    joueur = 2
-  })
-  local n = #faux.DialoguePartieCaptures.tous
-  local c = construire_checkers()
-  c.appliquer_config = function(self, cfg, reset)
-    self._cfg = cfg
+push(helpers.runTest("dames : migration de l'ancien checkers_game.sav (taille 10)", function()
+  os.remove("./tests/tmp/dames.sav")
+  os.remove("./tests/tmp/checkers_game.sav")
+  Dames.def.nouvelle_partie_humaine()
+  local f = io.open("./tests/tmp/checkers_game.sav", "w")
+  f:write("10\n")
+  for y = 1, 10 do
+    f:write(("0"):rep(10 .. "\n"))
   end
-  c:ouvrir_dialogue()
-  local opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert")
-  helpers.assertEqual(opts.niveau, 9, "niveau mémorisé proposé")
-  opts.rappel({
-    machine = true,
-    joueur = 2,
-    niveau = 9
-  })
-  return helpers.assertEqual(c._cfg.niveau, 9, "rappel -> transmis")
+  f:write("1\n\n0\n1\n")
+  f:close()
+  Dames.def.charger_sauvegarde()
+  helpers.assertFalse(Dames.def.est_finie(), "partie migrée non terminée")
+  local dames_f = io.open("./tests/tmp/dames.sav", "r")
+  helpers.assertTrue(dames_f, "dames.sav créé par la migration")
+  if dames_f then
+    local premiere = dames_f:read()
+    dames_f:close()
+    helpers.assertEqual(tonumber(premiere), 10, "étiquette de taille conservée")
+  end
+  os.remove("./tests/tmp/checkers_game.sav")
+  return os.remove("./tests/tmp/dames.sav")
 end))
 if not helpers.report(results) then
   os.exit(1)

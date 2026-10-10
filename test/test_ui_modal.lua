@@ -23,41 +23,20 @@ plateau_rithmo = function()
   p.vsel = V.selection_depuis_config(V.defaut())
   return p
 end
-push(helpers.runTest("dames : menu (ButtonDialog) modal", function()
-  reinitialiser()
-  local Checkers = require("board_games_checkers")
-  local c = setmetatable({ }, {
-    __index = Checkers.CheckersPlugin
-  })
-  c:show_menu()
-  return helpers.assertTrue(dernieraffiche().modal, "menu_dialog modale")
+local Ck = require("board_games_checkers")
+push(helpers.runTest("dames : les deux variantes sont distinctes (nom/titre/taille)", function()
+  helpers.assertEqual(Ck.PlateauCheckers.def.nom, "checkers")
+  helpers.assertEqual(Ck.PlateauCheckers.def.colonnes, 8)
+  helpers.assertEqual(Ck.PlateauDames.def.nom, "dames")
+  helpers.assertEqual(Ck.PlateauDames.def.colonnes, 10)
+  return helpers.assertTrue(Ck.PlateauDames.def.titre ~= Ck.PlateauCheckers.def.titre, "titres distincts")
 end))
-push(helpers.runTest("dames : choix du mode (ButtonDialog) modal", function()
+push(helpers.runTest("dames : le bouton « Capture » (extra) ouvre une InfoMessage modale", function()
   reinitialiser()
-  local Checkers = require("board_games_checkers")
-  Checkers:showModeSelection({
-    ui = { }
-  })
-  return helpers.assertTrue(dernieraffiche().modal, "mode_dialog modale")
-end))
-push(helpers.runTest("dames : fin de partie (ConfirmBox) modal", function()
-  reinitialiser()
-  local Checkers = require("board_games_checkers")
-  local c = setmetatable({ }, {
-    __index = Checkers.CheckersPlugin
-  })
-  c.machine_reflechit = false
-  c.hints_button = {
-    setText = function() end
-  }
-  c.save_game = function() end
-  c.draw_board = function() end
-  c.game = {
-    winner = 1
-  }
-  c:appliquer_coup_machine(nil)
-  local d = dernieraffiche()
-  return helpers.assertTrue(d.modal, "ConfirmBox de fin de partie modale")
+  local extra_capture = Ck.PlateauDames.def.boutons_extra[2]
+  helpers.assertEqual(extra_capture.nom, "Capture")
+  extra_capture.rappel()
+  return helpers.assertTrue(dernieraffiche().modal, "InfoMessage de capture modale")
 end))
 push(helpers.runTest("rithmomachie : menu (ButtonDialog) modal", function()
   reinitialiser()

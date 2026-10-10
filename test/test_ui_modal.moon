@@ -21,32 +21,28 @@ plateau_rithmo = ->
   p
 
 -- ===================== dames / checkers =====================
+-- Deux variantes indépendantes du def (8×8 / 10×10), adoptees de la base
+-- bg_plateau. Les boutons de la barre (Nouvelle partie / Reglages / etc.) et
+-- le dialogue de partie communs sont verifies dans test_bg_plateau ; ici on
+-- verifie ce qui est propre : des noms/titres distincts et l'extra « Capture »
+-- (InfoMessage modale) qui subsiste.
 
-push helpers.runTest "dames : menu (ButtonDialog) modal", ->
-  reinitialiser!
-  Checkers = require "board_games_checkers"
-  c = setmetatable({}, {__index: Checkers.CheckersPlugin})
-  c\show_menu!
-  helpers.assertTrue dernieraffiche!.modal, "menu_dialog modale"
+Ck = require "board_games_checkers"
 
-push helpers.runTest "dames : choix du mode (ButtonDialog) modal", ->
-  reinitialiser!
-  Checkers = require "board_games_checkers"
-  Checkers\showModeSelection {ui: {}}
-  helpers.assertTrue dernieraffiche!.modal, "mode_dialog modale"
+push helpers.runTest "dames : les deux variantes sont distinctes (nom/titre/taille)", ->
+  helpers.assertEqual Ck.PlateauCheckers.def.nom, "checkers"
+  helpers.assertEqual Ck.PlateauCheckers.def.colonnes, 8
+  helpers.assertEqual Ck.PlateauDames.def.nom, "dames"
+  helpers.assertEqual Ck.PlateauDames.def.colonnes, 10
+  helpers.assertTrue Ck.PlateauDames.def.titre ~= Ck.PlateauCheckers.def.titre,
+    "titres distincts"
 
-push helpers.runTest "dames : fin de partie (ConfirmBox) modal", ->
+push helpers.runTest "dames : le bouton « Capture » (extra) ouvre une InfoMessage modale", ->
   reinitialiser!
-  Checkers = require "board_games_checkers"
-  c = setmetatable({}, {__index: Checkers.CheckersPlugin})
-  c.machine_reflechit = false
-  c.hints_button = {setText: ->}
-  c.save_game = ->
-  c.draw_board = ->
-  c.game = {winner: 1}
-  c\appliquer_coup_machine nil
-  d = dernieraffiche!
-  helpers.assertTrue d.modal, "ConfirmBox de fin de partie modale"
+  extra_capture = Ck.PlateauDames.def.boutons_extra[2]
+  helpers.assertEqual extra_capture.nom, "Capture"
+  extra_capture.rappel!
+  helpers.assertTrue dernieraffiche!.modal, "InfoMessage de capture modale"
 
 -- ===================== rithmomachie =====================
 
