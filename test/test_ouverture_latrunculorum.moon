@@ -90,6 +90,24 @@ push helpers.runTest "latrunculorum : exporter/importer restauré à l'identique
 push helpers.runTest "latrunculorum : importer rejette une chaîne illisible", ->
   helpers.assertFalse def.importer("b x"), "import invalide -> faux"
 
+push helpers.runTest "latrunculorum : config écrite au format multi-lignes historique", ->
+  def.nouvelle_partie_humaine!
+  o = plateau_nu!
+  o.config = {machine: true, joueur: 2, niveau: 7, delai: 0.3}
+  o\sauver_config!
+  f = io.open CSAV, "r"
+  contenu = f\read "*a"
+  f\close!
+  helpers.assertTrue contenu\find("machine 1", 1, true), "ligne machine"
+  helpers.assertTrue contenu\find("joueur 2", 1, true), "ligne joueur"
+  helpers.assertTrue contenu\find("niveau 7", 1, true), "ligne niveau"
+  o2 = plateau_nu!
+  o2\charger_config!
+  helpers.assertEqual o2.config.machine, true, "relu"
+  helpers.assertEqual o2.config.joueur, 2, "relu joueur"
+  helpers.assertEqual o2.config.niveau, 7, "relu niveau"
+  os.remove CSAV
+
 -- --------------------------------------------------------------------------
 -- Décision d'ouverture de la base avec le def latrunculorum.
 -- --------------------------------------------------------------------------

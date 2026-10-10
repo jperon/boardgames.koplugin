@@ -471,6 +471,108 @@ push(helpers.runTest("ui latrunculorum : disposition 8x8 + barre de 5 boutons da
     helpers.assertTrue(r.y >= 0 and r.y + r.h <= 800, "bouton " .. tostring(i) .. " paysage (y)")
   end
 end))
+push(helpers.runTest("def.latrunculorum : action_extra Terminer clôt la chaîne", function()
+  local def = Ui.def
+  local j = Latrunculorum.nouveau()
+  j.phase = 2
+  j.pp = {
+    20,
+    20
+  }
+  local _list_0 = {
+    {
+      1,
+      1,
+      1
+    },
+    {
+      7,
+      7,
+      1
+    },
+    {
+      2,
+      1,
+      2
+    },
+    {
+      4,
+      1,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local s = _list_0[_index_0]
+    j.b[idx(s[1], s[2])] = s[3]
+  end
+  j.trait = 1
+  j:recalculer_hachage()
+  helpers.assertTrue(def.importer(j:exporter()), "état phase 2 importé")
+  helpers.assertFalse(def.extra_actif("Terminer"), "Terminer inactif sans sélection")
+  def.tap(1, 1)
+  def.tap(3, 1)
+  helpers.assertTrue(def.extra_actif("Terminer"), "Terminer actif en cours d'enchaînement")
+  local base_faux = {
+    jouer_humain = function(_, fn)
+      return fn()
+    end
+  }
+  def.action_extra("Terminer", base_faux)
+  helpers.assertEqual(def.coups_joues(), 1, "le coup de chaîne est joué")
+  return helpers.assertFalse(def.extra_actif("Terminer"), "Terminer inactif après coup")
+end))
+push(helpers.runTest("def.latrunculorum : un pion blanc se dessine blanc (anneau, pas disque noir)", function()
+  local def = Ui.def
+  local Blitbuffer = require("ffi/blitbuffer")
+  local cercles = { }
+  local bb_faux = {
+    fill = (function() end),
+    paintRect = (function() end),
+    paintCircle = function(_, cx, cy, r, color, w)
+      cercles[#cercles + 1] = {
+        cx = cx,
+        cy = cy,
+        r = r,
+        color = color,
+        w = w
+      }
+    end
+  }
+  local j = Latrunculorum.nouveau()
+  j:jouer({
+    type = "placement",
+    x = 1,
+    y = 1
+  })
+  def.importer(j:exporter())
+  local u = 100
+  def.dessiner(bb_faux, u, {
+    nuit = false,
+    orientation = false,
+    u = u
+  })
+  local cx, cy, r = 50, 50, 34
+  local plein_blanc = nil
+  local anneau_noir = nil
+  for _index_0 = 1, #cercles do
+    local c = cercles[_index_0]
+    if c.cx == cx and c.cy == cy and c.r == r then
+      if c.color == Blitbuffer.COLOR_WHITE and c.w == nil then
+        plein_blanc = c
+      end
+      if c.color == Blitbuffer.COLOR_BLACK and c.w and c.w > 0 then
+        anneau_noir = c
+      end
+    end
+  end
+  helpers.assertTrue(plein_blanc, "disque blanc plein présent")
+  return helpers.assertTrue(anneau_noir, "contour noir dessiné en ANNEAU (w > 0), pas en disque plein")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

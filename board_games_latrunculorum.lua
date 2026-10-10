@@ -445,6 +445,16 @@ local def = {
     end
     return true
   end,
+  ecrire_config = function(chemin, config)
+    local f = open(chemin, "w")
+    if f then
+      f:write("machine " .. tostring(config.machine and 1 or 0) .. "\n")
+      f:write("joueur " .. tostring(config.joueur or 1) .. "\n")
+      f:write("niveau " .. tostring(config.niveau or 5) .. "\n")
+      f:close()
+    end
+    return true
+  end,
   exporter = function()
     return jeu:exporter()
   end,

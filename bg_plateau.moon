@@ -13,6 +13,11 @@
 --                            ex. "latrunculorum_machine.sav")
 --   def.fichier_config       (option) nom du fichier de config ; par defaut
 --                            "<nom>_config.sav"
+--   def.ecrire_config        (option) (chemin, config) -> redige le fichier de
+--                            config dans un format propre au jeu (permet de
+--                            garder un ancien format ; lecture assuree par
+--                            charger_config, qui accepte ligne unique et
+--                            multi-lignes "cle valeur")
 --   def.titre                titre du dialogue de nouvelle partie
 --   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
 --   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
@@ -200,7 +205,9 @@ BasePlateau = with InputContainer\extend
     true
 
   .sauver_config = =>
-    if f = io.open @config_sav, "w"
+    if @def.ecrire_config
+      @def.ecrire_config @config_sav, @config
+    elseif f = io.open @config_sav, "w"
       f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5} #{@config.delai or 0.3}\n"
       f\close!
     true

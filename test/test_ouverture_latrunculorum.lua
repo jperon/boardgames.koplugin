@@ -87,6 +87,29 @@ end))
 push(helpers.runTest("latrunculorum : importer rejette une chaîne illisible", function()
   return helpers.assertFalse(def.importer("b x"), "import invalide -> faux")
 end))
+push(helpers.runTest("latrunculorum : config écrite au format multi-lignes historique", function()
+  def.nouvelle_partie_humaine()
+  local o = plateau_nu()
+  o.config = {
+    machine = true,
+    joueur = 2,
+    niveau = 7,
+    delai = 0.3
+  }
+  o:sauver_config()
+  local f = io.open(CSAV, "r")
+  local contenu = f:read("*a")
+  f:close()
+  helpers.assertTrue(contenu:find("machine 1", 1, true), "ligne machine")
+  helpers.assertTrue(contenu:find("joueur 2", 1, true), "ligne joueur")
+  helpers.assertTrue(contenu:find("niveau 7", 1, true), "ligne niveau")
+  local o2 = plateau_nu()
+  o2:charger_config()
+  helpers.assertEqual(o2.config.machine, true, "relu")
+  helpers.assertEqual(o2.config.joueur, 2, "relu joueur")
+  helpers.assertEqual(o2.config.niveau, 7, "relu niveau")
+  return os.remove(CSAV)
+end))
 push(helpers.runTest("ouverture : sauvegarde non finie -> reprendre", function()
   local j = Latrunculorum.nouveau()
   j:jouer({

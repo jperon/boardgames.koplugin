@@ -297,6 +297,17 @@ def = {
       f\close!
     true
 
+  -- Garde l'ancien format multi-lignes de latrunculorum_config.sav
+  -- (machine/joueur/niveau) ; charger_config le relit.
+  ecrire_config: (chemin, config) ->
+    f = open chemin, "w"
+    if f
+      f\write "machine #{config.machine and 1 or 0}\n"
+      f\write "joueur #{config.joueur or 1}\n"
+      f\write "niveau #{config.niveau or 5}\n"
+      f\close!
+    true
+
   -- Instantane complet (export du moteur), pour l'annulation.
   exporter: -> jeu\exporter!
   importer: (s) ->

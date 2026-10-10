@@ -579,6 +579,32 @@ push(helpers.runTest("charger_config : ancien format multi-lignes", function()
   helpers.assertEqual(o.config.niveau, 6, "niveau repris")
   return os.remove(CSAV)
 end))
+push(helpers.runTest("ecrire_config : le format propre au jeu est utilisé", function()
+  def.ecrire_config = function(chemin, config)
+    local f = io.open(chemin, "w")
+    f:write("perso " .. tostring(config.joueur) .. "\n")
+    f:close()
+    return true
+  end
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.def = def
+  o.config_sav = CSAV
+  o.config = {
+    machine = false,
+    joueur = 3,
+    niveau = 5,
+    delai = 0.3
+  }
+  o:sauver_config()
+  local f = io.open(CSAV, "r")
+  local ligne = f:read()
+  f:close()
+  helpers.assertEqual(ligne, "perso 3", "format du jeu respecté")
+  def.ecrire_config = nil
+  return os.remove(CSAV)
+end))
 push(helpers.runTest("extra : routé vers def.action_extra (nom, base)", function()
   local recu = nil
   def.boutons_extra = {

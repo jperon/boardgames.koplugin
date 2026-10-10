@@ -208,11 +208,15 @@ do
     return true
   end
   _with_0.sauver_config = function(self)
-    do
-      local f = io.open(self.config_sav, "w")
-      if f then
-        f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. " " .. tostring(self.config.delai or 0.3) .. "\n")
-        f:close()
+    if self.def.ecrire_config then
+      self.def.ecrire_config(self.config_sav, self.config)
+    else
+      do
+        local f = io.open(self.config_sav, "w")
+        if f then
+          f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. " " .. tostring(self.config.delai or 0.3) .. "\n")
+          f:close()
+        end
       end
     end
     return true

@@ -218,5 +218,54 @@ push helpers.runTest "ui latrunculorum : disposition 8x8 + barre de 5 boutons da
     helpers.assertTrue r.x >= 0 and r.x + r.w <= 1100, "bouton #{i} paysage (x)"
     helpers.assertTrue r.y >= 0 and r.y + r.h <= 800, "bouton #{i} paysage (y)"
 
+-- 11. Câblage du `def` : « Terminer » (extra) clôt un enchaînement via la base
+--     (base\jouer_humain), et extra_actif ne l'active qu'en cours de chaîne.
+push helpers.runTest "def.latrunculorum : action_extra Terminer clôt la chaîne", ->
+  def = Ui.def
+  j = Latrunculorum.nouveau!
+  j.phase = 2
+  j.pp = {20, 20}
+  for s in *{{1, 1, 1}, {7, 7, 1}, {2, 1, 2}, {4, 1, 2}, {8, 8, 2}}
+    j.b[idx(s[1], s[2])] = s[3]
+  j.trait = 1
+  j\recalculer_hachage!
+  helpers.assertTrue def.importer(j\exporter!), "état phase 2 importé"
+  helpers.assertFalse def.extra_actif("Terminer"), "Terminer inactif sans sélection"
+  def.tap 1, 1
+  def.tap 3, 1
+  helpers.assertTrue def.extra_actif("Terminer"), "Terminer actif en cours d'enchaînement"
+  base_faux = {jouer_humain: (_, fn) -> fn!}
+  def.action_extra "Terminer", base_faux
+  helpers.assertEqual def.coups_joues!, 1, "le coup de chaîne est joué"
+  helpers.assertFalse def.extra_actif("Terminer"), "Terminer inactif après coup"
+
+-- 12. Dessin d'un pion blanc (régression) : disque PLEIN blanc + ANNEAU noir,
+--     et non un disque noir intérieur (ancien `paintCircle(..., contour, nil)`
+--     qui remplissait tout l'intérieur).
+push helpers.runTest "def.latrunculorum : un pion blanc se dessine blanc (anneau, pas disque noir)", ->
+  def = Ui.def
+  Blitbuffer = require "ffi/blitbuffer"
+  cercles = {}
+  bb_faux = {
+    fill: (->)
+    paintRect: (->)
+    paintCircle: (_, cx, cy, r, color, w) ->
+      cercles[#cercles + 1] = {cx: cx, cy: cy, r: r, color: color, w: w}
+  }
+  j = Latrunculorum.nouveau!
+  j\jouer {type: "placement", x: 1, y: 1}
+  def.importer j\exporter!
+  u = 100
+  def.dessiner bb_faux, u, {nuit: false, orientation: false, u: u}
+  cx, cy, r = 50, 50, 34
+  plein_blanc = nil
+  anneau_noir = nil
+  for c in *cercles
+    if c.cx == cx and c.cy == cy and c.r == r
+      plein_blanc = c if c.color == Blitbuffer.COLOR_WHITE and c.w == nil
+      anneau_noir = c if c.color == Blitbuffer.COLOR_BLACK and c.w and c.w > 0
+  helpers.assertTrue plein_blanc, "disque blanc plein présent"
+  helpers.assertTrue anneau_noir, "contour noir dessiné en ANNEAU (w > 0), pas en disque plein"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
