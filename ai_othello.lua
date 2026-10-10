@@ -134,14 +134,46 @@ gen_coups = function(Plo, Phi, Olo, Ohi)
   local mo_lo, mo_hi = 0, 0
   for d = 1, 8 do
     local k, m = DIRK[d], DIRM[d]
-    local x_lo, x_hi = gl(Plo, Phi, k, m, m)
-    x_lo, x_hi = band(x_lo, Olo), band(x_hi, Ohi)
-    for _ = 1, 5 do
-      local n_lo, n_hi = gl(x_lo, x_hi, k, m, m)
-      x_lo = bor(x_lo, band(n_lo, Olo))
-      x_hi = bor(x_hi, band(n_hi, Ohi))
+    local x_lo, x_hi, f_lo, f_hi = 0, 0, 0, 0
+    if k > 0 then
+      x_lo = band(lshift(Plo, k), m)
+      x_hi = band(bor(lshift(Phi, k), rshift(Plo, 32 - k)), m)
+    else
+      local kk = -k
+      x_lo = band(bor(rshift(Plo, kk), lshift(Phi, 32 - kk)), m)
+      x_hi = band(rshift(Phi, kk), m)
     end
-    local f_lo, f_hi = gl(x_lo, x_hi, k, m, m)
+    x_lo, x_hi = band(x_lo, Olo), band(x_hi, Ohi)
+    if k > 0 then
+      for _ = 1, 5 do
+        local n_lo = band(lshift(x_lo, k), m)
+        local n_hi = band(bor(lshift(x_hi, k), rshift(x_lo, 32 - k)), m)
+        local g_lo = band(band(n_lo, Olo), bnot(x_lo))
+        local g_hi = band(band(n_hi, Ohi), bnot(x_hi))
+        if g_lo == 0 and g_hi == 0 then
+          break
+        end
+        x_lo = bor(x_lo, g_lo)
+        x_hi = bor(x_hi, g_hi)
+      end
+      f_lo = band(lshift(x_lo, k), m)
+      f_hi = band(bor(lshift(x_hi, k), rshift(x_lo, 32 - k)), m)
+    else
+      local kk = -k
+      for _ = 1, 5 do
+        local n_lo = band(bor(rshift(x_lo, kk), lshift(x_hi, 32 - kk)), m)
+        local n_hi = band(rshift(x_hi, kk), m)
+        local g_lo = band(band(n_lo, Olo), bnot(x_lo))
+        local g_hi = band(band(n_hi, Ohi), bnot(x_hi))
+        if g_lo == 0 and g_hi == 0 then
+          break
+        end
+        x_lo = bor(x_lo, g_lo)
+        x_hi = bor(x_hi, g_hi)
+      end
+      f_lo = band(bor(rshift(x_lo, kk), lshift(x_hi, 32 - kk)), m)
+      f_hi = band(rshift(x_hi, kk), m)
+    end
     mo_lo = bor(mo_lo, band(f_lo, e_lo))
     mo_hi = bor(mo_hi, band(f_hi, e_hi))
   end
@@ -377,8 +409,6 @@ do
       self.ch1, self.ch2, self.ctrait = self.h1, self.h2, self.trait
       local Plo, Phi, Olo, Ohi = parts(self.trait, self.b1_lo, self.b1_hi, self.b2_lo, self.b2_hi)
       local mo_lo, mo_hi = gen_coups(Plo, Phi, Olo, Ohi)
-      self.cm_lo, self.cm_hi = mo_lo, mo_hi
-      self.cnn = pop32(mo_lo) + pop32(mo_hi)
       local di = self.pile + 1
       local buf = self.cbuf[di]
       if not (buf) then
@@ -403,6 +433,7 @@ do
         buf[j] = nil
       end
       self.cbuflen[di] = n
+      self.cnn = n
       self.ccoups = buf
       self.cnn_adv = nil
     end,

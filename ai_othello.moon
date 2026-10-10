@@ -123,13 +123,38 @@ gen_coups = (Plo, Phi, Olo, Ohi) ->
   mo_lo, mo_hi = 0, 0
   for d = 1, 8
     k, m = DIRK[d], DIRM[d]
-    x_lo, x_hi = gl Plo, Phi, k, m, m
+    x_lo, x_hi, f_lo, f_hi = 0, 0, 0, 0
+    if k > 0
+      x_lo = band(lshift(Plo, k), m)
+      x_hi = band(bor(lshift(Phi, k), rshift(Plo, 32 - k)), m)
+    else
+      kk = -k
+      x_lo = band(bor(rshift(Plo, kk), lshift(Phi, 32 - kk)), m)
+      x_hi = band(rshift(Phi, kk), m)
     x_lo, x_hi = band(x_lo, Olo), band(x_hi, Ohi)
-    for _ = 1, 5
-      n_lo, n_hi = gl x_lo, x_hi, k, m, m
-      x_lo = bor x_lo, band(n_lo, Olo)
-      x_hi = bor x_hi, band(n_hi, Ohi)
-    f_lo, f_hi = gl x_lo, x_hi, k, m, m
+    if k > 0
+      for _ = 1, 5
+        n_lo = band(lshift(x_lo, k), m)
+        n_hi = band(bor(lshift(x_hi, k), rshift(x_lo, 32 - k)), m)
+        g_lo = band(band(n_lo, Olo), bnot(x_lo))
+        g_hi = band(band(n_hi, Ohi), bnot(x_hi))
+        break if g_lo == 0 and g_hi == 0
+        x_lo = bor x_lo, g_lo
+        x_hi = bor x_hi, g_hi
+      f_lo = band(lshift(x_lo, k), m)
+      f_hi = band(bor(lshift(x_hi, k), rshift(x_lo, 32 - k)), m)
+    else
+      kk = -k
+      for _ = 1, 5
+        n_lo = band(bor(rshift(x_lo, kk), lshift(x_hi, 32 - kk)), m)
+        n_hi = band(rshift(x_hi, kk), m)
+        g_lo = band(band(n_lo, Olo), bnot(x_lo))
+        g_hi = band(band(n_hi, Ohi), bnot(x_hi))
+        break if g_lo == 0 and g_hi == 0
+        x_lo = bor x_lo, g_lo
+        x_hi = bor x_hi, g_hi
+      f_lo = band(bor(rshift(x_lo, kk), lshift(x_hi, 32 - kk)), m)
+      f_hi = band(rshift(x_hi, kk), m)
     mo_lo = bor mo_lo, band(f_lo, e_lo)
     mo_hi = bor mo_hi, band(f_hi, e_hi)
   mo_lo, mo_hi
@@ -235,8 +260,6 @@ with {}
       @ch1, @ch2, @ctrait = @h1, @h2, @trait
       Plo, Phi, Olo, Ohi = parts @trait, @b1_lo, @b1_hi, @b2_lo, @b2_hi
       mo_lo, mo_hi = gen_coups Plo, Phi, Olo, Ohi
-      @cm_lo, @cm_hi = mo_lo, mo_hi
-      @cnn = pop32(mo_lo) + pop32(mo_hi)
       di = @pile + 1
       buf = @cbuf[di]
       unless buf
@@ -257,6 +280,7 @@ with {}
       for j = n + 1, old
         buf[j] = nil
       @cbuflen[di] = n
+      @cnn = n
       @ccoups = buf
       @cnn_adv = nil
 
