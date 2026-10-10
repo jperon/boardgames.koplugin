@@ -285,6 +285,33 @@ push(helpers.runTest("controleur : repli inerte si le moteur ne demarre pas", fu
   adv:annuler()
   return adv:fermer()
 end))
+push(helpers.runTest("moteur muet : la machine ne se relance pas en boucle", function()
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  jeu.joueur = 2
+  helpers.assertTrue(def.a_la_machine({
+    machine = true,
+    joueur = 1
+  }))
+  def.appliquer_coup_machine(nil, { })
+  helpers.assertFalse(def.a_la_machine({
+    machine = true,
+    joueur = 1
+  }, "machine bloquee"))
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  jeu.joueur = 2
+  return helpers.assertTrue(def.a_la_machine({
+    machine = true,
+    joueur = 1
+  }, "machine relancee apres nouvelle partie"))
+end))
 push(helpers.runTest("position_ia : coups UCI transmis", function()
   def.nouvelle_partie_humaine({
     machine = true,

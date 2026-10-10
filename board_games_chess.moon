@@ -140,6 +140,7 @@ promotion_en_attente = nil -- {depart, arrivee} pour la notation UCI d'une promo
 retourne = false           -- plateau tourne (humain joue les noirs)
 sans_verification = false
 binaire_absent = false
+machine_bloquee = false    -- moteur muet / coup refuse : ne pas le relancer en boucle
 chrono = nil
 chrono_texte = {"--:--", "--:--"}
 tick = nil
@@ -231,6 +232,7 @@ def = {
     jeu\commencer!
     coups_uci = {}
     promotion_en_attente = nil
+    machine_bloquee = false
     retourne = cfg and cfg.machine and cfg.joueur == noirs or false
     init_chrono true, (cfg and cfg.joueur or blancs)
     trace "nouvelle partie", retourne and "noirs" or "blancs"
@@ -375,14 +377,21 @@ def = {
 
   cote_humain: (cfg) -> jeu.joueur == (cfg and cfg.joueur or blancs)
   a_la_machine: (cfg) ->
-    cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente
+    cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and
+      not promotion_en_attente and not machine_bloquee
 
   position_ia: -> {coups_uci: coups_uci, fen: nil}
 
   appliquer_coup_machine: (coup, position) ->
-    return false unless coup
+    unless coup
+      jeu.message = "Le moteur n'a pas répondu."
+      machine_bloquee = true
+      trace "machine muette"
+      return false
     ok, err = CoupsUci.appliquer jeu, coup
     unless ok
+      jeu.message = "Coup machine refusé (#{coup}) : #{err or ''}"
+      machine_bloquee = true
       trace "coup machine refusé", coup, err
       return false
     coups_uci[#coups_uci+1] = coup
@@ -426,6 +435,7 @@ def = {
   attacher: (p) ->
     plateau_ref = p
     binaire_absent = Uci.localiser_binaire! == nil
+    machine_bloquee = false
     if G_reader_settings
       sans_verification = G_reader_settings\readSetting "chess_sans_verification", false
       jeu.sans_verification = sans_verification

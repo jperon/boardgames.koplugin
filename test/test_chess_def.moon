@@ -198,6 +198,17 @@ push helpers.runTest "controleur : repli inerte si le moteur ne demarre pas", ->
   adv\annuler!
   adv\fermer!
 
+push helpers.runTest "moteur muet : la machine ne se relance pas en boucle", ->
+  def.nouvelle_partie_humaine {machine: true, joueur: 1, niveau: 5}
+  jeu.joueur = 2   -- au tour de la machine (noirs)
+  helpers.assertTrue def.a_la_machine {machine: true, joueur: 1}
+  def.appliquer_coup_machine nil, {}
+  helpers.assertFalse def.a_la_machine {machine: true, joueur: 1}, "machine bloquee"
+  -- une nouvelle partie debloque la machine
+  def.nouvelle_partie_humaine {machine: true, joueur: 1, niveau: 5}
+  jeu.joueur = 2
+  helpers.assertTrue def.a_la_machine {machine: true, joueur: 1}, "machine relancee apres nouvelle partie"
+
 push helpers.runTest "position_ia : coups UCI transmis", ->
   def.nouvelle_partie_humaine {machine: true, joueur: 1, niveau: 5}
   pos = def.position_ia!

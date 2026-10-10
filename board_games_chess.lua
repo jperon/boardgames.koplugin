@@ -198,6 +198,7 @@ local promotion_en_attente = nil
 local retourne = false
 local sans_verification = false
 local binaire_absent = false
+local machine_bloquee = false
 local chrono = nil
 local chrono_texte = {
   "--:--",
@@ -342,6 +343,7 @@ local def = {
     jeu:commencer()
     coups_uci = { }
     promotion_en_attente = nil
+    machine_bloquee = false
     retourne = cfg and cfg.machine and cfg.joueur == noirs or false
     init_chrono(true, (cfg and cfg.joueur or blancs))
     return trace("nouvelle partie", retourne and "noirs" or "blancs")
@@ -587,7 +589,7 @@ local def = {
     return jeu.joueur == (cfg and cfg.joueur or blancs)
   end,
   a_la_machine = function(cfg)
-    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente
+    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente and not machine_bloquee
   end,
   position_ia = function()
     return {
@@ -597,10 +599,15 @@ local def = {
   end,
   appliquer_coup_machine = function(coup, position)
     if not (coup) then
+      jeu.message = "Le moteur n'a pas répondu."
+      machine_bloquee = true
+      trace("machine muette")
       return false
     end
     local ok, err = CoupsUci.appliquer(jeu, coup)
     if not (ok) then
+      jeu.message = "Coup machine refusé (" .. tostring(coup) .. ") : " .. tostring(err or '')
+      machine_bloquee = true
       trace("coup machine refusé", coup, err)
       return false
     end
@@ -658,6 +665,7 @@ local def = {
   attacher = function(p)
     plateau_ref = p
     binaire_absent = Uci.localiser_binaire() == nil
+    machine_bloquee = false
     if G_reader_settings then
       sans_verification = G_reader_settings:readSetting("chess_sans_verification", false)
       jeu.sans_verification = sans_verification
