@@ -1,4 +1,4 @@
--- checkers.moon
+-- bg_checkers.moon
 -- Moteur de jeu pour le Jeu de Dames (générique : américain 8x8 ou international 10x10)
 -- Architecture par classes de pièces, inspirée de chess.koplugin
 

@@ -3,7 +3,7 @@ local Adversaire = require("adversaire")
 local Recherche = require("bg_search")
 local FauxUIManager = require("test.faux_uimanager")
 local Morpion = require("test.jeu_morpion")
-local CheckersEngine = require("checkers")
+local CheckersEngine = require("bg_checkers")
 local AiCheckers = require("ai_checkers")
 local results = { }
 local push

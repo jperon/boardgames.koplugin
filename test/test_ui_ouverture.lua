@@ -233,7 +233,7 @@ package.loaded["ai_checkers"] = {
     return { }
   end
 }
-local CheckersEngine = require("checkers")
+local CheckersEngine = require("bg_checkers")
 local Checkers = require("board_games_checkers").CheckersPlugin
 local CSAV = "./tests/tmp/checkers_game.sav"
 local construire_checkers

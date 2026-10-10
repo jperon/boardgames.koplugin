@@ -6,7 +6,7 @@ Adversaire = require "adversaire"
 Recherche = require "bg_search"
 FauxUIManager = require "test.faux_uimanager"
 Morpion = require "test.jeu_morpion"
-CheckersEngine = require "checkers"
+CheckersEngine = require "bg_checkers"
 AiCheckers = require "ai_checkers"
 
 results = {}
