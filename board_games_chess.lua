@@ -369,6 +369,8 @@ local def = {
     coups_uci = { }
     promotion_en_attente = nil
     machine_bloquee = false
+    sans_verification = false
+    jeu.sans_verification = false
     retourne = cfg and cfg.machine and cfg.joueur == noirs or false
     init_chrono(true, (cfg and cfg.joueur or blancs))
     return trace("nouvelle partie", retourne and "noirs" or "blancs")
@@ -614,6 +616,8 @@ local def = {
     end
     if sans_verification then
       lignes[#lignes + 1] = "Vérifications désactivées"
+    else
+      lignes[#lignes + 1] = "Vérifications activées"
     end
     if chrono then
       lignes[#lignes + 1] = chrono_texte[1]
@@ -705,18 +709,11 @@ local def = {
     plateau_ref = p
     binaire_absent = Uci.localiser_binaire() == nil
     machine_bloquee = false
-    if G_reader_settings then
-      sans_verification = G_reader_settings:readSetting("chess_sans_verification", false)
-      jeu.sans_verification = sans_verification
-    end
     retourne = p.config and p.config.machine and p.config.joueur == noirs or false
     if not chrono then
       init_chrono(false, (p.config and p.config.joueur or blancs))
     end
     maj_chrono_texte()
-    if sans_verification and p.rafraichir_barre then
-      p:rafraichir_barre()
-    end
     tick = function()
       if plateau_ref then
         maj_chrono_texte()

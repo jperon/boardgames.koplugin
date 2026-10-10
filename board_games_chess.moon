@@ -265,13 +265,17 @@ def = {
   charger_sauvegarde: -> jeu\charger!
   sauver_sauvegarde: -> jeu\sauver!
 
-  -- Remise a neuf : le plateau, les coups UCI et les chronometres. La config
-  -- (adversaire, couleur) est fournie par la base.
+  -- Remise a neuf : le plateau, les coups UCI, les chronometres. La config
+  -- (adversaire, couleur) est fournie par la base. Semantique par defaut :
+  -- verifications ACTIVES (les coups illegaux sont refuses) ; la bascule
+  -- « Sans verification » est remise a sa valeur par defaut (desactivee).
   nouvelle_partie_humaine: (cfg) ->
     jeu\commencer!
     coups_uci = {}
     promotion_en_attente = nil
     machine_bloquee = false
+    sans_verification = false
+    jeu.sans_verification = false
     retourne = cfg and cfg.machine and cfg.joueur == noirs or false
     init_chrono true, (cfg and cfg.joueur or blancs)
     trace "nouvelle partie", retourne and "noirs" or "blancs"
@@ -419,10 +423,15 @@ def = {
       false
 
   -- Texte d'etat : message du moteur, etat des verifications, chronometres.
+  -- Le libelle reflète l'ETAT REEL : « activées » (coups illegaux refuses) ou
+  -- « désactivées » ; le defaut d'une nouvelle partie est actives.
   texte_statut: ->
     lignes = {}
     lignes[#lignes+1] = jeu.message if jeu.message and jeu.message != ""
-    lignes[#lignes+1] = "Vérifications désactivées" if sans_verification
+    if sans_verification
+      lignes[#lignes+1] = "Vérifications désactivées"
+    else
+      lignes[#lignes+1] = "Vérifications activées"
     if chrono
       lignes[#lignes+1] = chrono_texte[1]
       lignes[#lignes+1] = chrono_texte[2]
@@ -490,20 +499,17 @@ def = {
       }
     }
 
-  -- Appelee une fois a la fin de init : etat memoire, rafraichissement
-  -- periodique des chronometres.
+  -- Appelee une fois a la fin de init : rafraichissement periodique des
+  -- chronometres. La bascule « Sans verification » repart de son defaut
+  -- (verifications actives) a chaque nouvelle partie ; on ne relit PAS un
+  -- reglage persistant ici.
   attacher: (p) ->
     plateau_ref = p
     binaire_absent = Uci.localiser_binaire! == nil
     machine_bloquee = false
-    if G_reader_settings
-      sans_verification = G_reader_settings\readSetting "chess_sans_verification", false
-      jeu.sans_verification = sans_verification
     retourne = p.config and p.config.machine and p.config.joueur == noirs or false
     init_chrono false, (p.config and p.config.joueur or blancs) if not chrono
     maj_chrono_texte!
-    -- L'icone du bouton a bascule suit le reglage memorise.
-    p\rafraichir_barre! if sans_verification and p.rafraichir_barre
     tick = ->
       if plateau_ref
         maj_chrono_texte!

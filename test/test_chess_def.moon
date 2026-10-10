@@ -329,5 +329,39 @@ push helpers.runTest "icone sans verification : reflète l'état et distincte de
   helpers.assertNotEqual extra2.icone, "exit", "distincte du X de Quitter"
   def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
 
+-- --------------------------------------------------------------------------
+-- Semantique par defaut : verifications ACTIVES
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "nouvelle partie : verifications actives par defaut", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  helpers.assertFalse jeu.sans_verification, "coups illegaux refuses par defaut"
+  statut = concat def.texte_statut!, "\n"
+  helpers.assertTrue statut\find("Vérifications activées"), "libelle « activées »"
+
+push helpers.runTest "etat reel : desactivees -> libelle « désactivées »", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  def.boutons_extra({rafraichir_barre: ->})[1].rappel!        -- desactive
+  statut = concat def.texte_statut!, "\n"
+  helpers.assertTrue statut\find("Vérifications désactivées"), "libelle « désactivées »"
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}   -- retablit le defaut
+  helpers.assertFalse jeu.sans_verification, "defaut retabli"
+
+push helpers.runTest "bascule : coup illegal refuse si actives, accepte si desactivees", ->
+  base = lignes_vides!
+  base[1] = replace_col base[1], 5, "♔"   -- roi blanc e1
+  base[2] = replace_col base[2], 5, "♘"   -- cavalier blanc e2
+  base[8] = replace_col base[8], 5, "♜"   -- tour noire e8
+  preparer base, 1
+  jeu.sans_verification = false          -- verifications actives : refuse
+  def.tap 5, 7                            -- selection e2
+  helpers.assertFalse def.tap(7, 6), "coup laissant le roi en echec refuse (actives)"
+  helpers.assertEqual piece_en("e2"), "C", "cavalier reste en e2"
+  jeu.sans_verification = true           -- verifications desactivees : accepte
+  def.tap 5, 7                            -- reselection e2
+  helpers.assertTrue def.tap(7, 6), "coup accepte (desactivees)"
+  helpers.assertFalse piece_en("e2"), "cavalier a quitte e2"
+  helpers.assertEqual piece_en("g3"), "C", "cavalier arrive en g3"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

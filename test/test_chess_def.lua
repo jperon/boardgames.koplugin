@@ -457,6 +457,50 @@ push(helpers.runTest("icone sans verification : reflète l'état et distincte de
     niveau = 5
   })
 end))
+push(helpers.runTest("nouvelle partie : verifications actives par defaut", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertFalse(jeu.sans_verification, "coups illegaux refuses par defaut")
+  local statut = concat(def.texte_statut(), "\n")
+  return helpers.assertTrue(statut:find("Vérifications activées"), "libelle « activées »")
+end))
+push(helpers.runTest("etat reel : desactivees -> libelle « désactivées »", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  def.boutons_extra({
+    rafraichir_barre = function() end
+  })[1].rappel()
+  local statut = concat(def.texte_statut(), "\n")
+  helpers.assertTrue(statut:find("Vérifications désactivées"), "libelle « désactivées »")
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  return helpers.assertFalse(jeu.sans_verification, "defaut retabli")
+end))
+push(helpers.runTest("bascule : coup illegal refuse si actives, accepte si desactivees", function()
+  local base = lignes_vides()
+  base[1] = replace_col(base[1], 5, "♔")
+  base[2] = replace_col(base[2], 5, "♘")
+  base[8] = replace_col(base[8], 5, "♜")
+  preparer(base, 1)
+  jeu.sans_verification = false
+  def.tap(5, 7)
+  helpers.assertFalse(def.tap(7, 6), "coup laissant le roi en echec refuse (actives)")
+  helpers.assertEqual(piece_en("e2"), "C", "cavalier reste en e2")
+  jeu.sans_verification = true
+  def.tap(5, 7)
+  helpers.assertTrue(def.tap(7, 6), "coup accepte (desactivees)")
+  helpers.assertFalse(piece_en("e2"), "cavalier a quitte e2")
+  return helpers.assertEqual(piece_en("g3"), "C", "cavalier arrive en g3")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
