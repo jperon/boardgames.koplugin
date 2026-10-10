@@ -147,6 +147,14 @@ push helpers.runTest "init : disposition, tampon, zones tactiles, historique", -
   helpers.assertEqual #o.ges_events.Hold, 4
   helpers.assertTrue o.historique, "historique présent"
 
+push helpers.runTest "texte d'état : TextBoxWidget reçoit width = texte.w", ->
+  o = construire!
+  helpers.assertTrue o.disposition.texte.w > 0, "largeur de texte positive"
+  helpers.assertEqual o.texte.width, o.disposition.texte.w, "largeur exacte du rect texte"
+  helpers.assertEqual o.texte.height, o.disposition.texte.h, "hauteur bornée à texte.h"
+  helpers.assertEqual o.texte.overlap_offset[1], o.disposition.texte.x
+  helpers.assertEqual o.texte.overlap_offset[2], o.disposition.texte.y
+
 push helpers.runTest "onShow : aucun dialogue", ->
   o = construire!
   n = #faux.DialoguePartieCaptures.tous

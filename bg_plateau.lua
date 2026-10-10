@@ -136,14 +136,25 @@ do
       self.disposition.plateau.x,
       self.disposition.plateau.y
     }
+    local tx, ty = self.disposition.texte.x, self.disposition.texte.y
+    local tw, th = self.disposition.texte.w, self.disposition.texte.h
+    local taille_police = 20
+    if th > 0 and th < 2 * (1.3 * 20) then
+      taille_police = 16
+    end
     self.texte = TextBoxWidget:new({
-      w = self.disposition.texte.w,
-      face = Font:getFace("scfont", 20),
+      width = tw,
+      height = th > 0 and th or nil,
+      face = Font:getFace("scfont", taille_police),
       text = ""
     })
+    trace("texte x=" .. tostring(tx) .. " y=" .. tostring(ty) .. " w=" .. tostring(tw) .. " h=" .. tostring(th) .. " police=" .. tostring(taille_police))
+    if th == 0 then
+      trace(self.def.nom, ": texte h=0 (bande saturee) : statut en ligne courte")
+    end
     self.texte.overlap_offset = {
-      self.disposition.texte.x,
-      self.disposition.texte.y
+      tx,
+      ty
     }
     local groupe = OverlapGroup:new({ })
     groupe[#groupe + 1] = self.plateau_img
