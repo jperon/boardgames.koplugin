@@ -1,7 +1,7 @@
 local helpers = require('test.helpers')
 local sub, len
 do
-  local _obj_0 = require(".utf8")
+  local _obj_0 = require(".bg_utf8")
   sub, len = _obj_0.sub, _obj_0.len
 end
 local jeu = require('chess')

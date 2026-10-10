@@ -4,7 +4,7 @@
 helpers = require "test.helpers"
 jeu = require "bg_echecs"
 CoupsUci = require "coups_uci"
-import sub, len from require ".utf8"
+import sub, len from require ".bg_utf8"
 
 results = {}
 push = (v) -> results[#results + 1] = v

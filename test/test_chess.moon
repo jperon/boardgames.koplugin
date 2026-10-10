@@ -1,6 +1,6 @@
 #!/usr/bin/env moon
 helpers = require 'test.helpers'
-import sub, len from require".utf8"
+import sub, len from require".bg_utf8"
 
 jeu = require 'chess'
 _G.jeu = jeu  -- Make jeu global so helpers can access it

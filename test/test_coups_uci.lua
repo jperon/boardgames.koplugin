@@ -3,7 +3,7 @@ local jeu = require("bg_echecs")
 local CoupsUci = require("coups_uci")
 local sub, len
 do
-  local _obj_0 = require(".utf8")
+  local _obj_0 = require(".bg_utf8")
   sub, len = _obj_0.sub, _obj_0.len
 end
 local results = { }
