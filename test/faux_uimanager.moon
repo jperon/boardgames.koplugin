@@ -1,14 +1,17 @@
--- Faux UIManager pour tests purs (pas de KOReader).
---   u\scheduleIn delai, fn  -- enregistre la tâche, renvoie fn
---   u\unschedule fn         -- retire la tâche
---   u\setDirty / u\close    -- sans effet, journalisés
+-- Faux UIManager pour tests purs (pas de KOReader). Version unifiée (U1 + U2).
+--   u\scheduleIn delai, fn  -- enregistre la tâche {delai, fn}, renvoie fn
+--   u\unschedule fn         -- retire la tâche (fn ou valeur renvoyée par scheduleIn)
+--   u\setDirty / u\close    -- sans effet, journalisés (u.dirty, u.fermes)
 --   u\avancer! [max]        -- exécute les tâches planifiées jusqu'à épuisement
--- Les tâches peuvent se replanifier (sondages successifs) ; `avancer!` boucle
--- donc sur la file jusqu'à ce qu'elle soit vide ou `max` tâches exécutées.
+--   u\drain!                -- alias de avancer!
+--   u\pending!              -- nombre de tâches en attente
+-- Les tâches sont dans u.planifies, aussi accessible sous le nom u.queue (même table).
 with {}
   .nouveau = (opts={}) ->
+    file = {}
     u = {
-      planifies: {}
+      planifies: file
+      queue: file
       dirty: {}
       fermes: {}
       taches_executees: 0
@@ -16,16 +19,21 @@ with {}
     setmetatable u, __index: .methodes
     u
 
+  .new = .nouveau
+
   .methodes =
     scheduleIn: (delai, fn) =>
       @planifies[#@planifies + 1] = {delai: delai, fn: fn}
       fn
 
     unschedule: (fn) =>
-      reste = {}
-      for p in *@planifies
-        reste[#reste + 1] = p unless p.fn == fn
-      @planifies = reste
+      return nil unless fn
+      i = 1
+      while i <= #@planifies
+        if @planifies[i].fn == fn
+          table.remove @planifies, i
+        else
+          i += 1
       nil
 
     setDirty: (widget, ...) =>
@@ -36,13 +44,15 @@ with {}
       @fermes[#@fermes + 1] = widget
       true
 
+    pending: => #@planifies
+
     avancer: (max=10000) =>
       n = 0
       while #@planifies > 0 and n < max
-        file = @planifies
-        @planifies = {}
-        for p in *file
-          p.fn!
-          n += 1
+        p = table.remove @planifies, 1
+        p.fn!
+        n += 1
       @taches_executees += n
       n
+
+    drain: (max) => @avancer max

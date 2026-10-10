@@ -4,8 +4,10 @@ do
     if opts == nil then
       opts = { }
     end
+    local file = { }
     local u = {
-      planifies = { },
+      planifies = file,
+      queue = file,
       dirty = { },
       fermes = { },
       taches_executees = 0
@@ -15,6 +17,7 @@ do
     })
     return u
   end
+  _with_0.new = _with_0.nouveau
   _with_0.methodes = {
     scheduleIn = function(self, delai, fn)
       self.planifies[#self.planifies + 1] = {
@@ -24,15 +27,17 @@ do
       return fn
     end,
     unschedule = function(self, fn)
-      local reste = { }
-      local _list_0 = self.planifies
-      for _index_0 = 1, #_list_0 do
-        local p = _list_0[_index_0]
-        if not (p.fn == fn) then
-          reste[#reste + 1] = p
+      if not (fn) then
+        return nil
+      end
+      local i = 1
+      while i <= #self.planifies do
+        if self.planifies[i].fn == fn then
+          table.remove(self.planifies, i)
+        else
+          i = i + 1
         end
       end
-      self.planifies = reste
       return nil
     end,
     setDirty = function(self, widget, ...)
@@ -43,22 +48,24 @@ do
       self.fermes[#self.fermes + 1] = widget
       return true
     end,
+    pending = function(self)
+      return #self.planifies
+    end,
     avancer = function(self, max)
       if max == nil then
         max = 10000
       end
       local n = 0
       while #self.planifies > 0 and n < max do
-        local file = self.planifies
-        self.planifies = { }
-        for _index_0 = 1, #file do
-          local p = file[_index_0]
-          p.fn()
-          n = n + 1
-        end
+        local p = table.remove(self.planifies, 1)
+        p.fn()
+        n = n + 1
       end
       self.taches_executees = self.taches_executees + n
       return n
+    end,
+    drain = function(self, max)
+      return self:avancer(max)
     end
   }
   return _with_0

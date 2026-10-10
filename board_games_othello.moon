@@ -25,6 +25,11 @@ import floor, max, min from math
 ui_common = require"ui_common"
 jeu = require"othello"
 joueurs = {'blancs', 'noirs'}
+DataStorage = require"datastorage"
+AiOthello = require"ai_othello"
+Adversaire = require"adversaire"
+dialogue_partie = require"dialogue_partie"
+CONFIG_SAV = "#{DataStorage\getDataDir!}/othello_config.sav"
 
 Screen = Device.screen
 
@@ -42,6 +47,7 @@ Plateau = with InputContainer\extend
 
   .init = =>
     return if not Device\isTouchDevice!
+    @charger_config!
     jeu\charger!
     padding = Size.padding.fullscreen
     width, height = @width - 2*padding, @height - 2*padding
@@ -88,6 +94,74 @@ Plateau = with InputContainer\extend
       }
     }
     @dessinerPieces!
+    dialogue_partie.ouvrir {
+      titre: "Othello"
+      machine_possible: true
+      niveau: @config.niveau
+      rappel: (cfg) => @demarrer_partie cfg
+    }
+
+  .charger_config = =>
+    @config = {machine: false, joueur: 1, niveau: 5}
+    @machine_reflechit = false
+    @adversaire = nil
+    @position_ai = nil
+    if f = io.open CONFIG_SAV, "r"
+      machine, joueur, niveau = (f\read!)\match "(%d+)%s+(%d+)%s+(%d+)"
+      f\close!
+      if machine
+        @config.machine = machine == "1"
+        @config.joueur = tonumber joueur or 1
+        @config.niveau = tonumber niveau or 5
+    @nb_machine = @config.machine and (3 - @config.joueur) or nil
+
+  .sauver_config = =>
+    if f = io.open CONFIG_SAV, "w"
+      f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5}\n"
+      f\close!
+
+  .demarrer_partie = (cfg) =>
+    @config = {machine: cfg.machine, joueur: cfg.joueur, niveau: cfg.niveau}
+    @nb_machine = cfg.machine and (3 - cfg.joueur) or nil
+    @sauver_config!
+    @tour!
+
+  .tour = =>
+    @dessinerPieces!
+    return unless @config.machine
+    return if @machine_reflechit
+    coup_possible, fini = jeu\coup_possible!
+    if not fini and jeu.joueur == @nb_machine
+      @jouer_coup_machine!
+
+  .jouer_coup_machine = =>
+    @machine_reflechit = true
+    @position_ai = AiOthello.depuis_plateau jeu.plateau, jeu.joueur
+    @adversaire = Adversaire.nouveau {niveau: @config.niveau}
+    @adversaire\reflechir @position_ai, (coup) => @appliquer_coup_machine coup
+    @dessinerPieces!
+
+  .appliquer_coup_machine = (coup) =>
+    @machine_reflechit = false
+    if @adversaire
+      @adversaire\fermer!
+      @adversaire = nil
+    if coup and coup ~= 0
+      x, y = @position_ai\vers_xy coup
+      jeu\placer x, y
+    else
+      jeu\passer!
+    @position_ai = nil
+    jeu\sauver!
+    @tour!
+
+  .fermer_adversaire = =>
+    if @adversaire
+      @adversaire\fermer!
+      @adversaire = nil
+    @machine_reflechit = false
+    @position_ai = nil
+    true
 
   .dessinerPieces = =>
     @bb\fill white
@@ -112,25 +186,35 @@ Plateau = with InputContainer\extend
       txt ..= "#{vainqueurs and "Les #{vainqueurs} gagnent" or "Match nul"}."
     else
       txt ..= "Les #{joueurs[jeu.joueur]} jouent.\n"
-    @scores\setText "#{b} blanc#{b>1 and 's' or ''}\n#{n} noir#{n>1 and 's' or ''}\n#{txt}"
+    txt = "#{b} blanc#{b>1 and 's' or ''}\n#{n} noir#{n>1 and 's' or ''}\n#{txt}"
+    txt ..= "La machine réfléchit…" if @machine_reflechit
+    @scores\setText txt
     UIManager\setDirty @, -> "ui", @[1][1].dimen
     true
 
   .onCloseWidget = =>
+    if @adversaire
+      @adversaire\fermer!
+      @adversaire = nil
+    @machine_reflechit = false
+    @position_ai = nil
+    @ges_events = {}
     UIManager\setDirty nil, "full"
 
   .onHold = =>
+    @fermer_adversaire!
     jeu\commencer!
-    @dessinerPieces!
+    @tour!
     true
 
   .onTap = (__, g) =>
+    return true if @config.machine and (@machine_reflechit or jeu.joueur != @config.joueur)
     :x, :y = g.pos
     x = 1 + floor (x-.5*@padding)/@u
     y = 1 + floor (y-.5*@padding)/@u
     @joueur = jeu\placer x, y
-    @dessinerPieces!
     jeu\sauver!
+    @tour!
 
   .onTapClose = =>
     jeu\sauver!
