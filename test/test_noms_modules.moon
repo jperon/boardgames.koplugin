@@ -1,12 +1,14 @@
 -- test/test_noms_modules.moon
 -- Défaut 3 : collision de noms de modules entre plugins. Vérifie que nos
--- modules n'écrasent pas ceux d'un plugin voisin (../*.koplugin/*.lua) et
--- qu'aucun ancien require (« uci »/« search ») ne subsiste.
+-- modules n'écrasent pas ceux d'un plugin voisin (*.koplugin/*.lua) et
+-- qu'aucun ancien require ne subsiste.
 --
--- En worktree git, ../ ne contient aucun *.koplugin : la comparaison aux
--- plugins voisins ne trouve alors rien (le test reste probant grâce aux
--- contrôles directs sur nos fichiers). Installé dans koreader/custom_plugins,
--- ../ contient les plugins voisins (kochess, chess, vatican, …).
+-- Les plugins voisins sont cherchés dans plusieurs répertoires :
+--   1) `..` : position installée (notre dossier = custom_plugins/boardgames.koplugin) ;
+--   2) `../koreader/custom_plugins` : position worktree git (koreader voisin) ;
+--   3) `$KOROOT/custom_plugins` si la variable KOROOT est positionnée.
+-- Le plugin boardgames.koplugin (nous) est exclu de la comparaison.
+-- Seuls `main.lua` et `_meta.lua` sont tolérés : noms imposés par KOReader.
 helpers = require "test.helpers"
 
 results = {}
@@ -28,50 +30,51 @@ notre = {}
 for f in *lignes "ls -1 *.lua 2>/dev/null"
   notre[base f] = true
 
+-- Répertoires candidats pour les plugins voisins.
+candidats = {"..", "../koreader/custom_plugins"}
+kroot = os.getenv "KOROOT"
+candidats[#candidats + 1] = "#{kroot}/custom_plugins" if kroot and kroot != ""
+
 -- Modules de premier niveau des plugins voisins (sauf boardgames.koplugin).
 autres = {}
-for d in *lignes "ls -d ../*.koplugin 2>/dev/null"
-  continue if base(d) == "boardgames.koplugin"
-  for f in *lignes "ls -1 '#{d}'/*.lua 2>/dev/null"
-    autres[base f] = true
+for racine in *candidats
+  continue unless racine and racine != ""
+  for d in *lignes "ls -d '#{racine}'/*.koplugin 2>/dev/null"
+    continue if base(d) == "boardgames.koplugin"
+    for f in *lignes "ls -1 '#{d}'/*.lua 2>/dev/null"
+      autres[base f] = true
 
--- Collisions pré-existantes, documentées et tolérées :
---   main / _meta : point d'entrée et métadonnées de tout plugin KOReader ;
---   datastorage / echecs / utf8 : modules fournis par chess.koplugin ;
---   checkers : module fourni par checkers.koplugin ;
---   othello : module fourni par othello.koplugin.
--- (À l'inverse, bg_uci / bg_search ne doivent collisionner avec personne.)
+-- Seuls main / _meta (point d'entrée et métadonnées de tout plugin KOReader)
+-- sont des collisions inévitables. Toute autre collision est un défaut.
 exceptions = {
   "main.lua": true
   "_meta.lua": true
-  "datastorage.lua": true
-  "echecs.lua": true
-  "utf8.lua": true
-  "checkers.lua": true
-  "othello.lua": true
 }
 
-push helpers.runTest "renommage effectif : bg_uci/bg_search présents, anciens noms absents", ->
-  helpers.assertTrue notre["bg_uci.lua"], "bg_uci.lua doit exister"
-  helpers.assertTrue notre["bg_search.lua"], "bg_search.lua doit exister"
-  helpers.assertFalse notre["uci.lua"], "uci.lua ne doit plus exister"
-  helpers.assertFalse notre["search.lua"], "search.lua ne doit plus exister"
+push helpers.runTest "renommage effectif : noms prefixes presents, noms nus absents", ->
+  prefixes = {"bg_uci.lua", "bg_search.lua", "bg_echecs.lua", "bg_utf8.lua", "bg_checkers.lua", "bg_othello.lua"}
+  nus = {"uci.lua", "search.lua", "echecs.lua", "utf8.lua", "checkers.lua", "othello.lua", "datastorage.lua"}
+  for nom in *prefixes
+    helpers.assertTrue notre[nom], "#{nom} doit exister"
+  for nom in *nus
+    helpers.assertFalse notre[nom], "#{nom} ne doit plus exister a la racine"
 
-push helpers.runTest "aucun ancien require de module uci ou search ne subsiste", ->
+push helpers.runTest "aucun ancien require de module ne subsiste", ->
   fichiers = lignes "ls -1 *.moon *.lua test/*.moon test/*.lua 2>/dev/null"
-  motif_uci = "require[%s%(]*[\"']uci[\"']"
-  motif_search = "require[%s%(]*[\"']search[\"']"
+  anciens = {"uci", "search", "echecs", "checkers", "othello", "utf8", ".utf8"}
   fautifs = {}
   for f in *fichiers
     p = io.open f, "r"
     if p
       contenu = p\read "*a"
       p\close!
-      fautifs[#fautifs + 1] = "#{f} -> uci" if contenu\match motif_uci
-      fautifs[#fautifs + 1] = "#{f} -> search" if contenu\match motif_search
+      for nom in *anciens
+        motif = "require[%s%(]*[\"']" .. nom\gsub("%.", "%%.") .. "[\"']"
+        if contenu\match motif
+          fautifs[#fautifs + 1] = "#{f} -> #{nom}"
   helpers.assertEqual #fautifs, 0, "requires fautifs : " .. table.concat(fautifs, ", ")
 
-push helpers.runTest "aucune collision de nom de module avec un plugin voisin (hors exceptions)", ->
+push helpers.runTest "aucune collision de nom de module avec un plugin voisin (sauf main/_meta)", ->
   collisions = {}
   for nom in pairs notre
     continue if exceptions[nom]
