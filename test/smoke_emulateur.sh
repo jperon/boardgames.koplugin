@@ -16,7 +16,10 @@
 # Un verrou sérialise les exécutions. Une capture est enregistrée après chaque clic de
 # navigation ($OUT/clicN.png). Les messages `require("logger").warn("TRACE ...")` d'un plugin
 # apparaissent dans $OUT/emulateur.log (io.stderr n'y arrive pas).
-# Variables : KOROOT (checkout KOReader), OUT (dossier de sortie), DISPLAY_NUM (défaut 98).
+# Variables : KOROOT (checkout KOReader), OUT (dossier de sortie), DISPLAY_NUM (défaut 98),
+# SMOKE_NOSAVES=1 : efface les sauvegardes de parties (*.sav des jeux) avant de lancer, pour
+# tester l'ouverture « sans partie en cours » ; sans elle, les sauvegardes sont CONSERVÉES d'un
+# lancement à l'autre (utile pour tester la reprise d'une partie en cours).
 #
 # Coordonnées utiles (écran 800x1100) : menu = clic (400,50), onglet Outils (250,70), page
 # suivante (500,823), entrée Board Games (200,276) ; jeux dans le sous-menu y = 138 + 69*<jeu>.
@@ -36,6 +39,10 @@ LOG="$OUT/emulateur.log"
 
 exec 9>/tmp/bg-emulateur.lock
 flock 9
+
+if [ "${SMOKE_NOSAVES:-}" = 1 ]; then
+  rm -f "$EMU"/othello*.sav "$EMU"/checkers*.sav "$EMU"/chess*.sav "$EMU"/latrunculorum*.sav "$EMU"/rithmomachia*.sav "$EMU"/echecs*.sav
+fi
 
 ORIG=$(readlink "$LINK")
 restore() {
