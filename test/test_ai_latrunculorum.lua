@@ -631,6 +631,7 @@ jouer_partie = function(niveau_blanc, niveau_noir)
   end
 end
 push(helpers.runTest("latrunculorum : force, niveau 5 bat niveau 1 (>= 4/6)", function()
+  math.randomseed(20261010)
   local victoires = 0
   for g = 1, 6 do
     local lb = (g % 2 == 1) and 5 or 1

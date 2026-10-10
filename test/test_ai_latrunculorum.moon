@@ -279,6 +279,7 @@ jouer_partie = (niveau_blanc, niveau_noir) ->
     return "nul", n if n > 300
 
 push helpers.runTest "latrunculorum : force, niveau 5 bat niveau 1 (>= 4/6)", ->
+  math.randomseed 20261010
   victoires = 0
   for g = 1, 6
     lb = (g % 2 == 1) and 5 or 1
