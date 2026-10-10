@@ -40,24 +40,15 @@ construire_checkers = ->
   c
 
 -- --------------------------------------------------------------------------
--- Défauts 1 et 2 : othello
+-- Othello : l'ouverture directe n'ouvre AUCUN dialogue (reprise ou nouvelle
+-- partie humaine). Le dialogue n'est ouvert que par le bouton
+-- « Nouvelle partie… » (voir test_ui_ouverture).
 -- --------------------------------------------------------------------------
-push helpers.runTest "othello : onShow ouvre le dialogue une fois, rappel -> config transmise", ->
+push helpers.runTest "othello : onShow n'ouvre aucun dialogue", ->
   n = compte!
   o = construire_othello!
-  recu = nil
-  o.demarrer_partie = (cfg) => recu = cfg
-  helpers.assertEqual compte!, n, "aucun dialogue ouvert avant onShow"
   o\onShow!
-  helpers.assertEqual compte!, n + 1, "onShow ouvre le dialogue"
-  opts = Captures.dernier
-  helpers.assertTrue opts.rappel, "le dialogue fournit un rappel"
-  cfg = {machine: true, joueur: 2, niveau: 7}
-  -- Appel exactement comme dialogue_partie : fonction simple, un seul argument.
-  opts.rappel cfg
-  helpers.assertEqual recu, cfg, "demarrer_partie reçoit exactement la config"
-  o\onShow!
-  helpers.assertEqual compte!, n + 1, "onShow ne rouvre pas le dialogue (drapeau)"
+  helpers.assertEqual compte!, n, "onShow n'ouvre aucun dialogue"
 
 -- --------------------------------------------------------------------------
 -- Défauts 1 et 2 : échecs

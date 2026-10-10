@@ -66,27 +66,11 @@ construire_checkers = function()
   c.dialogue_a_ouvrir = true
   return c
 end
-push(helpers.runTest("othello : onShow ouvre le dialogue une fois, rappel -> config transmise", function()
+push(helpers.runTest("othello : onShow n'ouvre aucun dialogue", function()
   local n = compte()
   local o = construire_othello()
-  local recu = nil
-  o.demarrer_partie = function(self, cfg)
-    recu = cfg
-  end
-  helpers.assertEqual(compte(), n, "aucun dialogue ouvert avant onShow")
   o:onShow()
-  helpers.assertEqual(compte(), n + 1, "onShow ouvre le dialogue")
-  local opts = Captures.dernier
-  helpers.assertTrue(opts.rappel, "le dialogue fournit un rappel")
-  local cfg = {
-    machine = true,
-    joueur = 2,
-    niveau = 7
-  }
-  opts.rappel(cfg)
-  helpers.assertEqual(recu, cfg, "demarrer_partie reçoit exactement la config")
-  o:onShow()
-  return helpers.assertEqual(compte(), n + 1, "onShow ne rouvre pas le dialogue (drapeau)")
+  return helpers.assertEqual(compte(), n, "onShow n'ouvre aucun dialogue")
 end))
 push(helpers.runTest("échecs : onShow ouvre le dialogue une fois, rappel -> config transmise", function()
   local n = compte()
