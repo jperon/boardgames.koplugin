@@ -158,7 +158,7 @@ Disposition.calculer = function(opts)
   if orient == "ligne" then
     barre = {
       x = bande.x,
-      y = bande.y,
+      y = bande.y + bande.h - lignes * icone,
       w = cols * icone,
       h = lignes * icone,
       orientation = "ligne",
@@ -168,13 +168,13 @@ Disposition.calculer = function(opts)
     }
     texte = {
       x = bande.x,
-      y = bande.y + lignes * icone,
+      y = bande.y,
       w = bande.w,
       h = max(0, bande.h - lignes * icone)
     }
   else
     barre = {
-      x = bande.x,
+      x = bande.x + bande.w - cols * icone,
       y = bande.y,
       w = cols * icone,
       h = lignes * icone,
@@ -184,12 +184,12 @@ Disposition.calculer = function(opts)
       icone = icone
     }
     local tx = bande.x + m
-    local ty = bande.y + lignes * icone + m
+    local ty = bande.y
     texte = {
       x = tx,
       y = ty,
-      w = max(0, bande.w - 2 * m),
-      h = max(0, bande.y + bande.h - ty)
+      w = max(0, bande.w - cols * icone - 2 * m),
+      h = bande.h
     }
   end
   return {
