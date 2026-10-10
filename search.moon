@@ -106,7 +106,23 @@ Recherche._iterer = =>
   coups = @jeu\coups!
   return if #coups == 0
   for prof = 1, @profondeur_max
-    coup, score = @racine prof, coups
+    coup = nil
+    score = nil
+    if @bruit == 0 and prof >= 3 and @score != nil
+      -- fenêtre d'aspiration autour du score de l'itération précédente ;
+      -- échec → une seule relance en fenêtre complète.
+      delta = 30
+      alpha_a, beta_a = @score - delta, @score + delta
+      while true
+        coup, score, code = @racine prof, coups, alpha_a, beta_a
+        break if @stop or coup == nil
+        break if code == 0
+        if code > 0
+          beta_a = huge
+        else
+          alpha_a = -huge
+    else
+      coup, score = @racine prof, coups
     break if @stop or coup == nil
     @meilleur, @score, @profondeur_atteinte = coup, score, prof
     break if abs(score) > MAT - 1000
@@ -117,19 +133,31 @@ Recherche._iterer = =>
         insert coups, 1, c
         break
 
-Recherche.racine = (prof, coups) =>
-  alpha = -huge
+Recherche.racine = (prof, coups, alpha, beta) =>
+  alpha or= -huge
+  beta or= huge
+  alpha0 = alpha
+  haut = false
   meilleur, meilleur_s = nil, -huge
   for coup in *coups
     @jeu\jouer coup
-    s = -@negamax prof - 1, -huge, -alpha, 1
+    s = -@negamax prof - 1, -beta, -alpha, 1
     @jeu\annuler!
     return nil if @stop
     s += (@rng)(-@bruit, @bruit) if @bruit > 0
     if s > meilleur_s
       meilleur, meilleur_s = coup, s
-    alpha = s if @bruit == 0 and s > alpha
-  meilleur, meilleur_s
+    if @bruit == 0 and s > alpha
+      alpha = s
+      if alpha >= beta
+        haut = true
+        break
+  return nil if @stop
+  code = 0
+  if @bruit == 0
+    code = 1 if haut
+    code = -1 if not haut and meilleur_s <= alpha0
+  meilleur, meilleur_s, code
 
 Recherche.negamax = (prof, alpha, beta, ply) =>
   @noeuds += 1

@@ -178,7 +178,29 @@ Recherche._iterer = function(self)
     return 
   end
   for prof = 1, self.profondeur_max do
-    local coup, score = self:racine(prof, coups)
+    local coup = nil
+    local score = nil
+    if self.bruit == 0 and prof >= 3 and self.score ~= nil then
+      local delta = 30
+      local alpha_a, beta_a = self.score - delta, self.score + delta
+      while true do
+        local code
+        coup, score, code = self:racine(prof, coups, alpha_a, beta_a)
+        if self.stop or coup == nil then
+          break
+        end
+        if code == 0 then
+          break
+        end
+        if code > 0 then
+          beta_a = huge
+        else
+          alpha_a = -huge
+        end
+      end
+    else
+      coup, score = self:racine(prof, coups)
+    end
     if self.stop or coup == nil then
       break
     end
@@ -195,13 +217,16 @@ Recherche._iterer = function(self)
     end
   end
 end
-Recherche.racine = function(self, prof, coups)
-  local alpha = -huge
+Recherche.racine = function(self, prof, coups, alpha, beta)
+  alpha = alpha or -huge
+  beta = beta or huge
+  local alpha0 = alpha
+  local haut = false
   local meilleur, meilleur_s = nil, -huge
   for _index_0 = 1, #coups do
     local coup = coups[_index_0]
     self.jeu:jouer(coup)
-    local s = -self:negamax(prof - 1, -huge, -alpha, 1)
+    local s = -self:negamax(prof - 1, -beta, -alpha, 1)
     self.jeu:annuler()
     if self.stop then
       return nil
@@ -214,9 +239,25 @@ Recherche.racine = function(self, prof, coups)
     end
     if self.bruit == 0 and s > alpha then
       alpha = s
+      if alpha >= beta then
+        haut = true
+        break
+      end
     end
   end
-  return meilleur, meilleur_s
+  if self.stop then
+    return nil
+  end
+  local code = 0
+  if self.bruit == 0 then
+    if haut then
+      code = 1
+    end
+    if not haut and meilleur_s <= alpha0 then
+      code = -1
+    end
+  end
+  return meilleur, meilleur_s, code
 end
 Recherche.negamax = function(self, prof, alpha, beta, ply)
   self.noeuds = self.noeuds + 1
