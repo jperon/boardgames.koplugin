@@ -214,10 +214,21 @@ Recherche.negamax = (prof, alpha, beta, ply) =>
         @histe_n += 1 if old == 0
       break
   drap = (meilleur_s <= alpha0 and 2) or (meilleur_s >= beta and 1) or 0
-  if @tt_n >= TT_MAX
-    @tt, @tt_n = {}, 0
-  @tt_n += 1 if not @tt[h1]
-  @tt[h1] = {:h2, :prof, :drap, score: meilleur_s, coup: meilleur_c}
+  -- remplacement par profondeur ; à saturation, évacuation d'une fraction
+  -- des entrées plutôt qu'un vidage complet qui perd tout d'un coup.
+  e = @tt[h1]
+  if e == nil
+    if @tt_n >= TT_MAX
+      n = 0
+      for k in pairs @tt
+        @tt[k] = nil
+        n += 1
+        break if n >= TT_MAX / 8
+      @tt_n -= n
+    @tt_n += 1
+    @tt[h1] = {:h2, :prof, :drap, score: meilleur_s, coup: meilleur_c}
+  elseif prof >= e.prof
+    @tt[h1] = {:h2, :prof, :drap, score: meilleur_s, coup: meilleur_c}
   meilleur_s
 
 -- Recherche de quiétude : prolonge aux coups tactiques jusqu'à QMAX plis.

@@ -348,19 +348,36 @@ Recherche.negamax = function(self, prof, alpha, beta, ply)
     end
   end
   local drap = (meilleur_s <= alpha0 and 2) or (meilleur_s >= beta and 1) or 0
-  if self.tt_n >= TT_MAX then
-    self.tt, self.tt_n = { }, 0
-  end
-  if not self.tt[h1] then
+  e = self.tt[h1]
+  if e == nil then
+    if self.tt_n >= TT_MAX then
+      local n = 0
+      for k in pairs(self.tt) do
+        self.tt[k] = nil
+        n = n + 1
+        if n >= TT_MAX / 8 then
+          break
+        end
+      end
+      self.tt_n = self.tt_n - n
+    end
     self.tt_n = self.tt_n + 1
+    self.tt[h1] = {
+      h2 = h2,
+      prof = prof,
+      drap = drap,
+      score = meilleur_s,
+      coup = meilleur_c
+    }
+  elseif prof >= e.prof then
+    self.tt[h1] = {
+      h2 = h2,
+      prof = prof,
+      drap = drap,
+      score = meilleur_s,
+      coup = meilleur_c
+    }
   end
-  self.tt[h1] = {
-    h2 = h2,
-    prof = prof,
-    drap = drap,
-    score = meilleur_s,
-    coup = meilleur_c
-  }
   return meilleur_s
 end
 Recherche.quiescence = function(self, alpha, beta, ply, qply)
