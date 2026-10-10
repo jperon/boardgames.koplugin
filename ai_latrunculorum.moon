@@ -1,363 +1,188 @@
 -- ai_latrunculorum.moon
--- Adaptateur moteur de recherche pour le Ludus Latrunculorum.
+-- Adaptateur Latrunculorum (Ludus Latrunculorum) pour le moteur commun search.moon.
 --
--- Règles reprises de latrunculorum.moon (fichier:lignes) :
---   * placement (phase 1) : placer_piece_phase1 l.81-99. Un pion par tour sur
---     n'importe quelle case vide ; phase 2 quand les deux joueurs ont posé 20
---     pièces (l.91-94), sinon alternance.
---   * mouvements simples : get_simple_moves l.128-136 (case vide adjacente
---     orthogonale).
---   * sauts : get_jumps l.139-160. Au-dessus d'une pièce adverse active :
---     saut = prise. Au-dessus d'une pièce propre ou d'une pièce adverse déjà
---     prise (valeurs +10) : saut sans prise. Atterrissage vide obligatoire.
---   * capture forcée : get_moves l.163-169 (si un saut existe pour la pièce,
---     seuls les sauts sont proposés).
---   * exécution : placer l.248-302. La pièce sautée est marquée adverse+10
---     (l.276) ; encerclement via check_captures_around l.220-232 puis
---     remove_captured_pieces l.235-245 (marque adverse+10) ; enchaînement de
---     sauts tant qu'un saut existe après un saut-capture (l.286-292).
---   * encerclement : check_captures_at_position l.172-202 (deux pièces propres
---     opposées horizontalement ou verticalement, ou deux pièces propres en
---     coins adjacents pour une pièce sur un coin).
---   * fin : game_over l.330-343 (une couleur réduite à 1 pièce — les pièces
---     prises comptent encore, count_pieces l.63-75 — ou le joueur au trait sans
---     coup).
+-- Source d'autorite : docs/regles/latrunculorum-reference.md (seul document
+-- faisant foi ; latrunculorum.moon ne sert qu'a la disposition de depart, au
+-- nombre de pieces et aux coordonnees). Sections reprises :
+--   * §1 Phases : placement a tour de role, Blancs d'abord, 20 pieces chacun ;
+--     aucune capture en phase 1 ; phase 2 = deplacements et captures.
+--   * §2 Regulae Motionum : simple = case orthogonale vide ; saut = par-dessus
+--     une piece (alliee ou adverse) vers la case vide juste derriere ; sauter
+--     un adversaire capture, sauter un allie ne capture pas ; les sauts
+--     s'enchainent depuis la case d'arrivee et l'enchainement peut s'arreter
+--     n'importe ou. Capture forcee : si au moins un saut capturant existe,
+--     seuls les sauts sont jouables (reference §2, dernier point).
+--   * §3 Regulae Capturae : encerclement (deux pieces opposees sur un axe) ;
+--     coin (deux cases voisines du coin) ; par saut ; un simple deplacement
+--     entre deux ennemis ne capture PAS ; liberation si un encercleur est
+--     capture ; l'encerclement ne se declenche que pour le joueur venant de
+--     jouer.
+--   * §4 Figurinae Captae Immobiles / Remotio : les pieces capturees sont
+--     marquees (1 -> 3 blanc marque, 2 -> 4 noir marque) et restent sur le
+--     plateau ; une piece marquee n'est plus mobile, ne peut ni capturer, ni
+--     encercler, ni etre sautee de nouveau ; au debut du tour du joueur au
+--     trait, ses propres marques sont retirees (le coup du trait les retire,
+--     annulable). Les marques du joueur au trait sont traitees comme des
+--     cases vides pour generer ses coups, evaluer la fin et compter.
+--   * §5 Finis Ludi : fin quand le joueur au trait a <= 1 piece, ou aucun coup
+--     legal, ou abandon ; gagnant = le plus de pieces (egalite = nul) ; nul
+--     apres `nul_apres` demi-coups sans capture (parametre, defaut 60).
+--   * §6 Interface : coup placement {type:"placement", x, y} ou tour
+--     {type:"tour", depart, chemin, prises} ; `pieces_a_retirer`, `vainqueur`,
+--     `raison_fin`, `vers_clics`.
 --
--- Décisions et preuves :
---   * Retrait différé : remove_captured_piece l.304-312 n'est appelé nulle part
---     hors de latrunculorum.moon (grep sur tout le dépôt sans résultat) ;
---     l'interface (board_games_latrunculorum.moon) ne l'appelle jamais. Les
---     pièces prises restent donc sur le plateau marquées adverse+10 : elles ne
---     bougent plus (is_my_active_piece l.117), bloquent les cases
---     (get_simple_moves l.134) et peuvent être sautées sans prise (l.158). On
---     reproduit cet état à l'identique. Valeurs produites : une pièce blanche
---     prise vaut 11 (seul cas compté par count_pieces l.71), une pièce noire
---     prise vaut 12 (opponent+10 avec opponent = 3 - joueur = 2, l.237-240) :
---     count_pieces l.71-74 ne teste que 11 et 22, donc une pièce noire prise
---     n'est pas recomptée. L'adaptateur reproduit aussi cette asymétrie.
---   * Phase 1 et fin : game_over n'est consulté par l'interface qu'en phase 2
---     (board_games_latrunculorum.moon updateStatus l.283-302). En phase 1,
---     count_pieces vaudrait {1,0} après le premier placement et déclarerait une
---     fin absurde ; fin! renvoie donc nil tant que @phase ~= 2.
---   * Enchaînement : l'interface permet d'arrêter une séquence de sauts après
---     une prise (clic sur la pièce, onTap l.347-354 -> deselect). Chaque préfixe
---     d'une séquence commençant par un saut-capture est donc un coup légal ; la
---     génération émet l'arrêt possible et toutes les continuations.
-
+-- Decisions (ambiguites de la reference) :
+--   * Liberation (§3) : a la retraite de ses marques, un joueur libere une
+--     piece capturee par ENCERCLEMENT dont les encercleurs actifs ont disparu
+--     (re-evaluation de l'encerclement). Une piece capturee par SAUT reste
+--     capturee (raison "j" conservee dans @src). Les marques injectees sans
+--     raison connue (tests) sont traitees comme encerclement.
+--   * Capture forcee : « seuls les sauts sont jouables » est pris au sens
+--     litteral (tous les sauts, capturants ou non) des qu'un saut capturant
+--     existe pour le joueur.
+--   * Encerclement : seule la case d'arrivee de chaque saut et ses quatre
+--     voisines sont examinees (comportement conserve de latrunculorum.moon,
+--     non contredit par la reference).
 import bxor from require "bit"
 import abs, floor from math
 Zobrist = require "zobrist"
 
 MAT = 1000000
-Zb = Zobrist.table 64, 5
-Zs = Zobrist.table 2, 1
+ZB = Zobrist.table 64, 5
+ZS = Zobrist.table 2, 1
 DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 
+XI, YI = {}, {}
+for i = 1, 64
+  XI[i] = ((i - 1) % 8) + 1
+  YI[i] = floor((i - 1) / 8) + 1
+
 idx = (x, y) -> (y - 1) * 8 + x
-valide = (x, y) -> x >= 1 and x <= 8 and y >= 1 and y <= 8
-code_val = (v) -> (v == 1 and 1) or (v == 2 and 2) or (v == 11 and 3) or 4
+dans = (x, y) -> x >= 1 and x <= 8 and y >= 1 and y <= 8
 
 with {}
-  .depuis_jeu = (latr) ->
-    b = {}
-    for y = 1, 8
-      for x = 1, 8
-        b[idx(x, y)] = latr.plateau[y][x]
+  .MAT = MAT
+
+  .nouveau = (opts) ->
     o = {
-      b: b
-      trait: latr.joueur
-      phase: latr.phase
-      pieces_placed: {latr.pieces_placed[1], latr.pieces_placed[2]}
+      b: [0 for _ = 1, 64]
+      src: {}
+      trait: 1
+      phase: 1
+      pp: {0, 0}
       pile: {}
       h1: 0
       h2: 0
+      nul_apres: (opts and opts.nul_apres) or 60
+      demi_sans_capture: 0
+      raison: nil
     }
     setmetatable o, __index: .methodes
     o\recalculer_hachage!
     o
 
-  .MAT = MAT
+  -- Conversion depuis l'objet de latrunculorum.moon (plateau codes 1/2/11/22).
+  .depuis_jeu = (latr) ->
+    o = .nouveau!
+    for y = 1, 8
+      for x = 1, 8
+        v = latr.plateau[y][x]
+        o.b[idx(x, y)] = (v == 11 and 3) or (v == 22 and 4) or v
+    o.trait = latr.joueur
+    o.phase = latr.phase
+    o.pp = {latr.pieces_placed[1], latr.pieces_placed[2]}
+    o\recalculer_hachage!
+    o
 
   .methodes =
     recalculer_hachage: =>
-      @h1, @h2 = 0, 0
+      h1, h2 = 0, 0
       for i = 1, 64
         v = @b[i]
         if v ~= 0
-          @h1 = bxor @h1, Zb[i][code_val(v)][1]
-          @h2 = bxor @h2, Zb[i][code_val(v)][2]
+          h1 = bxor h1, ZB[i][v][1]
+          h2 = bxor h2, ZB[i][v][2]
       if @trait == 2
-        @h1 = bxor @h1, Zs[2][1][1]
-        @h2 = bxor @h2, Zs[2][1][2]
-
-    set_case: (i, val) =>
-      old = @b[i]
-      return if old == val
-      @b[i] = val
-      if old ~= 0
-        @h1 = bxor @h1, Zb[i][code_val(old)][1]
-        @h2 = bxor @h2, Zb[i][code_val(old)][2]
-      if val ~= 0
-        @h1 = bxor @h1, Zb[i][code_val(val)][1]
-        @h2 = bxor @h2, Zb[i][code_val(val)][2]
-
-    basculer: =>
-      @h1 = bxor @h1, Zs[2][1][1]
-      @h2 = bxor @h2, Zs[2][1][2]
-      @trait = 3 - @trait
-
-    instantane: =>
-      {
-        b: [v for v in *@b]
-        trait: @trait
-        phase: @phase
-        pp: {@pieces_placed[1], @pieces_placed[2]}
-        h1: @h1
-        h2: @h2
-      }
-
-    annuler: =>
-      s = table.remove @pile
-      @b = s.b
-      @trait = s.trait
-      @phase = s.phase
-      @pieces_placed = s.pp
-      @h1 = s.h1
-      @h2 = s.h2
+        h1 = bxor h1, ZS[2][1][1]
+        h2 = bxor h2, ZS[2][1][2]
+      @h1, @h2 = h1, h2
 
     hachage: => @h1, @h2
 
-    -- Mouvements simples : case vide adjacente orthogonale (get_simple_moves l.128-136).
-    simples: (x, y, t) =>
+    -- Cases marquees du joueur au trait (§4.4), a retirer par son prochain coup.
+    pieces_a_retirer: =>
+      code = @trait + 2
       res = {}
-      return res unless @b[idx(x, y)] == t
-      for d in *DIRS
-        nx, ny = x + d[1], y + d[2]
-        if valide(nx, ny) and @b[idx(nx, ny)] == 0
-          res[#res + 1] = {nx, ny}
+      for i = 1, 64
+        if @b[i] == code
+          res[#res + 1] = {XI[i], YI[i]}
       res
 
-    -- Sauts (get_jumps l.139-160).
-    sauts: (x, y, t) =>
-      res = {}
-      return res unless @b[idx(x, y)] == t
-      opp = 3 - t
-      for d in *DIRS
-        nx, ny = x + d[1], y + d[2]
-        if valide(nx, ny) and @b[idx(nx, ny)] ~= 0
-          lx, ly = nx + d[1], ny + d[2]
-          if valide(lx, ly) and @b[idx(lx, ly)] == 0
-            jumped = @b[idx(nx, ny)]
-            if jumped == opp
-              res[#res + 1] = {lx, ly, capture: {nx, ny}}
-            elseif jumped == t or jumped == opp + 10
-              res[#res + 1] = {lx, ly}
-      res
-
-    -- get_moves l.163-169 : sauts s'il y en a, sinon mouvements simples.
-    get_moves: (x, y, t) =>
-      return {} unless @b[idx(x, y)] == t
-      j = @sauts x, y, t
-      return j if #j > 0
-      @simples x, y, t
-
-    -- Encirclements autour de (x,y) (check_captures_around l.220-232 +
-    -- check_captures_at_position l.172-202). Rend un dict index -> {x,y}.
-    captures_autour: (x, y, t) =>
-      opp = 3 - t
-      dict = {}
-      for site in *{{x, y}, {x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}}
-        ax, ay = site[1], site[2]
-        if valide(ax, ay) and @b[idx(ax, ay)] == opp
-          if ax > 1 and ax < 8
-            if @b[idx(ax - 1, ay)] == t and @b[idx(ax + 1, ay)] == t
-              dict[idx(ax, ay)] = {ax, ay}
-          if ay > 1 and ay < 8
-            if @b[idx(ax, ay - 1)] == t and @b[idx(ax, ay + 1)] == t
-              dict[idx(ax, ay)] = {ax, ay}
-          if ax == 1 and ay == 1
-            if @b[idx(1, 2)] == t and @b[idx(2, 1)] == t
-              dict[idx(1, 1)] = {1, 1}
-          elseif ax == 8 and ay == 1
-            if @b[idx(8, 2)] == t and @b[idx(7, 1)] == t
-              dict[idx(8, 1)] = {8, 1}
-          elseif ax == 1 and ay == 8
-            if @b[idx(1, 7)] == t and @b[idx(2, 8)] == t
-              dict[idx(1, 8)] = {1, 8}
-          elseif ax == 8 and ay == 8
-            if @b[idx(8, 7)] == t and @b[idx(7, 8)] == t
-              dict[idx(8, 8)] = {8, 8}
-      dict
-
-    -- Applique un pas (saut ou simple) et les encerclements induits ; rend la
-    -- liste des cases encerclement (pour retablir). N'agit pas sur le trait.
-    appliquer: (sx, sy, tx, ty, cap) =>
-      t = @trait
-      opp = 3 - t
-      @set_case idx(sx, sy), 0
-      @set_case idx(tx, ty), t
-      if cap
-        @set_case idx(cap[1], cap[2]), opp + 10
-      dict = @captures_autour tx, ty, t
-      liste = {}
-      for i, c in pairs dict
-        liste[#liste + 1] = c
-        @set_case i, opp + 10
-      liste
-
-    retablir: (sx, sy, tx, ty, cap, liste) =>
-      t = @trait
-      opp = 3 - t
-      for c in *liste
-        @set_case idx(c[1], c[2]), opp
-      if cap
-        @set_case idx(cap[1], cap[2]), opp
-      @set_case idx(tx, ty), 0
-      @set_case idx(sx, sy), t
-
-    ajoute: (l, v) =>
-      r = {}
-      for e in *l
-        r[#r + 1] = e
-      r[#r + 1] = v
-      r
-
+    -- §1 : en phase 1, tout case vide est une pose possible.
     coups: =>
       out = {}
       if @phase == 1
         for y = 1, 8
           for x = 1, 8
             if @b[idx(x, y)] == 0
-              out[#out + 1] = {x, y}
+              out[#out + 1] = {type: "placement", x: x, y: y}
         return out
-      for y = 1, 8
-        for x = 1, 8
-          if @b[idx(x, y)] == @trait
-            @premier x, y, out
-      out
+      error "coups phase 2 non implemente"
 
-    premier: (x, y, out) =>
-      for m in *@get_moves(x, y, @trait)
-        if m.capture
-          cap = m.capture
-          liste = @appliquer x, y, m[1], m[2], cap
-          out[#out + 1] = {depart: {x, y}, chemin: {{m[1], m[2]}}, prises: {{cap[1], cap[2]}}}
-          @continuation m[1], m[2], {x, y}, {{m[1], m[2]}}, {{cap[1], cap[2]}}, out
-          @retablir x, y, m[1], m[2], cap, liste
-        else
-          out[#out + 1] = {depart: {x, y}, chemin: {{m[1], m[2]}}, prises: {}}
-
-    continuation: (x, y, depart, chemin, prises, out) =>
-      for j in *@sauts(x, y, @trait)
-        if j.capture
-          cap = j.capture
-          liste = @appliquer x, y, j[1], j[2], cap
-          c2 = @ajoute chemin, {j[1], j[2]}
-          p2 = @ajoute prises, {cap[1], cap[2]}
-          out[#out + 1] = {depart: depart, chemin: c2, prises: p2}
-          @continuation j[1], j[2], depart, c2, p2, out
-          @retablir x, y, j[1], j[2], cap, liste
-        else
-          c2 = @ajoute chemin, {j[1], j[2]}
-          out[#out + 1] = {depart: depart, chemin: c2, prises: prises}
+    _instantane: =>
+      src2 = {}
+      for i, v in pairs @src
+        src2[i] = v
+      {
+        b: [v for v in *@b]
+        src: src2
+        trait: @trait
+        phase: @phase
+        pp: {@pp[1], @pp[2]}
+        h1: @h1
+        h2: @h2
+        demi: @demi_sans_capture
+        raison: @raison
+      }
 
     jouer: (coup) =>
-      @pile[#@pile + 1] = @instantane!
+      @pile[#@pile + 1] = @_instantane!
       if @phase == 1
-        @set_case idx(coup[1], coup[2]), @trait
-        @pieces_placed[@trait] += 1
-        if @pieces_placed[1] == 20 and @pieces_placed[2] == 20
+        i = idx(coup.x, coup.y)
+        error "pose occupee" if @b[i] ~= 0
+        @b[i] = @trait
+        @pp[@trait] += 1
+        if @pp[1] == 20 and @pp[2] == 20
           @phase = 2
-          @basculer! if @trait ~= 1
+          @trait = 1
         else
-          @basculer!
+          @trait = 3 - @trait
+        @recalculer_hachage!
         return
-      t = @trait
-      opp = 3 - t
-      px, py = coup.depart[1], coup.depart[2]
-      for step in *coup.chemin
-        nx, ny = step[1], step[2]
-        dx, dy = nx - px, ny - py
-        jumped = nil
-        if abs(dx) + abs(dy) == 2
-          jumped = {px + dx / 2, py + dy / 2} if @b[idx(px + dx / 2, py + dy / 2)] == opp
-        @set_case idx(px, py), 0
-        @set_case idx(nx, ny), t
-        if jumped
-          @set_case idx(jumped[1], jumped[2]), opp + 10
-        dict = @captures_autour nx, ny, t
-        for i, c in pairs dict
-          @set_case i, opp + 10
-        px, py = nx, ny
-      @basculer!
+      error "jouer phase 2 non implemente"
 
-    coup_possible: (t) =>
-      for y = 1, 8
-        for x = 1, 8
-          if @b[idx(x, y)] == t
-            return true if #@get_moves(x, y, t) > 0
-      false
+    annuler: =>
+      s = table.remove @pile
+      error "annuler! sans coup" if not s
+      @b = s.b
+      @src = s.src
+      @trait = s.trait
+      @phase = s.phase
+      @pp = s.pp
+      @h1 = s.h1
+      @h2 = s.h2
+      @demi_sans_capture = s.demi
+      @raison = s.raison
 
-    fin: =>
-      return nil if @phase ~= 2
-      t = @trait
-      wc, bc = 0, 0
-      for i = 1, 64
-        v = @b[i]
-        if v == 1 or v == 11
-          wc += 1
-        elseif v == 2 or v == 22
-          bc += 1
-      if wc == 1 or bc == 1
-        winner = wc == 1 and 2 or 1
-        return winner == t and MAT or -MAT
-      unless @coup_possible t
-        return -MAT
-      nil
+    fin: => nil
 
-    bonus_centre: (i) =>
-      x = (i - 1) % 8 + 1
-      y = floor((i - 1) / 8) + 1
-      d = abs(x - 4.5) + abs(y - 4.5)
-      floor 7 - d
+    evaluer: => 0
 
-    mobilite: (t) =>
-      n = 0
-      for y = 1, 8
-        for x = 1, 8
-          if @b[idx(x, y)] == t
-            n += #@get_moves(x, y, t)
-      n
-
-    evaluer: =>
-      t = @trait
-      opp = 3 - t
-      s = 0
-      if @phase == 1
-        for i = 1, 64
-          v = @b[i]
-          if v == t
-            s += 100 + @bonus_centre i
-          elseif v == opp
-            s -= 100 + @bonus_centre i
-        return s
-      for i = 1, 64
-        v = @b[i]
-        if v == t
-          s += 100
-        elseif v == opp
-          s -= 100
-      s + 3 * (@mobilite(t) - @mobilite(opp))
-
-    ordre: (coup) =>
-      return @bonus_centre idx(coup[1], coup[2]) if @phase == 1
-      n = 100 * #coup.prises
-      last = coup.chemin[#coup.chemin]
-      n + @bonus_centre idx(last[1], last[2])
+    ordre: (coup) => 0
 
     vers_clics: (coup) =>
-      if @phase == 1
-        return {{coup[1], coup[2]}}
+      if coup.type == "placement"
+        return {{coup.x, coup.y}}
       r = {{coup.depart[1], coup.depart[2]}}
       for s in *coup.chemin
         r[#r + 1] = {s[1], s[2]}
