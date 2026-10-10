@@ -485,6 +485,25 @@ BasePlateau = with InputContainer\extend
     @redessiner!
     true
 
+  -- -- Regles --------------------------------------------------------------
+  -- Ouvre les regles du jeu dans une fenetre deroulante (TextViewer). Le
+  -- module de textes `bg_regles` est optionnel : sans lui (ou sans texte pour
+  -- ce jeu), une InfoMessage « Règles indisponibles » est affichee. Le
+  -- TextViewer recoit modal: true pour passer AU-DESSUS du plateau modal
+  -- (un dialogue non modal serait masque par la pile de UIManager).
+  .ouvrir_regles = =>
+    ok, Regles = pcall require, "bg_regles"
+    texte = ok and Regles and Regles.texte and Regles.texte @def.nom
+    unless texte
+      InfoMessage = require "ui/widget/infomessage"
+      UIManager\show InfoMessage\new text: "Règles indisponibles", modal: true
+      return true
+    titre = (ok and Regles and Regles.titre and Regles.titre @def.nom) or @def.titre
+    TextViewer = require "ui/widget/textviewer"
+    UIManager\show TextViewer\new {title: titre, text: texte, modal: true}
+    trace @def.nom, ": règles ouvertes"
+    true
+
   -- -- Reglages ------------------------------------------------------------
   .ouvrir_reglages = =>
     ButtonDialog = require "ui/widget/buttondialog"
@@ -609,6 +628,7 @@ BasePlateau = with InputContainer\extend
       when "nouvelle_partie" then @ouvrir_nouvelle_partie!
       when "annuler" then @annuler! if @peut_annuler!
       when "reglages" then @ouvrir_reglages!
+      when "regles" then @ouvrir_regles!
       when "quitter" then UIManager\close @
     true
 

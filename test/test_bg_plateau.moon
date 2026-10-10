@@ -29,6 +29,19 @@ package.loaded["ffi/blitbuffer"] = {
   }
 }
 
+-- TextViewer : double générique (conserve les options passées au constructeur,
+-- dont title/text/modal). Sert au test de l'action « regles ».
+package.loaded["ui/widget/textviewer"] = faux.widget!
+
+-- Faux module de règles injecté AVANT le chargement de bg_plateau. Il imite
+-- l'interface Regles.texte/titre nom -> chaîne|nil ; le nom « inconnu » simule
+-- un jeu sans texte (-> InfoMessage).
+faux_regles = {
+  texte: (n) -> if n == "inconnu" then nil else "Texte "..n
+  titre: (n) -> if n == "inconnu" then nil else "Règles "..n
+}
+package.loaded["bg_regles"] = faux_regles
+
 Bg = require "bg_plateau"
 B = require "bg_ouverture"
 Reglages = B.Reglages
@@ -141,10 +154,10 @@ push helpers.runTest "init : disposition, tampon, zones tactiles, historique", -
   o = construire!
   helpers.assertTrue o.disposition and o.disposition.plateau.u > 0
   helpers.assertTrue o.bb, "tampon créé"
-  helpers.assertTrue o.barre and #o.barre.boutons == 4, "barre standard"
+  helpers.assertTrue o.barre and #o.barre.boutons == 5, "barre standard"
   -- 1 range tap pour le plateau + 1 par bouton.
-  helpers.assertEqual #o.ges_events.Tap, 1 + 4
-  helpers.assertEqual #o.ges_events.Hold, 4
+  helpers.assertEqual #o.ges_events.Tap, 1 + 5
+  helpers.assertEqual #o.ges_events.Hold, 5
   helpers.assertTrue o.historique, "historique présent"
 
 push helpers.runTest "texte d'état : TextBoxWidget reçoit width = texte.w", ->
@@ -434,8 +447,8 @@ push helpers.runTest "extra : routé vers def.action_extra (nom, base)", ->
   def.boutons_extra = {{icone: "check", nom: "Terminer", actif: true}}
   def.action_extra = (nom, base) -> recu = {nom: nom, base: base}
   o = construire {machine: false, joueur: 1, niveau: 5}
-  helpers.assertEqual #o.barre.boutons, 5, "extra présent dans la barre"
-  b = o.barre.boutons[5]
+  helpers.assertEqual #o.barre.boutons, 6, "extra présent dans la barre"
+  b = o.barre.boutons[6]
   helpers.assertEqual b.nom, "Terminer"
   o\onTap nil, {pos: {x: b.rect.x + 1, y: b.rect.y + 1}}
   helpers.assertTrue recu, "action_extra appelé"
@@ -449,13 +462,13 @@ push helpers.runTest "jouer_humain + extra_actif : instantané, maj du bouton ex
   def.boutons_extra = {{icone: "check", nom: "Terminer", actif: false}}
   def.extra_actif = (nom) -> nom == "Terminer" and vrai_extra
   o = construire {machine: false, joueur: 1, niveau: 5}
-  helpers.assertFalse o.barre.boutons[5].actif, "extra inactif au départ"
+  helpers.assertFalse o.barre.boutons[6].actif, "extra inactif au départ"
   vrai_extra = true
   o\jouer_humain ->
     grille[1] = 1
     true
   helpers.assertEqual #o.historique.t, 1, "instantané empilé par jouer_humain"
-  helpers.assertTrue o.barre.boutons[5].actif, "extra actif après _maj_barre"
+  helpers.assertTrue o.barre.boutons[6].actif, "extra actif après _maj_barre"
   def.boutons_extra = nil
   def.extra_actif = nil
 
@@ -492,12 +505,12 @@ push helpers.runTest "boutons_extra fonction : rafraichir_barre suit l'état", -
   etat = false
   def.boutons_extra = (p) -> {{icone: etat and "close" or "check", nom: "Bascule", actif: true}}
   o = construire!
-  helpers.assertEqual #o.barre.boutons, 5, "un extra"
-  helpers.assertEqual o.barre.boutons[5].icone, "check", "icône initiale"
+  helpers.assertEqual #o.barre.boutons, 6, "un extra"
+  helpers.assertEqual o.barre.boutons[6].icone, "check", "icône initiale"
   etat = true
   o\rafraichir_barre!
-  helpers.assertEqual o.barre.boutons[5].icone, "close", "icône après bascule"
-  helpers.assertEqual #o.ges_events.Tap, 1 + 5, "zones tactiles reconstruites"
+  helpers.assertEqual o.barre.boutons[6].icone, "close", "icône après bascule"
+  helpers.assertEqual #o.ges_events.Tap, 1 + 6, "zones tactiles reconstruites"
   def.boutons_extra = nil
 
 push helpers.runTest "nouvelle_partie_humaine reçoit la config", ->
@@ -542,6 +555,50 @@ push helpers.runTest "extra : rappel déclenché puis redessin et sauvegarde", -
   helpers.assertTrue extra_appele, "rappel déclenché"
   helpers.assertTrue sauve, "état sauvegardé après l'extra"
   helpers.assertTrue redessine, "plateau redessiné après l'extra"
+
+-- Règles : l'action standard « regles » ouvre un TextViewer modal avec le
+-- titre/texte fournis par bg_regles (injecté ci-dessus).
+push helpers.runTest "regles : action « regles » ouvre un TextViewer modal (titre + texte)", ->
+  o = construire!
+  faux.UIManager.affichages = {}
+  o\action_bouton "regles"
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d, "un widget affiché"
+  helpers.assertTrue d.modal, "viewer modal (au-dessus du plateau)"
+  helpers.assertEqual d.title, "Règles fauxjeu"
+  helpers.assertEqual d.text, "Texte fauxjeu"
+
+push helpers.runTest "regles : nom inconnu -> InfoMessage « Règles indisponibles » modale", ->
+  o = construire!
+  faux.UIManager.affichages = {}
+  nom = def.nom
+  def.nom = "inconnu"
+  o\action_bouton "regles"
+  def.nom = nom
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d, "un widget affiché"
+  helpers.assertTrue d.modal, "InfoMessage modale"
+  helpers.assertEqual d.text, "Règles indisponibles"
+
+push helpers.runTest "regles : bg_regles absent -> InfoMessage (pas de plantage)", ->
+  o = construire!
+  faux.UIManager.affichages = {}
+  sauve = package.loaded["bg_regles"]
+  package.loaded["bg_regles"] = nil
+  o\action_bouton "regles"
+  package.loaded["bg_regles"] = sauve
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d, "un widget affiché"
+  helpers.assertTrue d.modal, "InfoMessage modale"
+  helpers.assertEqual d.text, "Règles indisponibles"
+  -- la barre standard contient bien « Règles » avant « Quitter »
+  noms = [b.nom for b in *o.barre.boutons]
+  i_regles = nil
+  i_quitter = nil
+  for i, n in ipairs noms
+    i_regles = i if n == "Règles"
+    i_quitter = i if n == "Quitter"
+  helpers.assertTrue i_regles and i_regles < i_quitter, "Règles avant Quitter"
 
 -- Taille maximale des icônes : défaut, surcharge du jeu, réglage utilisateur.
 vider_icones = ->

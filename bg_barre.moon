@@ -1,7 +1,7 @@
 -- bg_barre.moon
 -- Fondation partagee : construction de la barre d'icones commune aux jeux.
 --
--- La barre est decrite par une liste de boutons : 4 boutons STANDARD dans
+-- La barre est decrite par une liste de boutons : 5 boutons STANDARD dans
 -- l'ordre fixe, puis les extras propres au jeu. Chaque bouton recoit son
 -- rectangle depuis bg_disposition.bouton_rect ; le plateau s'en sert a la fois
 -- pour l'affichage et pour le routage des taps/appuis longs.
@@ -22,6 +22,8 @@
 --   * Annuler           : "chevron.left"     — fleche vers la gauche = retour
 --     en arriere (undo) ;
 --   * Reglages          : "appbar.settings"   — engrenage ;
+--   * Règles            : "notice-question"   — point d'interrogation (aide),
+--     meme icone que la ConfirmBox de KOReader ;
 --   * Quitter           : "exit"              — porte de sortie ;
 --   * extras            : icone fournie par le jeu (doit etre une icone stock ;
 --     aucune ressource graphique n'est creee).
@@ -37,6 +39,7 @@ Barre.standard = {
   {icone: "cre.render.reload", nom: "Nouvelle partie…", action: "nouvelle_partie"}
   {icone: "chevron.left", nom: "Annuler", action: "annuler"}
   {icone: "appbar.settings", nom: "Réglages", action: "reglages"}
+  {icone: "notice-question", nom: "Règles", action: "regles"}
   {icone: "exit", nom: "Quitter", action: "quitter"}
 }
 

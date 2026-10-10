@@ -769,13 +769,6 @@ local def = {
       end
     },
     {
-      icone = "book.opened",
-      nom = "Règles",
-      rappel = function()
-        return show_rules()
-      end
-    },
-    {
       icone = "info",
       nom = "Conditions de victoire",
       rappel = function()

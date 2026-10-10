@@ -39,22 +39,52 @@ push(helpers.runTest("ordre standard puis extras, icônes stock non vides", func
     disposition = d,
     extras = extras
   })
-  helpers.assertEqual(#b.boutons, 6)
+  helpers.assertEqual(#b.boutons, 7)
   helpers.assertEqual(b.boutons[1].nom, "Nouvelle partie…")
   helpers.assertEqual(b.boutons[2].nom, "Annuler")
   helpers.assertEqual(b.boutons[3].nom, "Réglages")
-  helpers.assertEqual(b.boutons[4].nom, "Quitter")
-  helpers.assertEqual(b.boutons[5].nom, "Terminer")
-  helpers.assertEqual(b.boutons[6].nom, "Réintroduire")
+  helpers.assertEqual(b.boutons[4].nom, "Règles")
+  helpers.assertEqual(b.boutons[5].nom, "Quitter")
+  helpers.assertEqual(b.boutons[6].nom, "Terminer")
+  helpers.assertEqual(b.boutons[7].nom, "Réintroduire")
   helpers.assertEqual(b.boutons[1].icone, "cre.render.reload")
   helpers.assertEqual(b.boutons[2].icone, "chevron.left")
   helpers.assertEqual(b.boutons[3].icone, "appbar.settings")
-  helpers.assertEqual(b.boutons[4].icone, "exit")
+  helpers.assertEqual(b.boutons[4].icone, "notice-question")
+  helpers.assertEqual(b.boutons[5].icone, "exit")
   local _list_0 = b.boutons
   for _index_0 = 1, #_list_0 do
     local x = _list_0[_index_0]
     helpers.assertTrue(x.icone and #x.icone > 0, "icône non vide")
   end
+end))
+push(helpers.runTest("barre standard : « Règles » avant « Quitter », action regles", function()
+  local noms
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = Barre.standard
+    for _index_0 = 1, #_list_0 do
+      local s = _list_0[_index_0]
+      _accum_0[_len_0] = s.nom
+      _len_0 = _len_0 + 1
+    end
+    noms = _accum_0
+  end
+  helpers.assertEqual(table.concat(noms, "|"), "Nouvelle partie…|Annuler|Réglages|Règles|Quitter")
+  local i_regles = nil
+  local i_quitter = nil
+  for i, s in ipairs(Barre.standard) do
+    if s.nom == "Règles" then
+      i_regles = i
+    end
+    if s.nom == "Quitter" then
+      i_quitter = i
+    end
+  end
+  helpers.assertTrue(i_regles and i_regles < i_quitter, "Règles avant Quitter")
+  helpers.assertEqual(Barre.standard[i_regles].action, "regles")
+  return helpers.assertEqual(Barre.standard[i_regles].icone, "notice-question")
 end))
 push(helpers.runTest("peut_annuler faux -> Annuler inactif (grisé)", function()
   local b = Barre.construire({
@@ -85,7 +115,7 @@ push(helpers.runTest("bouton inactif : ne réagit pas (rappel non appelé)", fun
       }
     }
   })
-  local extra = b.boutons[5]
+  local extra = b.boutons[6]
   helpers.assertTrue(extra.dim)
   local recu = Barre.declencher(extra)
   helpers.assertFalse(recu, "inactif -> faux")
@@ -106,7 +136,7 @@ push(helpers.runTest("bouton actif : déclenche son rappel", function()
       }
     }
   })
-  helpers.assertTrue(Barre.declencher(b.boutons[5]))
+  helpers.assertTrue(Barre.declencher(b.boutons[6]))
   return helpers.assertTrue(appele)
 end))
 push(helpers.runTest("rects depuis la disposition, distincts et dans la barre", function()
@@ -168,7 +198,7 @@ push(helpers.runTest("widget : une icône par bouton, positionnée par overlap_o
     }
   })
   local g = Barre.widget(b)
-  helpers.assertEqual(#vus, 5, "une icône par bouton")
+  helpers.assertEqual(#vus, 6, "une icône par bouton")
   for i, ic in ipairs(vus) do
     local r = b.boutons[i].rect
     helpers.assertEqual(ic.overlap_offset[1], r.x)
