@@ -566,6 +566,7 @@ do
     })
     self.dialogue_victoires = ButtonDialog:new({
       title = "Conditions de victoire",
+      modal = true,
       buttons = lignes
     })
     return UIManager:show(self.dialogue_victoires)
@@ -579,6 +580,7 @@ do
       input = tostring(self.vsel[cle][p]),
       input_type = "number",
       description = "Entier ≥ " .. tostring(meta.min),
+      modal = true,
       buttons = {
         {
           {
@@ -864,6 +866,7 @@ do
     })
     self.dialogue_reserve = ButtonDialog:new({
       title = "Réintroduire une pièce capturée",
+      modal = true,
       buttons = lignes
     })
     return UIManager:show(self.dialogue_reserve)
@@ -964,6 +967,7 @@ do
     })
     self.dialogue_choix = ButtonDialog:new({
       title = "Plusieurs coups possibles ici",
+      modal = true,
       buttons = lignes
     })
     return UIManager:show(self.dialogue_choix)
@@ -1083,7 +1087,8 @@ do
       }
     }
     self.menu_dialog = ButtonDialog:new({
-      buttons = lignes
+      buttons = lignes,
+      modal = true
     })
     return UIManager:show(self.menu_dialog)
   end

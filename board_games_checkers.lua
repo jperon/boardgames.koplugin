@@ -98,12 +98,14 @@ local CheckersPlugin = InputContainer:extend({
         if Screen.bb:writePNG(filename) then
           return UIManager:show(InfoMessage:new({
             text = "Capture enregistrée:\n" .. filename,
-            timeout = 3
+            timeout = 3,
+            modal = true
           }))
         else
           return UIManager:show(InfoMessage:new({
             text = "Erreur capture",
-            timeout = 3
+            timeout = 3,
+            modal = true
           }))
         end
       end,
@@ -299,6 +301,7 @@ local CheckersPlugin = InputContainer:extend({
         text = "Partie terminée! Vainqueur: " .. (self.game.winner == 1 and "Blancs" or "Noirs"),
         ok_text = "Nouvelle partie",
         cancel_text = "Fermer",
+        modal = true,
         ok_callback = function()
           self.game:reset()
           self:save_game()
@@ -455,6 +458,7 @@ local CheckersPlugin = InputContainer:extend({
               text = "Partie terminée! Vainqueur: " .. (self.game.winner == 1 and "Blancs" or "Noirs"),
               ok_text = "Nouvelle partie",
               cancel_text = "Fermer",
+              modal = true,
               ok_callback = function()
                 self.game:reset()
                 self:save_game()
@@ -527,7 +531,8 @@ local CheckersPlugin = InputContainer:extend({
       }
     }
     self.menu_dialog = ButtonDialog:new({
-      buttons = buttons
+      buttons = buttons,
+      modal = true
     })
     return UIManager:show(self.menu_dialog)
   end,
@@ -623,7 +628,8 @@ do
       }
     }
     self.mode_dialog = ButtonDialog:new({
-      buttons = buttons
+      buttons = buttons,
+      modal = true
     })
     return UIManager:show(self.mode_dialog)
   end

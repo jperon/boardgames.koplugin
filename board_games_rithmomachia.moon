@@ -309,7 +309,7 @@ Plateau = with InputContainer\extend
       @vsel = V.selection_depuis_config V.defaut!
       @afficher_victoires!
     }}
-    @dialogue_victoires = ButtonDialog\new title: "Conditions de victoire", buttons: lignes
+    @dialogue_victoires = ButtonDialog\new title: "Conditions de victoire", modal: true, buttons: lignes
     UIManager\show @dialogue_victoires
 
   .regler_param = (cle, p) =>
@@ -321,6 +321,7 @@ Plateau = with InputContainer\extend
       input: "#{@vsel[cle][p]}"
       input_type: "number"
       description: "Entier ≥ #{meta.min}"
+      modal: true
       buttons: {{
         { text: "Annuler", callback: -> UIManager\close dlg }
         { text: "OK", callback: =>
@@ -520,7 +521,7 @@ Plateau = with InputContainer\extend
           @dessiner!
       }}
     insert lignes, {{ text: "Annuler", callback: -> UIManager\close @dialogue_reserve }}
-    @dialogue_reserve = ButtonDialog\new title: "Réintroduire une pièce capturée", buttons: lignes
+    @dialogue_reserve = ButtonDialog\new title: "Réintroduire une pièce capturée", modal: true, buttons: lignes
     UIManager\show @dialogue_reserve
 
   .onTap = (__, g) =>
@@ -590,7 +591,7 @@ Plateau = with InputContainer\extend
           @jouer_coup c
       }}
     insert lignes, {{ text: "Annuler", callback: -> UIManager\close @dialogue_choix }}
-    @dialogue_choix = ButtonDialog\new title: "Plusieurs coups possibles ici", buttons: lignes
+    @dialogue_choix = ButtonDialog\new title: "Plusieurs coups possibles ici", modal: true, buttons: lignes
     UIManager\show @dialogue_choix
 
   .decrire_coup = (c) =>
@@ -664,7 +665,7 @@ Plateau = with InputContainer\extend
       }}
       {{ text: "Fermer", callback: -> UIManager\close @menu_dialog }}
     }
-    @menu_dialog = ButtonDialog\new buttons: lignes
+    @menu_dialog = ButtonDialog\new buttons: lignes, modal: true
     UIManager\show @menu_dialog
 
   .show_rules = =>
