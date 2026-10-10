@@ -315,6 +315,38 @@ push helpers.runTest "piece_origine : centre du glyphe = centre de la case (<= 1
       helpers.assertTrue baseline - 40 >= r.y, "haut du glyphe dans la case"
       helpers.assertTrue baseline - 40 + 90 <= r.y + r.h, "bas du glyphe dans la case"
 
+push helpers.runTest "rect_etiquette : dans la case et hors du disque central (64 cases, 2 orientations)", ->
+  u = 95
+  rayon = 0.42 * u
+  for coin in *{"haut_gauche", "bas_droite"}
+    for retourne in *{false, true}
+      for cy = 1, 8
+        for cx = 1, 8
+          case = ChessModule.rect_case cx, cy, u, 0, 0, retourne
+          r = ChessModule.rect_etiquette cx, cy, u, 0, 0, retourne, coin
+          dedans = r.x >= case.x and r.y >= case.y and
+            r.x + r.w <= case.x + case.w and r.y + r.h <= case.y + case.h
+          helpers.assertTrue dedans, "etiquette #{coin} dans la case (#{cx},#{cy})"
+          cxc = case.x + case.w / 2
+          cyc = case.y + case.h / 2
+          dx = math.max r.x - cxc, cxc - (r.x + r.w), 0
+          dy = math.max r.y - cyc, cyc - (r.y + r.h), 0
+          d = math.sqrt dx * dx + dy * dy
+          helpers.assertTrue d > rayon, "etiquette #{coin} hors du disque central (#{cx},#{cy})"
+
+push helpers.runTest "rect_etiquette : etiquettes de bord visibles dans le tampon", ->
+  u = 95
+  for retourne in *{false, true}
+    for i = 1, 8
+      y = retourne and 9 - i or i
+      if tostring(9 - y) == "8"
+        r = ChessModule.rect_etiquette 1, i, u, 0, 0, retourne, "haut_gauche"
+        helpers.assertTrue r.x >= 0 and r.y >= 0 and r.x + r.w <= 8 * u and r.y + r.h <= 8 * u, "chiffre 8 dans le tampon"
+      x = retourne and 9 - i or i
+      if string.char(96 + x) == "h"
+        r = ChessModule.rect_etiquette i, 8, u, 0, 0, retourne, "bas_droite"
+        helpers.assertTrue r.x >= 0 and r.y >= 0 and r.x + r.w <= 8 * u and r.y + r.h <= 8 * u, "lettre h dans le tampon"
+
 -- --------------------------------------------------------------------------
 -- Bouton « Sans vérification » : icone DISTINCTE de celle de « Quitter »
 -- --------------------------------------------------------------------------
