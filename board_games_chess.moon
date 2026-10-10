@@ -64,6 +64,25 @@ case_depuis_point = (x, y, u, marge_x, marge_y, orientation) ->
   cy = min 8, max 1, (floor((y - marge_y) / u) + 1)
   cx, cy
 
+-- Cote (px) d'une etiquette de coordonnee. Assez petite pour que le carre,
+-- colle a un coin de la case, reste HORS du disque central de la piece
+-- (rayon 0,42 u) : la distance du centre de la case au coin du carre vaut
+-- (u/2 - cote) * sqrt(2), qui reste > 0,42 u pour cote <= 0,18 u.
+cote_etiquette = (u) ->
+  max 4, floor(u * .18)
+
+-- Rectangle (px, tampon) d'une etiquette posee dans la case d'ecran (cx, cy).
+-- coin : "haut_gauche" (etiquettes de rangee, "1".."8") ou "bas_droite"
+-- (etiquettes de colonne, "a".."h"). Le carre est dans la case et ne recouvre
+-- jamais le centre (donc jamais le glyphe de la piece).
+rect_etiquette = (cx, cy, u, marge_x, marge_y, orientation, coin) ->
+  r = rect_case cx, cy, u, marge_x, marge_y, orientation
+  c = cote_etiquette u
+  if coin == "bas_droite"
+    {x: r.x + r.w - c, y: r.y + r.h - c, w: c, h: c}
+  else
+    {x: r.x, y: r.y, w: c, h: c}
+
 -- Origine du trace d'un glyphe de piece dont le glyphe a (l, t, w, h) — l et t
 -- = portees depuis la base/la ligne de base, w/h = boite du glyphe — pour que
 -- son CENTRE coïncide avec le centre de la case (tol. construction 0 px).
@@ -236,19 +255,21 @@ ouvrir_promotion = ->
 -- `def` fourni a la base.
 -- ==========================================================================
 
--- Coordonnees (chiffres a gauche, lettres en bas), dessinees dans le plateau.
--- Positionnees d'apres rect_case (meme repere que les cases et les pieces).
+-- Coordonnees : chiffres dans le coin superieur GAUCHE de la colonne de
+-- gauche, lettres dans le coin inferieur DROIT de la rangee du bas. Petite
+-- police dans le coin de la case : jamais au centre, donc jamais sur le glyphe
+-- de la piece (voir rect_etiquette, qui garantit le hors-disque central).
 dessiner_coordonnees = (bb, u) ->
-  face = Font\getFace "scfont", max(6, floor(u / 5))
+  face = Font\getFace "scfont", max(6, floor(u * .14))
   for i = 1, 8
-    rect_ch = rect_case 1, i, u, 0, 0, retourne
     y = retourne and 9 - i or i
     chiffre = tostring 9 - y
-    RenderText\renderUtf8Text bb, rect_ch.x + floor(u*.06), rect_ch.y + u*.28, face, chiffre, true
-    rect_let = rect_case i, 8, u, 0, 0, retourne
+    r = rect_etiquette 1, i, u, 0, 0, retourne, "haut_gauche"
+    RenderText\renderUtf8Text bb, r.x + floor(u*.02), r.y + r.h - floor(u*.02), face, chiffre, true
     x = retourne and 9 - i or i
     lettre = string.char 96 + x
-    RenderText\renderUtf8Text bb, rect_let.x + floor(u*.22), rect_let.y + u*.66, face, lettre, true
+    r = rect_etiquette i, 8, u, 0, 0, retourne, "bas_droite"
+    RenderText\renderUtf8Text bb, r.x + floor(u*.02), r.y + r.h - floor(u*.02), face, lettre, true
   true
 
 def = {
@@ -533,4 +554,6 @@ Plateau = BasePlateau.etendre def
   :rect_case
   :case_depuis_point
   :piece_origine
+  :rect_etiquette
+  :cote_etiquette
 }

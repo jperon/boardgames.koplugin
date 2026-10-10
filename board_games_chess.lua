@@ -47,6 +47,30 @@ case_depuis_point = function(x, y, u, marge_x, marge_y, orientation)
   local cy = min(8, max(1, (floor((y - marge_y) / u) + 1)))
   return cx, cy
 end
+local cote_etiquette
+cote_etiquette = function(u)
+  return max(4, floor(u * .18))
+end
+local rect_etiquette
+rect_etiquette = function(cx, cy, u, marge_x, marge_y, orientation, coin)
+  local r = rect_case(cx, cy, u, marge_x, marge_y, orientation)
+  local c = cote_etiquette(u)
+  if coin == "bas_droite" then
+    return {
+      x = r.x + r.w - c,
+      y = r.y + r.h - c,
+      w = c,
+      h = c
+    }
+  else
+    return {
+      x = r.x,
+      y = r.y,
+      w = c,
+      h = c
+    }
+  end
+end
 local piece_origine
 piece_origine = function(rect, l, t, w, h)
   local x = rect.x + (rect.w - w) / 2 - l
@@ -335,16 +359,16 @@ ouvrir_promotion = function()
 end
 local dessiner_coordonnees
 dessiner_coordonnees = function(bb, u)
-  local face = Font:getFace("scfont", max(6, floor(u / 5)))
+  local face = Font:getFace("scfont", max(6, floor(u * .14)))
   for i = 1, 8 do
-    local rect_ch = rect_case(1, i, u, 0, 0, retourne)
     local y = retourne and 9 - i or i
     local chiffre = tostring(9 - y)
-    RenderText:renderUtf8Text(bb, rect_ch.x + floor(u * .06), rect_ch.y + u * .28, face, chiffre, true)
-    local rect_let = rect_case(i, 8, u, 0, 0, retourne)
+    local r = rect_etiquette(1, i, u, 0, 0, retourne, "haut_gauche")
+    RenderText:renderUtf8Text(bb, r.x + floor(u * .02), r.y + r.h - floor(u * .02), face, chiffre, true)
     local x = retourne and 9 - i or i
     local lettre = string.char(96 + x)
-    RenderText:renderUtf8Text(bb, rect_let.x + floor(u * .22), rect_let.y + u * .66, face, lettre, true)
+    r = rect_etiquette(i, 8, u, 0, 0, retourne, "bas_droite")
+    RenderText:renderUtf8Text(bb, r.x + floor(u * .02), r.y + r.h - floor(u * .02), face, lettre, true)
   end
   return true
 end
@@ -740,5 +764,7 @@ return {
   def = def,
   rect_case = rect_case,
   case_depuis_point = case_depuis_point,
-  piece_origine = piece_origine
+  piece_origine = piece_origine,
+  rect_etiquette = rect_etiquette,
+  cote_etiquette = cote_etiquette
 }

@@ -435,6 +435,60 @@ push(helpers.runTest("piece_origine : centre du glyphe = centre de la case (<= 1
     end
   end
 end))
+push(helpers.runTest("rect_etiquette : dans la case et hors du disque central (64 cases, 2 orientations)", function()
+  local u = 95
+  local rayon = 0.42 * u
+  local _list_0 = {
+    "haut_gauche",
+    "bas_droite"
+  }
+  for _index_0 = 1, #_list_0 do
+    local coin = _list_0[_index_0]
+    local _list_1 = {
+      false,
+      true
+    }
+    for _index_1 = 1, #_list_1 do
+      local retourne = _list_1[_index_1]
+      for cy = 1, 8 do
+        for cx = 1, 8 do
+          local case = ChessModule.rect_case(cx, cy, u, 0, 0, retourne)
+          local r = ChessModule.rect_etiquette(cx, cy, u, 0, 0, retourne, coin)
+          local dedans = r.x >= case.x and r.y >= case.y and r.x + r.w <= case.x + case.w and r.y + r.h <= case.y + case.h
+          helpers.assertTrue(dedans, "etiquette " .. tostring(coin) .. " dans la case (" .. tostring(cx) .. "," .. tostring(cy) .. ")")
+          local cxc = case.x + case.w / 2
+          local cyc = case.y + case.h / 2
+          local dx = math.max(r.x - cxc, cxc - (r.x + r.w), 0)
+          local dy = math.max(r.y - cyc, cyc - (r.y + r.h), 0)
+          local d = math.sqrt(dx * dx + dy * dy)
+          helpers.assertTrue(d > rayon, "etiquette " .. tostring(coin) .. " hors du disque central (" .. tostring(cx) .. "," .. tostring(cy) .. ")")
+        end
+      end
+    end
+  end
+end))
+push(helpers.runTest("rect_etiquette : etiquettes de bord visibles dans le tampon", function()
+  local u = 95
+  local _list_0 = {
+    false,
+    true
+  }
+  for _index_0 = 1, #_list_0 do
+    local retourne = _list_0[_index_0]
+    for i = 1, 8 do
+      local y = retourne and 9 - i or i
+      if tostring(9 - y) == "8" then
+        local r = ChessModule.rect_etiquette(1, i, u, 0, 0, retourne, "haut_gauche")
+        helpers.assertTrue(r.x >= 0 and r.y >= 0 and r.x + r.w <= 8 * u and r.y + r.h <= 8 * u, "chiffre 8 dans le tampon")
+      end
+      local x = retourne and 9 - i or i
+      if string.char(96 + x) == "h" then
+        local r = ChessModule.rect_etiquette(i, 8, u, 0, 0, retourne, "bas_droite")
+        helpers.assertTrue(r.x >= 0 and r.y >= 0 and r.x + r.w <= 8 * u and r.y + r.h <= 8 * u, "lettre h dans le tampon")
+      end
+    end
+  end
+end))
 push(helpers.runTest("icone sans verification : reflète l'état et distincte de Quitter", function()
   def.nouvelle_partie_humaine({
     machine = false,
