@@ -79,7 +79,7 @@ push(helpers.runTest("invariants : rien ne déborde, rien ne se chevauche, icôn
         helpers.assertTrue(t.x >= 0 and t.y >= 0 and t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte déborde")
         helpers.assertFalse((p.x < b.x + b.w and b.x < p.x + p.w and p.y < b.y + b.h and b.y < p.y + p.h), tostring(ecran.nom) .. " plateau/barre chevauchent")
         helpers.assertFalse((p.x < t.x + t.w and t.x < p.x + p.w and p.y < t.y + t.h and t.y < p.y + p.h), tostring(ecran.nom) .. " plateau/texte chevauchent")
-        helpers.assertFalse((b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), tostring(ecran.nom) .. " barre/texte chevauchent")
+        helpers.assertFalse((t.w > 0 and t.h > 0 and b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), tostring(ecran.nom) .. " barre/texte chevauchent")
         helpers.assertTrue(b.icone >= 40, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " icône < min")
         helpers.assertTrue(b.icone <= 64, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " icône > max")
         for i = 1, n do
@@ -154,7 +154,7 @@ push(helpers.runTest("1100x1000 : non réduit (bande à droite suffisante)", fun
   local u_ideal = math.floor(math.min((1100 - 20) / 8, (1000 - 20) / 8))
   return helpers.assertEqual(d.plateau.u, u_ideal)
 end))
-push(helpers.runTest("texte dans le reste de la bande, orienté selon la barre", function()
+push(helpers.runTest("texte adjacent au plateau, barre à l'extrémité opposée", function()
   local d = D.calculer({
     ecran_w = 800,
     ecran_h = 1100,
@@ -165,9 +165,10 @@ push(helpers.runTest("texte dans le reste de la bande, orienté selon la barre",
     marge = 10
   })
   helpers.assertEqual(d.barre.orientation, "ligne")
-  helpers.assertEqual(d.texte.y, d.barre.y + d.barre.h, "texte sous la barre")
+  helpers.assertEqual(d.texte.y, d.plateau.y + d.plateau.h, "texte adjacent au plateau")
   helpers.assertEqual(d.texte.x, d.barre.x)
   helpers.assertEqual(d.texte.w, 800 - 2 * d.marge, "texte pleine largeur de la bande")
+  helpers.assertEqual(d.texte.y + d.texte.h, d.barre.y, "barre en bas de la bande")
   local dc = D.calculer({
     ecran_w = 1100,
     ecran_h = 800,
@@ -180,9 +181,9 @@ push(helpers.runTest("texte dans le reste de la bande, orienté selon la barre",
   helpers.assertEqual(dc.barre.orientation, "colonne")
   local bande_x = dc.plateau.x + dc.plateau.w
   local bande_w = 1100 - dc.marge - bande_x
-  helpers.assertEqual(dc.texte.x, bande_x + dc.marge, "texte décalé de la marge sous la colonne")
-  helpers.assertEqual(dc.texte.y, dc.barre.y + dc.barre.h + dc.marge, "texte sous la colonne")
-  return helpers.assertEqual(dc.texte.w, bande_w - 2 * dc.marge, "texte pleine largeur de la bande (marges internes)")
+  helpers.assertEqual(dc.texte.x, bande_x + dc.marge, "texte adjacent au plateau (à la marge près)")
+  helpers.assertEqual(dc.texte.y, dc.barre.y, "texte et barre en haut de la bande")
+  return helpers.assertEqual(dc.texte.w, bande_w - dc.barre.w - 2 * dc.marge, "texte entre plateau et barre")
 end))
 push(helpers.runTest("boutons : ordre déterministe, cases distinctes", function()
   for _index_0 = 1, #ECRANS do
@@ -253,7 +254,7 @@ push(helpers.runTest("icône ≤ taille_max_icone (toutes combinaisons), barre a
             helpers.assertEqual(b.y, marge, "barre alignée en haut")
           end
           helpers.assertTrue(t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, "texte déborde")
-          helpers.assertFalse((b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), "barre/texte chevauchent")
+          helpers.assertFalse((t.w > 0 and t.h > 0 and b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), "barre/texte chevauchent")
         end
       end
     end
@@ -319,24 +320,24 @@ push(helpers.runTest("texte : entièrement dans l'écran, largeur de bande (tout
         helpers.assertTrue(t.x >= 0 and t.y >= 0, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte négatif")
         helpers.assertTrue(t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte déborde")
         helpers.assertFalse((p.x < t.x + t.w and t.x < p.x + p.w and p.y < t.y + t.h and t.y < p.y + p.h), tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " plateau/texte chevauchent")
-        helpers.assertFalse((b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " barre/texte chevauchent")
+        helpers.assertFalse((t.w > 0 and t.h > 0 and b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " barre/texte chevauchent")
         if b.orientation == "colonne" then
           local bande_x = p.x + p.w
           local bande_w = ecran.w - marge - bande_x
           helpers.assertEqual(t.x, bande_x + marge, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte décollé du bord gauche de la bande")
-          helpers.assertEqual(t.w, bande_w - 2 * marge, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte ≠ largeur de la bande")
-          helpers.assertEqual(t.y, b.y + b.h + marge, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte pas sous la colonne")
-          helpers.assertEqual(t.x + t.w, bande_x + bande_w - marge, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte décollé du bord droit de la bande")
+          helpers.assertEqual(t.w, bande_w - b.w - 2 * marge, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte ≠ place entre plateau et barre")
+          helpers.assertEqual(t.y, b.y, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte pas en haut de la bande")
+          helpers.assertEqual(b.x + b.w, bande_x + bande_w, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " barre décollée du bord droit de la bande")
         else
           helpers.assertEqual(t.x, marge, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte pas au bord gauche")
           helpers.assertEqual(t.w, ecran.w - 2 * marge, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte ≠ largeur de la bande")
-          helpers.assertEqual(t.y, b.y + b.h, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte pas sous la rangée")
+          helpers.assertEqual(t.y + t.h, b.y, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte pas au-dessus de la barre")
         end
       end
     end
   end
 end))
-push(helpers.runTest("colonne saturée : texte.h = 0", function()
+push(helpers.runTest("colonne : barre au bord droit, texte entre plateau et barre", function()
   local d = D.calculer({
     ecran_w = 1100,
     ecran_h = 200,
@@ -348,9 +349,51 @@ push(helpers.runTest("colonne saturée : texte.h = 0", function()
     marge = 10
   })
   helpers.assertEqual(d.barre.orientation, "colonne")
-  helpers.assertEqual(d.barre.y + d.barre.h, d.texte.y - d.marge, "colonne jusqu'au bas de la bande")
-  helpers.assertEqual(d.texte.h, 0, "plus de place pour le texte")
-  return helpers.assertTrue(d.texte.y <= 200, "texte y reste dans l'écran")
+  local bande_x = d.plateau.x + d.plateau.w
+  local bande_w = 1100 - d.marge - bande_x
+  helpers.assertEqual(d.barre.x + d.barre.w, bande_x + bande_w, "barre au bord droit de la bande")
+  helpers.assertEqual(d.barre.y, d.marge, "barre en haut de la bande")
+  helpers.assertTrue(d.texte.x >= bande_x and d.texte.x + d.texte.w <= d.barre.x, "texte entre plateau et barre")
+  return helpers.assertTrue(d.texte.y + d.texte.h <= 200, "texte y reste dans l'écran")
+end))
+push(helpers.runTest("barre plus loin du plateau que le texte", function()
+  local d = D.calculer({
+    ecran_w = 800,
+    ecran_h = 1100,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  helpers.assertEqual(d.barre.orientation, "ligne")
+  helpers.assertEqual(d.texte.y, d.plateau.y + d.plateau.h, "texte adjacent au plateau")
+  helpers.assertTrue(d.barre.y >= d.texte.y + d.texte.h, "barre sous le texte (plus loin du plateau)")
+  local _list_0 = {
+    {
+      w = 1918,
+      h = 1165
+    },
+    {
+      w = 1100,
+      h = 800
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local e = _list_0[_index_0]
+    local dc = D.calculer({
+      ecran_w = e.w,
+      ecran_h = e.h,
+      colonnes = 8,
+      lignes = 8,
+      nb_boutons = 4,
+      taille_min_icone = 40,
+      marge = 10
+    })
+    helpers.assertEqual(dc.barre.orientation, "colonne")
+    helpers.assertEqual(dc.texte.x, dc.plateau.x + dc.plateau.w + dc.marge, "texte adjacent au plateau (" .. tostring(e.w) .. "x" .. tostring(e.h) .. ")")
+    helpers.assertTrue(dc.barre.x > dc.texte.x, "barre à droite du texte (" .. tostring(e.w) .. "x" .. tostring(e.h) .. ")")
+  end
 end))
 if not helpers.report(results) then
   os.exit(1)

@@ -29,7 +29,12 @@
 --     clamp(taille_min_icone, taille naturelle, taille_max_icone) ; si
 --     taille_max_icone < taille_min_icone, c'est taille_min_icone qui l'emporte
 --     (le minimum prime : une icône reste utilisable) ;
---   * quand les icônes sont plus petites que la bande, la barre est ALIGNÉE :
+--   * le texte d'état est ADJACENT au plateau (haut de la bande en ligne,
+--     gauche de la bande en colonne), à la marge près ; la barre est repoussée
+--     à l'extrémité OPPOSÉE de la bande (bas en ligne, droite en colonne),
+--     pour éviter les appuis involontaires : les boutons sont plus loin du
+--     plateau que le texte ;
+--   * quand les icônes sont plus petites que la bande, la barre reste ALIGNÉE :
 --     à gauche (bande en ligne) ou en haut (bande en colonne), à la marge ;
 --   * le texte d'état prend le reste de la bande (il gagne l'espace libéré par
 --     le plafond de taille d'icône) ;
@@ -151,18 +156,21 @@ Disposition.calculer = (opts={}) ->
   bande = mp.bande
   barre, texte = nil, nil
   if orient == "ligne"
-    barre = {x: bande.x, y: bande.y, w: cols * icone, h: lignes * icone, orientation: "ligne", cols: cols, lignes: lignes, icone: icone}
-    texte = {x: bande.x, y: bande.y + lignes * icone, w: bande.w, h: max(0, bande.h - lignes * icone)}
+    -- Bande horizontale : le texte d'etat est adjacent au plateau (en HAUT de
+    -- la bande) ; la barre est calée en BAS de la bande, alignée à gauche.
+    barre = {x: bande.x, y: bande.y + bande.h - lignes * icone, w: cols * icone, h: lignes * icone, orientation: "ligne", cols: cols, lignes: lignes, icone: icone}
+    texte = {x: bande.x, y: bande.y, w: bande.w, h: max(0, bande.h - lignes * icone)}
   else
-    -- Bande verticale : la colonne d'icones est empilee en HAUT de la bande ;
-    -- le texte d'etat est place SOUS la colonne, sur toute la largeur de la
-    -- bande (encadre de la marge). La fin `... - marge` borne le bas au bord
-    -- bas de la bande (ecran_h - marge). Si la colonne occupe toute la
-    -- hauteur, le texte n'a plus de place : texte.h = 0 (la base le signale).
-    barre = {x: bande.x, y: bande.y, w: cols * icone, h: lignes * icone, orientation: "colonne", cols: cols, lignes: lignes, icone: icone}
+    -- Bande verticale : le texte d'etat est adjacent au plateau (a GAUCHE de
+    -- la bande, entre le plateau et la barre) ; la barre est calée a
+    -- l'extremite DROITE de la bande et en haut. Le texte occupe toute la
+    -- hauteur de la bande (bande.y + bande.h = ecran_h - marge, donc borne au
+    -- bord bas de l'ecran). Si la part restante pour le texte est nulle
+    -- (w <= 0), texte.w = 0 (la base le signale).
+    barre = {x: bande.x + bande.w - cols * icone, y: bande.y, w: cols * icone, h: lignes * icone, orientation: "colonne", cols: cols, lignes: lignes, icone: icone}
     tx = bande.x + m
-    ty = bande.y + lignes * icone + m
-    texte = {x: tx, y: ty, w: max(0, bande.w - 2 * m), h: max(0, bande.y + bande.h - ty)}
+    ty = bande.y
+    texte = {x: tx, y: ty, w: max(0, bande.w - cols * icone - 2 * m), h: bande.h}
   {
     plateau: plateau
     barre: barre
