@@ -294,6 +294,22 @@ push(helpers.runTest("position_ia : coups UCI transmis", function()
   local pos = def.position_ia()
   return helpers.assertTrue(type(pos.coups_uci) == "table", "liste de coups UCI")
 end))
+push(helpers.runTest("orientation : plateau retourne si l'humain joue les noirs", function()
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  local base = lignes_vides()
+  base[7] = replace_col(base[7], 1, "♟")
+  base[1] = replace_col(base[1], 1, "♔")
+  base[8] = replace_col(base[8], 8, "♚")
+  preparer(base, 2)
+  def.tap(8, 7)
+  local change = def.tap(8, 6)
+  helpers.assertTrue(change, "le pion noir a7 se deplace en a6 (vue retournee)")
+  return helpers.assertEqual(piece_en("a6"), "P", "pion noir en a6")
+end))
 push(helpers.runTest("config : aller-retour au format dump", function()
   local ancien = Uci.localiser_binaire
   Uci.localiser_binaire = function()

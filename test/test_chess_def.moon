@@ -203,6 +203,19 @@ push helpers.runTest "position_ia : coups UCI transmis", ->
   pos = def.position_ia!
   helpers.assertTrue type(pos.coups_uci) == "table", "liste de coups UCI"
 
+push helpers.runTest "orientation : plateau retourne si l'humain joue les noirs", ->
+  def.nouvelle_partie_humaine {machine: true, joueur: 2, niveau: 5}
+  base = lignes_vides!
+  base[7] = replace_col base[7], 1, "♟"       -- pion noir a7
+  base[1] = replace_col base[1], 1, "♔"
+  base[8] = replace_col base[8], 8, "♚"
+  preparer base, 2
+  -- ecran (8,7) -> case jeu a7 ; ecran (8,6) -> a6
+  def.tap 8, 7
+  change = def.tap 8, 6
+  helpers.assertTrue change, "le pion noir a7 se deplace en a6 (vue retournee)"
+  helpers.assertEqual piece_en("a6"), "P", "pion noir en a6"
+
 -- --------------------------------------------------------------------------
 -- Config (format dump, chess_machine.sav)
 -- --------------------------------------------------------------------------
