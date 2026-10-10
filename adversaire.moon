@@ -25,6 +25,7 @@ Adversaire.nouveau = (opts={}) ->
     rappel: nil
     tache: nil
     ferme: false
+    debut: nil
     tranche: opts.tranche or 25
   }, Adversaire
 
@@ -41,10 +42,13 @@ Adversaire.reflechir = (position, rappel) =>
   @position = position
   @rappel = rappel
   @recherche = Recherche.nouveau position, niveau: @niveau
+  @debut = os.clock!
   @programmer @tranche
 
+-- `ms` est le budget de recherche en millisecondes (cf. `tranche`) ; l'API
+-- UIManager, elle, attend des SECONDES : on convertit à l'appel.
 Adversaire.programmer = (ms) =>
-  @tache = @_uim!\scheduleIn ms, -> @avancer_tranche!
+  @tache = @_uim!\scheduleIn ms / 1000, -> @avancer_tranche!
 
 Adversaire.avancer_tranche = =>
   @tache = nil
@@ -54,7 +58,11 @@ Adversaire.avancer_tranche = =>
     rappel = @rappel
     @rappel = nil
     @recherche = nil
-    rappel coup if rappel
+    if rappel
+      duree_ms = math.floor((os.clock! - @debut) * 1000)
+      ok, logger = pcall require, "logger"
+      logger\dbg("adversaire : coup rendu en", duree_ms, "ms") if ok and logger
+      rappel coup
   else
     @programmer @tranche
 

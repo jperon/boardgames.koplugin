@@ -97,6 +97,20 @@ push(helpers.runTest("reflechir : fen transmise si fournie", function()
   end
   return helpers.assertTrue(trouve, "position fen ... doit être envoyée")
 end))
+push(helpers.runTest("planifier : intervalle en SECONDES (<= 0.1)", function()
+  local m, um, adv
+  do
+    local _obj_0 = nouveau()
+    m, um, adv = _obj_0[1], _obj_0[2], _obj_0[3]
+  end
+  adv:demarrer()
+  adv:reflechir({
+    coups_uci = { }
+  }, function() end)
+  helpers.assertEqual(#um.planifies, 1, "un sondage planifié")
+  local delai = um.planifies[1].delai
+  return helpers.assertTrue(delai <= 0.1, "délai en secondes attendu (<= 0.1), obtenu " .. tostring(delai))
+end))
 push(helpers.runTest("annuler! : aucun rappel, tâches déplanifiées", function()
   local m, um, adv
   do

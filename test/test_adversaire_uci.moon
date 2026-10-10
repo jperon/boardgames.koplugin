@@ -58,6 +58,14 @@ push helpers.runTest "reflechir : fen transmise si fournie", ->
     trouve = true if l == "position fen 8/8/8/8/8/8/8/8 w - - 0 1"
   helpers.assertTrue trouve, "position fen ... doit être envoyée"
 
+push helpers.runTest "planifier : intervalle en SECONDES (<= 0.1)", ->
+  {m, um, adv} = nouveau!
+  adv\demarrer!
+  adv\reflechir {coups_uci: {}}, ->
+  helpers.assertEqual #um.planifies, 1, "un sondage planifié"
+  delai = um.planifies[1].delai
+  helpers.assertTrue delai <= 0.1, "délai en secondes attendu (<= 0.1), obtenu #{delai}"
+
 push helpers.runTest "annuler! : aucun rappel, tâches déplanifiées", ->
   {m, um, adv} = nouveau!
   adv\demarrer!
