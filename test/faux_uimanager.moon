@@ -5,6 +5,9 @@
 --   u\avancer! [max]        -- exécute les tâches planifiées jusqu'à épuisement
 --   u\drain!                -- alias de avancer!
 --   u\pending!              -- nombre de tâches en attente
+--   u\avancer_temps dt_s    -- avance l'horloge virtuelle (u.temps) de dt_s et
+--                              exécute les tâches échues (échéance <= temps) ;
+--                              sert à tester les délais sans attendre pour de vrai.
 -- Les tâches sont dans u.planifies, aussi accessible sous le nom u.queue (même table).
 with {}
   .nouveau = (opts={}) ->
@@ -15,6 +18,7 @@ with {}
       dirty: {}
       fermes: {}
       taches_executees: 0
+      temps: 0
     }
     setmetatable u, __index: .methodes
     u
@@ -23,7 +27,7 @@ with {}
 
   .methodes =
     scheduleIn: (delai, fn) =>
-      @planifies[#@planifies + 1] = {delai: delai, fn: fn}
+      @planifies[#@planifies + 1] = {delai: delai, fn: fn, echeance: @temps + delai}
       fn
 
     unschedule: (fn) =>
@@ -56,3 +60,23 @@ with {}
       n
 
     drain: (max) => @avancer max
+
+    -- Avance l'horloge virtuelle de `dt_s` secondes, puis exécute les tâches
+    -- dont l'échéance est atteinte (y compris celles replanifiées en cours).
+    avancer_temps: (dt_s) =>
+      @temps += dt_s
+      n = 0
+      encore = true
+      while encore
+        encore = false
+        i = 1
+        while i <= #@planifies
+          if (@planifies[i].echeance or 0) <= @temps
+            p = table.remove @planifies, i
+            p.fn!
+            n += 1
+            encore = true
+          else
+            i += 1
+      @taches_executees += n
+      n

@@ -16,8 +16,12 @@
 --
 -- `position` est un objet jeu respectant le contrat de recherche de
 -- bg_search.moon (coups / jouer / annuler / evaluer / hachage / fini).
--- Options : `horloge` (fonction ms, injectable pour les tests) et `tranche`
--- (durée de calcul par tranche, en ms ; défaut 100).
+-- Options : `horloge` (fonction ms, injectable pour les tests), `tranche`
+-- (durée de calcul par tranche, en ms ; défaut 100) et `delai_min` (délai
+-- MINIMUM de rendu du coup, en ms ; défaut 300). Quand la recherche aboutit
+-- plus vite que `delai_min`, l'appel du rappel est différé d'autant via
+-- l'UIManager, pour un rendu plus « humain » ; un calcul plus long n'est
+-- jamais retardé.
 Recherche = require "bg_search"
 
 Adversaire = {}
@@ -35,6 +39,7 @@ Adversaire.nouveau = (opts={}) ->
     debut: nil
     echeance: nil
     tranche: opts.tranche or 100
+    delai_min: opts.delai_min or 300
     horloge: opts.horloge
   }, Adversaire
 
@@ -73,7 +78,9 @@ Adversaire.reflechir = (position, rappel) =>
 -- l'UIManager reprend la main entre deux tranches (une tranche = `@tranche` ms
 -- de calcul) sans temps mort. L'API UIManager attend des SECONDES.
 Adversaire.programmer = (delai_ms=0) =>
-  @tache = @_uim!\scheduleIn delai_ms / 1000, -> @avancer_tranche!
+  action = -> @avancer_tranche!
+  @tache = action
+  @_uim!\scheduleIn delai_ms / 1000, action
 
 Adversaire.avancer_tranche = =>
   @tache = nil
@@ -91,11 +98,29 @@ Adversaire.avancer_tranche = =>
     @recherche = nil
     if rappel
       duree_ms = math.floor(h - @debut)
-      ok, logger = pcall require, "logger"
-      logger.dbg("adversaire : coup rendu en", duree_ms, "ms") if ok and logger
-      rappel coup
+      -- Délai minimum : différer le rendu si la recherche a été plus rapide.
+      if @delai_min > 0 and duree_ms < @delai_min
+        reste = @delai_min - duree_ms
+        action = -> @_rendre rappel, coup, duree_ms, reste
+        @tache = action
+        @_uim!\scheduleIn reste / 1000, action
+      else
+        @_rendre rappel, coup, duree_ms, 0
   else
     @programmer 0
+
+-- Rend le coup au rappel et journalise la durée RÉELLE de recherche ainsi que
+-- le délai ajouté (0 s'il n'y en a pas). Appelé immédiatement ou après
+-- `delai_min` ; ne fait rien après fermeture ou annulation (tâche déplanifiée).
+Adversaire._rendre = (rappel, coup, duree_ms, delai_ajoute) =>
+  @tache = nil
+  return if @ferme
+  ok, logger = pcall require, "logger"
+  if ok and logger
+    msg = "adversaire : coup rendu en #{duree_ms} ms"
+    msg ..= " (delai ajoute #{delai_ajoute} ms)" if delai_ajoute > 0
+    logger.dbg msg
+  rappel coup
 
 -- Abandonne une réflexion en cours, sans rappel.
 Adversaire.annuler = =>

@@ -156,5 +156,74 @@ push helpers.runTest "checkers : coup machine rejoué par clics == coup du moteu
         helpers.assertEqual ai.c[(y - 1) * 10 + x], code, "partie #{partie} : case #{x},#{y}"
   true
 
+-- 7. delai_min : un coup trouvé trop vite (0 ms simulées) est rendu APRÈS le
+--    délai minimum (300 ms) et pas avant ; la tâche différée passe par
+--    l'UIManager (avancer_temps respecte les échéances).
+push helpers.runTest "adversaire : delai_min retarde un coup rapide (>= 300 ms)", ->
+  t = 0
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim, horloge: (-> t), delai_min: 300}
+  appels = 0
+  adv\reflechir Morpion.nouveau("........."), (c) -> appels += 1
+  uim\avancer_temps 0          -- exécute la tranche : recherche finie (0 ms)
+  helpers.assertEqual appels, 0, "aucun rappel avant le délai"
+  helpers.assertEqual uim\pending!, 1, "le rappel différé est planifié"
+  uim\avancer_temps 0.299
+  helpers.assertEqual appels, 0, "toujours rien avant 300 ms"
+  uim\avancer_temps 0.05
+  helpers.assertEqual appels, 1, "rappel après 300 ms"
+  helpers.assertEqual uim\pending!, 0, "plus aucune tâche"
+
+-- 8. delai_min : un calcul plus long que le minimum n'est PAS retardé : le
+--    rappel part immédiatement et aucune tâche différée n'est planifiée.
+push helpers.runTest "adversaire : coup lent (> delai_min) rendu sans délai", ->
+  t = 0
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim, horloge: (-> t), delai_min: 300}
+  appels = 0
+  adv\reflechir Morpion.nouveau("........."), (c) -> appels += 1
+  t = 500                       -- le calcul a duré 500 ms
+  uim\avancer_temps 0
+  helpers.assertEqual appels, 1, "rappel immédiat (durée >= delai_min)"
+  helpers.assertEqual uim\pending!, 0, "aucune tâche différée"
+
+-- 9. annuler! pendant l'attente du délai : la tâche différée est déplanifiée,
+--    aucun rappel ne part même après l'échéance.
+push helpers.runTest "adversaire : annuler pendant le délai -> aucun rappel", ->
+  t = 0
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim, horloge: (-> t), delai_min: 300}
+  appels = 0
+  adv\reflechir Morpion.nouveau("........."), (c) -> appels += 1
+  uim\avancer_temps 0
+  helpers.assertEqual uim\pending!, 1, "rappel différé en attente"
+  adv\annuler!
+  helpers.assertEqual uim\pending!, 0, "tâche différée déplanifiée"
+  uim\avancer_temps 1
+  helpers.assertEqual appels, 0, "aucun rappel après annulation"
+
+-- 10. fermer! pendant l'attente du délai : idem, aucun rappel.
+push helpers.runTest "adversaire : fermer pendant le délai -> aucun rappel", ->
+  t = 0
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim, horloge: (-> t), delai_min: 300}
+  appels = 0
+  adv\reflechir Morpion.nouveau("........."), (c) -> appels += 1
+  uim\avancer_temps 0
+  adv\fermer!
+  helpers.assertEqual uim\pending!, 0, "tâche différée déplanifiée par fermer"
+  uim\avancer_temps 1
+  helpers.assertEqual appels, 0, "aucun rappel après fermeture"
+
+-- 11. delai_min 0 : comportement actuel (rappel immédiat, aucune tâche en plus).
+push helpers.runTest "adversaire : delai_min 0 -> rappel immédiat (comportement actuel)", ->
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim, delai_min: 0}
+  appels = 0
+  adv\reflechir Morpion.nouveau("........."), (c) -> appels += 1
+  uim\avancer_temps 0
+  helpers.assertEqual appels, 1, "rappel immédiat sans délai"
+  helpers.assertEqual uim\pending!, 0, "aucune tâche différée"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
