@@ -51,7 +51,7 @@ exec 9>/tmp/bg-emulateur.lock
 flock 9
 
 if [ "${SMOKE_NOSAVES:-}" = 1 ]; then
-  rm -f "$EMU"/othello*.sav "$EMU"/checkers*.sav "$EMU"/chess*.sav "$EMU"/latrunculorum*.sav "$EMU"/rithmomachia*.sav "$EMU"/echecs*.sav
+  rm -f "$EMU"/othello*.sav "$EMU"/checkers*.sav "$EMU"/dames*.sav "$EMU"/chess*.sav "$EMU"/latrunculorum*.sav "$EMU"/rithmomachia*.sav "$EMU"/echecs*.sav
 fi
 
 ORIG=$(readlink "$LINK")
