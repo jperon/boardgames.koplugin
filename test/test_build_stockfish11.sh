@@ -76,6 +76,43 @@ for c in native kobo android-arm64 android-armv7 generique; do
   contient "cible $c reconnue (sha256)" "$sortie" "sha256 invalide"
 done
 
+# 6) SF11_TEST_BINAIRE : pose de la destination sans compilation. On simule
+#    l'absence de la commande `file` (PATH restreint, sans `file`) : le script
+#    doit continuer et sortir en 0 (l'ancien comportement etait
+#    « file: commande introuvable », code de sortie non nul).
+elf="$(command -v true 2>/dev/null || true)"
+[ -f "$elf" ] || elf=/bin/sh
+if [ -f "$elf" ]; then
+  fake="$tmp/fakebin"
+  mkdir -p "$fake"
+  for c in dirname mkdir cp chmod wc tr readelf awk; do
+    ln -sf "$(command -v "$c")" "$fake/$c" 2>/dev/null || true
+  done
+  bashabs="$(command -v bash)"
+  if [ -e "$fake/file" ]; then fail "fakebin contient 'file' : simulation invalide"
+  else pass "fakebin sans 'file' (absence simulee)"; fi
+
+  sortie="$(SF11_TEST_BINAIRE="$elf" PATH="$fake" "$bashabs" "$SCRIPT" native "$tmp/dest-nofile" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && pass "file absent : code 0" || fail "file absent : code $rc"
+  contient "file absent : branche signalee" "$sortie" "file.*absente"
+  ne_contient_pas "file absent : aucune « commande introuvable » (en)" "$sortie" "command not found"
+  if [ -x "$tmp/dest-nofile" ]; then pass "file absent : destination posee et executable"
+  else fail "file absent : destination absente"; fi
+
+  # Controle positif : `file` disponible, il est appele, code toujours 0.
+  sortie="$(SF11_TEST_BINAIRE="$elf" bash "$SCRIPT" native "$tmp/dest-withfile" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && pass "file present : code 0" || fail "file present : code $rc"
+  if [ -x "$tmp/dest-withfile" ]; then pass "file present : destination posee"
+  else fail "file present : destination absente"; fi
+
+  # Un binaire absent est refuse (garde-fou de poser_destination).
+  sortie="$(SF11_TEST_BINAIRE="$tmp/inexistant" bash "$SCRIPT" native "$tmp/dest-absent" 2>&1)"; rc=$?
+  [ "$rc" -ne 0 ] && pass "binaire de test absent : code non nul" \
+    || fail "binaire de test absent : code 0 inattendu"
+else
+  fail "aucun ELF de reference (true/sh) pour tester SF11_TEST_BINAIRE"
+fi
+
 if [ "$fails" -eq 0 ]; then
   echo "== test_build_stockfish11 : tout passe"
   exit 0

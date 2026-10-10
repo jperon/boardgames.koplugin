@@ -40,6 +40,31 @@ fi
 log() { echo "build-stockfish11: $*" >&2; }
 die() { echo "build-stockfish11: erreur: $*" >&2; exit 1; }
 
+# poser_destination <binaire> <destination> : verifie la taille, copie, rend
+# executable puis affiche le type. La commande `file` n'est appelee que si
+# elle existe : sur une machine sans `file`, son absence ne doit pas faire
+# echouer le script (readelf, toujours utilise, suffit a identifier le binaire).
+poser_destination() {
+  src_bin="$1"; dst="$2"
+  [ -f "$src_bin" ] || die "le binaire compile est introuvable ($src_bin)"
+  taille="$(wc -c < "$src_bin" | tr -d ' ')"
+  mo=$((taille / 1024))
+  log "taille : $taille octets (~${mo} Kio)"
+  if [ "$taille" -gt "$SF11_MAX_SIZE" ]; then
+    die "$src_bin depasse 3 Mo ($taille octets) : binaire inhabituel"
+  fi
+  mkdir -p "$(dirname "$dst")"
+  cp "$src_bin" "$dst"
+  chmod 755 "$dst"
+  log "installe : $dst"
+  if command -v file >/dev/null 2>&1; then
+    file "$dst" >&2
+  else
+    log "commande 'file' absente : type non affiche (readelf ci-dessous)"
+  fi
+  readelf -h "$dst" | awk -F: '/Class|Machine/ {print}' >&2
+}
+
 usage() {
   cat <<EOF
 Usage : tools/build-stockfish11.sh <cible> [destination]
@@ -89,6 +114,17 @@ case " $SF11_CIBLES " in
   *" $cible "*) : ;;
   *) die "cible inconnue '$cible' (connues : $SF11_CIBLES)" ;;
 esac
+
+# --- Mode test hors-ligne ----------------------------------------------------
+# SF11_TEST_BINAIRE=<fichier> : ce fichier tient lieu de resultat de
+# compilation. Le script saute telechargement, extraction et compilation et
+# n'exerce que la pose de la destination (utilise par
+# test/test_build_stockfish11.sh pour verifier, entre autres, l'absence de la
+# commande `file`).
+if [ -n "${SF11_TEST_BINAIRE:-}" ]; then
+  poser_destination "$SF11_TEST_BINAIRE" "$dest"
+  exit 0
+fi
 
 # --- Telechargement / cache + verification sha256 ----------------------------
 
@@ -161,16 +197,6 @@ strip_pour() { # $1 = binaire de strip, $2 = fichier
     "$1" "$2"
   else
     strip "$2" 2>/dev/null || log "strip ignore (outil absent)"
-  fi
-}
-
-# verifier_taille <fichier> : echoue au-dela de SF11_MAX_SIZE.
-verifier_taille() {
-  taille="$(wc -c < "$1" | tr -d ' ')"
-  mo=$((taille / 1024))
-  log "taille : $taille octets (~${mo} Kio)"
-  if [ "$taille" -gt "$SF11_MAX_SIZE" ]; then
-    die "$1 depasse 3 Mo ($taille octets) : binaire inhabituel"
   fi
 }
 
@@ -266,14 +292,5 @@ esac
 
 # --- Installation de la destination -----------------------------------------
 
-[ -f "$build" ] || die "le binaire compile est introuvable ($build)"
-verifier_taille "$build"
-
-mkdir -p "$(dirname "$dest")"
-cp "$build" "$dest"
-chmod 755 "$dest"
-
-log "installe : $dest"
-file "$dest" >&2
-readelf -h "$dest" | awk -F: '/Class|Machine/ {print}' >&2
+poser_destination "$build" "$dest"
 exit 0
