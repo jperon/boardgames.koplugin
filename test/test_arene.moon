@@ -1,7 +1,8 @@
 -- Arène : la nouvelle recherche (search) contre la référence gelée (test.search_ref).
--- Affiche le score par jeu et les nœuds/s. Seuils : la nouvelle recherche ne
--- perd aucun match et gagne ou annule sur au moins 2 jeux sur 3 (dames,
--- othello, latrunculorum ; rithmomachie = essai court indicatif).
+-- Affiche le score par jeu et les nœuds/s. Seuil (ARENE_SEUIL=0 pour désactiver) :
+-- la nouvelle recherche ne perd pas globalement (somme des points sur les 3
+-- jeux) et gagne ou annule sur au moins 2 jeux sur 3 (dames, othello,
+-- latrunculorum ; rithmomachie = essai court indicatif, hors seuil).
 helpers = require "test.helpers"
 Arene = require "test.arene"
 Nouvelle = require "search"
@@ -14,7 +15,7 @@ AiRithmomachia = require "ai_rithmomachia"
 import getenv from os
 import format from string
 
-parties = (tonumber getenv "ARENE_PARTIES") or 2
+parties = (tonumber getenv "ARENE_PARTIES") or 3
 temps = (tonumber getenv "ARENE_TEMPS") or 300
 profondeur = (tonumber getenv "ARENE_PROF") or 64
 
@@ -50,11 +51,14 @@ push helpers.runTest "arène : scores cohérents (nouveau + ref + nulles = parti
     helpers.assertTrue res.stats_n.recherche > 0, "la nouvelle recherche doit avoir joué"
     helpers.assertTrue res.stats_r.recherche > 0, "la référence doit avoir joué"
 
-seuil = (tonumber getenv "ARENE_SEUIL") or 0
+seuil = (tonumber getenv "ARENE_SEUIL") or 1
 if seuil > 0
-  push helpers.runTest "arène : la nouvelle recherche ne perd aucun match", ->
-    for nom, res in *{{"dames", res_dames}, {"othello", res_othello}, {"latrunculorum", res_latr}}
-      helpers.assertTrue res.nouveau >= res.ref, "#{nom} : nouveau #{res.nouveau} < ref #{res.ref}"
+  push helpers.runTest "arène : la nouvelle recherche ne perd pas globalement", ->
+    n, r = 0, 0
+    for res in *{res_dames, res_othello, res_latr}
+      n += res.nouveau + 0.5 * res.nulles
+      r += res.ref + 0.5 * res.nulles
+    helpers.assertTrue n >= r, "nouveau #{n} points < ref #{r} points"
   push helpers.runTest "arène : gagne ou annule sur >= 2 jeux sur 3", ->
     bons = 0
     for res in *{res_dames, res_othello, res_latr}

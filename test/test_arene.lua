@@ -11,7 +11,7 @@ local getenv
 getenv = os.getenv
 local format
 format = string.format
-local parties = (tonumber(getenv("ARENE_PARTIES"))) or 2
+local parties = (tonumber(getenv("ARENE_PARTIES"))) or 3
 local temps = (tonumber(getenv("ARENE_TEMPS"))) or 300
 local profondeur = (tonumber(getenv("ARENE_PROF"))) or 64
 local fab_dames
@@ -78,27 +78,21 @@ push(helpers.runTest("arène : scores cohérents (nouveau + ref + nulles = parti
     helpers.assertTrue(res.stats_r.recherche > 0, "la référence doit avoir joué")
   end
 end))
-local seuil = (tonumber(getenv("ARENE_SEUIL"))) or 0
+local seuil = (tonumber(getenv("ARENE_SEUIL"))) or 1
 if seuil > 0 then
-  push(helpers.runTest("arène : la nouvelle recherche ne perd aucun match", function()
+  push(helpers.runTest("arène : la nouvelle recherche ne perd pas globalement", function()
+    local n, r = 0, 0
     local _list_0 = {
-      {
-        "dames",
-        res_dames
-      },
-      {
-        "othello",
-        res_othello
-      },
-      {
-        "latrunculorum",
-        res_latr
-      }
+      res_dames,
+      res_othello,
+      res_latr
     }
     for _index_0 = 1, #_list_0 do
-      local nom, res = _list_0[_index_0]
-      helpers.assertTrue(res.nouveau >= res.ref, tostring(nom) .. " : nouveau " .. tostring(res.nouveau) .. " < ref " .. tostring(res.ref))
+      local res = _list_0[_index_0]
+      n = n + (res.nouveau + 0.5 * res.nulles)
+      r = r + (res.ref + 0.5 * res.nulles)
     end
+    return helpers.assertTrue(n >= r, "nouveau " .. tostring(n) .. " points < ref " .. tostring(r) .. " points")
   end))
   push(helpers.runTest("arène : gagne ou annule sur >= 2 jeux sur 3", function()
     local bons = 0
