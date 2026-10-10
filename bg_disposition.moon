@@ -8,6 +8,7 @@
 --     colonnes, lignes     -- dimensions du plateau en cases (8x8, 8x16…)
 --     nb_boutons           -- nombre de boutons de la barre (4..10)
 --     taille_min_icone     -- cote minimale d'une icone (pixels)
+--     taille_max_icone     -- cote maximale d'une icone (pixels)
 --     marge                -- marge autour de l'ecran (pixels)
 --   }
 --   -> {
@@ -24,8 +25,14 @@
 --   * l'espace libre est la plus grande bande restante (sous le plateau si
 --     elle est plus grande que celle de droite, sinon à droite) ;
 --   * la barre y est posée en LIGNE si la bande est horizontale, en COLONNE si
---     elle est verticale ; icônes ≥ taille_min_icone ;
---   * le texte d'état prend le reste de la bande ;
+--     elle est verticale ; la taille d'une icône est
+--     clamp(taille_min_icone, taille naturelle, taille_max_icone) ; si
+--     taille_max_icone < taille_min_icone, c'est taille_min_icone qui l'emporte
+--     (le minimum prime : une icône reste utilisable) ;
+--   * quand les icônes sont plus petites que la bande, la barre est ALIGNÉE :
+--     à gauche (bande en ligne) ou en haut (bande en colonne), à la marge ;
+--   * le texte d'état prend le reste de la bande (il gagne l'espace libéré par
+--     le plafond de taille d'icône) ;
 --   * cas limite : si la bande ne permet pas une icône ≥ taille_min_icone, le
 --     plateau est réduit du STRICT nécessaire (reduit = vrai).
 --
@@ -42,6 +49,7 @@ Disposition.defauts = {
   lignes: 8
   nb_boutons: 4
   taille_min_icone: 40
+  taille_max_icone: 64
 }
 
 -- Rectangle du plateau, en haut à gauche à la marge, pour une taille de case u.
@@ -71,10 +79,13 @@ bandes = (opts, pr) ->
   if bande_bas.a >= bande_droite.a then bande_bas, "ligne" else bande_droite, "colonne"
 
 -- Grille des icones dans la bande : {fits, cols, lignes, icone}.
--- Une icône n'est jamais < taille_min_icone ; elle peut grandir tant qu'elle
--- tient (cols * icone ≤ bande.w, lignes * icone ≤ bande.h).
+-- Une icône est clamp(taille_min_icone, taille naturelle, taille_max_icone) :
+-- jamais < min, jamais > max ; si max < min, le minimum l'emporte. La grille
+-- elle-même est dimensionnée sur taille_min_icone (une icône minimale doit
+-- tenir), donc cols/lignes ne dépendent pas du plafond.
 grille = (opts, bande, orient) ->
   tmin = opts.taille_min_icone
+  tmax = opts.taille_max_icone
   n = opts.nb_boutons
   if orient == "ligne"
     cols_max = max 1, floor(bande.w / tmin)
@@ -83,7 +94,8 @@ grille = (opts, bande, orient) ->
     if bande.w < tmin or lignes * tmin > bande.h
       {fits: false}
     else
-      icone = max tmin, min(floor(bande.w / cols), floor(bande.h / lignes))
+      brut = max tmin, min(floor(bande.w / cols), floor(bande.h / lignes))
+      icone = max tmin, min tmax, brut
       {fits: true, cols: cols, lignes: lignes, icone: icone}
   else
     lignes_max = max 1, floor(bande.h / tmin)
@@ -92,7 +104,8 @@ grille = (opts, bande, orient) ->
     if bande.h < tmin or cols * tmin > bande.w
       {fits: false}
     else
-      icone = max tmin, min(floor(bande.h / lignes), floor(bande.w / cols))
+      brut = max tmin, min(floor(bande.h / lignes), floor(bande.w / cols))
+      icone = max tmin, min tmax, brut
       {fits: true, cols: cols, lignes: lignes, icone: icone}
 
 -- Grille complete pour un plateau de case u : bande + grille (ou nil si la

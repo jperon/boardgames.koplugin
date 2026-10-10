@@ -25,6 +25,12 @@ do
       title = _("Show Checkers"),
       general = true
     })
+    Dispatcher:registerAction("dames_show", {
+      category = "none",
+      event = "DamesShow",
+      title = _("Show Dames"),
+      general = true
+    })
     Dispatcher:registerAction("othello_show", {
       category = "none",
       event = "OthelloShow",
@@ -62,6 +68,12 @@ do
           end
         },
         {
+          text = _("Dames"),
+          callback = function()
+            return self:playDames()
+          end
+        },
+        {
           text = _("Othello"),
           callback = function()
             return self:playOthello()
@@ -91,7 +103,17 @@ do
   end
   _with_0.playCheckers = function(self)
     local CheckersModule = require("board_games_checkers")
-    return CheckersModule:showModeSelection(self)
+    local checkers_widget = CheckersModule.PlateauCheckers:new({
+      parent = self
+    })
+    return UIManager:show(checkers_widget)
+  end
+  _with_0.playDames = function(self)
+    local CheckersModule = require("board_games_checkers")
+    local dames_widget = CheckersModule.PlateauDames:new({
+      parent = self
+    })
+    return UIManager:show(dames_widget)
   end
   _with_0.playOthello = function(self)
     local OthelloModule = require("board_games_othello")
@@ -119,6 +141,9 @@ do
   end
   _with_0.onCheckersShow = function(self)
     return self:playCheckers()
+  end
+  _with_0.onDamesShow = function(self)
+    return self:playDames()
   end
   _with_0.onOthelloShow = function(self)
     return self:playOthello()

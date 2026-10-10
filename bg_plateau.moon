@@ -17,22 +17,14 @@
 --   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
 --   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
 --                            Screen:scaleBySize(40)
+--   def.taille_max_icone     (option) cote maximal d'une icone (pixels) ;
+--                            par defaut Barre.taille_max_icone!
+--                            (Screen:scaleBySize(64)) ; surchargeable par un
+--                            jeu (ex. rithmomachie, bande en colonne etroite)
 --   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
 --   def.boutons_extra        (option) [{icone, nom, rappel, actif}] ou une
 --                            fonction (base) -> liste (permet un bouton a
 --                            bascule dont l'icone suit l'etat courant)
---   def.config_lire          (option) (base) -> remplit base.config depuis un
---                            format propre au jeu (les sauvegardes d'avant la
---                            base restent lisibles) ; prioritaire sur le
---                            format generique
---   def.config_ecrire        (option) (base) -> ecrit base.config au format
---                            propre au jeu
---   def.attacher             (option) (base) -> appele une fois a la fin de
---                            init (demarrage d'un rafraichissement periodique,
---                            reference vers l'instance pour un flux asynchrone)
---   def.avant_fermeture      (option) (base) -> appele au debut de
---                            onCloseWidget (arreter un rafraichissement
---                            periodique, fermer des ressources propres)
 --   def.action_extra         (option) (nom, base) -> traite un bouton extra
 --                            AVEC la machinerie commune (historique,
 --                            sauvegarde, tour machine) via base\jouer_humain.
@@ -41,6 +33,27 @@
 --                            apres chaque coup)
 --   def.avant_dialogue       (option) fonction (ouvrir) -> écran préalable
 --                            (ex. victoires) avant le dialogue de partie
+--
+-- Configuration : trois modes de lecture/ecriture, par ordre de specificite
+-- (le plus specifique d'abord) :
+--   1. def.config_lire (base)  / def.config_ecrire (base)
+--      -> le jeu lit/ecrit lui-meme base.config (tout format) ;
+--   2. def.ecrire_config (chemin, config)
+--      -> ecriture a la charge du jeu ; la LECTURE reste generique et accepte
+--         la ligne unique "machine joueur niveau delai" comme l'ancien format
+--         multi-lignes "cle valeur" (machine 1 / joueur 2 / niveau 5 / ...) ;
+--   3. aucun crochet -> format generique une ligne.
+-- Un jeu qui fournit def.config_lire court-circuite tout le reste en lecture ;
+-- def.config_ecrire est prioritaire sur def.ecrire_config et sur le generique.
+--
+-- Cycle de vie (hooks optionnels) :
+--   def.attacher             (option) (base) -> appele une fois a la fin de
+--                            init (demarrage d'un rafraichissement periodique,
+--                            reference vers l'instance pour un flux asynchrone)
+--   def.avant_fermeture      (option) (base) -> appele au debut de
+--                            onCloseWidget (arreter un rafraichissement
+--                            periodique, fermer des ressources propres)
+--
 -- Fonctions (toutes appelees par la base) :
 --   def.charger_sauvegarde!  (option) charge <nom>.sav
 --   def.sauver_sauvegarde!   (option) ecrit <nom>.sav
@@ -141,6 +154,33 @@ BasePlateau = with InputContainer\extend
     @def.charger_sauvegarde! if @def.charger_sauvegarde
     @marge = Size.padding.fullscreen
     @taille_min_icone = @def.taille_min_icone or (Device.screen.scaleBySize and Device.screen\scaleBySize(40)) or 40
+    @_recalculer!
+    @init_gestes!
+    @redessiner!
+    @demarrer_ouverture!
+    @def.attacher @ if @def.attacher
+    @
+
+  -- Echelle dp -> px (independante de la densite) ; identite si l'ecran ne
+  -- l'expose pas (tests purs).
+  ._scale = (dp) =>
+    if Device.screen.scaleBySize then Device.screen\scaleBySize dp else dp
+
+  -- Plafond de taille d'icone effectif : reglage utilisateur memorise, sinon
+  -- surcharge du jeu (def.taille_max_icone), sinon defaut de bg_barre
+  -- (Screen:scaleBySize(64)).
+  ._taille_max = =>
+    s = Reglages.ouvrir @def.nom
+    v = s\readSetting "icones"
+    if v
+      @_scale v
+    else
+      @def.taille_max_icone or Barre.taille_max_icone!
+
+  -- (Re)calcule disposition, tampon, barre, texte et widgets. Reutilise par init
+  -- et par le changement de taille d'icones (reglage utilisateur).
+  ._recalculer = =>
+    @taille_max_icone = @_taille_max!
     nb = #Barre.standard + #@_extras!
     @disposition = Disposition.calculer {
       ecran_w: @width
@@ -149,12 +189,15 @@ BasePlateau = with InputContainer\extend
       lignes: @def.lignes
       nb_boutons: nb
       taille_min_icone: @taille_min_icone
+      taille_max_icone: @taille_max_icone
       marge: @marge
     }
     @u = @disposition.plateau.u
     @bb = Blitbuffer.new @disposition.plateau.w, @disposition.plateau.h
     @bb\fill @_couleur_opposee!
     @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @_extras!}
+    ic = @barre.boutons[1] and @barre.boutons[1].rect.w or 0
+    trace "barre icone=#{ic} max=#{@taille_max_icone}"
     @plateau_img = ImageWidget\new image: @bb
     @plateau_img.overlap_offset = {@disposition.plateau.x, @disposition.plateau.y}
     @texte = TextBoxWidget\new w: @disposition.texte.w, face: Font\getFace("scfont", 20), text: ""
@@ -171,11 +214,18 @@ BasePlateau = with InputContainer\extend
         groupe
       }
     }
+    true
+
+  -- Applique le reglage utilisateur « Taille des icones » (dp : 48/64/88) :
+  -- memorise dans les reglages du jeu et redessine immediatement.
+  .appliquer_taille_icone = (dp) =>
+    @config.icones = dp
+    Reglages.sauver @def.nom, {niveau: @config.niveau, joueur: @config.joueur, delai: @config.delai, icones: dp}
+    @_recalculer!
     @init_gestes!
+    @_maj_barre!
     @redessiner!
-    @demarrer_ouverture!
-    @def.attacher @ if @def.attacher
-    @
+    true
 
   -- Liste des boutons extra du jeu, reevaluee si def.boutons_extra est une
   -- fonction de l'instance (bouton a bascule).
@@ -199,9 +249,10 @@ BasePlateau = with InputContainer\extend
     true
 
   -- -- Configuration -------------------------------------------------------
-  -- Lit la config au format courant (une ligne "machine joueur niveau delai")
-  -- ou a l'ancien format multi-lignes "machine 1\njoueur 2\nniveau 5\n" pour
-  -- que les sauvegardes d'avant la base restent exploitables.
+  -- Lit la config. Crochets, par ordre de specificite : def.config_lire (le jeu
+  -- lit base.config lui-meme), sinon le format generique qui accepte la ligne
+  -- unique "machine joueur niveau delai" ET l'ancien format multi-lignes
+  -- "machine 1\njoueur 2\nniveau 5\n" (sauvegardes d'avant la base).
   .charger_config = =>
     @config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
     if @def.config_lire
@@ -228,6 +279,8 @@ BasePlateau = with InputContainer\extend
   .sauver_config = =>
     if @def.config_ecrire
       @def.config_ecrire @
+    elseif @def.ecrire_config
+      @def.ecrire_config @config_sav, @config
     elseif f = io.open @config_sav, "w"
       f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5} #{@config.delai or 0.3}\n"
       f\close!
@@ -267,7 +320,7 @@ BasePlateau = with InputContainer\extend
     if reset
       @historique = Historique.nouveau!
       @def.nouvelle_partie_humaine @config
-    @sauver_config!
+    @sauver!
     @_maj_barre!
     @redessiner!
     @tour!
@@ -404,6 +457,15 @@ BasePlateau = with InputContainer\extend
       }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
+    choisir_taille = ->
+      fermer!
+      lignes = {
+        {{text: "Taille des icônes : petite", callback: -> @appliquer_taille_icone 48}}
+        {{text: "Taille des icônes : moyenne", callback: -> @appliquer_taille_icone 64}}
+        {{text: "Taille des icônes : grande", callback: -> @appliquer_taille_icone 88}}
+      }
+      etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
+      UIManager\show etape
     boutons_niveau = ->
       lignes = {}
       for base = 1, 10, 5
@@ -411,6 +473,7 @@ BasePlateau = with InputContainer\extend
         for k = base, min(base + 4, 10)
           ligne[#ligne + 1] = {text: tostring(k), callback: -> demander_delai k}
         lignes[#lignes + 1] = ligne
+      lignes[#lignes + 1] = {{text: "Taille des icônes", callback: choisir_taille}}
       lignes
     etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: boutons_niveau!}
     UIManager\show etape
@@ -512,8 +575,10 @@ BasePlateau = with InputContainer\extend
       if b.action == "extra"
         if @def.action_extra
           @def.action_extra b.nom, @
-        else
-          Barre.declencher b
+        elseif Barre.declencher b
+          @_maj_barre!
+          @sauver!
+          @redessiner!
       else
         @action_bouton b.action
       return true

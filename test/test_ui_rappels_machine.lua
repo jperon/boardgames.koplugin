@@ -64,17 +64,14 @@ package.loaded["ai_checkers"] = {
 local CheckersModule = require("board_games_checkers")
 push(helpers.runTest("dames : le rappel machine reçoit le coup (self = plateau)", function()
   local c = setmetatable({ }, {
-    __index = CheckersModule.CheckersPlugin
+    __index = CheckersModule.PlateauDames
   })
-  c.game = { }
+  c.def = CheckersModule.PlateauDames.def
   c.config = {
     niveau = 1,
     machine = true
   }
-  c.hints_button = {
-    setText = (function() end)
-  }
-  c.draw_board = function() end
+  c.redessiner = function() end
   local recu = { }
   c.appliquer_coup_machine = enregistreur(recu)
   c:jouer_coup_machine()
@@ -82,32 +79,48 @@ push(helpers.runTest("dames : le rappel machine reçoit le coup (self = plateau)
   return helpers.assertEqual(recu.coup, COUP, "le coup est transmis")
 end))
 local LatrunculorumModule = require("board_games_latrunculorum")
-push(helpers.runTest("latrunculorum : le rappel machine reçoit le coup (self = plateau)", function()
+local Historique = require("bg_historique").Historique
+push(helpers.runTest("latrunculorum : le rappel machine reçoit le coup (base -> def)", function()
+  local recu = { }
+  local deflatr = LatrunculorumModule.def
+  local orig_controleur = deflatr.controleur
+  local orig_appliquer = deflatr.appliquer_coup_machine
+  deflatr.controleur = function(niveau, delai)
+    return faux_adv
+  end
+  deflatr.appliquer_coup_machine = function(coup, position)
+    recu.coup = coup
+    recu.position = position
+    return true
+  end
   local l = setmetatable({ }, {
     __index = LatrunculorumModule.Plateau
   })
-  l.machine = true
-  l.couleur_machine = 1
-  l.reflexion = false
-  l.etat = {
-    jeu = {
-      trait = 1,
-      fin = function()
-        return nil
-      end
-    }
+  l.def = deflatr
+  l.config = {
+    machine = true,
+    joueur = 2,
+    niveau = 1,
+    delai = 0.3
   }
-  l.dessinerPieces = function() end
-  l.adversaire = {
-    reflechir = function(self, position, rappel)
-      return rappel(COUP)
-    end
-  }
-  local recu = { }
-  l.reponse_machine = enregistreur(recu)
-  l:jouer_machine()
-  helpers.assertEqual(recu.self, l, "self = le plateau")
-  return helpers.assertEqual(recu.coup, COUP, "le coup est transmis")
+  l.historique = Historique.nouveau()
+  l.sauver = function()
+    return true
+  end
+  l._maj_barre = function()
+    return true
+  end
+  l.redessiner = function()
+    return true
+  end
+  l.tour = function()
+    return true
+  end
+  l:jouer_coup_machine()
+  helpers.assertEqual(recu.coup, COUP, "le coup est transmis au def")
+  helpers.assertTrue(recu.position ~= nil, "la position est transmise")
+  deflatr.controleur = orig_controleur
+  deflatr.appliquer_coup_machine = orig_appliquer
 end))
 local Historique = require("bg_historique").Historique
 local ChessModule = require("board_games_chess")

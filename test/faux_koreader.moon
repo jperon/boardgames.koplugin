@@ -100,6 +100,8 @@ Blitbuffer = {
   COLOR_GRAY_B: 0xBBBBBB
   COLOR_GRAY_D: 0xDDDDDD
   COLOR_GRAY: 0x888888
+  COLOR_DARK_GRAY: 0x444444
+  COLOR_GREEN: 0x00FF00
   new: (largeur, hauteur) ->
     fill: (->)
     getWidth: -> (largeur or 0)

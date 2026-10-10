@@ -30,9 +30,7 @@ construire_chess = ->
   c
 
 construire_checkers = ->
-  c = setmetatable({}, {__index: CheckersModule.CheckersPlugin})
-  c.board_size = 10
-  c.dialogue_a_ouvrir = true
+  c = setmetatable({}, {__index: CheckersModule.PlateauDames})
   c
 
 -- --------------------------------------------------------------------------

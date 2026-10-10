@@ -50,10 +50,8 @@ end
 local construire_checkers
 construire_checkers = function()
   local c = setmetatable({ }, {
-    __index = CheckersModule.CheckersPlugin
+    __index = CheckersModule.PlateauDames
   })
-  c.board_size = 10
-  c.dialogue_a_ouvrir = true
   return c
 end
 push(helpers.runTest("othello : onShow n'ouvre aucun dialogue", function()

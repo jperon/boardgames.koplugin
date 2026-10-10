@@ -66,11 +66,10 @@ package.loaded["ai_checkers"] = {depuis_jeu: (g) -> {}}
 CheckersModule = require "board_games_checkers"
 
 push helpers.runTest "dames : le rappel machine reçoit le coup (self = plateau)", ->
-  c = setmetatable {}, {__index: CheckersModule.CheckersPlugin}
-  c.game = {}
+  c = setmetatable {}, {__index: CheckersModule.PlateauDames}
+  c.def = CheckersModule.PlateauDames.def
   c.config = {niveau: 1, machine: true}
-  c.hints_button = {setText: (->)}
-  c.draw_board = ->
+  c.redessiner = ->
   recu = {}
   c.appliquer_coup_machine = enregistreur recu
   c\jouer_coup_machine!
@@ -79,22 +78,39 @@ push helpers.runTest "dames : le rappel machine reçoit le coup (self = plateau)
 
 -- --------------------------------------------------------------------------
 -- Latrunculorum
+--
+-- Depuis la migration sur bg_plateau, la reponse machine est portee par la
+-- base : `jouer_coup_machine` passe a l'adversaire le rappel
+-- `(coup) -> @appliquer_coup_machine coup` (fleche fine, sans injection de
+-- self). On verifie que le `def.appliquer_coup_machine` recoit bien le coup
+-- comme PREMIER argument (le bug d'une fleche epaisse le decalerait dans self).
 -- --------------------------------------------------------------------------
 LatrunculorumModule = require "board_games_latrunculorum"
+Historique = require("bg_historique").Historique
 
-push helpers.runTest "latrunculorum : le rappel machine reçoit le coup (self = plateau)", ->
-  l = setmetatable {}, {__index: LatrunculorumModule.Plateau}
-  l.machine = true
-  l.couleur_machine = 1
-  l.reflexion = false
-  l.etat = {jeu: {trait: 1, fin: -> nil}}
-  l.dessinerPieces = ->
-  l.adversaire = {reflechir: (position, rappel) => rappel COUP}
+push helpers.runTest "latrunculorum : le rappel machine reçoit le coup (base -> def)", ->
   recu = {}
-  l.reponse_machine = enregistreur recu
-  l\jouer_machine!
-  helpers.assertEqual recu.self, l, "self = le plateau"
-  helpers.assertEqual recu.coup, COUP, "le coup est transmis"
+  deflatr = LatrunculorumModule.def
+  orig_controleur = deflatr.controleur
+  orig_appliquer = deflatr.appliquer_coup_machine
+  deflatr.controleur = (niveau, delai) -> faux_adv
+  deflatr.appliquer_coup_machine = (coup, position) ->
+    recu.coup = coup
+    recu.position = position
+    true
+  l = setmetatable {}, {__index: LatrunculorumModule.Plateau}
+  l.def = deflatr
+  l.config = {machine: true, joueur: 2, niveau: 1, delai: 0.3}
+  l.historique = Historique.nouveau!
+  l.sauver = -> true
+  l._maj_barre = -> true
+  l.redessiner = -> true
+  l.tour = -> true
+  l\jouer_coup_machine!
+  helpers.assertEqual recu.coup, COUP, "le coup est transmis au def"
+  helpers.assertTrue recu.position != nil, "la position est transmise"
+  deflatr.controleur = orig_controleur
+  deflatr.appliquer_coup_machine = orig_appliquer
 
 -- --------------------------------------------------------------------------
 -- Échecs : le cycle de vie (tour de machine, rappel du coup UCI) est dans la

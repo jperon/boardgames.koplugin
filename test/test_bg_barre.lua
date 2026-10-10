@@ -182,6 +182,17 @@ push(helpers.runTest("appui long : InfoMessage modale avec le nom", function()
   helpers.assertEqual(d.text, "Quitter")
   return helpers.assertTrue(d.modal, "au-dessus du plateau")
 end))
+push(helpers.runTest("taille_max_icone : defaut Screen:scaleBySize(64)", function()
+  local Device = require("device")
+  local scale = Device.screen.scaleBySize
+  Device.screen.scaleBySize = nil
+  helpers.assertEqual(Barre.taille_max_icone(), 64, "sans scaleBySize -> 64 px")
+  Device.screen.scaleBySize = function(_, dp)
+    return dp * 2
+  end
+  helpers.assertEqual(Barre.taille_max_icone(), 128, "scaleBySize appliqué (64 dp -> 128 px)")
+  Device.screen.scaleBySize = scale
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

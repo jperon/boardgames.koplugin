@@ -68,6 +68,7 @@ push(helpers.runTest("invariants : rien ne déborde, rien ne se chevauche, icôn
           lignes = pl.l,
           nb_boutons = n,
           taille_min_icone = 40,
+          taille_max_icone = 64,
           marge = marge
         })
         local p, b, t = d.plateau, d.barre, d.texte
@@ -80,6 +81,7 @@ push(helpers.runTest("invariants : rien ne déborde, rien ne se chevauche, icôn
         helpers.assertFalse((p.x < t.x + t.w and t.x < p.x + p.w and p.y < t.y + t.h and t.y < p.y + p.h), tostring(ecran.nom) .. " plateau/texte chevauchent")
         helpers.assertFalse((b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), tostring(ecran.nom) .. " barre/texte chevauchent")
         helpers.assertTrue(b.icone >= 40, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " icône < min")
+        helpers.assertTrue(b.icone <= 64, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " icône > max")
         for i = 1, n do
           local r = D.bouton_rect(d, i)
           helpers.assertTrue(r.x >= b.x and r.y >= b.y and r.x + r.w <= b.x + b.w and r.y + r.h <= b.y + b.h, tostring(ecran.nom) .. " bouton " .. tostring(i) .. " hors barre")
@@ -204,6 +206,85 @@ push(helpers.runTest("10 boutons très étroit : invariants tiennent (réduction
   helpers.assertTrue(d.plateau.u > 0)
   helpers.assertTrue(d.barre.icone >= 40)
   return helpers.assertTrue(d.barre.x + d.barre.w <= 480 and d.barre.y + d.barre.h <= 1000)
+end))
+push(helpers.runTest("icône ≤ taille_max_icone (toutes combinaisons), barre alignée", function()
+  local marge = 10
+  local _list_0 = {
+    48,
+    64,
+    88,
+    120
+  }
+  for _index_0 = 1, #_list_0 do
+    local max = _list_0[_index_0]
+    for _index_1 = 1, #ECRANS do
+      local ecran = ECRANS[_index_1]
+      for _index_2 = 1, #PLATEAUX do
+        local pl = PLATEAUX[_index_2]
+        for n = 4, 10 do
+          local d = D.calculer({
+            ecran_w = ecran.w,
+            ecran_h = ecran.h,
+            colonnes = pl.c,
+            lignes = pl.l,
+            nb_boutons = n,
+            taille_min_icone = 40,
+            taille_max_icone = max,
+            marge = marge
+          })
+          local b, t, p = d.barre, d.texte, d.plateau
+          helpers.assertTrue(b.icone <= max, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " max:" .. tostring(max) .. " icône > max")
+          helpers.assertTrue(b.icone >= 40, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " max:" .. tostring(max) .. " icône < min")
+          if b.orientation == "ligne" then
+            helpers.assertEqual(b.x, marge, "barre alignée à gauche")
+          else
+            helpers.assertEqual(b.y, marge, "barre alignée en haut")
+          end
+          helpers.assertTrue(t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, "texte déborde")
+          helpers.assertFalse((b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), "barre/texte chevauchent")
+        end
+      end
+    end
+  end
+end))
+push(helpers.runTest("max < min : taille_min_icone l'emporte", function()
+  local d = D.calculer({
+    ecran_w = 800,
+    ecran_h = 1100,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 60,
+    taille_max_icone = 30,
+    marge = 10
+  })
+  return helpers.assertEqual(d.barre.icone, 60, "le minimum prime sur un max trop petit")
+end))
+local copie_max
+copie_max = function(o, max)
+  local r = { }
+  for k, v in pairs(o) do
+    r[k] = v
+  end
+  r.taille_max_icone = max
+  return r
+end
+push(helpers.runTest("le texte d'état gagne l'espace libéré par le plafond", function()
+  local base = {
+    ecran_w = 800,
+    ecran_h = 1100,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  }
+  local grand = D.calculer(copie_max(base, 10000))
+  local petit = D.calculer(copie_max(base, 60))
+  helpers.assertEqual(petit.barre.orientation, "ligne")
+  helpers.assertTrue(petit.barre.h < grand.barre.h, "barre plus courte avec un petit plafond")
+  helpers.assertTrue(petit.texte.h > grand.texte.h, "texte plus haut avec un petit plafond")
+  return helpers.assertEqual(petit.texte.h, grand.texte.h + (grand.barre.h - petit.barre.h), "espace entièrement rendu au texte")
 end))
 if not helpers.report(results) then
   os.exit(1)

@@ -36,6 +36,7 @@ push helpers.runTest "invariants : rien ne déborde, rien ne se chevauche, icôn
           lignes: pl.l
           nb_boutons: n
           taille_min_icone: 40
+          taille_max_icone: 64
           marge: marge
         }
         p, b, t = d.plateau, d.barre, d.texte
@@ -51,8 +52,9 @@ push helpers.runTest "invariants : rien ne déborde, rien ne se chevauche, icôn
         helpers.assertFalse (p.x < b.x + b.w and b.x < p.x + p.w and p.y < b.y + b.h and b.y < p.y + p.h), "#{ecran.nom} plateau/barre chevauchent"
         helpers.assertFalse (p.x < t.x + t.w and t.x < p.x + p.w and p.y < t.y + t.h and t.y < p.y + p.h), "#{ecran.nom} plateau/texte chevauchent"
         helpers.assertFalse (b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), "#{ecran.nom} barre/texte chevauchent"
-        -- icônes ≥ taille_min_icone.
+        -- icônes ≥ taille_min_icone et ≤ taille_max_icone.
         helpers.assertTrue b.icone >= 40, "#{ecran.nom} #{pl.nom} n:#{n} icône < min"
+        helpers.assertTrue b.icone <= 64, "#{ecran.nom} #{pl.nom} n:#{n} icône > max"
         -- Les boutons restent dans la grille de la barre.
         for i = 1, n
           r = D.bouton_rect d, i
@@ -115,6 +117,64 @@ push helpers.runTest "10 boutons très étroit : invariants tiennent (réduction
   helpers.assertTrue d.plateau.u > 0
   helpers.assertTrue d.barre.icone >= 40
   helpers.assertTrue d.barre.x + d.barre.w <= 480 and d.barre.y + d.barre.h <= 1000
+
+-- 8. Plafond taille_max_icone : icône ≤ max pour toutes les combinaisons,
+--    quelle que soit la valeur du plafond ; barre alignée (gauche/haut).
+push helpers.runTest "icône ≤ taille_max_icone (toutes combinaisons), barre alignée", ->
+  marge = 10
+  for max in *{48, 64, 88, 120}
+    for ecran in *ECRANS
+      for pl in *PLATEAUX
+        for n = 4, 10
+          d = D.calculer {
+            ecran_w: ecran.w
+            ecran_h: ecran.h
+            colonnes: pl.c
+            lignes: pl.l
+            nb_boutons: n
+            taille_min_icone: 40
+            taille_max_icone: max
+            marge: marge
+          }
+          b, t, p = d.barre, d.texte, d.plateau
+          helpers.assertTrue b.icone <= max, "#{ecran.nom} #{pl.nom} n:#{n} max:#{max} icône > max"
+          helpers.assertTrue b.icone >= 40, "#{ecran.nom} #{pl.nom} n:#{n} max:#{max} icône < min"
+          -- Alignement : bande en ligne -> barre collée à gauche (marge) ;
+          -- bande en colonne -> barre collée en haut (marge).
+          if b.orientation == "ligne"
+            helpers.assertEqual b.x, marge, "barre alignée à gauche"
+          else
+            helpers.assertEqual b.y, marge, "barre alignée en haut"
+          -- Le texte reste dans la bande, sans chevauchement.
+          helpers.assertTrue t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, "texte déborde"
+          helpers.assertFalse (b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), "barre/texte chevauchent"
+
+-- 9. Cas limite : taille_max_icone < taille_min_icone -> le minimum l'emporte.
+push helpers.runTest "max < min : taille_min_icone l'emporte", ->
+  d = D.calculer {
+    ecran_w: 800, ecran_h: 1100, colonnes: 8, lignes: 8, nb_boutons: 4
+    taille_min_icone: 60
+    taille_max_icone: 30
+    marge: 10
+  }
+  helpers.assertEqual d.barre.icone, 60, "le minimum prime sur un max trop petit"
+
+copie_max = (o, max) ->
+  r = {}
+  r[k] = v for k, v in pairs o
+  r.taille_max_icone = max
+  r
+
+-- 10. Un plafond plus petit libère de l'espace pour le texte d'état.
+push helpers.runTest "le texte d'état gagne l'espace libéré par le plafond", ->
+  base = {ecran_w: 800, ecran_h: 1100, colonnes: 8, lignes: 8, nb_boutons: 4, taille_min_icone: 40, marge: 10}
+  grand = D.calculer copie_max base, 10000
+  petit = D.calculer copie_max base, 60
+  -- La barre en ligne libère de la hauteur ; le texte en ligne gagne.
+  helpers.assertEqual petit.barre.orientation, "ligne"
+  helpers.assertTrue petit.barre.h < grand.barre.h, "barre plus courte avec un petit plafond"
+  helpers.assertTrue petit.texte.h > grand.texte.h, "texte plus haut avec un petit plafond"
+  helpers.assertEqual petit.texte.h, grand.texte.h + (grand.barre.h - petit.barre.h), "espace entièrement rendu au texte"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

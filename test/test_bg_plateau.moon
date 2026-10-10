@@ -377,6 +377,24 @@ push helpers.runTest "charger_config : ancien format multi-lignes", ->
   helpers.assertEqual o.config.niveau, 6, "niveau repris"
   os.remove CSAV
 
+push helpers.runTest "ecrire_config : le format propre au jeu est utilisé", ->
+  def.ecrire_config = (chemin, config) ->
+    f = io.open chemin, "w"
+    f\write "perso #{config.joueur}\n"
+    f\close!
+    true
+  o = setmetatable {}, {__index: Plateau}
+  o.def = def
+  o.config_sav = CSAV
+  o.config = {machine: false, joueur: 3, niveau: 5, delai: 0.3}
+  o\sauver_config!
+  f = io.open CSAV, "r"
+  ligne = f\read!
+  f\close!
+  helpers.assertEqual ligne, "perso 3", "format du jeu respecté"
+  def.ecrire_config = nil
+  os.remove CSAV
+
 push helpers.runTest "extra : routé vers def.action_extra (nom, base)", ->
   recu = nil
   def.boutons_extra = {{icone: "check", nom: "Terminer", actif: true}}
@@ -458,6 +476,89 @@ push helpers.runTest "nouvelle_partie_humaine reçoit la config", ->
   helpers.assertEqual recu.joueur, 2
   helpers.assertEqual recu.niveau, 6
   def.nouvelle_partie_humaine = original
+
+push helpers.runTest "appliquer_config (reset) : la partie est sauvegardée", ->
+  sauv = false
+  save_orig = def.sauver_sauvegarde
+  def.sauver_sauvegarde = -> sauv = true
+  o = construire!
+  helpers.assertTrue sauv, "partie sauvegardée après la (re)configuration"
+  def.sauver_sauvegarde = save_orig
+
+push helpers.runTest "extra : rappel déclenché puis redessin et sauvegarde", ->
+  extra_appele = false
+  redessine = false
+  sauve = false
+  ole = {
+    boutons: {
+      {
+        nom: "Extra"
+        action: "extra"
+        actif: true
+        rappel: -> extra_appele = true
+        rect: {x: 0, y: 0, w: 40, h: 40}
+      }
+    }
+  }
+  o = setmetatable {}, {__index: Plateau}
+  o.barre = ole
+  o.redessiner = -> redessine = true
+  o.sauver = -> sauve = true
+  o\onTap nil, {pos: {x: 5, y: 5}}
+  helpers.assertTrue extra_appele, "rappel déclenché"
+  helpers.assertTrue sauve, "état sauvegardé après l'extra"
+  helpers.assertTrue redessine, "plateau redessiné après l'extra"
+
+-- Taille maximale des icônes : défaut, surcharge du jeu, réglage utilisateur.
+vider_icones = ->
+  Reglages.sauver "fauxjeu", {}
+  store[Reglages.chemin "fauxjeu"].icones = nil
+
+push helpers.runTest "taille max : defaut Screen:scaleBySize(64) -> 64 en test", ->
+  vider_icones!
+  o = construire!
+  helpers.assertEqual o.taille_max_icone, 64
+  helpers.assertTrue o.barre.boutons[1].rect.w <= 64, "icône plafonnée"
+
+push helpers.runTest "taille max : surcharge par def.taille_max_icone", ->
+  vider_icones!
+  def.taille_max_icone = 100
+  o = construire!
+  helpers.assertEqual o.taille_max_icone, 100
+  helpers.assertTrue o.barre.boutons[1].rect.w <= 100, "plafond du jeu appliqué"
+  def.taille_max_icone = nil
+
+push helpers.runTest "réglage : entrée « Taille des icônes », applique et mémorise", ->
+  vider_icones!
+  o = construire!
+  faux.UIManager.affichages = {}
+  o\action_bouton "reglages"
+  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  entree = nil
+  for ligne in *d1.buttons
+    for b in *ligne
+      entree = b if b.text == "Taille des icônes"
+  helpers.assertTrue entree, "entrée Taille des icônes présente"
+  entree.callback!
+  d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d2.modal, "dialogue icônes modal"
+  petite, moyenne, grande = nil, nil, nil
+  for ligne in *d2.buttons
+    for b in *ligne
+      petite = b if b.text\match "petite"
+      moyenne = b if b.text\match "moyenne"
+      grande = b if b.text\match "grande"
+  helpers.assertTrue petite and moyenne and grande, "trois choix 48/64/88"
+  petite.callback!
+  helpers.assertEqual o.taille_max_icone, 48, "appliqué tout de suite"
+  helpers.assertTrue o.barre.boutons[1].rect.w <= 48, "barre redimensionnée"
+  s = Reglages.ouvrir "fauxjeu"
+  helpers.assertEqual s\readSetting("icones"), 48, "réglage mémorisé"
+  -- Une nouvelle construction relit le réglage mémorisé.
+  o2 = construire!
+  helpers.assertEqual o2.taille_max_icone, 48, "réglage relu à la construction"
+  -- Remise en place pour ne pas polluer d'éventuels tests suivants.
+  vider_icones!
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

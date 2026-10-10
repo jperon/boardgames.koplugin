@@ -9,7 +9,8 @@ Disposition.defauts = {
   colonnes = 8,
   lignes = 8,
   nb_boutons = 4,
-  taille_min_icone = 40
+  taille_min_icone = 40,
+  taille_max_icone = 64
 }
 local plateau_rect
 plateau_rect = function(opts, u)
@@ -50,6 +51,7 @@ end
 local grille
 grille = function(opts, bande, orient)
   local tmin = opts.taille_min_icone
+  local tmax = opts.taille_max_icone
   local n = opts.nb_boutons
   if orient == "ligne" then
     local cols_max = max(1, floor(bande.w / tmin))
@@ -60,7 +62,8 @@ grille = function(opts, bande, orient)
         fits = false
       }
     else
-      local icone = max(tmin, min(floor(bande.w / cols), floor(bande.h / lignes)))
+      local brut = max(tmin, min(floor(bande.w / cols), floor(bande.h / lignes)))
+      local icone = max(tmin, min(tmax, brut))
       return {
         fits = true,
         cols = cols,
@@ -77,7 +80,8 @@ grille = function(opts, bande, orient)
         fits = false
       }
     else
-      local icone = max(tmin, min(floor(bande.h / lignes), floor(bande.w / cols)))
+      local brut = max(tmin, min(floor(bande.h / lignes), floor(bande.w / cols)))
+      local icone = max(tmin, min(tmax, brut))
       return {
         fits = true,
         cols = cols,

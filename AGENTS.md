@@ -364,16 +364,20 @@ plateau n'est jamais réduit (sauf cas limite, `disposition.reduit`).
 
 Modules « fondation » (préfixe `bg_`, voir chacune de leurs en-têtes) :
 - `bg_disposition` : `Disposition.calculer {ecran_w, ecran_h, colonnes,
-  lignes, nb_boutons, taille_min_icone, marge}` → rects du plateau, de la
-  barre (orientation ligne/colonne) et du texte ; `Disposition.bouton_rect d, i`.
-  Pur.
+  lignes, nb_boutons, taille_min_icone, taille_max_icone, marge}` → rects du
+  plateau, de la barre (orientation ligne/colonne) et du texte ; la taille
+  d'icône vaut clamp(min, naturelle, max) (le min l'emporte si max < min), la
+  barre est alignée à gauche/en haut et le texte d'état prend le reste ;
+  `Disposition.bouton_rect d, i`. Pur.
 - `bg_historique` : pile d'instantanés bornée (300) pour l'annulation
   (`pousser` / `annuler!` / `peut_annuler!` / `vider!`). Pur.
 - `bg_barre` : `Barre.construire {disposition, peut_annuler, extras}` décrit
   la barre (boutons standard dans l'ordre fixe + extras, rects) ; `Barre.widget`
   construit les icônes ; `Barre.afficher_nom` (appui long). Icônes stock.
 - `bg_plateau` : **base du cycle de vie**. `BasePlateau.etendre def` renvoie
-  le widget InputContainer d'un jeu.
+  le widget InputContainer d'un jeu ; le plafond d'icône par défaut vient de
+  `bg_barre` (`Screen:scaleBySize(64)`), surchargeable par `def.taille_max_icone`
+  et par le réglage utilisateur « Taille des icônes » (petite/moyenne/grande).
 
 ### Comment un jeu adopte la base
 
