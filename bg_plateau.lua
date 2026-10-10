@@ -515,6 +515,27 @@ do
     self:redessiner()
     return true
   end
+  _with_0.ouvrir_regles = function(self)
+    local ok, Regles = pcall(require, "bg_regles")
+    local texte = ok and Regles and Regles.texte and Regles.texte(self.def.nom)
+    if not (texte) then
+      local InfoMessage = require("ui/widget/infomessage")
+      UIManager:show(InfoMessage:new({
+        text = "Règles indisponibles",
+        modal = true
+      }))
+      return true
+    end
+    local titre = (ok and Regles and Regles.titre and Regles.titre(self.def.nom)) or self.def.titre
+    local TextViewer = require("ui/widget/textviewer")
+    UIManager:show(TextViewer:new({
+      title = titre,
+      text = texte,
+      modal = true
+    }))
+    trace(self.def.nom, ": règles ouvertes")
+    return true
+  end
   _with_0.ouvrir_reglages = function(self)
     local ButtonDialog = require("ui/widget/buttondialog")
     local etape = nil
@@ -759,6 +780,8 @@ do
       end
     elseif "reglages" == _exp_0 then
       self:ouvrir_reglages()
+    elseif "regles" == _exp_0 then
+      self:ouvrir_regles()
     elseif "quitter" == _exp_0 then
       UIManager:close(self)
     end

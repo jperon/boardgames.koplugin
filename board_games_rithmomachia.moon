@@ -10,7 +10,8 @@
 --     partie) et la position pour le moteur ;
 --   * le texte d'etat ;
 --   * l'ecran de choix des conditions de victoire (§5) et les extras de la
---     barre (« Reintroduire », « Regles », « Conditions de victoire »).
+--     barre (« Reintroduire », « Conditions de victoire »). Le bouton
+--     « Regles » commun (bg_barre + bg_plateau) remplace l'ancien extra.
 -- Tout le cycle de vie commun (ouverture, disposition, barre d'icones, tour de
 -- machine, annulation, reglages, sauvegarde/reprise, fermeture) est fourni par
 -- la base.
@@ -584,7 +585,6 @@ def = {
   -- Extras de la barre d'icones (icones stock uniquement).
   boutons_extra: {
     {icone: "plus", nom: "Réintroduire une pièce capturée", rappel: -> mode_reintroduction!}
-    {icone: "book.opened", nom: "Règles", rappel: -> show_rules!}
     {icone: "info", nom: "Conditions de victoire", rappel: -> afficher_conditions!}
   }
   extra_actif: (nom) ->

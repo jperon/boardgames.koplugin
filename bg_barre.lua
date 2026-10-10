@@ -17,6 +17,11 @@ Barre.standard = {
     action = "reglages"
   },
   {
+    icone = "notice-question",
+    nom = "Règles",
+    action = "regles"
+  },
+  {
     icone = "exit",
     nom = "Quitter",
     action = "quitter"
