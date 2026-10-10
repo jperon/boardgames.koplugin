@@ -385,7 +385,6 @@ def = {
     trace "tap", x, y
     res = Logique.tap etat, x, y
     message_actuel = res.message
-    trace "coup joué" if res.joue
     res.joue
 
   texte_statut: ->

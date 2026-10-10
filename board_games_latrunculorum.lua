@@ -566,9 +566,6 @@ local def = {
     trace("tap", x, y)
     local res = Logique.tap(etat, x, y)
     message_actuel = res.message
-    if res.joue then
-      trace("coup joué")
-    end
     return res.joue
   end,
   texte_statut = function()
