@@ -395,10 +395,11 @@ do
     local padding = Size.padding.fullscreen
     local screen_h, screen_w = Screen:getHeight(), Screen:getWidth()
     local vertical = screen_h > screen_w
+    local size = 0
     if vertical then
-      local size = min(screen_w - 2 * padding, (screen_h - 100) - 2 * padding)
+      size = min(screen_w - 2 * padding, (screen_h - 100) - 2 * padding)
     else
-      local size = min(screen_h - 2 * padding, (screen_w - 200) - 2 * padding)
+      size = min(screen_h - 2 * padding, (screen_w - 200) - 2 * padding)
     end
     local u = size / 8
     local face = Font:getFace("scfont", 24)
@@ -535,7 +536,10 @@ do
         main
       })
     })
-    local _scrap_0 = self:charger_partie() or self:nouvelle_partie()
+    if not (self:charger_partie()) then
+      self.etat = Logique.nouvelle()
+      self.dialogue_en_attente = true
+    end
     return self:dessinerPieces()
   end
   _with_0.nouvelle_partie = function(self)
@@ -575,11 +579,12 @@ do
   _with_0.ouvrir_dialogue = function(self)
     local ok, dlg = pcall(require, "dialogue_partie")
     if ok and type(dlg) == "table" and dlg.ouvrir then
+      self = self
       return dlg.ouvrir({
         titre = _("Latrunculorum"),
         niveau = self.niveau or 5,
         machine_possible = true,
-        rappel = function(self, cfg)
+        rappel = function(cfg)
           return self:appliquer_config(cfg)
         end
       })
@@ -839,6 +844,10 @@ do
     if self.plateau.dimen then
       self.plateau_x = self.plateau.dimen.x
       self.plateau_y = self.plateau.dimen.y
+    end
+    if self.dialogue_en_attente then
+      self.dialogue_en_attente = nil
+      self:ouvrir_dialogue()
     end
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen

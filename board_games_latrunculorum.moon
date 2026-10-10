@@ -259,6 +259,7 @@ Plateau = with InputContainer\extend
     padding = Size.padding.fullscreen
     screen_h, screen_w = Screen\getHeight!, Screen\getWidth!
     vertical = screen_h > screen_w
+    size = 0
 
     if vertical
       size = min(screen_w - 2*padding, (screen_h - 100) - 2*padding)
@@ -368,7 +369,9 @@ Plateau = with InputContainer\extend
       }
     }
 
-    @charger_partie! or @nouvelle_partie!
+    unless @charger_partie!
+      @etat = Logique.nouvelle!
+      @dialogue_en_attente = true
     @dessinerPieces!
 
   -- Nouvelle partie (bouton ou hold) : moteur neuf + dialogue de configuration.
@@ -400,11 +403,12 @@ Plateau = with InputContainer\extend
   .ouvrir_dialogue = =>
     ok, dlg = pcall require, "dialogue_partie"
     if ok and type(dlg) == "table" and dlg.ouvrir
+      self = @
       dlg.ouvrir {
         titre: _"Latrunculorum"
         niveau: @niveau or 5
         machine_possible: true
-        rappel: (cfg) => @appliquer_config cfg
+        rappel: (cfg) -> self\appliquer_config cfg
       }
     else
       @appliquer_config {machine: false, joueur: 1, niveau: @niveau or 5}
@@ -578,6 +582,11 @@ Plateau = with InputContainer\extend
     if @plateau.dimen
       @plateau_x = @plateau.dimen.x
       @plateau_y = @plateau.dimen.y
+    -- Dialogue ouvert depuis .onShow (le plateau est affiché avant) pour
+    -- qu'il ne soit jamais masqué par le plateau (cf. othello).
+    if @dialogue_en_attente
+      @dialogue_en_attente = nil
+      @ouvrir_dialogue!
     UIManager\setDirty @, -> "ui", @[1][1].dimen
     true
 
