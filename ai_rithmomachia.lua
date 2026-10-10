@@ -917,10 +917,22 @@ resolutions_capture = function(c, mx, my, us, n_u, piece, ennemis, av)
   combinaisons(choix, 1, { }, combos)
   return combos
 end
+local DESTBUF = { }
+for i = 1, 64 do
+  DESTBUF[i] = {
+    0,
+    0,
+    false
+  }
+end
+local DESTVUS = { }
+local DEST_STAMP = 0
 local destinations_piece
 destinations_piece = function(c, x, y, us)
-  local res = { }
-  local vus = { }
+  DEST_STAMP = DEST_STAMP + 1
+  local stamp = DEST_STAMP
+  local n = 0
+  local i0 = idx(x, y)
   for _index_0 = 1, #us do
     local u = us[_index_0]
     local _list_0 = REG[u.forme]
@@ -928,14 +940,24 @@ destinations_piece = function(c, x, y, us)
       local o = _list_0[_index_1]
       local nx = x + o[1]
       local ny = y + o[2]
-      local i = idx(nx, ny)
-      if dans(nx, ny) and not c[i] and not vus[i] and chemin_libre(c, x, y, nx, ny) then
-        vus[i] = true
-        res[#res + 1] = {
-          nx,
-          ny,
-          regulier = true
-        }
+      if dans(nx, ny) then
+        local di = idx(nx, ny)
+        if not c[di] and DESTVUS[di] ~= stamp then
+          local ch = CHEMIN[i0][di]
+          local libre = true
+          for k = 1, #ch do
+            if c[ch[k]] then
+              libre = false
+              break
+            end
+          end
+          if libre then
+            DESTVUS[di] = stamp
+            n = n + 1
+            local b = DESTBUF[n]
+            b[1], b[2], b[3] = nx, ny, true
+          end
+        end
       end
     end
   end
@@ -946,35 +968,35 @@ destinations_piece = function(c, x, y, us)
       local o = _list_0[_index_1]
       local nx = x + o[1]
       local ny = y + o[2]
-      local i = idx(nx, ny)
-      if dans(nx, ny) and not c[i] and not vus[i] then
-        vus[i] = true
-        res[#res + 1] = {
-          nx,
-          ny,
-          regulier = false
-        }
+      if dans(nx, ny) then
+        local di = idx(nx, ny)
+        if not c[di] and DESTVUS[di] ~= stamp then
+          DESTVUS[di] = stamp
+          n = n + 1
+          local b = DESTBUF[n]
+          b[1], b[2], b[3] = nx, ny, false
+        end
       end
     end
   end
-  return res
+  return n
 end
 local mouvements_piece
-mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av)
-  local res = { }
+mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av, res)
   local i0 = idx(x, y)
-  local _list_0 = destinations_piece(c, x, y, us)
-  for _index_0 = 1, #_list_0 do
-    local d = _list_0[_index_0]
-    if d.regulier then
-      local i1 = idx(d[1], d[2])
+  local n_d = destinations_piece(c, x, y, us)
+  for k = 1, n_d do
+    local d = DESTBUF[k]
+    local nx, ny = d[1], d[2]
+    if d[3] then
+      local i1 = idx(nx, ny)
       c[i0] = nil
       c[i1] = piece
-      local combos = resolutions_capture(c, d[1], d[2], us, n_u, piece, ennemis, av)
+      local combos = resolutions_capture(c, nx, ny, us, n_u, piece, ennemis, av)
       c[i1] = nil
       c[i0] = piece
-      for _index_1 = 1, #combos do
-        local combo = combos[_index_1]
+      for _index_0 = 1, #combos do
+        local combo = combos[_index_0]
         res[#res + 1] = {
           type = "mouvement",
           depart = {
@@ -982,8 +1004,8 @@ mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av)
             y
           },
           arrivee = {
-            d[1],
-            d[2]
+            nx,
+            ny
           },
           victimes = combo,
           choix = { }
@@ -997,10 +1019,10 @@ mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av)
           y
         },
         arrivee = {
-          d[1],
-          d[2]
+          nx,
+          ny
         },
-        victimes = { },
+        victimes = VIDE,
         choix = { }
       }
     end
@@ -1577,28 +1599,28 @@ do
     generer = function(self, prune)
       local res = { }
       local ennemis_all = { }
+      local propres = { }
       for i = 1, NCASES do
         local p = self.c[i]
-        if p and p.couleur == 3 - self.trait then
-          ennemis_all[#ennemis_all + 1] = {
-            i = i,
-            x = XI[i],
-            y = YI[i],
-            p = p
-          }
+        if p then
+          if p.couleur == 3 - self.trait then
+            ennemis_all[#ennemis_all + 1] = {
+              i = i,
+              x = XI[i],
+              y = YI[i],
+              p = p
+            }
+          else
+            propres[#propres + 1] = i
+          end
         end
       end
       local av = { }
-      for i = 1, NCASES do
+      for k = 1, #propres do
+        local i = propres[k]
         local p = self.c[i]
-        if p and p.couleur == self.trait then
-          local us = unites(p)
-          local _list_0 = mouvements_piece(self.c, XI[i], YI[i], p, us, #us, ennemis_all, av)
-          for _index_0 = 1, #_list_0 do
-            local m = _list_0[_index_0]
-            res[#res + 1] = m
-          end
-        end
+        local us = unites(p)
+        mouvements_piece(self.c, XI[i], YI[i], p, us, #us, ennemis_all, av, res)
       end
       local resv = self.reserve[self.trait]
       if #resv > 0 then

@@ -459,42 +459,68 @@ resolutions_capture = (c, mx, my, us, n_u, piece, ennemis, av) ->
   combinaisons choix, 1, {}, combos
   combos
 
+-- Tampons réutilisables pour la génération (évite une table par pièce/case).
+DESTBUF = {}
+for i = 1, 64
+  DESTBUF[i] = {0, 0, false}
+DESTVUS = {}
+DEST_STAMP = 0
+
+-- Remplit DESTBUF[1..n] avec {nx, ny, regulier} ; renvoie n. Le test de chemin
+-- utilise CHEMIN (cases intermédiaires précalculées).
 destinations_piece = (c, x, y, us) ->
-  res = {}
-  vus = {}
+  DEST_STAMP += 1
+  stamp = DEST_STAMP
+  n = 0
+  i0 = idx(x, y)
   for u in *us
     for o in *REG[u.forme]
       nx = x + o[1]
       ny = y + o[2]
-      i = idx(nx, ny)
-      if dans(nx, ny) and not c[i] and not vus[i] and chemin_libre(c, x, y, nx, ny)
-        vus[i] = true
-        res[#res + 1] = {nx, ny, regulier: true}
+      if dans(nx, ny)
+        di = idx(nx, ny)
+        if not c[di] and DESTVUS[di] != stamp
+          ch = CHEMIN[i0][di]
+          libre = true
+          for k = 1, #ch
+            if c[ch[k]]
+              libre = false
+              break
+          if libre
+            DESTVUS[di] = stamp
+            n += 1
+            b = DESTBUF[n]
+            b[1], b[2], b[3] = nx, ny, true
   for u in *us
     for o in *IRR[u.forme]
       nx = x + o[1]
       ny = y + o[2]
-      i = idx(nx, ny)
-      if dans(nx, ny) and not c[i] and not vus[i]
-        vus[i] = true
-        res[#res + 1] = {nx, ny, regulier: false}
-  res
+      if dans(nx, ny)
+        di = idx(nx, ny)
+        if not c[di] and DESTVUS[di] != stamp
+          DESTVUS[di] = stamp
+          n += 1
+          b = DESTBUF[n]
+          b[1], b[2], b[3] = nx, ny, false
+  n
 
-mouvements_piece = (c, x, y, piece, us, n_u, ennemis, av) ->
-  res = {}
+mouvements_piece = (c, x, y, piece, us, n_u, ennemis, av, res) ->
   i0 = idx(x, y)
-  for d in *destinations_piece c, x, y, us
-    if d.regulier
-      i1 = idx(d[1], d[2])
+  n_d = destinations_piece c, x, y, us
+  for k = 1, n_d
+    d = DESTBUF[k]
+    nx, ny = d[1], d[2]
+    if d[3]
+      i1 = idx(nx, ny)
       c[i0] = nil
       c[i1] = piece
-      combos = resolutions_capture c, d[1], d[2], us, n_u, piece, ennemis, av
+      combos = resolutions_capture c, nx, ny, us, n_u, piece, ennemis, av
       c[i1] = nil
       c[i0] = piece
       for combo in *combos
-        res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {d[1], d[2]}, victimes: combo, choix: {}}
+        res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {nx, ny}, victimes: combo, choix: {}}
     else
-      res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {d[1], d[2]}, victimes: {}, choix: {}}
+      res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {nx, ny}, victimes: VIDE, choix: {}}
   res
 
 etat_vide = ->
@@ -827,17 +853,20 @@ with {}
     generer: (prune) =>
       res = {}
       ennemis_all = {}
+      propres = {}
       for i = 1, NCASES
         p = @c[i]
-        if p and p.couleur == 3 - @trait
-          ennemis_all[#ennemis_all + 1] = {i: i, x: XI[i], y: YI[i], p: p}
+        if p
+          if p.couleur == 3 - @trait
+            ennemis_all[#ennemis_all + 1] = {i: i, x: XI[i], y: YI[i], p: p}
+          else
+            propres[#propres + 1] = i
       av = {}
-      for i = 1, NCASES
+      for k = 1, #propres
+        i = propres[k]
         p = @c[i]
-        if p and p.couleur == @trait
-          us = unites p
-          for m in *mouvements_piece(@c, XI[i], YI[i], p, us, #us, ennemis_all, av)
-            res[#res + 1] = m
+        us = unites p
+        mouvements_piece @c, XI[i], YI[i], p, us, #us, ennemis_all, av, res
       resv = @reserve[@trait]
       if #resv > 0
         vus = {}
