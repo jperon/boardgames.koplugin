@@ -384,7 +384,9 @@ push(helpers.runTest("bouton sans vérification : bascule et icone", function()
   helpers.assertEqual(rafraichis, 1, "barre rafraichie")
   helpers.assertNotEqual(jeu.sans_verification, avant, "etat bascule")
   local extra2 = def.boutons_extra(p)[1]
-  return helpers.assertNotEqual(extra2.icone, extra.icone, "icone inversee")
+  helpers.assertNotEqual(extra2.icone, extra.icone, "icone inversee")
+  extra2.rappel()
+  return helpers.assertEqual(jeu.sans_verification, avant)
 end))
 push(helpers.runTest("rect_case : les 64 cases dans le tampon (8u), deux orientations", function()
   local u = 95
@@ -432,6 +434,28 @@ push(helpers.runTest("piece_origine : centre du glyphe = centre de la case (<= 1
       helpers.assertTrue(baseline - 40 + 90 <= r.y + r.h, "bas du glyphe dans la case")
     end
   end
+end))
+push(helpers.runTest("icone sans verification : reflète l'état et distincte de Quitter", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local extra = def.boutons_extra({
+    rafraichir_barre = function() end
+  })[1]
+  helpers.assertEqual(extra.icone, "check", "actives -> check")
+  extra.rappel()
+  local extra2 = def.boutons_extra({
+    rafraichir_barre = function() end
+  })[1]
+  helpers.assertEqual(extra2.icone, "dogear.abandoned", "desactivees -> dogear.abandoned")
+  helpers.assertNotEqual(extra2.icone, "exit", "distincte du X de Quitter")
+  return def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
 end))
 if not helpers.report(results) then
   os.exit(1)

@@ -471,7 +471,12 @@ def = {
   boutons_extra: (p) ->
     {
       {
-        icone: sans_verification and "close" or "check"
+        -- icône reflète l'état : « check » = verifications ACTIVES (coups
+        -- illegaux refuses, comportement par defaut) ; « dogear.abandoned »
+        -- (coin de page + barres de pause) = verifications DESACTIVEES.
+        -- ni check ni dogear.abandoned ne se confondent avec « Quitter »
+        -- (exit = croix X) ni entre eux.
+        icone: sans_verification and "dogear.abandoned" or "check"
         nom: "Sans vérification"
         actif: true
         rappel: ->

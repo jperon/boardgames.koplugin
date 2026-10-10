@@ -265,6 +265,9 @@ push helpers.runTest "bouton sans vérification : bascule et icone", ->
   helpers.assertNotEqual jeu.sans_verification, avant, "etat bascule"
   extra2 = def.boutons_extra(p)[1]
   helpers.assertNotEqual extra2.icone, extra.icone, "icone inversee"
+  -- Retablit l'etat initial (les tests suivants supposent un etat connu).
+  extra2.rappel!
+  helpers.assertEqual jeu.sans_verification, avant
 
 -- --------------------------------------------------------------------------
 -- Geometrie pure : UN SEUL repere (rect_case / case_depuis_point / piece_origine)
@@ -311,6 +314,20 @@ push helpers.runTest "piece_origine : centre du glyphe = centre de la case (<= 1
       -- le glyphe tient dans la case (aucun rognage haut/bas)
       helpers.assertTrue baseline - 40 >= r.y, "haut du glyphe dans la case"
       helpers.assertTrue baseline - 40 + 90 <= r.y + r.h, "bas du glyphe dans la case"
+
+-- --------------------------------------------------------------------------
+-- Bouton « Sans vérification » : icone DISTINCTE de celle de « Quitter »
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "icone sans verification : reflète l'état et distincte de Quitter", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  extra = def.boutons_extra({rafraichir_barre: ->})[1]
+  helpers.assertEqual extra.icone, "check", "actives -> check"
+  extra.rappel!                          -- desactive les verifications
+  extra2 = def.boutons_extra({rafraichir_barre: ->})[1]
+  helpers.assertEqual extra2.icone, "dogear.abandoned", "desactivees -> dogear.abandoned"
+  helpers.assertNotEqual extra2.icone, "exit", "distincte du X de Quitter"
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

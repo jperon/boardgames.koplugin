@@ -681,7 +681,7 @@ local def = {
   boutons_extra = function(p)
     return {
       {
-        icone = sans_verification and "close" or "check",
+        icone = sans_verification and "dogear.abandoned" or "check",
         nom = "Sans vérification",
         actif = true,
         rappel = function()
