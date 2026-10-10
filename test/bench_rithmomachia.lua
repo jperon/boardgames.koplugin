@@ -3,7 +3,7 @@ clock = os.clock
 local floor
 floor = math.floor
 local Ai = require("ai_rithmomachia")
-local Recherche = require("search")
+local Recherche = require("bg_search")
 local initial
 initial = function()
   local ai = Ai.nouveau()

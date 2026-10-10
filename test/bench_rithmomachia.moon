@@ -7,7 +7,7 @@
 import clock from os
 import floor from math
 Ai = require "ai_rithmomachia"
-Recherche = require "search"
+Recherche = require "bg_search"
 
 initial = ->
   ai = Ai.nouveau!

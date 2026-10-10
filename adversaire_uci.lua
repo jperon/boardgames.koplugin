@@ -1,4 +1,4 @@
-local Uci = require("uci")
+local Uci = require("bg_uci")
 local defaut_uimanager
 defaut_uimanager = function()
   local ok, u = pcall(require, "ui/uimanager")

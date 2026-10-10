@@ -11,7 +11,7 @@
 --
 -- `position` est un objet jeu respectant le contrat de recherche de
 -- search.moon (coups / jouer / annuler / evaluer / hachage / fini).
-Recherche = require "search"
+Recherche = require "bg_search"
 
 Adversaire = {}
 Adversaire.__index = Adversaire

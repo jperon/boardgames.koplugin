@@ -1,5 +1,5 @@
 helpers = require "test.helpers"
-Uci = require "uci"
+Uci = require "bg_uci"
 FauxMoteur = require "test.faux_moteur"
 ffi = require "ffi"
 

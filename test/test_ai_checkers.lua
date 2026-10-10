@@ -1,6 +1,6 @@
 local helpers = require("test.helpers")
 local CheckersEngine = require("checkers")
-local Recherche = require("search")
+local Recherche = require("bg_search")
 local AiCheckers = require("ai_checkers")
 local concat, sort
 do

@@ -1,5 +1,5 @@
 local helpers = require("test.helpers")
-local Uci = require("uci")
+local Uci = require("bg_uci")
 local AdversaireUci = require("adversaire_uci")
 local FauxMoteur = require("test.faux_moteur")
 local FauxUIManager = require("test.faux_uimanager")

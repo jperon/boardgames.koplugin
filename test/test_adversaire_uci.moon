@@ -1,7 +1,7 @@
 -- Tests du contrôleur adversaire_uci, avec un faux moteur (test/faux_moteur)
 -- et un faux UIManager (test/faux_uimanager). Aucun KOReader requis.
 helpers = require "test.helpers"
-Uci = require "uci"
+Uci = require "bg_uci"
 AdversaireUci = require "adversaire_uci"
 FauxMoteur = require "test.faux_moteur"
 FauxUIManager = require "test.faux_uimanager"

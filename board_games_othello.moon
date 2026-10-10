@@ -94,12 +94,6 @@ Plateau = with InputContainer\extend
       }
     }
     @dessinerPieces!
-    dialogue_partie.ouvrir {
-      titre: "Othello"
-      machine_possible: true
-      niveau: @config.niveau
-      rappel: (cfg) => @demarrer_partie cfg
-    }
 
   .charger_config = =>
     @config = {machine: false, joueur: 1, niveau: 5}
@@ -222,6 +216,18 @@ Plateau = with InputContainer\extend
 
   .onShow = =>
     UIManager\setDirty @, -> "ui", @[1][1].dimen
+    -- Le dialogue est ouvert ici (et non dans init) : le plateau est déjà
+    -- empilé, le dialogue se place donc au-dessus et le plateau reste visible
+    -- derrière. Une seule ouverture, sinon onHold/les réaffichements le
+    -- rouvriraient à chaque fois.
+    unless @dialogue_ouvert
+      @dialogue_ouvert = true
+      dialogue_partie.ouvrir {
+        titre: "Othello"
+        machine_possible: true
+        niveau: @config.niveau
+        rappel: (cfg) -> @demarrer_partie cfg
+      }
     true
 
 

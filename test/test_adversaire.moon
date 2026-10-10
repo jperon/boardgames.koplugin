@@ -3,7 +3,7 @@
 -- (contrat de recherche complet) et un faux UIManager.
 helpers = require "test.helpers"
 Adversaire = require "adversaire"
-Recherche = require "search"
+Recherche = require "bg_search"
 FauxUIManager = require "test.faux_uimanager"
 Morpion = require "test.jeu_morpion"
 CheckersEngine = require "checkers"

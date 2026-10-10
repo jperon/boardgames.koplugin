@@ -5,7 +5,7 @@
 -- de la source qui justifie le test est citée en commentaire.
 helpers = require "test.helpers"
 Ai = require "ai_rithmomachia"
-Recherche = require "search"
+Recherche = require "bg_search"
 import concat, sort from table
 
 results = {}

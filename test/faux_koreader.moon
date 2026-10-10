@@ -1,0 +1,143 @@
+-- test/faux_koreader.moon
+-- Installe dans package.loaded des doubles minimaux des modules KOReader
+-- nécessaires au chargement et à l'instanciation des modules d'interface
+-- (board_games_*) sans lancer KOReader.
+--
+-- Usage dans un test :  require "test.faux_koreader"  AVANT de require les
+-- modules d'interface. Les doubles exposent aussi des points d'observation
+-- (`UIManager.affichages`, `UIManager.fermetures`, `UIManager.dirties`).
+
+-- Base commune aux classes de widgets : reproduit extend/new de KOReader
+-- (EventListener) pour que `with X\extend` et `X\new{...}` fonctionnent.
+base = {}
+base.__index = base
+
+base.extend = (sub) =>
+  o = sub or {}
+  setmetatable o, @
+  @.__index = @
+  o
+
+base.new = (o) =>
+  o = @\extend o
+  o\init! if o.init
+  o
+
+widget = ->
+  w = {}
+  setmetatable w, base
+  w.__index = w
+  w
+
+installer = (nom, valeur) -> package.loaded[nom] = valeur
+
+-- Widgets génériques (aucune méthode propre n'est nécessaire au chargement).
+pour_widget = {
+  "ui/widget/container/framecontainer"
+  "ui/widget/imagewidget"
+  "ui/widget/textboxwidget"
+  "ui/widget/verticalgroup"
+  "ui/widget/horizontalgroup"
+  "ui/widget/checkbutton"
+  "ui/widget/button"
+  "ui/widget/buttondialog"
+  "ui/widget/confirmbox"
+  "ui/widget/infomessage"
+  "ui/widget/container/centercontainer"
+}
+for nom in *pour_widget
+  installer nom, widget!
+
+installer "ui/widget/container/inputcontainer", widget!
+installer "ui/widget/container/widgetcontainer", widget!
+
+-- UIManager : journalise affichages / fermetures pour les assertions.
+UIManager = {
+  affichages: {}
+  fermetures: {}
+  dirties: {}
+  planifies: {}
+}
+UIManager.show = (widget) =>
+  @affichages[#@affichages + 1] = widget
+  true
+UIManager.close = (widget) =>
+  @fermetures[#@fermetures + 1] = widget
+  true
+UIManager.setDirty = (widget) =>
+  @dirties[#@dirties + 1] = widget
+  true
+UIManager.scheduleIn = (delai, fn) =>
+  @planifies[#@planifies + 1] = fn
+  fn
+UIManager.unschedule = (fn) =>
+  @planifies = [f for f in *@planifies when f != fn]
+  nil
+UIManager.nextTick = (fn, ...) =>
+  @planifies[#@planifies + 1] = fn
+  true
+installer "ui/uimanager", UIManager
+
+-- Périphériques.
+Screen = {
+  getWidth: -> 600
+  getHeight: -> 800
+  night_mode: false
+}
+Device = {screen: Screen}
+Device.isTouchDevice = -> true
+installer "device", Device
+
+-- Blitbuffer : seulement les couleurs et les constructeurs utilisés.
+Blitbuffer = {
+  COLOR_BLACK: 0x000000
+  COLOR_WHITE: 0xFFFFFF
+  COLOR_GRAY_B: 0xBBBBBB
+  COLOR_GRAY_D: 0xDDDDDD
+  COLOR_GRAY: 0x888888
+  new: (largeur, hauteur) ->
+    fill: (->)
+    getWidth: -> (largeur or 0)
+    getHeight: -> (hauteur or 0)
+    paintCircle: (->)
+    paintRect: (->)
+    setRotation: (->)
+  Color8A: (a, alpha) -> {a: a, alpha: alpha}
+}
+installer "ffi/blitbuffer", Blitbuffer
+
+installer "gettext", (s) -> s
+installer "ui/geometry", {new: (o) -> o or {}}
+installer "ui/gesturerange", {new: (o) -> o or {}}
+installer "ui/font", {getFace: -> {}}
+installer "ui/rendertext", {renderUtf8Text: (->)}
+installer "ui/size", {
+  padding: {fullscreen: 10, large: 5, button: 5, buttontable: 5}
+  line: {medium: 1}
+  border: {window: 1}
+  radius: {window: 1}
+}
+installer "dump", -> ""
+installer "ui/time", {now: -> 0, split_s_us: -> 0}
+installer "ffi/util", {realpath: (p) -> p}
+installer "apps/reader/readerui", {}
+installer "dispatcher", {registerAction: (->)}
+
+-- Faux dialogue_partie : `ouvrir` enregistre ses options dans
+-- `DialoguePartieCaptures.dernier` et `DialoguePartieCaptures.tous`, sans
+-- afficher de widget. Les tests inspectent ensuite `opts.rappel`.
+DialoguePartieCaptures = {dernier: nil, tous: {}}
+DialoguePartieFaux = {}
+DialoguePartieFaux.ouvrir = (opts) ->
+  DialoguePartieCaptures.dernier = opts
+  DialoguePartieCaptures.tous[#DialoguePartieCaptures.tous + 1] = opts
+  opts
+installer "dialogue_partie", DialoguePartieFaux
+
+{
+  :base
+  :widget
+  :UIManager
+  :DialoguePartieCaptures
+  :DialoguePartieFaux
+}

@@ -1,7 +1,7 @@
 local helpers = require("test.helpers")
 local AiOthello = require("ai_othello")
 local Othello = require("othello")
-local Recherche = require("search")
+local Recherche = require("bg_search")
 local concat
 concat = table.concat
 local results = { }
