@@ -144,26 +144,35 @@ push helpers.runTest "othello : ouvrir_dialogue défauts mémorisés + rappel ->
   helpers.assertEqual o._cfg.niveau, 8, "rappel -> transmis"
 
 -- --------------------------------------------------------------------------
--- Dames / Checkers
+-- Dames / Checkers : le def alimente la base bg_plateau. La logique
+-- d'ouverture elle-même (choisir / nouvelle humaine / reprise) est testée
+-- dans test_bg_plateau ; ici on vérifie l'intégration du def des deux
+-- variantes et ce qui est propre au jeu (coups_joues, est_finie, reprise).
 -- --------------------------------------------------------------------------
 package.loaded["ai_checkers"] = {depuis_jeu: -> {}}
-CheckersEngine = require "bg_checkers"
-Checkers = require("board_games_checkers").CheckersPlugin
-CSAV = "./tests/tmp/checkers_game.sav"
+Ck = require "board_games_checkers"
+Dames = Ck.PlateauDames
+Checkers8 = Ck.PlateauCheckers
+DV = "./tests/tmp/dames.sav"
+-- `exporter` du def dames (format de sauvegarde de la partie) : une partie
+-- neuve non terminée, réutilisée pour écrire les sauvegardes de test.
+exporter = Dames.def.exporter!
 
-construire_checkers = (config, winner) ->
-  c = setmetatable {}, {__index: Checkers}
-  c.board_size = 10
+construire_checkers = (Plateau, config) ->
+  c = setmetatable {}, {__index: Plateau}
+  c.def = Plateau.def
   c.config = config or {machine: false, joueur: 1, niveau: 5}
-  c.game = {winner: winner}
+  c.partie_sav = "./tests/tmp/#{c.def.nom}.sav"
+  c.config_sav = "./tests/tmp/#{c.def.nom}_config.sav"
   c.appliquer_config = (cfg, reset) =>
     @_recu = {cfg: cfg, reset: reset}
   c
 
-push helpers.runTest "dames : sans sauvegarde -> nouvelle humaine, sans dialogue", ->
-  os.remove CSAV
+push helpers.runTest "dames : pas de sauvegarde -> nouvelle humaine, sans dialogue", ->
+  os.remove DV
+  Dames.def.nouvelle_partie_humaine!
   n = #faux.DialoguePartieCaptures.tous
-  c = construire_checkers {machine: true, joueur: 2, niveau: 7}
+  c = construire_checkers Dames, {machine: true, joueur: 2, niveau: 7}
   c\demarrer_ouverture!
   helpers.assertEqual c._recu.reset, true, "partie remise à neuf"
   helpers.assertEqual c._recu.cfg.machine, false
@@ -171,70 +180,75 @@ push helpers.runTest "dames : sans sauvegarde -> nouvelle humaine, sans dialogue
   helpers.assertEqual c._recu.cfg.niveau, 5
   helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
 
-push helpers.runTest "dames : sauvegarde non finie -> reprendre la config, sans dialogue", ->
-  f = io.open CSAV, "w"
-  f\write "10\n"
+push helpers.runTest "dames : sauvegarde non finie -> reprise (reset=false), sans dialogue", ->
+  f = io.open DV, "w"
+  f\write exporter
   f\close!
   n = #faux.DialoguePartieCaptures.tous
-  c = construire_checkers {machine: true, joueur: 2, niveau: 7}, nil
+  c = construire_checkers Dames, {machine: true, joueur: 2, niveau: 7}
   c\demarrer_ouverture!
   helpers.assertEqual c._recu.reset, false, "partie conservée"
   helpers.assertTrue c._recu.cfg == c.config, "config reprise"
   helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+  os.remove DV
 
-push helpers.runTest "dames : sauvegarde terminée (vainqueur) -> nouvelle humaine", ->
-  f = io.open CSAV, "w"
-  f\write "10\n"
+push helpers.runTest "checkers (8×8) : sauvegarde non finie -> reprise aussi", ->
+  f = io.open "./tests/tmp/checkers.sav", "w"
+  f\write exporter
   f\close!
-  c = construire_checkers {machine: true, joueur: 2, niveau: 7}, 1
+  c = construire_checkers Checkers8, {machine: false, joueur: 1, niveau: 5}
   c\demarrer_ouverture!
-  helpers.assertEqual c._recu.reset, true
-  helpers.assertEqual c._recu.cfg.machine, false
-  helpers.assertEqual c._recu.cfg.joueur, 1
-  os.remove CSAV
+  helpers.assertEqual c._recu.reset, false, "partie conservée"
+  os.remove "./tests/tmp/checkers.sav"
+
+push helpers.runTest "dames : nouvelle_partie_humaine + est_finie faux sur une partie neuve", ->
+  Dames.def.nouvelle_partie_humaine!
+  helpers.assertFalse Dames.def.est_finie!, "partie neuve non finie"
 
 push helpers.runTest "dames : coups_joues 0 au départ, 1 après un coup", ->
-  c = setmetatable {}, {__index: Checkers}
-  c.board_size = 10
-  c.game = CheckersEngine {board_size: 10}
-  c.coups_joues = Checkers.coups_joues
-  helpers.assertEqual c\coups_joues!, 0
-  m = c.game.valid_moves[1]
-  c.game\select_piece m.start[1], m.start[2]
-  c.game\move m.dest[1], m.dest[2]
-  helpers.assertEqual c\coups_joues!, 1
+  Dames.def.nouvelle_partie_humaine!
+  helpers.assertEqual Dames.def.coups_joues!, 0
+  helpers.assertFalse Dames.def.tap(2, 7), "sélection : pas de coup"
+  helpers.assertTrue Dames.def.tap(1, 6), "déplacement : coup joué"
+  helpers.assertEqual Dames.def.coups_joues!, 1
 
-push helpers.runTest "dames : bouton, partie en cours avec un coup -> ConfirmBox modale", ->
-  c = construire_checkers!
-  c.coups_joues = => 2
-  c.ouvrir_dialogue = => @_dlg = true
-  c\ouvrir_nouvelle_partie!
-  d = faux.UIManager.affichages[#faux.UIManager.affichages]
-  helpers.assertTrue d.modal, "ConfirmBox modale"
-  helpers.assertFalse c._dlg, "pas de dialogue avant confirmation"
-  d.ok_callback!
-  helpers.assertTrue c._dlg, "dialogue après confirmation"
+push helpers.runTest "checkers (8×8) : coups_joues 0 au départ, 1 après un coup", ->
+  Checkers8.def.nouvelle_partie_humaine!
+  helpers.assertEqual Checkers8.def.coups_joues!, 0
+  helpers.assertFalse Checkers8.def.tap(1, 6), "sélection"
+  helpers.assertTrue Checkers8.def.tap(2, 5), "déplacement"
+  helpers.assertEqual Checkers8.def.coups_joues!, 1
 
-push helpers.runTest "dames : bouton, aucun coup -> dialogue direct", ->
-  c = construire_checkers!
-  c.coups_joues = => 0
-  c.ouvrir_dialogue = => @_dlg = true
-  c\ouvrir_nouvelle_partie!
-  helpers.assertTrue c._dlg, "dialogue sans confirmation"
+push helpers.runTest "dames : export puis import préserve l'état (aller-retour)", ->
+  Dames.def.nouvelle_partie_humaine!
+  Dames.def.tap 2, 7
+  Dames.def.tap 1, 6
+  coups = Dames.def.coups_joues!
+  helpers.assertEqual coups, 1
+  etat = Dames.def.exporter!
+  Dames.def.importer etat
+  helpers.assertEqual Dames.def.coups_joues!, coups, "état préservé par import"
 
-push helpers.runTest "dames : ouvrir_dialogue niveau mémorisé + rappel ->", ->
-  store = {}
-  Reglages.data_dir = "./tests/tmp"
-  Reglages.sauver "checkers", {niveau: 9, joueur: 2}
-  n = #faux.DialoguePartieCaptures.tous
-  c = construire_checkers!
-  c.appliquer_config = (cfg, reset) => @_cfg = cfg
-  c\ouvrir_dialogue!
-  opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert"
-  helpers.assertEqual opts.niveau, 9, "niveau mémorisé proposé"
-  opts.rappel {machine: true, joueur: 2, niveau: 9}
-  helpers.assertEqual c._cfg.niveau, 9, "rappel -> transmis"
+push helpers.runTest "dames : migration de l'ancien checkers_game.sav (taille 10)", ->
+  os.remove "./tests/tmp/dames.sav"
+  os.remove "./tests/tmp/checkers_game.sav"
+  Dames.def.nouvelle_partie_humaine!
+  f = io.open "./tests/tmp/checkers_game.sav", "w"
+  f\write "10\n"
+  for y = 1, 10
+    f\write ("0")\rep 10 .. "\n"
+  f\write "1\n\n0\n1\n"
+  f\close!
+  Dames.def.charger_sauvegarde!
+  helpers.assertFalse Dames.def.est_finie!, "partie migrée non terminée"
+  dames_f = io.open "./tests/tmp/dames.sav", "r"
+  helpers.assertTrue dames_f, "dames.sav créé par la migration"
+  if dames_f
+    premiere = dames_f\read!
+    dames_f\close!
+    helpers.assertEqual tonumber(premiere), 10, "étiquette de taille conservée"
+  os.remove "./tests/tmp/checkers_game.sav"
+  os.remove "./tests/tmp/dames.sav"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
