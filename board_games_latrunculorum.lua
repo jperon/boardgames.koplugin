@@ -536,7 +536,10 @@ do
         main
       })
     })
-    local _scrap_0 = self:charger_partie() or self:nouvelle_partie()
+    if not (self:charger_partie()) then
+      self.etat = Logique.nouvelle()
+      self.dialogue_en_attente = true
+    end
     return self:dessinerPieces()
   end
   _with_0.nouvelle_partie = function(self)
@@ -576,11 +579,12 @@ do
   _with_0.ouvrir_dialogue = function(self)
     local ok, dlg = pcall(require, "dialogue_partie")
     if ok and type(dlg) == "table" and dlg.ouvrir then
+      self = self
       return dlg.ouvrir({
         titre = _("Latrunculorum"),
         niveau = self.niveau or 5,
         machine_possible = true,
-        rappel = function(self, cfg)
+        rappel = function(cfg)
           return self:appliquer_config(cfg)
         end
       })
@@ -840,6 +844,10 @@ do
     if self.plateau.dimen then
       self.plateau_x = self.plateau.dimen.x
       self.plateau_y = self.plateau.dimen.y
+    end
+    if self.dialogue_en_attente then
+      self.dialogue_en_attente = nil
+      self:ouvrir_dialogue()
     end
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
