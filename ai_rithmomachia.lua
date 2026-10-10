@@ -406,6 +406,25 @@ local CASES_RETOUR = {
 local Z = Zobrist.table(NCASES, 1024)
 local ZRES = Zobrist.table(2, 1024)
 local ZT = Zobrist.table(1, 2)[1]
+local ZCAP = Zobrist.table(2, 1024)
+local ZSANS = Zobrist.table(1, 256)[1]
+local ZPJ = Zobrist.table(2, 1)
+local VALIDS = { }
+local VALIDS_N = 0
+local id_valeur
+id_valeur = function(v)
+  local k = tostring(v)
+  local i = VALIDS[k]
+  if not (i) then
+    VALIDS_N = VALIDS_N + 1
+    i = VALIDS_N
+    VALIDS[k] = i
+    if i > 1024 then
+      error("Zobrist captures sature (" .. tostring(i) .. ")")
+    end
+  end
+  return i
+end
 local XI = { }
 local YI = { }
 for i = 1, NCASES do
@@ -864,8 +883,137 @@ etat_vide = function()
       [NOIR] = { }
     },
     victoires = { },
-    nul_apres = 100
+    nul_apres = 100,
+    capturees = {
+      [BLANC] = { },
+      [NOIR] = { }
+    },
+    pyramide_capturee = {
+      [BLANC] = false,
+      [NOIR] = false
+    },
+    sans_progres = 0,
+    _gagnant = nil,
+    _raison_fin = nil
   }
+end
+local ORDRE_VICTOIRES = {
+  "bonis",
+  "corpore",
+  "lite",
+  "honore",
+  "honore_lite",
+  "proces",
+  "pyramide",
+  "magna",
+  "superieure",
+  "excellentissima"
+}
+local TYPES3 = {
+  "arithmetique",
+  "geometrique",
+  "harmonique"
+}
+local PERMS3 = {
+  {
+    1,
+    2,
+    3
+  },
+  {
+    1,
+    3,
+    2
+  },
+  {
+    2,
+    1,
+    3
+  },
+  {
+    2,
+    3,
+    1
+  },
+  {
+    3,
+    1,
+    2
+  },
+  {
+    3,
+    2,
+    1
+  }
+}
+local types_progression
+types_progression = function(a, b, c)
+  local t = { }
+  if 2 * b == a + c or 2 * a == b + c or 2 * c == a + b then
+    t[#t + 1] = "arithmetique"
+  end
+  if b * b == a * c or a * a == b * c or c * c == a * b then
+    t[#t + 1] = "geometrique"
+  end
+  if 2 * a * c == b * (a + c) or 2 * a * b == c * (a + b) or 2 * b * c == a * (b + c) then
+    t[#t + 1] = "harmonique"
+  end
+  return t
+end
+local contient_type
+contient_type = function(t, x)
+  for _index_0 = 1, #t do
+    local y = t[_index_0]
+    if y == x then
+      return true
+    end
+  end
+  return false
+end
+local aligne
+aligne = function(p1, p2, p3)
+  return (p2[1] - p1[1]) * (p3[2] - p1[2]) == (p2[2] - p1[2]) * (p3[1] - p1[1])
+end
+local _triangle_axial
+_triangle_axial = function(a, b, c)
+  return (b[1] == a[1] and c[2] == a[2]) or (b[2] == a[2] and c[1] == a[1])
+end
+local triangle_rectangle_axial
+triangle_rectangle_axial = function(p1, p2, p3)
+  if _triangle_axial(p1, p2, p3) then
+    return true
+  end
+  if _triangle_axial(p2, p1, p3) then
+    return true
+  end
+  if _triangle_axial(p3, p1, p2) then
+    return true
+  end
+  return false
+end
+local geometrie3
+geometrie3 = function(p1, p2, p3)
+  return aligne(p1, p2, p3) or triangle_rectangle_axial(p1, p2, p3)
+end
+local _para
+_para = function(a, b, c, d)
+  return a[1] + b[1] == c[1] + d[1] and a[2] + b[2] == c[2] + d[2]
+end
+local geometrie4
+geometrie4 = function(q)
+  if aligne(q[1], q[2], q[3]) and aligne(q[1], q[2], q[4]) then
+    return true
+  end
+  if _para(q[1], q[2], q[3], q[4]) then
+    return true
+  end
+  if _para(q[1], q[3], q[2], q[4]) then
+    return true
+  end
+  if _para(q[1], q[4], q[2], q[3]) then
+    return true
+  end
+  return false
 end
 do
   local _with_0 = { }
@@ -891,7 +1039,15 @@ do
       __index = _with_0.methodes
     })
     j:placer_initiale()
-    j.victoires = opts.victoires or { }
+    local v = opts.victoires
+    if v == nil or next(v) == nil then
+      v = {
+        bonis = {
+          seuil = 100
+        }
+      }
+    end
+    j.victoires = v
     j.nul_apres = opts.nul_apres or 100
     j:recalculer_hachage()
     return j
@@ -946,9 +1102,30 @@ do
       local t = ZT[self.trait]
       self.h1 = bxor(self.h1, t[1])
       self.h2 = bxor(self.h2, t[2])
+      self._ccoups = nil
     end,
     hachage = function(self)
-      return self.h1, self.h2
+      local x1, x2 = 0, 0
+      for j = BLANC, NOIR do
+        local _list_0 = self.capturees[j]
+        for _index_0 = 1, #_list_0 do
+          local v = _list_0[_index_0]
+          local id = id_valeur(v)
+          x1 = bxor(x1, ZCAP[j][id][1])
+          x2 = bxor(x2, ZCAP[j][id][2])
+        end
+        if self.pyramide_capturee[j] then
+          local k = ZPJ[j][1]
+          x1 = bxor(x1, k[1])
+          x2 = bxor(x2, k[2])
+        end
+      end
+      local s = self.sans_progres
+      if s > 255 then
+        s = 255
+      end
+      local k = ZSANS[s + 1]
+      return bxor(self.h1, x1, k[1]), bxor(self.h2, x2, k[2])
     end,
     piece = function(self, x, y)
       return self.c[idx(x, y)]
@@ -1033,6 +1210,22 @@ do
         }
       end
     end,
+    _enregistrer_capture = function(self, e, valeur)
+      insert(self.capturees[self.trait], valeur)
+      e.caps[#e.caps + 1] = {
+        j = self.trait,
+        v = valeur
+      }
+    end,
+    _enregistrer_pyramide = function(self, e)
+      local j = self.trait
+      if not (self.pyramide_capturee[j]) then
+        self.pyramide_capturee[j] = true
+        e.pyramide = {
+          j = j
+        }
+      end
+    end,
     _capturer = function(self, v, e)
       local i = idx(v.pos[1], v.pos[2])
       local p = self.c[i]
@@ -1045,6 +1238,7 @@ do
         self.h2 = bxor(self.h2, Z[i][oldid][2])
         local stage = p.etages[v.etage]
         remove(p.etages, v.etage)
+        self:_enregistrer_capture(e, stage.valeur)
         self:_reserve_ajouter(self.trait, {
           forme = stage.forme,
           couleur = stage.couleur,
@@ -1059,12 +1253,17 @@ do
         }
         if #p.etages == 0 then
           self.c[i] = nil
+          return self:_enregistrer_pyramide(e)
         else
           local newid = id_piece(p)
           self.h1 = bxor(self.h1, Z[i][newid][1])
           self.h2 = bxor(self.h2, Z[i][newid][2])
         end
       else
+        self:_enregistrer_capture(e, valeur_piece(p))
+        if p.forme == "pyramide" then
+          self:_enregistrer_pyramide(e)
+        end
         self:_reserve_ajouter(self.trait, p, e)
         return self:_set(i, nil, e)
       end
@@ -1112,19 +1311,30 @@ do
       end
       for _index_0 = 1, #a_retirer do
         local i = a_retirer[_index_0]
-        local p = self.c[i]
-        self:_reserve_ajouter(self.trait, p, e)
-        self:_set(i, nil, e)
+        self:_capturer({
+          pos = {
+            XI[i],
+            YI[i]
+          },
+          etage = nil
+        }, e)
       end
+      return #a_retirer
     end,
     jouer = function(self, coup)
       local e = {
         oldtrait = self.trait,
         rev = { },
         oldh1 = self.h1,
-        oldh2 = self.h2
+        oldh2 = self.h2,
+        caps = { },
+        old_sans = self.sans_progres,
+        old_gagnant = self._gagnant,
+        old_raison = self._raison_fin,
+        pyramide = nil
       }
       insert(self.pile, e)
+      local a_capture = false
       if coup.type == "retour" then
         local entry = coup.choix.entry
         self:_reserve_retirer(self.trait, entry, e)
@@ -1141,7 +1351,27 @@ do
           local v = _list_0[_index_0]
           self:_capturer(v, e)
         end
-        self:_encerclement(e)
+        a_capture = #coup.victimes > 0
+        local n_enc = self:_encerclement(e)
+        if n_enc > 0 then
+          a_capture = true
+        end
+      end
+      if coup.type == "retour" or a_capture then
+        self.sans_progres = 0
+      else
+        self.sans_progres = self.sans_progres + 1
+      end
+      if not (self._gagnant) then
+        local cle = self:_victoire_apres_tour(self.trait)
+        if cle then
+          self._gagnant = self.trait
+          self._raison_fin = cle
+        end
+      end
+      if not self._gagnant and self.sans_progres >= self.nul_apres then
+        self._gagnant = "nul"
+        self._raison_fin = "nul"
       end
       local t0 = ZT[self.trait]
       self.h1 = bxor(self.h1, t0[1])
@@ -1180,6 +1410,15 @@ do
       self.trait = e.oldtrait
       self.h1 = e.oldh1
       self.h2 = e.oldh2
+      for k = #e.caps, 1, -1 do
+        remove(self.capturees[e.caps[k].j])
+      end
+      if e.pyramide then
+        self.pyramide_capturee[e.pyramide.j] = false
+      end
+      self.sans_progres = e.old_sans
+      self._gagnant = e.old_gagnant
+      self._raison_fin = e.old_raison
       self._ccoups = nil
     end,
     _cases_moitie = function(self, j)
@@ -1303,19 +1542,353 @@ do
       end
       return res
     end,
+    _somme_capturees = function(self, j)
+      local s = 0
+      local _list_0 = self.capturees[j]
+      for _index_0 = 1, #_list_0 do
+        local v = _list_0[_index_0]
+        s = s + v
+      end
+      return s
+    end,
+    _lite = function(self, j, seuil, chiffres)
+      local cap = chiffres
+      local dp = { }
+      for c = 0, cap do
+        dp[c] = -1
+      end
+      dp[0] = 0
+      local _list_0 = self.capturees[j]
+      for _index_0 = 1, #_list_0 do
+        local v = _list_0[_index_0]
+        local d = #tostring(v)
+        if d <= cap then
+          for c = cap, d, -1 do
+            if dp[c - d] >= 0 then
+              local s = dp[c - d] + v
+              if s > dp[c] then
+                dp[c] = s
+              end
+            end
+          end
+        end
+      end
+      for c = 0, cap do
+        if dp[c] >= seuil then
+          return true
+        end
+      end
+      return false
+    end,
+    _honore = function(self, j, seuil, pieces)
+      local vals
+      do
+        local _accum_0 = { }
+        local _len_0 = 1
+        local _list_0 = self.capturees[j]
+        for _index_0 = 1, #_list_0 do
+          local v = _list_0[_index_0]
+          _accum_0[_len_0] = v
+          _len_0 = _len_0 + 1
+        end
+        vals = _accum_0
+      end
+      sort(vals, function(a, b)
+        return a > b
+      end)
+      local s = 0
+      local n = #vals
+      if pieces < n then
+        n = pieces
+      end
+      for k = 1, n do
+        s = s + vals[k]
+      end
+      return s >= seuil
+    end,
+    _honore_lite = function(self, j, seuil, chiffres, pieces)
+      local capd = chiffres
+      local capp = pieces
+      local dp = { }
+      for k = 0, capp do
+        dp[k] = { }
+        for c = 0, capd do
+          dp[k][c] = -1
+        end
+      end
+      dp[0][0] = 0
+      local _list_0 = self.capturees[j]
+      for _index_0 = 1, #_list_0 do
+        local _continue_0 = false
+        repeat
+          local v = _list_0[_index_0]
+          local d = #tostring(v)
+          if d > capd then
+            _continue_0 = true
+            break
+          end
+          for k = capp, 1, -1 do
+            for c = capd, d, -1 do
+              if dp[k - 1][c - d] >= 0 then
+                local s = dp[k - 1][c - d] + v
+                if s > dp[k][c] then
+                  dp[k][c] = s
+                end
+              end
+            end
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
+      end
+      for k = 0, capp do
+        for c = 0, capd do
+          if dp[k][c] >= seuil then
+            return true
+          end
+        end
+      end
+      return false
+    end,
+    _types_quad = function(self, q)
+      local tri = {
+        {
+          q[1],
+          q[2],
+          q[3]
+        },
+        {
+          q[1],
+          q[2],
+          q[4]
+        },
+        {
+          q[1],
+          q[3],
+          q[4]
+        },
+        {
+          q[2],
+          q[3],
+          q[4]
+        }
+      }
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _index_0 = 1, #tri do
+        local t = tri[_index_0]
+        _accum_0[_len_0] = types_progression(t[1][3], t[2][3], t[3][3])
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end,
+    _superieure_quad = function(self, q)
+      local ts = self:_types_quad(q)
+      for i = 1, 4 do
+        for k = i + 1, 4 do
+          local _list_0 = ts[i]
+          for _index_0 = 1, #_list_0 do
+            local t1 = _list_0[_index_0]
+            local _list_1 = ts[k]
+            for _index_1 = 1, #_list_1 do
+              local t2 = _list_1[_index_1]
+              if t1 ~= t2 then
+                return true
+              end
+            end
+          end
+        end
+      end
+      return false
+    end,
+    _excellentissima_quad = function(self, q)
+      local ts = self:_types_quad(q)
+      local combos = {
+        {
+          1,
+          2,
+          3
+        },
+        {
+          1,
+          2,
+          4
+        },
+        {
+          1,
+          3,
+          4
+        },
+        {
+          2,
+          3,
+          4
+        }
+      }
+      for _index_0 = 1, #combos do
+        local combo = combos[_index_0]
+        for _index_1 = 1, #PERMS3 do
+          local perm = PERMS3[_index_1]
+          local ok = true
+          for k = 1, 3 do
+            if not (contient_type(ts[combo[k]], TYPES3[perm[k]])) then
+              ok = false
+            end
+          end
+          if ok then
+            return true
+          end
+        end
+      end
+      return false
+    end,
+    _progression_half = function(self, j, n, geometrie, mode)
+      local ymin, ymax = 9, 16
+      if j == NOIR then
+        ymin, ymax = 1, 8
+      end
+      local pts = { }
+      for i = 1, NCASES do
+        local p = self.c[i]
+        if p and p.couleur == j and YI[i] >= ymin and YI[i] <= ymax then
+          pts[#pts + 1] = {
+            XI[i],
+            YI[i],
+            valeur_piece(p)
+          }
+        end
+      end
+      if #pts < n then
+        return false
+      end
+      if n == 3 then
+        for a = 1, #pts - 2 do
+          for b = a + 1, #pts - 1 do
+            for c = b + 1, #pts do
+              local tp = types_progression(pts[a][3], pts[b][3], pts[c][3])
+              if #tp > 0 then
+                if not (geometrie and not geometrie3(pts[a], pts[b], pts[c])) then
+                  return true
+                end
+              end
+            end
+          end
+        end
+        return false
+      end
+      for a = 1, #pts - 3 do
+        for b = a + 1, #pts - 2 do
+          for c = b + 1, #pts - 1 do
+            for d = c + 1, #pts do
+              local _continue_0 = false
+              repeat
+                local quad = {
+                  pts[a],
+                  pts[b],
+                  pts[c],
+                  pts[d]
+                }
+                if geometrie and not geometrie4(quad) then
+                  _continue_0 = true
+                  break
+                end
+                if mode == "superieure" then
+                  if self:_superieure_quad(quad) then
+                    return true
+                  end
+                else
+                  if self:_excellentissima_quad(quad) then
+                    return true
+                  end
+                end
+                _continue_0 = true
+              until true
+              if not _continue_0 then
+                break
+              end
+            end
+          end
+        end
+      end
+      return false
+    end,
+    _condition_remplie = function(self, cle, p, j)
+      local _exp_0 = cle
+      if "bonis" == _exp_0 then
+        return self:_somme_capturees(j) >= (p.seuil or 100)
+      elseif "corpore" == _exp_0 then
+        return #self.capturees[j] >= (p.seuil or 8)
+      elseif "lite" == _exp_0 or "proces" == _exp_0 then
+        return self:_lite(j, (p.seuil or 150), (p.chiffres or 4))
+      elseif "honore" == _exp_0 then
+        return self:_honore(j, (p.seuil or 100), (p.pieces or 2))
+      elseif "honore_lite" == _exp_0 then
+        return self:_honore_lite(j, (p.seuil or 100), (p.chiffres or 4), (p.pieces or 2))
+      elseif "pyramide" == _exp_0 then
+        return self.pyramide_capturee[j] == true
+      elseif "magna" == _exp_0 then
+        return self:_progression_half(j, 3, p.geometrie ~= false, "magna")
+      elseif "superieure" == _exp_0 then
+        return self:_progression_half(j, 4, p.geometrie ~= false, "superieure")
+      elseif "excellentissima" == _exp_0 then
+        return self:_progression_half(j, 4, p.geometrie ~= false, "excellentissima")
+      else
+        return false
+      end
+    end,
+    _victoire_apres_tour = function(self, mover)
+      for _index_0 = 1, #ORDRE_VICTOIRES do
+        local cle = ORDRE_VICTOIRES[_index_0]
+        local conf = self.victoires[cle]
+        if conf then
+          local p = conf
+          if not (type(conf) == "table") then
+            p = { }
+          end
+          if self:_condition_remplie(cle, p, mover) then
+            return cle
+          end
+        end
+      end
+      return nil
+    end,
     fin = function(self)
+      local g = self._gagnant
+      if g == "nul" then
+        return 0
+      end
+      if g then
+        return (g == self.trait and MAT or -MAT)
+      end
+      if self.sans_progres >= self.nul_apres then
+        return 0
+      end
       if #self:coups() == 0 then
         return 0
       end
       return nil
     end,
     vainqueur = function(self)
+      if self._gagnant then
+        return self._gagnant
+      end
+      if self.sans_progres >= self.nul_apres then
+        return "nul"
+      end
       if #self:coups() == 0 then
         return "nul"
       end
       return nil
     end,
     raison_fin = function(self)
+      if self._gagnant then
+        return self._raison_fin
+      end
+      if self.sans_progres >= self.nul_apres then
+        return "nul"
+      end
       if #self:coups() == 0 then
         return "nul"
       end

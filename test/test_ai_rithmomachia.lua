@@ -628,6 +628,331 @@ push(helpers.runTest("§5 fin! : aucun coup légal = nul", function()
   helpers.assertEqual(#ai:coups(), 0, "aucun coup noir")
   return helpers.assertEqual(ai:fin(), 0, "partie nulle")
 end))
+local joue_mvt
+joue_mvt = function(ai, x0, y0, x1, y1)
+  local c = mouv(ai:coups(), x0, y0, x1, y1)
+  if not (c) then
+    error("mouvement absent (" .. tostring(x0) .. "," .. tostring(y0) .. ")->(" .. tostring(x1) .. "," .. tostring(y1) .. ")")
+  end
+  ai:jouer(c)
+  return c
+end
+push(helpers.runTest("§5 bonis : somme des valeurs capturées ≥ seuil", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai.trait = B
+  ai.victoires = {
+    bonis = {
+      seuil = 5
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B, "victoire de Bien attendue")
+  helpers.assertEqual(ai:raison_fin(), "bonis")
+  return helpers.assertEqual(ai:fin(), -MAT, "du point de vue du Noir au trait")
+end))
+push(helpers.runTest("§5 corpore : nombre de pièces capturées ≥ seuil", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 6, 11)
+  ai.trait = B
+  ai.victoires = {
+    corpore = {
+      seuil = 1
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "corpore")
+end))
+push(helpers.runTest("§5 lite : somme ≥ seuil avec au plus chiffres chiffres", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 6, 11)
+  ai.trait = B
+  ai.victoires = {
+    lite = {
+      seuil = 5,
+      chiffres = 1
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "lite")
+end))
+push(helpers.runTest("§5 honore : somme ≥ seuil avec au plus pieces pièces", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 6, 11)
+  ai.trait = B
+  ai.victoires = {
+    honore = {
+      seuil = 5,
+      pieces = 1
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "honore")
+end))
+push(helpers.runTest("§5 honore_lite : combinaison lite et honore", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 6, 11)
+  ai.trait = B
+  ai.victoires = {
+    honore_lite = {
+      seuil = 5,
+      chiffres = 1,
+      pieces = 1
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "honore_lite")
+end))
+push(helpers.runTest("§5 proces : alias de lite", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 6, 11)
+  ai.trait = B
+  ai.victoires = {
+    proces = {
+      seuil = 5,
+      chiffres = 1
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "proces")
+end))
+push(helpers.runTest("§5 pyramide : capture en bloc de la pyramide adverse", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 41, 3, 3)
+  ai:placer_pyramide(N, 5, 5, {
+    {
+      forme = "rond",
+      valeur = 5
+    },
+    {
+      forme = "carre",
+      valeur = 36
+    }
+  })
+  ai.trait = B
+  ai.victoires = {
+    pyramide = { }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "pyramide")
+end))
+push(helpers.runTest("§5 pyramide : dernier étage capturé", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", B, 5, 3, 7)
+  ai:placer("rond", N, 3, 6, 12)
+  ai:placer_pyramide(N, 5, 5, {
+    {
+      forme = "rond",
+      valeur = 5
+    },
+    {
+      forme = "rond",
+      valeur = 5
+    }
+  })
+  ai.trait = B
+  ai.victoires = {
+    pyramide = { }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertFalse(ai:vainqueur(), "la pyramide subsiste")
+  joue_mvt(ai, 6, 12, 5, 11)
+  joue_mvt(ai, 3, 7, 4, 6)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "pyramide")
+end))
+push(helpers.runTest("§5 magna : 3 pièces en progression dans la moitié adverse", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 2, 1, 10)
+  ai:placer("rond", B, 5, 2, 10)
+  ai:placer("rond", B, 8, 3, 10)
+  ai:placer("rond", B, 4, 1, 1)
+  ai.trait = B
+  ai.victoires = {
+    magna = { }
+  }
+  joue_mvt(ai, 1, 1, 2, 2)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "magna")
+end))
+push(helpers.runTest("§5 superieure : deux progressions de types différents", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 2, 1, 10)
+  ai:placer("rond", B, 4, 2, 10)
+  ai:placer("rond", B, 6, 3, 10)
+  ai:placer("rond", B, 8, 4, 10)
+  ai:placer("rond", B, 4, 1, 1)
+  ai.trait = B
+  ai.victoires = {
+    superieure = { }
+  }
+  joue_mvt(ai, 1, 1, 2, 2)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "superieure")
+end))
+push(helpers.runTest("§5 excellentissima : les trois types de progression", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 4, 1, 10)
+  ai:placer("rond", B, 6, 2, 10)
+  ai:placer("rond", B, 9, 3, 10)
+  ai:placer("rond", B, 12, 4, 10)
+  ai:placer("rond", B, 4, 1, 1)
+  ai.trait = B
+  ai.victoires = {
+    excellentissima = { }
+  }
+  joue_mvt(ai, 1, 1, 2, 2)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "excellentissima")
+end))
+push(helpers.runTest("§5 geometrie=false : désactive la géométrie", function()
+  local build
+  build = function()
+    local a = Ai.vide()
+    a:placer("rond", B, 2, 1, 10)
+    a:placer("rond", B, 5, 2, 11)
+    a:placer("rond", B, 8, 3, 13)
+    a:placer("rond", B, 4, 1, 1)
+    a:placer("rond", N, 3, 8, 2)
+    a.trait = B
+    return a
+  end
+  local avec = build()
+  avec.victoires = {
+    magna = {
+      geometrie = true
+    }
+  }
+  joue_mvt(avec, 1, 1, 2, 2)
+  helpers.assertFalse(avec:vainqueur(), "géométrie exigée : pas de victoire")
+  local sans = build()
+  sans.victoires = {
+    magna = {
+      geometrie = false
+    }
+  }
+  joue_mvt(sans, 1, 1, 2, 2)
+  helpers.assertEqual(sans:vainqueur(), B)
+  return helpers.assertEqual(sans:raison_fin(), "magna")
+end))
+push(helpers.runTest("§5 plusieurs conditions : la première atteinte gagne", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai.trait = B
+  ai.victoires = {
+    corpore = {
+      seuil = 1
+    },
+    bonis = {
+      seuil = 5
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "bonis", "bonis précède corpore dans l'ordre canonique")
+end))
+push(helpers.runTest("§5 seuil non atteint : la partie continue", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 6, 11)
+  ai.trait = B
+  ai.victoires = {
+    bonis = {
+      seuil = 100
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertFalse(ai:vainqueur(), "seuil non atteint")
+  return helpers.assertEqual(ai:fin(), nil, "la partie continue")
+end))
+push(helpers.runTest("§5 nul par compteur de demi-coups sans progrès", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 4, 4, 4)
+  ai:placer("rond", N, 4, 4, 12)
+  ai.trait = B
+  ai.victoires = {
+    bonis = {
+      seuil = 100
+    }
+  }
+  ai.nul_apres = 2
+  joue_mvt(ai, 4, 4, 3, 3)
+  helpers.assertEqual(ai:vainqueur(), nil, "partie encore en cours")
+  joue_mvt(ai, 4, 12, 3, 11)
+  helpers.assertEqual(ai:vainqueur(), "nul")
+  helpers.assertEqual(ai:raison_fin(), "nul")
+  return helpers.assertEqual(ai:fin(), 0)
+end))
+push(helpers.runTest("§5 « capturées » : une pièce retournée reste comptée", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 4, 11)
+  ai.trait = B
+  ai.victoires = {
+    bonis = {
+      seuil = 100
+    }
+  }
+  joue_mvt(ai, 3, 3, 4, 4)
+  helpers.assertEqual(ai.capturees[B][1], 5, "valeur capturée enregistrée")
+  joue_mvt(ai, 4, 11, 3, 10)
+  local cible = nil
+  local _list_0 = ai:coups_complets()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if c.type == "retour" and c.arrivee[1] == 1 and c.arrivee[2] == 1 then
+      cible = c
+    end
+  end
+  helpers.assertTrue(cible, "le retour doit être proposé")
+  ai:jouer(cible)
+  helpers.assertEqual(#ai.reserve[B], 0, "la réserve est vidée par le retour")
+  return helpers.assertEqual(ai.capturees[B][1], 5, "la capture reste comptée après retour")
+end))
+push(helpers.runTest("§5 la recherche poursuit la victoire choisie (corpore)", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 3, 6, 11)
+  ai.trait = B
+  ai.victoires = {
+    corpore = {
+      seuil = 1
+    }
+  }
+  ai.nul_apres = 100
+  local c = Recherche.meilleur_coup(ai, {
+    niveau = 5
+  })
+  helpers.assertTrue(c, "un coup doit être trouvé")
+  helpers.assertEqual(c.type, "mouvement")
+  helpers.assertEqual(tostring(c.depart[1]) .. "," .. tostring(c.depart[2]), "3,3")
+  helpers.assertEqual(tostring(c.arrivee[1]) .. "," .. tostring(c.arrivee[2]), "4,4")
+  ai:jouer(c)
+  helpers.assertEqual(ai:vainqueur(), B)
+  return helpers.assertEqual(ai:raison_fin(), "corpore")
+end))
 push(helpers.runTest("aller-retour jouer/annuler : 100 parties aléatoires", function()
   math.randomseed(20261010)
   local retours, captures = 0, 0
@@ -742,7 +1067,8 @@ joue_partie = function(position, choisir, ply_max)
   for ply = 1, ply_max do
     local f = ai:fin()
     if f then
-      return "nul", ai
+      local g = ai:vainqueur()
+      return (g == "nul" and "nul" or (g == B and "B" or "N")), ai
     end
     local coups = ai:coups()
     if #coups == 0 then

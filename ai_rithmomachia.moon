@@ -16,8 +16,11 @@
 -- puissance n'utilise PAS log(x, 1) (bug de bord) et la valeur 1 est exclue
 -- comme base de puissance (§2.4).
 --
--- SECTION 5 (victoires configurables) : non implémentée dans cette tâche.
--- fin! ne gère pour l'instant que « aucun coup légal = nul » (§5, DÉCISION).
+-- SECTION 5 (victoires configurables) : implémentée. `nouveau {victoires,
+-- nul_apres}` ; `vainqueur!` -> nil|1|2|"nul", `raison_fin!` -> clé de la
+-- condition ; `fin!` en découle (MAT / -MAT / 0 du point de vue du joueur au
+-- trait). Nul après `nul_apres` demi-coups sans capture ni retour (défaut 100)
+-- ou sans coup légal. Défaut si aucune condition : {bonis: {seuil: 100}}.
 --
 -- ===========================================================================
 -- RÈGLES IMPLÉMENTÉES (chaque paragraphe cite la section de la référence)
@@ -43,8 +46,9 @@
 -- §3 un tour = (a) déplacer une pièce régulièrement (captures) ou
 --    irrégulièrement (sans capture), ou (b) un retour de pièce.
 -- §4 retour de pièce : réserve -> moitié propre, à sa couleur, aucune capture.
--- §5 DÉCISION : aucun coup légal = nul (les victoires configurables viendront
---    dans la tâche suivante).
+-- §5 victoires configurables : bonis, corpore, lite, honore, honore_lite,
+--    proces (alias de lite), pyramide, magna, superieure, excellentissima ;
+--    égalité nulle (compteur `nul_apres`, ou aucun coup légal).
 -- §2.10 livraison innocente : NON implémentée (hors périmètre de la référence,
 --    qui la marque elle-même « non implémentée »).
 --
@@ -63,6 +67,17 @@
 -- * Return d'une pyramide capturée en bloc : la réserve garde la pièce ; le
 --   retour la repose entière, recolorée (§4). Un étage retourné redevient une
 --   pièce simple (§4).
+-- * Victoires (§5) : « la première atteinte gagne » -> ordre canonique
+--   ORDRE_VICTOIRES (celui du tableau de la référence) lorsque plusieurs
+--   conditions activées sont remplies ensemble. La victoire du joueur qui
+--   vient de jouer est la seule évaluée (une condition adverse ne peut être
+--   créée que par le tour de cet adversaire, donc la partie se serait déjà
+--   arrêtée).
+-- * honore_lite (§5, « combinaison de lite et honore ») : DÉCISION — un même
+--   sous-ensemble de pièces capturées respecte à la fois la limite de chiffres
+--   (lite) et la limite de pièces (honore), et atteint le seuil.
+-- * lite/honore/honore_lite : « pièces capturées retenues » = sous-ensemble
+--   choisi par le joueur ; les captures cumulées comptent même après retour.
 --
 -- ===========================================================================
 -- INTERFACE (search.moon) : coups!/coups_complets!/jouer/annuler/fin!/evaluer!/
@@ -134,6 +149,23 @@ CASES_RETOUR = {
 Z = Zobrist.table NCASES, 1024
 ZRES = Zobrist.table 2, 1024
 ZT = Zobrist.table(1, 2)[1]
+-- État de victoire dans le hachage (§5) : captures cumulées, drapeau pyramide,
+-- compteur de demi-coups sans progrès.
+ZCAP = Zobrist.table 2, 1024
+ZSANS = Zobrist.table(1, 256)[1]
+ZPJ = Zobrist.table 2, 1
+
+VALIDS = {}
+VALIDS_N = 0
+id_valeur = (v) ->
+  k = "#{v}"
+  i = VALIDS[k]
+  unless i
+    VALIDS_N += 1
+    i = VALIDS_N
+    VALIDS[k] = i
+    error "Zobrist captures sature (#{i})" if i > 1024
+  i
 
 XI = {}
 YI = {}
@@ -353,7 +385,63 @@ mouvements_piece = (c, x, y, piece, ennemis, allies) ->
 
 etat_vide = ->
   {cols: COLS, rows: ROWS, c: {}, trait: NOIR, pile: {}, h1: 0, h2: 0,
-   reserve: {[BLANC]: {}, [NOIR]: {}}, victoires: {}, nul_apres: 100}
+   reserve: {[BLANC]: {}, [NOIR]: {}}, victoires: {}, nul_apres: 100,
+   capturees: {[BLANC]: {}, [NOIR]: {}},
+   pyramide_capturee: {[BLANC]: false, [NOIR]: false},
+   sans_progres: 0, _gagnant: nil, _raison_fin: nil}
+
+-- ===========================================================================
+-- §5 victoires : ordre canonique, progressions, géométrie
+-- ===========================================================================
+
+-- Ordre de priorité quand plusieurs conditions sont activées (§5 : « priorité
+-- au joueur qui vient de jouer » ; l'ordre suit le tableau de la référence).
+ORDRE_VICTOIRES = {
+  "bonis", "corpore", "lite", "honore", "honore_lite", "proces",
+  "pyramide", "magna", "superieure", "excellentissima"
+}
+
+TYPES3 = {"arithmetique", "geometrique", "harmonique"}
+PERMS3 = {{1, 2, 3}, {1, 3, 2}, {2, 1, 3}, {2, 3, 1}, {3, 1, 2}, {3, 2, 1}}
+
+-- Types de progression vérifiés par un triplet de valeurs (ordre indifférent).
+types_progression = (a, b, c) ->
+  t = {}
+  t[#t + 1] = "arithmetique" if 2 * b == a + c or 2 * a == b + c or 2 * c == a + b
+  t[#t + 1] = "geometrique" if b * b == a * c or a * a == b * c or c * c == a * b
+  t[#t + 1] = "harmonique" if 2 * a * c == b * (a + c) or 2 * a * b == c * (a + b) or 2 * b * c == a * (b + c)
+  t
+
+contient_type = (t, x) ->
+  for y in *t
+    return true if y == x
+  false
+
+aligne = (p1, p2, p3) ->
+  (p2[1] - p1[1]) * (p3[2] - p1[2]) == (p2[2] - p1[2]) * (p3[1] - p1[1])
+
+_triangle_axial = (a, b, c) ->
+  (b[1] == a[1] and c[2] == a[2]) or (b[2] == a[2] and c[1] == a[1])
+
+triangle_rectangle_axial = (p1, p2, p3) ->
+  return true if _triangle_axial p1, p2, p3
+  return true if _triangle_axial p2, p1, p3
+  return true if _triangle_axial p3, p1, p2
+  false
+
+geometrie3 = (p1, p2, p3) ->
+  aligne(p1, p2, p3) or triangle_rectangle_axial(p1, p2, p3)
+
+_para = (a, b, c, d) ->
+  a[1] + b[1] == c[1] + d[1] and a[2] + b[2] == c[2] + d[2]
+
+geometrie4 = (q) ->
+  return true if aligne(q[1], q[2], q[3]) and aligne(q[1], q[2], q[4])
+  return true if _para q[1], q[2], q[3], q[4]
+  return true if _para q[1], q[3], q[2], q[4]
+  return true if _para q[1], q[4], q[2], q[3]
+  false
+
 
 with {}
   .MAT = MAT
@@ -372,7 +460,10 @@ with {}
     j = etat_vide!
     setmetatable j, __index: .methodes
     j\placer_initiale!
-    j.victoires = opts.victoires or {}
+    v = opts.victoires
+    if v == nil or next(v) == nil
+      v = {bonis: {seuil: 100}}
+    j.victoires = v
     j.nul_apres = opts.nul_apres or 100
     j\recalculer_hachage!
     j
@@ -408,8 +499,24 @@ with {}
       t = ZT[@trait]
       @h1 = bxor @h1, t[1]
       @h2 = bxor @h2, t[2]
+      @_ccoups = nil
 
-    hachage: => @h1, @h2
+    -- Hachage complet : plateau + réserves + trait + état de victoire (§5).
+    hachage: =>
+      x1, x2 = 0, 0
+      for j = BLANC, NOIR
+        for v in *@capturees[j]
+          id = id_valeur v
+          x1 = bxor x1, ZCAP[j][id][1]
+          x2 = bxor x2, ZCAP[j][id][2]
+        if @pyramide_capturee[j]
+          k = ZPJ[j][1]
+          x1 = bxor x1, k[1]
+          x2 = bxor x2, k[2]
+      s = @sans_progres
+      s = 255 if s > 255
+      k = ZSANS[s + 1]
+      bxor(@h1, x1, k[1]), bxor(@h2, x2, k[2])
 
     piece: (x, y) => @c[idx(x, y)]
 
@@ -456,6 +563,16 @@ with {}
       else
         {forme: entry.forme, couleur: coul, valeur: entry.valeur}
 
+    _enregistrer_capture: (e, valeur) =>
+      insert @capturees[@trait], valeur
+      e.caps[#e.caps + 1] = {j: @trait, v: valeur}
+
+    _enregistrer_pyramide: (e) =>
+      j = @trait
+      unless @pyramide_capturee[j]
+        @pyramide_capturee[j] = true
+        e.pyramide = {j: j}
+
     _capturer: (v, e) =>
       i = idx(v.pos[1], v.pos[2])
       p = @c[i]
@@ -466,15 +583,19 @@ with {}
         @h2 = bxor @h2, Z[i][oldid][2]
         stage = p.etages[v.etage]
         remove p.etages, v.etage
+        @_enregistrer_capture e, stage.valeur
         @_reserve_ajouter @trait, {forme: stage.forme, couleur: stage.couleur, valeur: stage.valeur}, e
         e.rev[#e.rev + 1] = {kind: "etage", i: i, p: p, k: v.etage, stage: stage}
         if #p.etages == 0
           @c[i] = nil
+          @_enregistrer_pyramide e
         else
           newid = id_piece p
           @h1 = bxor @h1, Z[i][newid][1]
           @h2 = bxor @h2, Z[i][newid][2]
       else
+        @_enregistrer_capture e, valeur_piece(p)
+        @_enregistrer_pyramide e if p.forme == "pyramide"
         @_reserve_ajouter @trait, p, e
         @_set i, nil, e
 
@@ -502,13 +623,15 @@ with {}
         if p and p.couleur == adv
           a_retirer[#a_retirer + 1] = i unless @_a_un_mouvement i, p
       for i in *a_retirer
-        p = @c[i]
-        @_reserve_ajouter @trait, p, e
-        @_set i, nil, e
+        @_capturer {pos: {XI[i], YI[i]}, etage: nil}, e
+      #a_retirer
 
     jouer: (coup) =>
-      e = {oldtrait: @trait, rev: {}, oldh1: @h1, oldh2: @h2}
+      e = {oldtrait: @trait, rev: {}, oldh1: @h1, oldh2: @h2, caps: {},
+           old_sans: @sans_progres, old_gagnant: @_gagnant, old_raison: @_raison_fin,
+           pyramide: nil}
       insert @pile, e
+      a_capture = false
       if coup.type == "retour"
         entry = coup.choix.entry
         @_reserve_retirer @trait, entry, e
@@ -522,7 +645,23 @@ with {}
         @_set idx(x1, y1), p, e
         for v in *coup.victimes
           @_capturer v, e
-        @_encerclement e
+        a_capture = #coup.victimes > 0
+        n_enc = @_encerclement e
+        a_capture = true if n_enc > 0
+      -- compteur de demi-coups sans capture ni retour (§5, DÉCISION nul)
+      if coup.type == "retour" or a_capture
+        @sans_progres = 0
+      else
+        @sans_progres += 1
+      -- victoire du joueur qui vient de jouer (priorité au joueur qui a joué)
+      unless @_gagnant
+        cle = @_victoire_apres_tour @trait
+        if cle
+          @_gagnant = @trait
+          @_raison_fin = cle
+      if not @_gagnant and @sans_progres >= @nul_apres
+        @_gagnant = "nul"
+        @_raison_fin = "nul"
       t0 = ZT[@trait]
       @h1 = bxor @h1, t0[1]
       @h2 = bxor @h2, t0[2]
@@ -554,6 +693,12 @@ with {}
       @trait = e.oldtrait
       @h1 = e.oldh1
       @h2 = e.oldh2
+      for k = #e.caps, 1, -1
+        remove @capturees[e.caps[k].j]
+      @pyramide_capturee[e.pyramide.j] = false if e.pyramide
+      @sans_progres = e.old_sans
+      @_gagnant = e.old_gagnant
+      @_raison_fin = e.old_raison
       @_ccoups = nil
 
     _cases_moitie: (j) =>
@@ -618,15 +763,180 @@ with {}
             res[#res + 1] = {nx, ny}
       res
 
+    -- ===================== §5 victoires =====================
+
+    _somme_capturees: (j) =>
+      s = 0
+      s += v for v in *@capturees[j]
+      s
+
+    -- lite (§5) : existe un sous-ensemble de pièces capturées dont la somme
+    -- atteint seuil et dont le total des chiffres décimaux reste ≤ chiffres.
+    _lite: (j, seuil, chiffres) =>
+      cap = chiffres
+      dp = {}
+      for c = 0, cap
+        dp[c] = -1
+      dp[0] = 0
+      for v in *@capturees[j]
+        d = #tostring v
+        if d <= cap
+          for c = cap, d, -1
+            if dp[c - d] >= 0
+              s = dp[c - d] + v
+              dp[c] = s if s > dp[c]
+      for c = 0, cap
+        return true if dp[c] >= seuil
+      false
+
+    -- honore (§5) : les `pieces` plus grosses captures atteignent seuil.
+    _honore: (j, seuil, pieces) =>
+      vals = [v for v in *@capturees[j]]
+      sort vals, (a, b) -> a > b
+      s = 0
+      n = #vals
+      n = pieces if pieces < n
+      for k = 1, n
+        s += vals[k]
+      s >= seuil
+
+    -- honore_lite (§5) : combinaison — un même sous-ensemble respecte à la fois
+    -- la limite de chiffres et la limite de pièces (DÉCISION : lecture la plus
+    -- stricte de « combinaison de lite et honore »).
+    _honore_lite: (j, seuil, chiffres, pieces) =>
+      capd = chiffres
+      capp = pieces
+      dp = {}
+      for k = 0, capp
+        dp[k] = {}
+        for c = 0, capd
+          dp[k][c] = -1
+      dp[0][0] = 0
+      for v in *@capturees[j]
+        d = #tostring v
+        continue if d > capd
+        for k = capp, 1, -1
+          for c = capd, d, -1
+            if dp[k - 1][c - d] >= 0
+              s = dp[k - 1][c - d] + v
+              dp[k][c] = s if s > dp[k][c]
+      for k = 0, capp
+        for c = 0, capd
+          return true if dp[k][c] >= seuil
+      false
+
+    -- Types de progression des 4 sous-ensembles de 3 d'un quadruplet.
+    _types_quad: (q) =>
+      tri = {
+        {q[1], q[2], q[3]}, {q[1], q[2], q[4]}
+        {q[1], q[3], q[4]}, {q[2], q[3], q[4]}
+      }
+      [types_progression(t[1][3], t[2][3], t[3][3]) for t in *tri]
+
+    _superieure_quad: (q) =>
+      ts = @_types_quad q
+      for i = 1, 4
+        for k = i + 1, 4
+          for t1 in *ts[i]
+            for t2 in *ts[k]
+              return true if t1 != t2
+      false
+
+    _excellentissima_quad: (q) =>
+      ts = @_types_quad q
+      combos = {{1, 2, 3}, {1, 2, 4}, {1, 3, 4}, {2, 3, 4}}
+      for combo in *combos
+        for perm in *PERMS3
+          ok = true
+          for k = 1, 3
+            ok = false unless contient_type ts[combo[k]], TYPES3[perm[k]]
+          return true if ok
+      false
+
+    -- magna / superieure / excellentissima (§5) : pièces du joueur dans la
+    -- moitié adverse, progressions exigées avec (ou sans) la géométrie.
+    _progression_half: (j, n, geometrie, mode) =>
+      ymin, ymax = 9, 16
+      if j == NOIR
+        ymin, ymax = 1, 8
+      pts = {}
+      for i = 1, NCASES
+        p = @c[i]
+        if p and p.couleur == j and YI[i] >= ymin and YI[i] <= ymax
+          pts[#pts + 1] = {XI[i], YI[i], valeur_piece p}
+      return false if #pts < n
+      if n == 3
+        for a = 1, #pts - 2
+          for b = a + 1, #pts - 1
+            for c = b + 1, #pts
+              tp = types_progression pts[a][3], pts[b][3], pts[c][3]
+              if #tp > 0
+                return true unless geometrie and not geometrie3(pts[a], pts[b], pts[c])
+        return false
+      for a = 1, #pts - 3
+        for b = a + 1, #pts - 2
+          for c = b + 1, #pts - 1
+            for d = c + 1, #pts
+              quad = {pts[a], pts[b], pts[c], pts[d]}
+              continue if geometrie and not geometrie4 quad
+              if mode == "superieure"
+                return true if @_superieure_quad quad
+              else
+                return true if @_excellentissima_quad quad
+      false
+
+    _condition_remplie: (cle, p, j) =>
+      switch cle
+        when "bonis"
+          @_somme_capturees(j) >= (p.seuil or 100)
+        when "corpore"
+          #@capturees[j] >= (p.seuil or 8)
+        when "lite", "proces"
+          @_lite j, (p.seuil or 150), (p.chiffres or 4)
+        when "honore"
+          @_honore j, (p.seuil or 100), (p.pieces or 2)
+        when "honore_lite"
+          @_honore_lite j, (p.seuil or 100), (p.chiffres or 4), (p.pieces or 2)
+        when "pyramide"
+          @pyramide_capturee[j] == true
+        when "magna"
+          @_progression_half j, 3, p.geometrie != false, "magna"
+        when "superieure"
+          @_progression_half j, 4, p.geometrie != false, "superieure"
+        when "excellentissima"
+          @_progression_half j, 4, p.geometrie != false, "excellentissima"
+        else
+          false
+
+    -- Clé de la première condition activée remplie par le joueur `mover`.
+    _victoire_apres_tour: (mover) =>
+      for cle in *ORDRE_VICTOIRES
+        conf = @victoires[cle]
+        if conf
+          p = conf
+          p = {} unless type(conf) == "table"
+          return cle if @_condition_remplie cle, p, mover
+      nil
+
     fin: =>
+      g = @_gagnant
+      if g == "nul"
+        return 0
+      if g
+        return (g == @trait and MAT or -MAT)
+      return 0 if @sans_progres >= @nul_apres
       return 0 if #@coups! == 0
       nil
 
     vainqueur: =>
+      return @_gagnant if @_gagnant
+      return "nul" if @sans_progres >= @nul_apres
       return "nul" if #@coups! == 0
       nil
 
     raison_fin: =>
+      return @_raison_fin if @_gagnant
+      return "nul" if @sans_progres >= @nul_apres
       return "nul" if #@coups! == 0
       nil
 
