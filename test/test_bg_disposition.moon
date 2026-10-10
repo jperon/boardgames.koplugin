@@ -89,15 +89,24 @@ push helpers.runTest "1100x1000 : non réduit (bande à droite suffisante)", ->
   u_ideal = math.floor math.min((1100 - 20) / 8, (1000 - 20) / 8)
   helpers.assertEqual d.plateau.u, u_ideal
 
--- 5. texte d'état dans le reste de la bande.
+-- 5. texte d'état dans le reste de la bande, selon l'orientation.
 push helpers.runTest "texte dans le reste de la bande, orienté selon la barre", ->
+  -- Bande horizontale (portrait) : texte sous la rangée d'icônes, pleine
+  -- largeur de la bande.
   d = D.calculer {ecran_w: 800, ecran_h: 1100, colonnes: 8, lignes: 8, nb_boutons: 4, taille_min_icone: 40, marge: 10}
-  if d.barre.orientation == "ligne"
-    helpers.assertEqual d.texte.y, d.barre.y + d.barre.h, "texte sous la barre"
-    helpers.assertEqual d.texte.x, d.barre.x
-  else
-    helpers.assertEqual d.texte.x, d.barre.x + d.barre.w, "texte à droite de la barre"
-    helpers.assertEqual d.texte.y, d.barre.y
+  helpers.assertEqual d.barre.orientation, "ligne"
+  helpers.assertEqual d.texte.y, d.barre.y + d.barre.h, "texte sous la barre"
+  helpers.assertEqual d.texte.x, d.barre.x
+  helpers.assertEqual d.texte.w, 800 - 2 * d.marge, "texte pleine largeur de la bande"
+  -- Bande verticale (paysage) : texte SOUS la colonne, encadré de la marge,
+  -- sur toute la largeur de la bande.
+  dc = D.calculer {ecran_w: 1100, ecran_h: 800, colonnes: 8, lignes: 8, nb_boutons: 4, taille_min_icone: 40, marge: 10}
+  helpers.assertEqual dc.barre.orientation, "colonne"
+  bande_x = dc.plateau.x + dc.plateau.w
+  bande_w = 1100 - dc.marge - bande_x
+  helpers.assertEqual dc.texte.x, bande_x + dc.marge, "texte décalé de la marge sous la colonne"
+  helpers.assertEqual dc.texte.y, dc.barre.y + dc.barre.h + dc.marge, "texte sous la colonne"
+  helpers.assertEqual dc.texte.w, bande_w - 2 * dc.marge, "texte pleine largeur de la bande (marges internes)"
 
 -- 6. Boutons indexés : l'ordre de remplissage est déterministe et dans la
 --    grille ; chaque bouton occupe une case distincte.
@@ -175,6 +184,56 @@ push helpers.runTest "le texte d'état gagne l'espace libéré par le plafond", 
   helpers.assertTrue petit.barre.h < grand.barre.h, "barre plus courte avec un petit plafond"
   helpers.assertTrue petit.texte.h > grand.texte.h, "texte plus haut avec un petit plafond"
   helpers.assertEqual petit.texte.h, grand.texte.h + (grand.barre.h - petit.barre.h), "espace entièrement rendu au texte"
+
+-- 11. En COLONNE, le texte est sous la colonne et occupe TOUTE la largeur de
+--     la bande (encadrée de la marge) ; pour TOUTES les combinaisons il est
+--     entièrement dans l'écran et ne chevauche ni la barre ni le plateau.
+--     En ligne, il occupe aussi toute la largeur de la bande.
+push helpers.runTest "texte : entièrement dans l'écran, largeur de bande (toutes combinaisons)", ->
+  marge = 10
+  for ecran in *ECRANS
+    for pl in *PLATEAUX
+      for n = 4, 10
+        d = D.calculer {
+          ecran_w: ecran.w
+          ecran_h: ecran.h
+          colonnes: pl.c
+          lignes: pl.l
+          nb_boutons: n
+          taille_min_icone: 40
+          taille_max_icone: 64
+          marge: marge
+        }
+        p, b, t = d.plateau, d.barre, d.texte
+        -- Entièrement dans l'écran.
+        helpers.assertTrue t.x >= 0 and t.y >= 0, "#{ecran.nom} #{pl.nom} n:#{n} texte négatif"
+        helpers.assertTrue t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, "#{ecran.nom} #{pl.nom} n:#{n} texte déborde"
+        -- Aucun chevauchement.
+        helpers.assertFalse (p.x < t.x + t.w and t.x < p.x + p.w and p.y < t.y + t.h and t.y < p.y + p.h), "#{ecran.nom} #{pl.nom} n:#{n} plateau/texte chevauchent"
+        helpers.assertFalse (b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), "#{ecran.nom} #{pl.nom} n:#{n} barre/texte chevauchent"
+        if b.orientation == "colonne"
+          -- bande verticale = tout ce qui reste à droite du plateau.
+          bande_x = p.x + p.w
+          bande_w = ecran.w - marge - bande_x
+          helpers.assertEqual t.x, bande_x + marge, "#{ecran.nom} #{pl.nom} n:#{n} texte décollé du bord gauche de la bande"
+          helpers.assertEqual t.w, bande_w - 2 * marge, "#{ecran.nom} #{pl.nom} n:#{n} texte ≠ largeur de la bande"
+          helpers.assertEqual t.y, b.y + b.h + marge, "#{ecran.nom} #{pl.nom} n:#{n} texte pas sous la colonne"
+          helpers.assertEqual t.x + t.w, bande_x + bande_w - marge, "#{ecran.nom} #{pl.nom} n:#{n} texte décollé du bord droit de la bande"
+        else
+          -- bande horizontale = toute la largeur restante sous le plateau.
+          helpers.assertEqual t.x, marge, "#{ecran.nom} #{pl.nom} n:#{n} texte pas au bord gauche"
+          helpers.assertEqual t.w, ecran.w - 2 * marge, "#{ecran.nom} #{pl.nom} n:#{n} texte ≠ largeur de la bande"
+          helpers.assertEqual t.y, b.y + b.h, "#{ecran.nom} #{pl.nom} n:#{n} texte pas sous la rangée"
+
+-- 12. Cas limite documenté : la colonne d'icônes occupe toute la hauteur de la
+--     bande -> le texte n'a plus de place, texte.h = 0 (la base le signale et
+--     bascule le texte d'état en ligne courte / Notification).
+push helpers.runTest "colonne saturée : texte.h = 0", ->
+  d = D.calculer {ecran_w: 1100, ecran_h: 200, colonnes: 8, lignes: 8, nb_boutons: 10, taille_min_icone: 40, taille_max_icone: 64, marge: 10}
+  helpers.assertEqual d.barre.orientation, "colonne"
+  helpers.assertEqual d.barre.y + d.barre.h, d.texte.y - d.marge, "colonne jusqu'au bas de la bande"
+  helpers.assertEqual d.texte.h, 0, "plus de place pour le texte"
+  helpers.assertTrue d.texte.y <= 200, "texte y reste dans l'écran"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
