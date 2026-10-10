@@ -53,6 +53,27 @@ push helpers.runTest "adversaire : délai planifié en SECONDES (<= 0.1)", ->
   delai = uim.planifies[1].delai
   helpers.assertTrue delai <= 0.1, "délai en secondes attendu (<= 0.1), obtenu #{delai}"
 
+-- 1ter. Budget en TEMPS RÉEL : avec une horloge factice qui avance à chaque
+--       lecture (modélise le travail écoulé), la durée simulée totale
+--       (tranches + pauses) reste <= budget + une tranche. Position lourde
+--       (dames) pour que le budget soit réellement atteint.
+push helpers.runTest "adversaire : budget borné en TEMPS RÉEL (budget + une tranche)", ->
+  t = 0
+  horloge = ->
+    t += 10
+    t
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 8, uim: uim, horloge: horloge, tranche: 100}
+  eng = CheckersEngine board_size: 10
+  ai = AiCheckers.depuis_jeu eng
+  fait = nil
+  adv\reflechir ai, (c) -> fait = c
+  budget = adv.recherche.temps
+  uim\drain!
+  helpers.assertTrue fait != nil, "un coup a été rendu"
+  ecoule = t - adv.debut
+  helpers.assertTrue ecoule <= budget + adv.tranche, "durée simulée #{ecoule} > budget+tranche #{budget + adv.tranche}"
+
 -- 2. Position déjà gagnée (aucun coup) : rappel avec nil, toujours une seule fois.
 push helpers.runTest "adversaire : position sans coup -> rappel(nil)", ->
   adv = Adversaire.nouveau {niveau: 1, uim: FauxUIManager.new!}

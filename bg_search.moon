@@ -1,6 +1,14 @@
 -- Recherche commune : negamax alpha-bêta, approfondissement itératif,
 -- table de transposition, limite de temps, exécution par tranches.
 --
+-- Horloge : par défaut (`maintenant`) les temps sont mesurés en temps
+-- PROCESSEUR (os.clock), ce qui sous-estime le temps réel dès que la
+-- recherche est entrecoupée de pauses. Le champ `temps` est alors un budget
+-- de temps processeur. Si `opts.horloge` (fonction sans argument renvoyant
+-- des millisecondes) est fournie — typiquement une horloge MURALE —, toutes
+-- les mesures (échéance totale, fin de tranche) passent par elle et `temps`
+-- devient un budget de TEMPS RÉEL.
+--
 -- Contrat « jeu » (méthodes obligatoires) : coups!, jouer, annuler, fin!,
 -- evaluer!, hachage!. Méthodes optionnelles :
 --   jeu.ordre coup → priorité de tri (plus grand = d'abord) ; si absente,
@@ -31,8 +39,10 @@ NIVEAUX = {
   {profondeur: 5, temps: 800, bruit: 0}
   {profondeur: 6, temps: 1200, bruit: 0}
   {profondeur: 8, temps: 2000, bruit: 0}
-  {profondeur: 12, temps: 3000, bruit: 0}
-  {profondeur: 64, temps: 5000, bruit: 0}
+  -- Niveaux 9 et 10 plafonnés : en temps réel sur une liseuse, 3 s / 5 s de
+  -- réflexion sont déjà très longs pour l'utilisateur ; 2 s / 3 s suffisent.
+  {profondeur: 12, temps: 2000, bruit: 0}
+  {profondeur: 64, temps: 3000, bruit: 0}
 }
 
 maintenant = -> clock! * 1000
@@ -49,6 +59,7 @@ Recherche.nouveau = (jeu, opts={}) ->
     temps: opts.temps or cfg.temps
     bruit: opts.bruit or (niveau and cfg.bruit or 0)
     rng: opts.rng or math.random
+    horloge: opts.horloge or maintenant
     tt: {}
     tt_n: 0
     killers: {}
@@ -64,9 +75,9 @@ Recherche.nouveau = (jeu, opts={}) ->
 
 Recherche.avancer = (ms) =>
   return true, @meilleur if @fini
-  @debut or= maintenant!
+  @debut or= (@horloge)!
   @echeance or= @debut + @temps
-  @fin_tranche = maintenant! + ms
+  @fin_tranche = (@horloge)! + ms
   ok, err = resume @co
   error err if not ok
   @fini = status(@co) == "dead"
@@ -81,7 +92,7 @@ Recherche.meilleur_coup = (jeu, opts) ->
     return coup if fini
 
 Recherche.verifier = =>
-  t = maintenant!
+  t = (@horloge)!
   if @meilleur != nil and t >= @echeance
     @stop = true
   elseif t >= @fin_tranche

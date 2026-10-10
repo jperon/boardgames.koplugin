@@ -64,6 +64,34 @@ push(helpers.runTest("adversaire : délai planifié en SECONDES (<= 0.1)", funct
   local delai = uim.planifies[1].delai
   return helpers.assertTrue(delai <= 0.1, "délai en secondes attendu (<= 0.1), obtenu " .. tostring(delai))
 end))
+push(helpers.runTest("adversaire : budget borné en TEMPS RÉEL (budget + une tranche)", function()
+  local t = 0
+  local horloge
+  horloge = function()
+    t = t + 10
+    return t
+  end
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 8,
+    uim = uim,
+    horloge = horloge,
+    tranche = 100
+  })
+  local eng = CheckersEngine({
+    board_size = 10
+  })
+  local ai = AiCheckers.depuis_jeu(eng)
+  local fait = nil
+  adv:reflechir(ai, function(c)
+    fait = c
+  end)
+  local budget = adv.recherche.temps
+  uim:drain()
+  helpers.assertTrue(fait ~= nil, "un coup a été rendu")
+  local ecoule = t - adv.debut
+  return helpers.assertTrue(ecoule <= budget + adv.tranche, "durée simulée " .. tostring(ecoule) .. " > budget+tranche " .. tostring(budget + adv.tranche))
+end))
 push(helpers.runTest("adversaire : position sans coup -> rappel(nil)", function()
   local adv = Adversaire.nouveau({
     niveau = 1,
