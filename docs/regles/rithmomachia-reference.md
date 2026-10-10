@@ -1,0 +1,69 @@
+# Rithmomachie — règles de référence du moteur
+
+Sources (dans l'ordre d'autorité) :
+
+1. **[D&G]** Durnil & Guardia, *Rithmomachia: An Academic Proposal of Rules*, Espacio Matemático 2(2), 2021, pp. 130-143 (d'après Lever & Fulke 1563, appendice de Moyer, *The Philosophers' Game*, 2001). Texte intégral extrait du PDF ; les numéros de section ci-dessous sont les siens.
+2. **[MD]** `Rithmomachia.md` du plugin (traité de Boissière, 1556, résumé).
+3. **[CSV]** `rithmomachia.csv` et `DISPOSITION_INITIALE` de `rithmomachia.moon` : **seule autorité pour la disposition initiale et les étages des pyramides** (le code a le plateau en 8 colonnes × 16 lignes, y=1 camp blanc, y=16 camp noir ; les Noirs commencent).
+
+Le moteur implémente **tout ce qui suit**. Là où les sources divergent, la décision est notée « DÉCISION » ; elle est reprise en commentaire dans le code avec sa justification.
+
+## 1. Pièces et mouvements [D&G §4]
+
+- Mouvement **régulier** = en ligne droite, sans sauter. Seuls les mouvements réguliers capturent.
+- Mouvement **irrégulier** = régulier + un décalage perpendiculaire ; il peut sauter ; il ne capture jamais (il sert à fuir).
+- Rond : exactement 1 case en diagonale (régulier) ; pas d'irrégulier. Triangle : exactement 2 cases orthogonales ; irrégulier = saut de cavalier (2+1). Carré : exactement 3 cases orthogonales ; irrégulier = 3+1.
+- Pyramide : se déplace et capture comme un carré, un triangle ou un rond (union des mouvements de ses étages restants).
+- DÉCISION : « exactement n cases » suit le code existant (`rithmomachia.moon:186-202`) ; une case d'arrivée doit être libre.
+
+## 2. Captures [D&G §5] — une capture n'est faite que par la pièce qui vient de se déplacer **régulièrement**
+
+Notation : pour une pièce `P` posée sur une case, « à un mouvement régulier de `V` » signifie : `V` se trouve à exactement la portée régulière de `P` (1 en diagonale pour un rond, 2/3 orthogonalement pour triangle/carré), cases intermédiaires **vides** ; une pyramide utilise la portée de n'importe lequel de ses étages.
+
+1. **Rencontre** (§5.1) : après le mouvement, `P` est à un mouvement régulier de `V` et `valeur(P) == valeur(V)`.
+2. **Embûche** (§5.2) : deux pièces alliées `P1`, `P2` (dont celle qui vient de bouger) sont chacune à un mouvement régulier de `V`, et `valeur(V)` = `P1+P2`, `|P1-P2|`, `P1*P2` ou `P1/P2` (ou `P2/P1`, quotient entier).
+3. **Assaut** (§5.3) : `P` et `V` sont alignées (ligne, colonne ou diagonale), `d` = nombre de cases **vides** entre elles (`d >= 1`, toutes vides) ; capture si `valeur(P)*d == valeur(V)` ou `valeur(V)*d == valeur(P)`. Seuls produit et quotient.
+4. **Puissance / racine** (§5.4) : même alignement, `d` cases vides entre elles ; capture si `valeur(P)^d == valeur(V)` ou `valeur(V)^d == valeur(P)`. DÉCISION : la valeur 1 est exclue de la puissance (1^d = 1 serait vrai pour tout `d`) — c'est un défaut du code existant (`log(x,1)`), pas une règle.
+5. **Progression** (§5.5) : deux pièces alliées `P1`, `P2`, chacune à un mouvement régulier de `V`, et les trois valeurs forment, dans un ordre quelconque, une progression arithmétique, géométrique ou harmonique (`b = 2ac/(a+c)` pour les termes extrêmes `a`,`c` et le milieu `b`).
+6. **Encerclement** (§5.6) : une pièce adverse qui ne peut effectuer **aucun** mouvement, régulier ou irrégulier, dans aucune direction (cases occupées ou bord du plateau) est capturée. Évalué pour les pièces adverses après chaque tour du joueur.
+7. **Captures multiples** (§5.8) : tout ce qui est capturable à l'arrivée l'est en un seul tour (toutes les victimes).
+8. Une pièce capturée est **retirée** du plateau (§5) et rejoint la réserve du capteur (voir §4 retour de pièce).
+9. **Pyramide victime** [MD §4] : capturée **en bloc** (valeur = somme de ses étages restants) ou **étage par étage** (la valeur de l'étage est utilisée, l'étage est retiré). Si plusieurs lectures sont possibles pour la même victime, chaque choix est un **coup distinct** (le moteur de recherche choisit). Un étage capturé rejoint la réserve comme pièce individuelle.
+10. **Livraison innocente** (§5.7) : **non implémentée** (sert à rattraper un oubli humain ; hors périmètre, à documenter en tête du fichier).
+
+## 3. Tour de jeu
+
+Un tour = **soit** (a) déplacer une pièce (régulier ou irrégulier) vers une case libre, puis résoudre les captures (§2) si le mouvement est régulier, **soit** (b) un retour de pièce (§4).
+
+## 4. Retour de pièce / réversibilité [D&G §5.9, MD §4]
+
+Un joueur peut, à la place d'un mouvement, prendre une pièce qu'il a capturée (de sa réserve), la retourner à sa couleur et la poser sur **n'importe quelle case libre de sa moitié de plateau** (y de 1 à 8 pour les Blancs, 9 à 16 pour les Noirs). Ce coup prend le tour. Le retour **ne peut provoquer aucune capture** (même si la pièce posée est en position de capturer au tour suivant). Les pièces retournées participent ensuite normalement (y compris comme victimes et comme cibles de victoires). Un étage de pyramide retourné redevient une pièce simple de la nouvelle couleur.
+
+## 5. Victoires — **au choix des joueurs, avant la partie** [D&G §6, MD §5]
+
+La configuration est une table `victoires`. La partie s'arrête dès qu'une condition **activée** est remplie par un joueur (ou les deux : priorité au joueur qui vient de jouer).
+
+| Clé | Condition [source] | Paramètres (défaut) |
+|---|---|---|
+| `bonis` | somme des valeurs des pièces **capturées** ≥ seuil [D&G §6 de bonis] | `seuil` (100) |
+| `corpore` | nombre de pièces capturées ≥ seuil [de corpore] | `seuil` (8) |
+| `lite` | somme des valeurs capturées ≥ `seuil` **avec au plus** `chiffres` chiffres (total des chiffres décimaux des valeurs des pièces capturées retenues) [de lite] | `seuil` (150), `chiffres` (4) |
+| `honore` | somme ≥ `seuil` avec au plus `pieces` pièces [de honore] | `seuil` (100), `pieces` (2) |
+| `honore_lite` | combinaison de `lite` et `honore` [de honore litique] | `seuil`, `chiffres`, `pieces` |
+| `proces` | alias de `lite` (le MD l'appelle « de procès ») | idem |
+| `pyramide` | capture de la pyramide adverse (en bloc ou dernier étage) [MD §5 propres] | — |
+| `magna` | 3 pièces à soi dans la moitié adverse, valeurs en progression (arithmétique, géométrique ou harmonique, ordre indifférent), disposées selon la géométrie ci-dessous [D&G §6] | `geometrie` (vrai) |
+| `superieure` | 4 pièces dans la moitié adverse, dont un sous-ensemble de 3 forme une progression et un autre sous-ensemble de 3 en forme une **autre** (type différent) | idem |
+| `excellentissima` | 4 pièces dans la moitié adverse formant les **trois** types de progressions avec des sous-ensembles de 3 différents | idem |
+
+- **Géométrie des pièces en progression** [D&G §6] : 3 pièces : alignées sur une ligne/colonne/diagonale, ou formant un triangle rectangle (côtés axiaux) ; 4 pièces : alignées, ou rectangle/parallélogramme. DÉCISION : alignement sans contrainte de contiguïté (la source n'en impose pas) ; `geometrie=false` désactive la contrainte de forme (seule la moitié adverse reste exigée).
+- **« Capturées »** compte les pièces capturées **par le joueur** (y compris les étages), même si elles ont ensuite été retournées et réintroduites.
+- DÉCISION (nul) : sans règle dans les sources, la partie est **nulle** après `nul_apres` demi-coups consécutifs sans capture ni retour de pièce (défaut 100), ou si le joueur au trait n'a aucun coup (match nul, pas défaite).
+- Au moins une condition doit être activée ; défaut si aucune n'est donnée : `{bonis: {seuil: 100}}`, le choix le plus courant [D&G §7].
+
+## 6. Interface exigée du moteur (`ai_rithmomachia.moon`)
+
+Contrat de recherche (voir le plan) **plus** :
+`Rithmomachia.nouveau {victoires: {...}, nul_apres: n}` ; `jeu.reserve` (pièces capturées par joueur) ; `jeu\vainqueur!` → `nil | 1 | 2 | "nul"` avec `jeu\raison_fin!` (clé de victoire) ; `jeu\coups_reguliers_depuis case` (pour que l'interface montre les cases) ; chaque coup est une table immuable `{type: "mouvement"|"retour", depart, arrivee, victimes: {...}, choix: {...}}`.
+
+Chaque règle ci-dessus a **au moins un test** nommé d'après sa section (`§5.3 assaut : …`), construit à la main sur un plateau minimal, et cite la phrase de la source.
