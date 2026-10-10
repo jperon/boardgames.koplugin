@@ -19,6 +19,10 @@ local Screen = Device.screen
 local Geom = require("ui/geometry")
 local CheckersEngine = require("checkers")
 local ui_common = require("ui_common")
+local AiCheckers = require("ai_checkers")
+local Adversaire = require("adversaire")
+local dialogue_partie = require("dialogue_partie")
+local CONFIG_SAV = tostring(DataStorage:getDataDir()) .. "/checkers_config.sav"
 local CheckersPlugin = InputContainer:extend({
   modal = true,
   show_hints = false,
@@ -30,6 +34,8 @@ local CheckersPlugin = InputContainer:extend({
       pawn_captures_backward = self.board_size == 10
     })
     self:load_game()
+    self:charger_config()
+    self.dialogue_a_ouvrir = self.config.dialogue_a_ouvrir and true or false
     self.width = Screen:getWidth()
     self.height = Screen:getHeight()
     local button_bar_height = 50
@@ -77,7 +83,8 @@ local CheckersPlugin = InputContainer:extend({
         self.game:reset()
         self.selected = nil
         self:save_game()
-        return self:draw_board()
+        self:draw_board()
+        return self:machine_tour()
       end,
       bordersize = 1,
       padding = 5
@@ -156,12 +163,184 @@ local CheckersPlugin = InputContainer:extend({
       board_widget,
       button_group
     })
+    self:draw_board()
+    return self:machine_tour()
+  end,
+  charger_config = function(self)
+    self.config = self.config or {
+      machine = false,
+      joueur = 1,
+      niveau = 5
+    }
+    self.config.joueur = self.config.joueur or 1
+    self.config.niveau = self.config.niveau or 5
+    self.machine_reflechit = false
+    self.adversaire = nil
+    self.position_ai = nil
+    if not self.config.frais then
+      self.config = {
+        machine = false,
+        joueur = 1,
+        niveau = 5
+      }
+      do
+        local f = io.open(CONFIG_SAV, "r")
+        if f then
+          local machine, joueur, niveau = (f:read()):match("(%d+)%s+(%d+)%s+(%d+)")
+          f:close()
+          if machine then
+            self.config.machine = machine == "1"
+            self.config.joueur = tonumber(joueur) or 1
+            self.config.niveau = tonumber(niveau) or 5
+          end
+        end
+      end
+    end
+    self:sauver_config()
+    self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
+  end,
+  appliquer_config = function(self, cfg)
+    cfg = cfg or { }
+    self:fermer_adversaire()
+    self.config = {
+      machine = cfg.machine and true or false,
+      joueur = cfg.joueur or 1,
+      niveau = cfg.niveau or 5,
+      frais = true
+    }
+    self:sauver_config()
+    self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
+    self:save_game()
+    self:draw_board()
+    return self:machine_tour()
+  end,
+  sauver_config = function(self)
+    do
+      local f = io.open(CONFIG_SAV, "w")
+      if f then
+        f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. "\n")
+        return f:close()
+      end
+    end
+  end,
+  fermer_adversaire = function(self)
+    if self.adversaire then
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    self.machine_reflechit = false
+    self.position_ai = nil
+    return true
+  end,
+  machine_tour = function(self)
+    if not (self.config.machine) then
+      return 
+    end
+    if self.machine_reflechit then
+      return 
+    end
+    if self.game.winner then
+      return 
+    end
+    if self.game.turn == self.nb_machine then
+      return self:jouer_coup_machine()
+    end
+  end,
+  jouer_coup_machine = function(self)
+    self.machine_reflechit = true
+    self.position_ai = AiCheckers.depuis_jeu(self.game)
+    self.adversaire = Adversaire.nouveau({
+      niveau = self.config.niveau
+    })
+    self.adversaire:reflechir(self.position_ai, function(self, coup)
+      return self:appliquer_coup_machine(coup)
+    end)
+    self.hints_button:setText("⊗ réfléchit…")
     return self:draw_board()
   end,
+  rejouer_coup_machine = function(self, coup)
+    local clics = self.position_ai:vers_clics(coup)
+    local dx, dy
+    do
+      local _obj_0 = clics[1]
+      dx, dy = _obj_0[1], _obj_0[2]
+    end
+    self.game:select_piece(dx, dy)
+    for i = 2, #clics do
+      local mx, my
+      do
+        local _obj_0 = clics[i]
+        mx, my = _obj_0[1], _obj_0[2]
+      end
+      self.game:move(mx, my)
+    end
+  end,
+  appliquer_coup_machine = function(self, coup)
+    self.machine_reflechit = false
+    if self.adversaire then
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    if coup then
+      self:rejouer_coup_machine(coup)
+    end
+    self.position_ai = nil
+    self.hints_button:setText((function()
+      if self.show_hints then
+        return "⊗ Coups"
+      else
+        return "⊕ Coups"
+      end
+    end)())
+    self:save_game()
+    self:draw_board()
+    if self.game.winner then
+      return UIManager:show(ConfirmBox:new({
+        text = "Partie terminée! Vainqueur: " .. (self.game.winner == 1 and "Blancs" or "Noirs"),
+        ok_text = "Nouvelle partie",
+        cancel_text = "Fermer",
+        ok_callback = function()
+          self.game:reset()
+          self:save_game()
+          self:draw_board()
+          return self:machine_tour()
+        end,
+        cancel_callback = function()
+          return UIManager:close(self)
+        end
+      }))
+    else
+      return self:machine_tour()
+    end
+  end,
   onShow = function(self)
-    return UIManager:setDirty(self, "ui")
+    UIManager:setDirty(self, "ui")
+    if self.dialogue_a_ouvrir then
+      self.dialogue_a_ouvrir = false
+      local plateau = self
+      return dialogue_partie.ouvrir({
+        titre = (function()
+          if self.board_size == 10 then
+            return "Dames (10×10)"
+          else
+            return "Checkers (8×8)"
+          end
+        end)(),
+        machine_possible = true,
+        niveau = 5,
+        rappel = function(cfg)
+          cfg.frais = true
+          return plateau:appliquer_config(cfg)
+        end
+      })
+    end
   end,
   onClose = function(self) end,
+  onCloseWidget = function(self)
+    self:fermer_adversaire()
+    self.ges_events = { }
+    return UIManager:setDirty(nil, "full")
+  end,
   build_sprites = function(self)
     self.piece_r = math.floor(self.cell_size * 0.4)
     self.hint_r = math.floor(self.cell_size / 6)
@@ -258,6 +437,9 @@ local CheckersPlugin = InputContainer:extend({
       UIManager:close(self)
       return 
     end
+    if self.config.machine and (self.machine_reflechit or self.game.turn ~= self.config.joueur) then
+      return 
+    end
     local x = math.ceil((gesture.pos.x - self.offset_x) / self.cell_size)
     local y = math.ceil((gesture.pos.y - self.offset_y) / self.cell_size)
     if x >= 1 and x <= self.board_size and y >= 1 and y <= self.board_size then
@@ -276,12 +458,15 @@ local CheckersPlugin = InputContainer:extend({
               ok_callback = function()
                 self.game:reset()
                 self:save_game()
-                return self:draw_board()
+                self:draw_board()
+                return self:machine_tour()
               end,
               cancel_callback = function()
                 return UIManager:close(self)
               end
             }))
+          else
+            return self:machine_tour()
           end
         end
       end
@@ -423,7 +608,7 @@ do
           text = "♟ Dames (10x10)",
           callback = function()
             UIManager:close(self.mode_dialog)
-            return self:newGame(10)
+            return self:demander_config(10)
           end
         }
       },
@@ -432,7 +617,7 @@ do
           text = "♙ Checkers (8x8)",
           callback = function()
             UIManager:close(self.mode_dialog)
-            return self:newGame(8)
+            return self:demander_config(8)
           end
         }
       }
@@ -442,7 +627,10 @@ do
     })
     return UIManager:show(self.mode_dialog)
   end
-  _with_0.newGame = function(self, board_size)
+  _with_0.demander_config = function(self, board_size)
+    return self:newGame(board_size)
+  end
+  _with_0.newGame = function(self, board_size, cfg)
     if board_size == nil then
       board_size = 10
     end
@@ -456,14 +644,20 @@ do
         os.remove(save_file)
       end
     end
-    return UIManager:show(CheckersPlugin:new({
+    cfg = cfg or { }
+    cfg.frais = true
+    cfg.dialogue_a_ouvrir = true
+    local plugin = CheckersPlugin:new({
       parent = self,
-      board_size = board_size
-    }))
+      board_size = board_size,
+      config = cfg
+    })
+    return UIManager:show(plugin)
   end
   Checkers = _with_0
 end
 local CheckersModule = {
+  CheckersPlugin = CheckersPlugin,
   showModeSelection = function(self, parent_plugin)
     local checkers = Checkers:new({
       ui = parent_plugin.ui

@@ -25,6 +25,11 @@ local joueurs = {
   'blancs',
   'noirs'
 }
+local DataStorage = require("datastorage")
+local AiOthello = require("ai_othello")
+local Adversaire = require("adversaire")
+local dialogue_partie = require("dialogue_partie")
+local CONFIG_SAV = tostring(DataStorage:getDataDir()) .. "/othello_config.sav"
 local Screen = Device.screen
 local size = 8
 local u = 1 / size
@@ -44,6 +49,7 @@ do
     if not Device:isTouchDevice() then
       return 
     end
+    self:charger_config()
     jeu:charger()
     local padding = Size.padding.fullscreen
     local width, height = self.width - 2 * padding, self.height - 2 * padding
@@ -121,6 +127,97 @@ do
     })
     return self:dessinerPieces()
   end
+  _with_0.charger_config = function(self)
+    self.config = {
+      machine = false,
+      joueur = 1,
+      niveau = 5
+    }
+    self.machine_reflechit = false
+    self.adversaire = nil
+    self.position_ai = nil
+    do
+      local f = io.open(CONFIG_SAV, "r")
+      if f then
+        local machine, joueur, niveau = (f:read()):match("(%d+)%s+(%d+)%s+(%d+)")
+        f:close()
+        if machine then
+          self.config.machine = machine == "1"
+          self.config.joueur = tonumber(joueur or 1)
+          self.config.niveau = tonumber(niveau or 5)
+        end
+      end
+    end
+    self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
+  end
+  _with_0.sauver_config = function(self)
+    do
+      local f = io.open(CONFIG_SAV, "w")
+      if f then
+        f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. "\n")
+        return f:close()
+      end
+    end
+  end
+  _with_0.demarrer_partie = function(self, cfg)
+    self.config = {
+      machine = cfg.machine,
+      joueur = cfg.joueur,
+      niveau = cfg.niveau
+    }
+    self.nb_machine = cfg.machine and (3 - cfg.joueur) or nil
+    self:sauver_config()
+    return self:tour()
+  end
+  _with_0.tour = function(self)
+    self:dessinerPieces()
+    if not (self.config.machine) then
+      return 
+    end
+    if self.machine_reflechit then
+      return 
+    end
+    local coup_possible, fini = jeu:coup_possible()
+    if not fini and jeu.joueur == self.nb_machine then
+      return self:jouer_coup_machine()
+    end
+  end
+  _with_0.jouer_coup_machine = function(self)
+    self.machine_reflechit = true
+    self.position_ai = AiOthello.depuis_plateau(jeu.plateau, jeu.joueur)
+    self.adversaire = Adversaire.nouveau({
+      niveau = self.config.niveau
+    })
+    self.adversaire:reflechir(self.position_ai, function(self, coup)
+      return self:appliquer_coup_machine(coup)
+    end)
+    return self:dessinerPieces()
+  end
+  _with_0.appliquer_coup_machine = function(self, coup)
+    self.machine_reflechit = false
+    if self.adversaire then
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    if coup and coup ~= 0 then
+      local x, y = self.position_ai:vers_xy(coup)
+      jeu:placer(x, y)
+    else
+      jeu:passer()
+    end
+    self.position_ai = nil
+    jeu:sauver()
+    return self:tour()
+  end
+  _with_0.fermer_adversaire = function(self)
+    if self.adversaire then
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    self.machine_reflechit = false
+    self.position_ai = nil
+    return true
+  end
   _with_0.dessinerPieces = function(self)
     self.bb:fill(white)
     for y, ligne in ipairs(jeu.plateau) do
@@ -155,21 +252,36 @@ do
     else
       txt = txt .. "Les " .. tostring(joueurs[jeu.joueur]) .. " jouent.\n"
     end
-    self.scores:setText(tostring(b) .. " blanc" .. tostring(b > 1 and 's' or '') .. "\n" .. tostring(n) .. " noir" .. tostring(n > 1 and 's' or '') .. "\n" .. tostring(txt))
+    txt = tostring(b) .. " blanc" .. tostring(b > 1 and 's' or '') .. "\n" .. tostring(n) .. " noir" .. tostring(n > 1 and 's' or '') .. "\n" .. tostring(txt)
+    if self.machine_reflechit then
+      txt = txt .. "La machine réfléchit…"
+    end
+    self.scores:setText(txt)
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
     return true
   end
   _with_0.onCloseWidget = function(self)
+    if self.adversaire then
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    self.machine_reflechit = false
+    self.position_ai = nil
+    self.ges_events = { }
     return UIManager:setDirty(nil, "full")
   end
   _with_0.onHold = function(self)
+    self:fermer_adversaire()
     jeu:commencer()
-    self:dessinerPieces()
+    self:tour()
     return true
   end
   _with_0.onTap = function(self, __, g)
+    if self.config.machine and (self.machine_reflechit or jeu.joueur ~= self.config.joueur) then
+      return true
+    end
     local x, y
     do
       local _obj_0 = g.pos
@@ -178,8 +290,8 @@ do
     x = 1 + floor((x - .5 * self.padding) / self.u)
     y = 1 + floor((y - .5 * self.padding) / self.u)
     self.joueur = jeu:placer(x, y)
-    self:dessinerPieces()
-    return jeu:sauver()
+    jeu:sauver()
+    return self:tour()
   end
   _with_0.onTapClose = function(self)
     jeu:sauver()
@@ -189,6 +301,17 @@ do
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
+    if not (self.dialogue_ouvert) then
+      self.dialogue_ouvert = true
+      dialogue_partie.ouvrir({
+        titre = "Othello",
+        machine_possible = true,
+        niveau = self.config.niveau,
+        rappel = function(cfg)
+          return self:demarrer_partie(cfg)
+        end
+      })
+    end
     return true
   end
   Plateau = _with_0

@@ -1,5 +1,5 @@
 helpers = require "test.helpers"
-Recherche = require "search"
+Recherche = require "bg_search"
 Morpion = require "test.jeu_morpion"
 results = {}
 push = (v) -> results[#results + 1] = v

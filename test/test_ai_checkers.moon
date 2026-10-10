@@ -1,6 +1,6 @@
 helpers = require "test.helpers"
 CheckersEngine = require "checkers"
-Recherche = require "search"
+Recherche = require "bg_search"
 AiCheckers = require "ai_checkers"
 import concat, sort from table
 

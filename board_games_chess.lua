@@ -37,11 +37,20 @@ do
 end
 local ui_common = require("ui_common")
 local jeu = require("echecs")
+local AdversaireUci = require("adversaire_uci")
+local CoupsUci = require("coups_uci")
+local Uci = require("bg_uci")
 local joueurs = {
   'blancs',
   'noirs'
 }
 local blancs, noirs = 1, 2
+local CHEMIN_CONFIG
+do
+  local ok
+  ok, DataStorage = pcall(require, "datastorage")
+  CHEMIN_CONFIG = ok and tostring(DataStorage:getDataDir()) .. "/chess_machine.sav"
+end
 local Screen = Device.screen
 local size = 8
 local u = 1 / size
@@ -278,8 +287,14 @@ do
             jeu.a_promouvoir:promouvoir(p[2])
             jeu.a_promouvoir = nil
             self.spacer[1] = nil
+            if self.promotion_en_attente then
+              local d, a = self.promotion_en_attente[1], self.promotion_en_attente[2]
+              self:ajouter_coup_uci(CoupsUci.vers_uci(d, a, p[2]))
+              self.promotion_en_attente = nil
+            end
             jeu:sauver()
-            return self:dessinerPieces()
+            self:dessinerPieces()
+            return self:jouer_machine()
           end,
           width = .1 * width
         })
@@ -372,54 +387,79 @@ do
       return self:afficher_chrono()
     end
     self:init_chrono()
-    return self:dessinerPieces()
+    self:dessinerPieces()
+    return self:initialiser_partie()
   end
   _with_0.dessinerPieces = function(self)
     self.bb:setRotation(0)
     local coord_w, coord_h
     u, coord_w, coord_h = self.u, self.coord_w, self.coord_h
-    for y = 1, 8 do
-      for x = 1, 8 do
+    for cy = 1, 8 do
+      for cx = 1, 8 do
+        local x, y
+        do
+          local _obj_0 = CoupsUci.ecran_vers_jeu(cx, cy, self.retourne)
+          x, y = _obj_0[1], _obj_0[2]
+        end
         local cellule = jeu.plateau[y] and jeu.plateau[y][x]
         local en_surbrillance = cellule and jeu.piece and cellule == jeu.piece
-        self.bb:paintRect((coord_w + (x - 1) * u + 1), (coord_h + (y - 1) * u + 1), u - 1, u - 1, en_surbrillance and lightgray or (x + y) % 2 == 0 and white or gray)
-        RenderText:renderUtf8Text(self.bb, (coord_w + (x - .92) * u + 1), (coord_h + (y - .15) * u + 1), self.pieces, tostring(cellule or ''), true)
+        self.bb:paintRect((coord_w + (cx - 1) * u + 1), (coord_h + (cy - 1) * u + 1), u - 1, u - 1, en_surbrillance and lightgray or (x + y) % 2 == 0 and white or gray)
+        RenderText:renderUtf8Text(self.bb, (coord_w + (cx - .92) * u + 1), (coord_h + (cy - .15) * u + 1), self.pieces, tostring(cellule or ''), true)
       end
     end
-    self:dessinerCoordonnees((joueurs[jeu.joueur] == "noirs"))
+    self:dessinerCoordonnees(self.retourne)
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
     return true
   end
-  _with_0.dessinerCoordonnees = function(self, noirs)
+  _with_0.dessinerCoordonnees = function(self, retourne)
     local coord_w, coord_h
     u, coord_w, coord_h = self.u, self.coord_w, self.coord_h
-    for joueur = (noirs and 2 or 0), (noirs and 0 or 2), (noirs and -2 or 2) do
-      self.bb:setRotation(joueur)
-      for i = 1, 8 do
-        local chiffre = (joueur == 0) == (not noirs) and tostring(9 - i) or tostring(i)
-        self.bb:paintRect(1, (coord_h + (i - 1) * u + 1), coord_w - 1, u - 1, white)
-        RenderText:renderUtf8Text(self.bb, (coord_w / 2 - coord_w / 4), (coord_h + (i - .4) * u + 1), self.coord_face, chiffre, true)
-        local lettre = (joueur == 0) == (not noirs) and string.char(96 + i) or string.char(105 - i)
-        self.bb:paintRect((coord_w + (i - 1) * u + 1), (coord_h + 8 * u + 1), u - 1, coord_h - 1, white)
-        RenderText:renderUtf8Text(self.bb, (coord_w + (i - .5) * u + 1), (coord_h + 8 * u + coord_h / 2), self.coord_face, lettre, true)
-      end
+    self.bb:setRotation(0)
+    for i = 1, 8 do
+      local y = retourne and 9 - i or i
+      local chiffre = tostring(9 - y)
+      self.bb:paintRect(1, (coord_h + (i - 1) * u + 1), coord_w - 1, u - 1, white)
+      RenderText:renderUtf8Text(self.bb, (coord_w / 2 - coord_w / 4), (coord_h + (i - .4) * u + 1), self.coord_face, chiffre, true)
+      local x = retourne and 9 - i or i
+      local lettre = string.char(96 + x)
+      self.bb:paintRect((coord_w + (i - 1) * u + 1), (coord_h + 8 * u + 1), u - 1, coord_h - 1, white)
+      RenderText:renderUtf8Text(self.bb, (coord_w + (i - .5) * u + 1), (coord_h + 8 * u + coord_h / 2), self.coord_face, lettre, true)
     end
-    return self.bb:setRotation((noirs and 2 or 0))
   end
   _with_0.onCloseWidget = function(self)
+    self:fermer_adversaire()
+    if self.afficher_chrono then
+      UIManager:unschedule(self.afficher_chrono)
+    end
+    self.ges_events = { }
     return UIManager:setDirty(nil, "full")
   end
   _with_0.onHold = function(self)
+    self:fermer_adversaire()
     jeu:commencer()
     self.joueur = jeu.joueur
+    self.coups_uci = { }
+    self.machine = false
+    self.retourne = false
+    self.promotion_en_attente = nil
     self:dessinerPieces()
-    UIManager:unschedule(self.afficher_chrono)
+    if self.afficher_chrono then
+      UIManager:unschedule(self.afficher_chrono)
+    end
     self:init_chrono(true)
+    self:ouvrir_dialogue()
     return true
   end
   _with_0.onTap = function(self, __, g)
+    if self.machine and (self.reflexion or jeu.joueur ~= self.couleur_humain) then
+      self.message:setText("C'est à la machine de jouer.")
+      UIManager:setDirty(self, function()
+        return "ui", self.message.dimen
+      end)
+      return 
+    end
     local x, y
     do
       local _obj_0 = g.pos
@@ -429,28 +469,58 @@ do
       self.plateau_x = self.padding / 2 + self.coord_w
       self.plateau_y = self.padding / 2 + self.coord_h
     end
-    x = 1 + floor((x - self.plateau_x) / self.u)
-    y = 1 + floor((y - self.plateau_y) / self.u)
-    x = max(1, min(#jeu.plateau[1], x))
-    y = max(1, min(#jeu.plateau, y))
+    local cx = 1 + floor((x - self.plateau_x) / self.u)
+    local cy = 1 + floor((y - self.plateau_y) / self.u)
+    cx = max(1, min(8, cx))
+    cy = max(1, min(8, cy))
+    local px, py
+    do
+      local _obj_0 = CoupsUci.ecran_vers_jeu(cx, cy, self.retourne)
+      px, py = _obj_0[1], _obj_0[2]
+    end
+    local joueur_avant = jeu.joueur
+    local depart_avant = jeu.piece and {
+      jeu.piece.position[1],
+      jeu.piece.position[2]
+    }
     jeu:toucher({
-      x,
-      y
+      px,
+      py
     })
-    if jeu.a_promouvoir then
-      self:promouvoirPiece()
+    if jeu.joueur ~= joueur_avant then
+      if jeu.a_promouvoir then
+        self.promotion_en_attente = {
+          depart_avant,
+          {
+            px,
+            py
+          }
+        }
+        self:promouvoirPiece()
+      else
+        self:ajouter_coup_uci(CoupsUci.vers_uci(depart_avant, {
+          px,
+          py
+        }))
+      end
     end
     self.message:setText(jeu.message or "")
     self:dessinerPieces()
     if self.joueur ~= jeu.joueur then
       self.joueur = jeu.joueur
-      self:chrono()
+      if self.chrono then
+        self:chrono()
+      end
     end
-    return jeu:sauver()
+    jeu:sauver()
+    return self:jouer_machine()
   end
   _with_0.onTapClose = function(self)
     jeu:sauver()
-    UIManager:unschedule(self.afficher_chrono)
+    self:sauver_config()
+    if self.afficher_chrono then
+      UIManager:unschedule(self.afficher_chrono)
+    end
     return UIManager:close(self)
   end
   _with_0.onShow = function(self)
@@ -461,10 +531,170 @@ do
       self.plateau_x = self.plateau.dimen.x + self.coord_w
       self.plateau_y = self.plateau.dimen.y + self.coord_h
     end
+    if self.dialogue_a_ouvrir then
+      self.dialogue_a_ouvrir = false
+      self:ouvrir_dialogue()
+    end
     return true
   end
   _with_0.promouvoirPiece = function(self)
     self.spacer[1] = self.buttons
+  end
+  _with_0.initialiser_partie = function(self)
+    local cfg = self:lire_config()
+    if cfg and jeu.historique and #jeu.historique > 0 then
+      return self:appliquer_config(cfg)
+    else
+      self.dialogue_a_ouvrir = true
+    end
+  end
+  _with_0.ouvrir_dialogue = function(self)
+    local binaire = Uci.localiser_binaire()
+    self.binaire = binaire
+    local ok, dlg = pcall(require, "dialogue_partie")
+    if ok and type(dlg) == "table" and dlg.ouvrir then
+      dlg.ouvrir({
+        titre = "Échecs",
+        niveau = self.niveau or 5,
+        machine_possible = binaire ~= nil,
+        rappel = function(cfg)
+          return self:appliquer_config(cfg)
+        end
+      })
+      if not (binaire) then
+        self.message:setText("Moteur Stockfish introuvable : placez le binaire dans koreader/stockfish (toutes plateformes), boardgames.koplugin/bin/stockfish (installation manuelle) ou libstockfish.so (Android). Partie à deux joueurs possible.")
+        return UIManager:setDirty(self, function()
+          return "ui", self.message.dimen
+        end)
+      end
+    else
+      self.message:setText("Dialogue de partie indisponible : partie à deux joueurs.")
+      return self:appliquer_config({
+        machine = false,
+        joueur = blancs,
+        niveau = self.niveau or 5
+      })
+    end
+  end
+  _with_0.appliquer_config = function(self, cfg)
+    cfg = cfg or { }
+    self:fermer_adversaire()
+    self.machine = cfg.machine and true or false
+    self.couleur_humain = cfg.joueur or blancs
+    self.niveau = cfg.niveau or self.niveau or 5
+    self.retourne = self.machine and self.couleur_humain == noirs
+    self.couleur_machine = self.couleur_humain == blancs and noirs or blancs
+    self.promotion_en_attente = nil
+    if self.machine then
+      local chemin = self.binaire or Uci.localiser_binaire()
+      self.adversaire = AdversaireUci.nouveau({
+        niveau = self.niveau,
+        chemin = chemin,
+        uimanager = UIManager
+      })
+      local ok, err = self.adversaire:demarrer()
+      if not (ok) then
+        self.adversaire = nil
+        self.machine = false
+        self.retourne = false
+        self.message:setText("Moteur indisponible (" .. tostring(err or 'inconnu') .. ") : partie à deux joueurs.")
+      end
+    end
+    self.coups_uci = CoupsUci.historique_vers_uci(jeu.historique or { })
+    self.joueur = jeu.joueur
+    self:dessinerPieces()
+    self:sauver_config()
+    return self:jouer_machine()
+  end
+  _with_0.fermer_adversaire = function(self)
+    if self.adversaire then
+      self.adversaire:annuler()
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+  end
+  _with_0.jouer_machine = function(self)
+    if not (self.machine and self.adversaire and self.adversaire:disponible()) then
+      return 
+    end
+    if self.reflexion or jeu.a_promouvoir then
+      return 
+    end
+    if not (jeu.joueur == self.couleur_machine) then
+      return 
+    end
+    self.reflexion = true
+    self.message:setText("réfléchit…")
+    UIManager:setDirty(self, function()
+      return "ui", self.message.dimen
+    end)
+    return self.adversaire:reflechir({
+      coups_uci = self.coups_uci,
+      fen = nil
+    }, function(self, coup)
+      return self:reponse_machine(coup)
+    end)
+  end
+  _with_0.reponse_machine = function(self, coup)
+    self.reflexion = false
+    if not (self.machine and self.adversaire) then
+      return 
+    end
+    if not coup then
+      self.message:setText("Le moteur n'a pas répondu.")
+      UIManager:setDirty(self, function()
+        return "ui", self.message.dimen
+      end)
+      return 
+    end
+    local ok, err = CoupsUci.appliquer(jeu, coup)
+    if not (ok) then
+      print("adversaire_uci: coup machine refusé " .. tostring(coup) .. ": " .. tostring(err))
+      self.message:setText("Coup machine refusé (" .. tostring(coup) .. ") : " .. tostring(err or ''))
+      self:dessinerPieces()
+      return 
+    end
+    self.coups_uci[#self.coups_uci + 1] = coup
+    self.joueur = jeu.joueur
+    if self.chrono then
+      self:chrono()
+    end
+    self.message:setText(jeu.message or "Coup machine : " .. tostring(coup))
+    self:dessinerPieces()
+    return jeu:sauver()
+  end
+  _with_0.ajouter_coup_uci = function(self, uci)
+    if uci then
+      self.coups_uci[#self.coups_uci + 1] = uci
+    end
+  end
+  _with_0.lire_config = function(self)
+    if not (CHEMIN_CONFIG) then
+      return nil
+    end
+    local f = open(CHEMIN_CONFIG)
+    if not (f) then
+      return nil
+    end
+    local txt = f:read("*a")
+    f:close()
+    local ok, cfg = pcall(load, "return " .. tostring(txt))
+    return (ok and type(cfg) == "table") and cfg or nil
+  end
+  _with_0.sauver_config = function(self)
+    if not (CHEMIN_CONFIG) then
+      return 
+    end
+    local f = open(CHEMIN_CONFIG, "w")
+    if not (f) then
+      return 
+    end
+    f:write(dump({
+      machine = self.machine,
+      joueur = self.couleur_humain,
+      niveau = self.niveau
+    }))
+    return f:close()
   end
   Plateau = _with_0
 end

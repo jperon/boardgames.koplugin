@@ -1,0 +1,219 @@
+local base = { }
+base.__index = base
+base.extend = function(self, sub)
+  local o = sub or { }
+  setmetatable(o, self)
+  self.__index = self
+  return o
+end
+base.new = function(self, o)
+  o = self:extend(o)
+  if o.init then
+    o:init()
+  end
+  return o
+end
+local widget
+widget = function()
+  local w = { }
+  setmetatable(w, base)
+  w.__index = w
+  return w
+end
+local installer
+installer = function(nom, valeur)
+  package.loaded[nom] = valeur
+end
+local pour_widget = {
+  "ui/widget/container/framecontainer",
+  "ui/widget/imagewidget",
+  "ui/widget/textboxwidget",
+  "ui/widget/verticalgroup",
+  "ui/widget/horizontalgroup",
+  "ui/widget/checkbutton",
+  "ui/widget/button",
+  "ui/widget/buttondialog",
+  "ui/widget/confirmbox",
+  "ui/widget/infomessage",
+  "ui/widget/container/centercontainer"
+}
+for _index_0 = 1, #pour_widget do
+  local nom = pour_widget[_index_0]
+  installer(nom, widget())
+end
+installer("ui/widget/container/inputcontainer", widget())
+installer("ui/widget/container/widgetcontainer", widget())
+local UIManager = {
+  affichages = { },
+  fermetures = { },
+  dirties = { },
+  planifies = { }
+}
+UIManager.show = function(self, widget)
+  self.affichages[#self.affichages + 1] = widget
+  return true
+end
+UIManager.close = function(self, widget)
+  self.fermetures[#self.fermetures + 1] = widget
+  return true
+end
+UIManager.setDirty = function(self, widget)
+  self.dirties[#self.dirties + 1] = widget
+  return true
+end
+UIManager.scheduleIn = function(self, delai, fn)
+  self.planifies[#self.planifies + 1] = fn
+  return fn
+end
+UIManager.unschedule = function(self, fn)
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = self.planifies
+    for _index_0 = 1, #_list_0 do
+      local f = _list_0[_index_0]
+      if f ~= fn then
+        _accum_0[_len_0] = f
+        _len_0 = _len_0 + 1
+      end
+    end
+    self.planifies = _accum_0
+  end
+  return nil
+end
+UIManager.nextTick = function(self, fn, ...)
+  self.planifies[#self.planifies + 1] = fn
+  return true
+end
+installer("ui/uimanager", UIManager)
+local Screen = {
+  getWidth = function()
+    return 600
+  end,
+  getHeight = function()
+    return 800
+  end,
+  night_mode = false
+}
+local Device = {
+  screen = Screen
+}
+Device.isTouchDevice = function()
+  return true
+end
+installer("device", Device)
+local Blitbuffer = {
+  COLOR_BLACK = 0x000000,
+  COLOR_WHITE = 0xFFFFFF,
+  COLOR_GRAY_B = 0xBBBBBB,
+  COLOR_GRAY_D = 0xDDDDDD,
+  COLOR_GRAY = 0x888888,
+  new = function(largeur, hauteur)
+    local _scrap_0 = {
+      fill = (function() end)
+    }
+    _scrap_0 = {
+      getWidth = function()
+        return (largeur or 0)
+      end
+    }
+    _scrap_0 = {
+      getHeight = function()
+        return (hauteur or 0)
+      end
+    }
+    _scrap_0 = {
+      paintCircle = (function() end)
+    }
+    _scrap_0 = {
+      paintRect = (function() end)
+    }
+    return {
+      setRotation = (function() end)
+    }
+  end,
+  Color8A = function(a, alpha)
+    return {
+      a = a,
+      alpha = alpha
+    }
+  end
+}
+installer("ffi/blitbuffer", Blitbuffer)
+installer("gettext", function(s)
+  return s
+end)
+installer("ui/geometry", {
+  new = function(o)
+    return o or { }
+  end
+})
+installer("ui/gesturerange", {
+  new = function(o)
+    return o or { }
+  end
+})
+installer("ui/font", {
+  getFace = function()
+    return { }
+  end
+})
+installer("ui/rendertext", {
+  renderUtf8Text = (function() end)
+})
+installer("ui/size", {
+  padding = {
+    fullscreen = 10,
+    large = 5,
+    button = 5,
+    buttontable = 5
+  },
+  line = {
+    medium = 1
+  },
+  border = {
+    window = 1
+  },
+  radius = {
+    window = 1
+  }
+})
+installer("dump", function()
+  return ""
+end)
+installer("ui/time", {
+  now = function()
+    return 0, {
+      split_s_us = function()
+        return 0
+      end
+    }
+  end
+})
+installer("ffi/util", {
+  realpath = function(p)
+    return p
+  end
+})
+installer("apps/reader/readerui", { })
+installer("dispatcher", {
+  registerAction = (function() end)
+})
+local DialoguePartieCaptures = {
+  dernier = nil,
+  tous = { }
+}
+local DialoguePartieFaux = { }
+DialoguePartieFaux.ouvrir = function(opts)
+  DialoguePartieCaptures.dernier = opts
+  DialoguePartieCaptures.tous[#DialoguePartieCaptures.tous + 1] = opts
+  return opts
+end
+installer("dialogue_partie", DialoguePartieFaux)
+return {
+  base = base,
+  widget = widget,
+  UIManager = UIManager,
+  DialoguePartieCaptures = DialoguePartieCaptures,
+  DialoguePartieFaux = DialoguePartieFaux
+}

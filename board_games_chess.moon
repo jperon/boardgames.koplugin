@@ -33,8 +33,17 @@ import format from string
 import concat, remove from table
 ui_common = require"ui_common"
 jeu = require"echecs"
+AdversaireUci = require"adversaire_uci"
+CoupsUci = require"coups_uci"
+Uci = require"bg_uci"
 joueurs = {'blancs', 'noirs'}
 blancs, noirs = 1, 2
+
+-- Second fichier : config de la partie contre la machine (adversaire, couleur
+-- de l'humain, niveau). Le format de chess.sav (jeu.sauver) n'est pas touché.
+CHEMIN_CONFIG = do
+  ok, DataStorage = pcall require, "datastorage"
+  ok and "#{DataStorage\getDataDir!}/chess_machine.sav"
 
 Screen = Device.screen
 
@@ -171,8 +180,13 @@ Plateau = with InputContainer\extend
         jeu.a_promouvoir\promouvoir p[2]
         jeu.a_promouvoir = nil
         @spacer[1] = nil
+        if @promotion_en_attente
+          d, a = @promotion_en_attente[1], @promotion_en_attente[2]
+          @ajouter_coup_uci CoupsUci.vers_uci d, a, p[2]
+          @promotion_en_attente = nil
         jeu\sauver!
         @dessinerPieces!
+        @jouer_machine!
       width: .1*width
     } for p in *{
       {"♕", jeu.Dame}, {"♖", jeu.Tour},
@@ -227,79 +241,111 @@ Plateau = with InputContainer\extend
 
     @init_chrono!
     @dessinerPieces!
+    @initialiser_partie!
 
   .dessinerPieces = =>
     @bb\setRotation 0
     u, coord_w, coord_h = @u, @coord_w, @coord_h
 
-    -- Dessiner l'échiquier 8x8 (décalé de coord_w vers la droite et coord_h vers le bas)
-    for y = 1, 8
-      for x = 1, 8
+    -- Dessiner l'échiquier 8x8 (décalé de coord_w vers la droite et coord_h
+    -- vers le bas). En vue noire (@retourne), la case de jeu est retournée.
+    for cy = 1, 8
+      for cx = 1, 8
+        {x, y} = CoupsUci.ecran_vers_jeu cx, cy, @retourne
         cellule = jeu.plateau[y] and jeu.plateau[y][x]
         -- Vérifier que la pièce en surbrillance existe toujours sur le plateau
         en_surbrillance = cellule and jeu.piece and cellule == jeu.piece
-        @bb\paintRect (coord_w + (x-1)*u + 1), (coord_h + (y-1)*u + 1), u-1, u-1, en_surbrillance and lightgray or (x + y) % 2 == 0 and white or gray
-        RenderText\renderUtf8Text @bb, (coord_w + (x-.92)*u + 1), (coord_h + (y-.15)*u + 1), @pieces, "#{cellule or ''}", true
+        @bb\paintRect (coord_w + (cx-1)*u + 1), (coord_h + (cy-1)*u + 1), u-1, u-1, en_surbrillance and lightgray or (x + y) % 2 == 0 and white or gray
+        RenderText\renderUtf8Text @bb, (coord_w + (cx-.92)*u + 1), (coord_h + (cy-.15)*u + 1), @pieces, "#{cellule or ''}", true
 
-    @dessinerCoordonnees (joueurs[jeu.joueur] == "noirs")
+    @dessinerCoordonnees @retourne
 
     UIManager\setDirty @, -> "ui", @[1][1].dimen
     true
 
-  .dessinerCoordonnees = (noirs) =>
+  .dessinerCoordonnees = (retourne) =>
     u, coord_w, coord_h = @u, @coord_w, @coord_h
+    @bb\setRotation 0
 
-    -- Dessiner la colonne de chiffres (à gauche, largeur coord_w) et la ligne de lettres (en bas, hauteur coord_h)
-    for joueur = (noirs and 2 or 0), (noirs and 0 or 2), (noirs and -2 or 2)
-      @bb\setRotation joueur
-      for i = 1, 8
-        -- Chiffres à gauche
-        chiffre = (joueur == 0) == (not noirs) and tostring(9 - i) or tostring(i)
-        @bb\paintRect 1, (coord_h + (i-1)*u + 1), coord_w-1, u-1, white
-        RenderText\renderUtf8Text @bb, (coord_w/2 - coord_w/4), (coord_h + (i-.4)*u + 1), @coord_face, chiffre, true
+    -- Colonne de chiffres (gauche) et ligne de lettres (bas), inversées en
+    -- vue noire : la rangée 1 et la colonne h sont alors en haut/gauche.
+    for i = 1, 8
+      y = retourne and 9 - i or i
+      chiffre = tostring 9 - y
+      @bb\paintRect 1, (coord_h + (i-1)*u + 1), coord_w-1, u-1, white
+      RenderText\renderUtf8Text @bb, (coord_w/2 - coord_w/4), (coord_h + (i-.4)*u + 1), @coord_face, chiffre, true
 
-        -- Lettres en bas
-        lettre = (joueur == 0) == (not noirs) and string.char(96 + i) or string.char(105 - i)
-        @bb\paintRect (coord_w + (i-1)*u + 1), (coord_h + 8*u + 1), u-1, coord_h-1, white
-        RenderText\renderUtf8Text @bb, (coord_w + (i-.5)*u + 1), (coord_h + 8*u + coord_h/2), @coord_face, lettre, true
+      x = retourne and 9 - i or i
+      lettre = string.char 96 + x
+      @bb\paintRect (coord_w + (i-1)*u + 1), (coord_h + 8*u + 1), u-1, coord_h-1, white
+      RenderText\renderUtf8Text @bb, (coord_w + (i-.5)*u + 1), (coord_h + 8*u + coord_h/2), @coord_face, lettre, true
 
-    @bb\setRotation (noirs and 2 or 0)
-
+  -- Fermeture : annule la réflexion, ferme le moteur (aucun processus
+  -- orphelin), vide les zones tactiles et déplanifie les tâches.
   .onCloseWidget = =>
+    @fermer_adversaire!
+    if @afficher_chrono
+      UIManager\unschedule @afficher_chrono
+    @ges_events = {}
     UIManager\setDirty nil, "full"
 
   .onHold = =>
+    @fermer_adversaire!
     jeu\commencer!
     @joueur = jeu.joueur
+    @coups_uci = {}
+    @machine = false
+    @retourne = false
+    @promotion_en_attente = nil
     @dessinerPieces!
-    UIManager\unschedule @afficher_chrono
+    if @afficher_chrono
+      UIManager\unschedule @afficher_chrono
     @init_chrono true
+    @ouvrir_dialogue!
     true
 
   .onTap = (__, g) =>
+    -- Bloque les taps humains pendant la réflexion de la machine et hors du
+    -- tour de l'humain (contre la machine).
+    if @machine and (@reflexion or jeu.joueur != @couleur_humain)
+      @message\setText "C'est à la machine de jouer."
+      UIManager\setDirty @, -> "ui", @message.dimen
+      return
     -- Gère les taps sur l'échiquier: conversion de coordonnées écran -> plateau
     :x, :y = g.pos
     -- Utiliser la vraie position du plateau si disponible
     if not @plateau_x
       @plateau_x = @padding/2 + @coord_w
       @plateau_y = @padding/2 + @coord_h
-    x = 1 + floor (x - @plateau_x)/@u
-    y = 1 + floor (y - @plateau_y)/@u
+    cx = 1 + floor (x - @plateau_x)/@u
+    cy = 1 + floor (y - @plateau_y)/@u
 
-    x = max 1, min #jeu.plateau[1], x
-    y = max 1, min #jeu.plateau, y
-    jeu\toucher{x, y}
-    @promouvoirPiece! if jeu.a_promouvoir
+    cx = max 1, min 8, cx
+    cy = max 1, min 8, cy
+    {px, py} = CoupsUci.ecran_vers_jeu cx, cy, @retourne
+    joueur_avant = jeu.joueur
+    depart_avant = jeu.piece and {jeu.piece.position[1], jeu.piece.position[2]}
+    jeu\toucher{px, py}
+    if jeu.joueur != joueur_avant
+      -- Le coup a effectivement été joué : mémorise sa notation UCI.
+      if jeu.a_promouvoir
+        @promotion_en_attente = {depart_avant, {px, py}}
+        @promouvoirPiece!
+      else
+        @ajouter_coup_uci CoupsUci.vers_uci(depart_avant, {px, py})
     @message\setText jeu.message or ""
     @dessinerPieces!
     if @joueur ~= jeu.joueur
       @joueur = jeu.joueur
-      @chrono!
+      @chrono! if @chrono
     jeu\sauver!
+    @jouer_machine!
 
   .onTapClose = =>
     jeu\sauver!
-    UIManager\unschedule @afficher_chrono
+    @sauver_config!
+    if @afficher_chrono
+      UIManager\unschedule @afficher_chrono
     UIManager\close @
 
   .onShow = =>
@@ -308,10 +354,129 @@ Plateau = with InputContainer\extend
     if @plateau.dimen
       @plateau_x = @plateau.dimen.x + @coord_w
       @plateau_y = @plateau.dimen.y + @coord_h
+    -- Le dialogue de nouvelle partie est ouvert ici, une fois le plateau
+    -- empilé : sinon le plateau le recouvre. Réservé au premier affichage
+    -- (une reprise de sauvegarde n'ouvre rien, cf. initialiser_partie).
+    if @dialogue_a_ouvrir
+      @dialogue_a_ouvrir = false
+      @ouvrir_dialogue!
     true
 
   .promouvoirPiece = =>
     @spacer[1] = @buttons
+
+  -- --- Partie contre la machine ---------------------------------------------
+
+  -- Au lancement : reprise d'une sauvegarde (config mémorisée) ou dialogue.
+  -- Le dialogue, lui, n'est pas ouvert pendant init : onShow s'en charge après
+  -- que le plateau a été empilé (sinon le plateau le masquerait).
+  .initialiser_partie = =>
+    cfg = @lire_config!
+    if cfg and jeu.historique and #jeu.historique > 0
+      @appliquer_config cfg
+    else
+      @dialogue_a_ouvrir = true
+
+  -- Ouvre le dialogue commun (agent U1). Repli sans le module : deux joueurs.
+  .ouvrir_dialogue = =>
+    binaire = Uci.localiser_binaire!
+    @binaire = binaire
+    ok, dlg = pcall require, "dialogue_partie"
+    if ok and type(dlg) == "table" and dlg.ouvrir
+      dlg.ouvrir {
+        titre: "Échecs"
+        niveau: @niveau or 5
+        machine_possible: binaire != nil
+        rappel: (cfg) -> @appliquer_config cfg
+      }
+      unless binaire
+        @message\setText "Moteur Stockfish introuvable : placez le binaire dans koreader/stockfish (toutes plateformes), boardgames.koplugin/bin/stockfish (installation manuelle) ou libstockfish.so (Android). Partie à deux joueurs possible."
+        UIManager\setDirty @, -> "ui", @message.dimen
+    else
+      @message\setText "Dialogue de partie indisponible : partie à deux joueurs."
+      @appliquer_config {machine: false, joueur: blancs, niveau: @niveau or 5}
+
+  -- Applique la configuration du dialogue (ou de la sauvegarde).
+  .appliquer_config = (cfg) =>
+    cfg or= {}
+    @fermer_adversaire!
+    @machine = cfg.machine and true or false
+    @couleur_humain = cfg.joueur or blancs
+    @niveau = cfg.niveau or @niveau or 5
+    @retourne = @machine and @couleur_humain == noirs
+    @couleur_machine = @couleur_humain == blancs and noirs or blancs
+    @promotion_en_attente = nil
+    if @machine
+      chemin = @binaire or Uci.localiser_binaire!
+      @adversaire = AdversaireUci.nouveau {niveau: @niveau, chemin: chemin, uimanager: UIManager}
+      ok, err = @adversaire\demarrer!
+      unless ok
+        @adversaire = nil
+        @machine = false
+        @retourne = false
+        @message\setText "Moteur indisponible (#{err or 'inconnu'}) : partie à deux joueurs."
+    @coups_uci = CoupsUci.historique_vers_uci jeu.historique or {}
+    @joueur = jeu.joueur
+    @dessinerPieces!
+    @sauver_config!
+    @jouer_machine!
+
+  .fermer_adversaire = =>
+    if @adversaire
+      @adversaire\annuler!
+      @adversaire\fermer!
+      @adversaire = nil
+
+  -- Déclenche la réflexion de la machine si c'est son tour. Non bloquant.
+  .jouer_machine = =>
+    return unless @machine and @adversaire and @adversaire\disponible!
+    return if @reflexion or jeu.a_promouvoir
+    return unless jeu.joueur == @couleur_machine
+    @reflexion = true
+    @message\setText "réfléchit…"
+    UIManager\setDirty @, -> "ui", @message.dimen
+    @adversaire\reflechir {coups_uci: @coups_uci, fen: nil}, (coup) => @reponse_machine coup
+
+  -- Réponse de la machine : conversion et application par echecs.moon.
+  -- Un coup illégal est journalisé et affiché, jamais fatal.
+  .reponse_machine = (coup) =>
+    @reflexion = false
+    return unless @machine and @adversaire
+    if not coup
+      @message\setText "Le moteur n'a pas répondu."
+      UIManager\setDirty @, -> "ui", @message.dimen
+      return
+    ok, err = CoupsUci.appliquer jeu, coup
+    unless ok
+      print "adversaire_uci: coup machine refusé #{coup}: #{err}"
+      @message\setText "Coup machine refusé (#{coup}) : #{err or ''}"
+      @dessinerPieces!
+      return
+    @coups_uci[#@coups_uci+1] = coup
+    @joueur = jeu.joueur
+    @chrono! if @chrono
+    @message\setText jeu.message or "Coup machine : #{coup}"
+    @dessinerPieces!
+    jeu\sauver!
+
+  .ajouter_coup_uci = (uci) =>
+    @coups_uci[#@coups_uci+1] = uci if uci
+
+  .lire_config = =>
+    return nil unless CHEMIN_CONFIG
+    f = open CHEMIN_CONFIG
+    return nil unless f
+    txt = f\read"*a"
+    f\close!
+    ok, cfg = pcall load, "return #{txt}"
+    (ok and type(cfg) == "table") and cfg or nil
+
+  .sauver_config = =>
+    return unless CHEMIN_CONFIG
+    f = open CHEMIN_CONFIG, "w"
+    return unless f
+    f\write dump {machine: @machine, joueur: @couleur_humain, niveau: @niveau}
+    f\close!
 
 -- Export the Plateau class
 {

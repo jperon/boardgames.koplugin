@@ -2,7 +2,7 @@
 helpers = require "test.helpers"
 AiOthello = require "ai_othello"
 Othello = require "othello"
-Recherche = require "search"
+Recherche = require "bg_search"
 import concat from table
 
 results = {}
