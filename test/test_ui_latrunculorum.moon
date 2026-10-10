@@ -196,5 +196,39 @@ push helpers.runTest "ui latrunculorum : machine, coup renvoyé appliqué par je
   helpers.assertEqual jeu.trait, 3 - trait, "trait basculé après le coup machine"
   adv\fermer!
 
+-- 10. Mise en page de la zone sous le plateau (largeurs <= largeur de l'écran).
+push helpers.runTest "ui latrunculorum : largeur_panneau (marges symétriques)", ->
+  helpers.assertEqual Logique.largeur_panneau(800, 15), 770, "800 - 2*15"
+  helpers.assertEqual Logique.largeur_panneau(600, 10), 580, "600 - 2*10"
+
+push helpers.runTest "ui latrunculorum : grouper_boutons (une seule rangée)", ->
+  rangees = Logique.grouper_boutons {200, 102, 26}, 770, 15
+  helpers.assertEqual #rangees, 1, "tout tient sur une rangée"
+  helpers.assertEqual rangees[1][1], 1
+  helpers.assertEqual rangees[1][3], 3
+
+push helpers.runTest "ui latrunculorum : grouper_boutons (retours à la ligne)", ->
+  -- Largeurs réelles des boutons latrunculorum + marge : tiennent sur une
+  -- rangée (267 px) ; un cas pathologique large force deux rangées.
+  rangees = Logique.grouper_boutons {500, 500, 26}, 770, 15
+  helpers.assertEqual #rangees, 2, "deux rangées nécessaires"
+  helpers.assertEqual #rangees[1], 1, "500 trop large : seul"
+  helpers.assertEqual #rangees[2], 2, "500 + 26 tient avec 15 d'espacement"
+
+push helpers.runTest "ui latrunculorum : plan_zone_basse, tout tient dans l'écran", ->
+  -- largeurs : Terminer + Nouvelle partie… + X, marge 15 sur 800x1100.
+  plan = Logique.plan_zone_basse 800, 15, {102, 200, 26}, 15
+  helpers.assertEqual plan.dispo, 770, "largeur disponible"
+  helpers.assertTrue plan.tient, "aucune largeur de rangée ne dépasse l'écran"
+  for w in *plan.rangees
+    helpers.assertTrue w <= 800, "rangée #{w} <= 800"
+  helpers.assertEqual #plan.groupes, 1, "un seul groupe"
+
+push helpers.runTest "ui latrunculorum : plan_zone_basse, pas de débordement même serré", ->
+  for grande = 100, 780, 40
+    plan = Logique.plan_zone_basse 800, 15, {grande, grande}, 15
+    for w in *plan.rangees
+      helpers.assertTrue w <= 800, "rangée #{w} <= 800 (grande=#{grande})"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -34,7 +34,17 @@ _ = require"gettext"
 import floor, min from math
 import open from io
 Latrunculorum = require"ai_latrunculorum"
+BGOuverture = require "bg_ouverture"
+Ouverture = BGOuverture.Ouverture
+Reglages = BGOuverture.Reglages
+JEU = "latrunculorum"
 joueurs = {'blancs', 'noirs'}
+
+-- Trace de journal : les parcours de fumée vérifient le mode d'ouverture
+-- (reprendre / nouvelle_humaine) et l'ABSENCE de dialogue.
+dbg = (msg) ->
+  ok, logger = pcall require, "logger"
+  logger.dbg(msg) if ok and logger and logger.dbg
 
 -- Fichiers dédiés de sauvegarde (format exporter!/importer du moteur, plus la
 -- config de partie contre la machine). L'ancien format latrunculorum.moon
@@ -241,6 +251,53 @@ Logique = with {}
     return {9 - x, 9 - y} if retourne
     {x, y}
 
+  -- -------------------------------------------------------------------------
+  -- Mise en page de la zone sous le plateau (pure, testable sous LuaJIT) :
+  -- largeurs calculées en pixels d'écran, vérifiables contre la largeur de
+  -- l'écran. Corrige le rognage du texte (bord gauche) et du bouton « Nouveau »
+  -- (bord droit) de l'ancienne disposition.
+  -- -------------------------------------------------------------------------
+
+  -- Largeur de la zone (texte d'état) sous le plateau : marges symétriques.
+  .largeur_panneau = (screen_w, padding) -> screen_w - 2 * padding
+
+  -- Regroupe des index de boutons en rangées ne dépassant pas `dispo` (marges
+  -- et espacements compris). Renvoie une liste de rangées, chacune une liste
+  -- d'index (croissants).
+  .grouper_boutons = (largeurs, dispo, espacement) ->
+    espacement or= 0
+    rangees, courante = {}, {}
+    largeur_courante = 0
+    for i = 1, #largeurs
+      w = largeurs[i]
+      ajout = (#courante == 0) and w or (espacement + w)
+      if #courante > 0 and largeur_courante + ajout > dispo
+        rangees[#rangees + 1] = courante
+        courante, largeur_courante = {i}, w
+      else
+        courante[#courante + 1] = i
+        largeur_courante += ajout
+    rangees[#rangees + 1] = courante if #courante > 0
+    rangees
+
+  -- Plan de la zone basse : largeur disponible, largeur de chaque rangée de
+  -- boutons et `tient` (vrai si toutes les largeurs restent dans l'écran).
+  .plan_zone_basse = (screen_w, padding, largeurs, espacement) ->
+    espacement or= padding
+    dispo = Logique.largeur_panneau screen_w, padding
+    groupes = Logique.grouper_boutons largeurs, dispo, espacement
+    rangees = {}
+    for g in *groupes
+      largeur = 0
+      for k, i in ipairs g
+        largeur += largeurs[i]
+        largeur += espacement if k > 1
+      rangees[#rangees + 1] = largeur
+    tient = dispo <= screen_w
+    for w in *rangees
+      tient = false if w > screen_w
+    {dispo: dispo, groupes: groupes, rangees: rangees, tient: tient}
+
 Screen = Device.screen
 
 -- ---------------------------------------------------------------------------
@@ -290,17 +347,14 @@ Plateau = with InputContainer\extend
         ges: "tap"
         range: zone
     }
-    @ges_events.Hold = {
-      GestureRange\new
-        ges: "hold"
-        range: zone
-    }
+
+    panneau_w = Logique.largeur_panneau screen_w, padding
 
     @bb, @padding, @u = bb, padding, u
     @plateau_x, @plateau_y = padding, padding
     @plateau = ImageWidget\new image: bb
     @status = TextBoxWidget\new
-      w: size
+      w: panneau_w
       :face
       text: "Latrunculorum\n"
 
@@ -310,30 +364,33 @@ Plateau = with InputContainer\extend
         Logique.terminer @etat
         @apres_coup!
 
-    new_btn = Button\new
-      text: _("Nouveau")
-      callback: =>
-        @nouvelle_partie!
+    nouvelle_btn = Ouverture.bouton_nouvelle_partie
+      rappel: -> @nouvelle_partie!
     close_btn = Button\new
       text: "X"
       callback: -> @onTapClose!
 
     spacer = WidgetContainer\new dimen: Geom\new(h: 0, w: @padding)
 
-    controls = HorizontalGroup\new{
-      @terminer_btn
-      spacer
-      new_btn
-      spacer
-      close_btn
-    }
+    -- Zone de boutons : rangées calculées (Logique.plan_zone_basse) pour tenir
+    -- dans la largeur de l'écran, chaque bouton entièrement visible.
+    liste_boutons = {@terminer_btn, nouvelle_btn, close_btn}
+    largeurs = [(b.dimen and b.dimen.w) or 0 for b in *liste_boutons]
+    plan = Logique.plan_zone_basse screen_w, padding, largeurs, padding
+    rangees_boutons = for g in *plan.groupes
+      rang = {}
+      for k, i in ipairs g
+        rang[#rang + 1] = liste_boutons[i]
+        rang[#rang + 1] = spacer if k < #g
+      HorizontalGroup\new rang
+    zone_boutons = VerticalGroup\new rangees_boutons
 
-    right_content = vertical and HorizontalGroup\new{
+    right_content = vertical and VerticalGroup\new{
       @status
       spacer
-      controls
+      zone_boutons
     } or VerticalGroup\new{
-      controls
+      zone_boutons
       @status
     }
 
@@ -369,53 +426,93 @@ Plateau = with InputContainer\extend
       }
     }
 
-    unless @charger_partie!
-      @etat = Logique.nouvelle!
-      @dialogue_en_attente = true
-    @dessinerPieces!
+    @ouvrir!
 
-  -- Nouvelle partie (bouton ou hold) : moteur neuf + dialogue de configuration.
-  .nouvelle_partie = =>
-    @fermer_adversaire!
-    @etat = Logique.nouvelle!
-    @message_actuel = nil
-    @ouvrir_dialogue!
+  -- Ouverture de l'écran : AUCUN dialogue. Si une sauvegarde non terminée
+  -- existe, on la reprend directement (avec sa config machine/joueur/niveau) ;
+  -- sinon on ouvre une nouvelle partie à deux joueurs (humain contre humain).
+  .ouvrir = =>
+    defauts = Reglages.charger JEU
+    jeu = @lire_sauvegarde!
+    existe = jeu != nil and #jeu.pile > 0
+    config = @lire_config!
+    finie = existe and jeu\vainqueur! != nil
+    choix = Ouverture.choisir {existe: existe, finie: finie, config: config, defauts: defauts}
+    dbg "latrunculorum : ouverture #{choix.mode}"
+    if choix.mode == "reprendre"
+      @etat = {jeu: jeu, depart: nil, chemin: {}}
+    else
+      @etat = Logique.nouvelle!
+      @message_actuel = nil
+    @appliquer_config choix.config
     true
 
-  -- Reprise : recharge le jeu sauvegardé (exporter!) et la config machine, sans
-  -- ouvrir le dialogue. Renvoie faux si rien à reprendre.
-  .charger_partie = =>
-    return false unless CHEMIN_JEU
+  -- Charge la sauvegarde texte (exporter!/importer) ; nil si absente/illisible.
+  .lire_sauvegarde = =>
+    return nil unless CHEMIN_JEU
     f = open CHEMIN_JEU
-    return false unless f
+    return nil unless f
     txt = f\read"*a"
     f\close!
-    ok = pcall ->
-      jeu = Latrunculorum.importer txt
-      @etat = {jeu: jeu, depart: nil, chemin: {}}
-    return false unless ok
-    return false if #@etat.jeu.pile == 0
-    @appliquer_config @lire_config!
+    ok, jeu = pcall -> Latrunculorum.importer txt
+    (ok and jeu) or nil
+
+  -- Bouton « Nouvelle partie… » : confirmation si une partie a au moins un
+  -- coup joué et n'est pas terminée, puis dialogue de réglages.
+  .nouvelle_partie = =>
+    if @doit_confirmer!
+      @confirmer_abandon -> @lancer_dialogue!
+    else
+      @lancer_dialogue!
     true
 
-  -- Ouvre le dialogue commun de nouvelle partie ; repli sans module : deux
-  -- joueurs.
-  .ouvrir_dialogue = =>
+  .doit_confirmer = =>
+    return false unless @etat and @etat.jeu
+    Ouverture.doit_confirmer
+      coups_joues: #@etat.jeu.pile
+      finie: @etat.jeu\vainqueur! != nil
+
+  -- Confirmation modale d'abandon ; `suite` (flèche fine) lancée si l'humain
+  -- confirme, sinon la machine reprend son tour.
+  .confirmer_abandon = (suite) =>
+    ok, ConfirmBox = pcall require, "ui/widget/confirmbox"
+    return suite! unless ok and ConfirmBox
+    @fermer_adversaire!
+    UIManager\show ConfirmBox\new {
+      text: _("Abandonner la partie en cours ?")
+      ok_text: _("Abandonner")
+      cancel_text: _("Continuer")
+      modal: true
+      ok_callback: -> suite!
+      cancel_callback: -> @jouer_machine!
+    }
+    true
+
+  -- Dialogue de réglages (adversaire, couleur, niveau), ouvert par le bouton
+  -- « Nouvelle partie… ». Les derniers réglages mémorisés servent de défauts.
+  .lancer_dialogue = =>
+    @fermer_adversaire!
+    defauts = Reglages.charger JEU
     ok, dlg = pcall require, "dialogue_partie"
     if ok and type(dlg) == "table" and dlg.ouvrir
       self = @
       dlg.ouvrir {
         titre: _"Latrunculorum"
-        niveau: @niveau or 5
+        niveau: defauts.niveau or 5
         machine_possible: true
-        rappel: (cfg) -> self\appliquer_config cfg
+        rappel: (cfg) ->
+          self\appliquer_config cfg
+          Reglages.sauver JEU, {niveau: self.niveau, joueur: self.couleur_humain}
       }
     else
-      @appliquer_config {machine: false, joueur: 1, niveau: @niveau or 5}
+      @etat = Logique.nouvelle!
+      @appliquer_config {machine: false, joueur: 1, niveau: defauts.niveau or 5}
+    true
 
   .appliquer_config = (cfg) =>
     cfg or= {}
     @fermer_adversaire!
+    @etat or= Logique.nouvelle!
     @machine = cfg.machine and true or false
     @couleur_humain = cfg.joueur or 1
     @niveau = cfg.niveau or @niveau or 5
@@ -429,6 +526,7 @@ Plateau = with InputContainer\extend
     @jouer_machine!
 
   .fermer_adversaire = =>
+    @reflexion = false
     if @adversaire
       @adversaire\annuler!
       @adversaire\fermer!
@@ -553,10 +651,6 @@ Plateau = with InputContainer\extend
     @ges_events = {}
     UIManager\setDirty nil, "full"
 
-  .onHold = =>
-    @nouvelle_partie!
-    true
-
   .onTap = (__, g) =>
     if @reflexion
       @message_actuel = _"La machine réfléchit…"
@@ -583,11 +677,6 @@ Plateau = with InputContainer\extend
     if @plateau.dimen
       @plateau_x = @plateau.dimen.x
       @plateau_y = @plateau.dimen.y
-    -- Dialogue ouvert depuis .onShow (le plateau est affiché avant) pour
-    -- qu'il ne soit jamais masqué par le plateau (cf. othello).
-    if @dialogue_en_attente
-      @dialogue_en_attente = nil
-      @ouvrir_dialogue!
     UIManager\setDirty @, -> "ui", @[1][1].dimen
     true
 
