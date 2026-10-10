@@ -8,12 +8,23 @@
 -- =========================================================================
 -- Donnees :
 --   def.nom                  cle de sauvegarde et des reglages (ex. "othello")
+--   def.fichier_partie       (option) nom du fichier de partie ; par defaut
+--                            "<nom>.sav" (permet de garder d'anciens noms,
+--                            ex. "latrunculorum_machine.sav")
+--   def.fichier_config       (option) nom du fichier de config ; par defaut
+--                            "<nom>_config.sav"
 --   def.titre                titre du dialogue de nouvelle partie
 --   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
 --   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
 --                            Screen:scaleBySize(40)
 --   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
 --   def.boutons_extra        (option) [{icone, nom, rappel, actif}]
+--   def.action_extra         (option) (nom, base) -> traite un bouton extra
+--                            AVEC la machinerie commune (historique,
+--                            sauvegarde, tour machine) via base\jouer_humain.
+--                            Remplace alors le rappel du bouton.
+--   def.extra_actif          (option) (nom) -> bouton extra actif ? (mis a jour
+--                            apres chaque coup)
 --   def.avant_dialogue       (option) fonction (ouvrir) -> écran préalable
 --                            (ex. victoires) avant le dialogue de partie
 -- Fonctions (toutes appelees par la base) :
@@ -97,8 +108,10 @@ BasePlateau = with InputContainer\extend
     @position_ai = nil
     @orien = false
     @historique = Historique.nouveau!
-    @partie_sav = "#{DataStorage\getDataDir!}/#{@def.nom}.sav"
-    @config_sav = "#{DataStorage\getDataDir!}/#{@def.nom}_config.sav"
+    nom_partie = @def.fichier_partie or (@def.nom .. ".sav")
+    nom_config = @def.fichier_config or (@def.nom .. "_config.sav")
+    @partie_sav = "#{DataStorage\getDataDir!}/#{nom_partie}"
+    @config_sav = "#{DataStorage\getDataDir!}/#{nom_config}"
 
   ._fond = => if Device.screen.night_mode then Blitbuffer.COLOR_BLACK else Blitbuffer.COLOR_WHITE
 
@@ -162,12 +175,23 @@ BasePlateau = with InputContainer\extend
     true
 
   -- -- Configuration -------------------------------------------------------
+  -- Lit la config au format courant (une ligne "machine joueur niveau delai")
+  -- ou a l'ancien format multi-lignes "machine 1\njoueur 2\nniveau 5\n" pour
+  -- que les sauvegardes d'avant la base restent exploitables.
   .charger_config = =>
     @config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
     if f = io.open @config_sav, "r"
-      ligne = f\read!
+      contenu = f\read "*a"
       f\close!
-      machine, joueur, niveau, delai = ligne\match "(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)"
+      machine, joueur, niveau, delai = nil, nil, nil, nil
+      if contenu
+        machine, joueur, niveau, delai = contenu\match "^%s*(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)"
+      unless machine
+        if contenu
+          machine = contenu\match "machine%s+(%d+)"
+          joueur = contenu\match "joueur%s+(%d+)"
+          niveau = contenu\match "niveau%s+(%d+)"
+          delai = contenu\match "delai%s+([%d%.]+)"
       if machine
         @config.machine = machine == "1"
         @config.joueur = tonumber(joueur) or 1
@@ -385,6 +409,12 @@ BasePlateau = with InputContainer\extend
       annuler.actif = @peut_annuler!
       annuler.dim = not annuler.actif
       annuler.icone_widget.dim = annuler.dim if annuler.icone_widget
+    if @def.extra_actif
+      for b in *@barre.boutons
+        if b.action == "extra"
+          b.actif = @def.extra_actif b.nom
+          b.dim = not b.actif
+          b.icone_widget.dim = b.dim if b.icone_widget
     true
 
   -- -- Interaction ---------------------------------------------------------
@@ -404,18 +434,24 @@ BasePlateau = with InputContainer\extend
   .taps_bloques = =>
     @config.machine and (@machine_reflechit or not @def.cote_humain(@config))
 
-  ._coup_humain = (x, y) =>
-    {c, r} = @vers_case x, y
+  -- Enveloppe une mutation humaine (un tap ou un bouton extra) : empile
+  -- l'instantane AVANT si l'etat a change, sauve, redessine et relance le tour
+  -- de machine. Utilisee par `_coup_humain` et par `def.action_extra`.
+  .jouer_humain = (fn) =>
     avant = @def.exporter!
-    change = @def.tap c, r
+    change = fn!
     if change
       @historique\pousser avant
-      trace @def.nom, ": coup joué", c, r
+      trace @def.nom, ": coup joué"
       @sauver!
     @_maj_barre!
     @redessiner!
     @tour! if change
     true
+
+  ._coup_humain = (x, y) =>
+    {c, r} = @vers_case x, y
+    @jouer_humain -> @def.tap c, r
 
   .action_bouton = (action) =>
     switch action
@@ -434,7 +470,10 @@ BasePlateau = with InputContainer\extend
     if b
       trace @def.nom, ": bouton", b.nom
       if b.action == "extra"
-        Barre.declencher b
+        if @def.action_extra
+          @def.action_extra b.nom, @
+        else
+          Barre.declencher b
       else
         @action_bouton b.action
       return true

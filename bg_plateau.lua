@@ -48,8 +48,10 @@ do
     self.position_ai = nil
     self.orien = false
     self.historique = Historique.nouveau()
-    self.partie_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(self.def.nom) .. ".sav"
-    self.config_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(self.def.nom) .. "_config.sav"
+    local nom_partie = self.def.fichier_partie or (self.def.nom .. ".sav")
+    local nom_config = self.def.fichier_config or (self.def.nom .. "_config.sav")
+    self.partie_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(nom_partie)
+    self.config_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(nom_config)
   end
   _with_0._fond = function(self)
     if Device.screen.night_mode then
@@ -179,9 +181,20 @@ do
     do
       local f = io.open(self.config_sav, "r")
       if f then
-        local ligne = f:read()
+        local contenu = f:read("*a")
         f:close()
-        local machine, joueur, niveau, delai = ligne:match("(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)")
+        local machine, joueur, niveau, delai = nil, nil, nil, nil
+        if contenu then
+          machine, joueur, niveau, delai = contenu:match("^%s*(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)")
+        end
+        if not (machine) then
+          if contenu then
+            machine = contenu:match("machine%s+(%d+)")
+            joueur = contenu:match("joueur%s+(%d+)")
+            niveau = contenu:match("niveau%s+(%d+)")
+            delai = contenu:match("delai%s+([%d%.]+)")
+          end
+        end
         if machine then
           self.config.machine = machine == "1"
           self.config.joueur = tonumber(joueur) or 1
@@ -527,6 +540,19 @@ do
         annuler.icone_widget.dim = annuler.dim
       end
     end
+    if self.def.extra_actif then
+      local _list_0 = self.barre.boutons
+      for _index_0 = 1, #_list_0 do
+        local b = _list_0[_index_0]
+        if b.action == "extra" then
+          b.actif = self.def.extra_actif(b.nom)
+          b.dim = not b.actif
+          if b.icone_widget then
+            b.icone_widget.dim = b.dim
+          end
+        end
+      end
+    end
     return true
   end
   _with_0.vers_case = function(self, x, y)
@@ -550,17 +576,12 @@ do
   _with_0.taps_bloques = function(self)
     return self.config.machine and (self.machine_reflechit or not self.def.cote_humain(self.config))
   end
-  _with_0._coup_humain = function(self, x, y)
-    local c, r
-    do
-      local _obj_0 = self:vers_case(x, y)
-      c, r = _obj_0[1], _obj_0[2]
-    end
+  _with_0.jouer_humain = function(self, fn)
     local avant = self.def.exporter()
-    local change = self.def.tap(c, r)
+    local change = fn()
     if change then
       self.historique:pousser(avant)
-      trace(self.def.nom, ": coup joué", c, r)
+      trace(self.def.nom, ": coup joué")
       self:sauver()
     end
     self:_maj_barre()
@@ -569,6 +590,16 @@ do
       self:tour()
     end
     return true
+  end
+  _with_0._coup_humain = function(self, x, y)
+    local c, r
+    do
+      local _obj_0 = self:vers_case(x, y)
+      c, r = _obj_0[1], _obj_0[2]
+    end
+    return self:jouer_humain(function()
+      return self.def.tap(c, r)
+    end)
   end
   _with_0.action_bouton = function(self, action)
     local _exp_0 = action
@@ -594,7 +625,11 @@ do
     if b then
       trace(self.def.nom, ": bouton", b.nom)
       if b.action == "extra" then
-        Barre.declencher(b)
+        if self.def.action_extra then
+          self.def.action_extra(b.nom, self)
+        else
+          Barre.declencher(b)
+        end
       else
         self:action_bouton(b.action)
       end

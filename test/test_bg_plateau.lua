@@ -556,6 +556,92 @@ push(helpers.runTest("appui long : affiche le nom du bouton", function()
   helpers.assertEqual(d.text, o.barre.boutons[1].nom)
   return helpers.assertTrue(d.modal)
 end))
+push(helpers.runTest("fichiers de partie/config surchargés (compat. sauvegardes)", function()
+  def.fichier_partie = "fauxjeu_machine.sav"
+  def.fichier_config = "fauxjeu_conf.sav"
+  local o = construire()
+  helpers.assertEqual(o.partie_sav:sub(-19), "fauxjeu_machine.sav", "fichier de partie surchargé")
+  helpers.assertEqual(o.config_sav:sub(-16), "fauxjeu_conf.sav", "fichier de config surchargé")
+  def.fichier_partie = nil
+  def.fichier_config = nil
+end))
+push(helpers.runTest("charger_config : ancien format multi-lignes", function()
+  local f = io.open(CSAV, "w")
+  f:write("machine 1\njoueur 2\nniveau 6\n")
+  f:close()
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.config_sav = CSAV
+  o:charger_config()
+  helpers.assertEqual(o.config.machine, true, "machine reprise")
+  helpers.assertEqual(o.config.joueur, 2, "joueur repris")
+  helpers.assertEqual(o.config.niveau, 6, "niveau repris")
+  return os.remove(CSAV)
+end))
+push(helpers.runTest("extra : routé vers def.action_extra (nom, base)", function()
+  local recu = nil
+  def.boutons_extra = {
+    {
+      icone = "check",
+      nom = "Terminer",
+      actif = true
+    }
+  }
+  def.action_extra = function(nom, base)
+    recu = {
+      nom = nom,
+      base = base
+    }
+  end
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertEqual(#o.barre.boutons, 5, "extra présent dans la barre")
+  local b = o.barre.boutons[5]
+  helpers.assertEqual(b.nom, "Terminer")
+  o:onTap(nil, {
+    pos = {
+      x = b.rect.x + 1,
+      y = b.rect.y + 1
+    }
+  })
+  helpers.assertTrue(recu, "action_extra appelé")
+  helpers.assertEqual(recu.nom, "Terminer", "nom transmis")
+  helpers.assertTrue(recu.base == o, "base (plateau) transmise")
+  def.boutons_extra = nil
+  def.action_extra = nil
+end))
+push(helpers.runTest("jouer_humain + extra_actif : instantané, maj du bouton extra", function()
+  local vrai_extra = false
+  def.boutons_extra = {
+    {
+      icone = "check",
+      nom = "Terminer",
+      actif = false
+    }
+  }
+  def.extra_actif = function(nom)
+    return nom == "Terminer" and vrai_extra
+  end
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertFalse(o.barre.boutons[5].actif, "extra inactif au départ")
+  vrai_extra = true
+  o:jouer_humain(function()
+    grille[1] = 1
+    return true
+  end)
+  helpers.assertEqual(#o.historique.t, 1, "instantané empilé par jouer_humain")
+  helpers.assertTrue(o.barre.boutons[5].actif, "extra actif après _maj_barre")
+  def.boutons_extra = nil
+  def.extra_actif = nil
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
