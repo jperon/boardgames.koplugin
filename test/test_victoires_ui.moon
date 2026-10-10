@@ -137,6 +137,23 @@ push helpers.runTest "état : trait, réserves, config ; et fin de partie", ->
   helpers.assertTrue txt2\find("Victoire des Blancs", 1, true), "fin affichée"
   helpers.assertTrue txt2\find("bonis", 1, true), "raison affichée"
 
+-- Défaut constaté à l'écran : la ligne d'état affichait « Réserve : table:
+-- 0x… blanc(s), nil noir(s). » au lieu des nombres. compte_reserves renvoie
+-- {blanc, noir}, et texte_etat doit indexer cette table (un piège classique de
+-- Lua : `b, n = f()` n'éclate PAS une table rendue).
+push helpers.runTest "état : réserve = nombres de pièces (jamais table/nil)", ->
+  ai = Ai.vide!
+  ai\donner_reserve B, "rond", 5
+  ai\donner_reserve B, "carre", 9
+  ai\donner_reserve N, "triangle", 16
+  ai.trait = B
+  ai.victoires = {bonis: {seuil: 100}}
+  txt = V.texte_etat ai, victoires: ai.victoires
+  helpers.assertTrue txt\find("Réserve : 2 blanc(s), 1 noir(s).", 1, true),
+    "nombres attendus (obtenu : #{txt\match 'Réserve : [^\n]*'})"
+  helpers.assertFalse txt\find("table:", 1, true), "aucune adresse de table"
+  helpers.assertFalse txt\find("nil", 1, true), "aucun nil"
+
 push helpers.runTest "étiquette pièce : forme et valeur", ->
   ai = Ai.vide!
   ai\placer "carre", B, 25, 4, 4

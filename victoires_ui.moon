@@ -224,7 +224,11 @@ texte_etat = (jeu, opts) ->
       lignes[#lignes + 1] = "Trait #{trait} — la machine réfléchit…"
     else
       lignes[#lignes + 1] = "Trait #{trait}."
-  b, n = compte_reserves jeu
+  -- PIEGE : compte_reserves renvoie UNE table {blanc, noir} ; l'ecrire
+  -- `b, n = compte_reserves jeu` affecterait la table entiere a `b` et nil a
+  -- `n` (une fonction ne rend qu'une valeur ici). On indexe explicitement.
+  reserves = compte_reserves jeu
+  b, n = reserves[1], reserves[2]
   lignes[#lignes + 1] = "Réserve : #{b} blanc(s), #{n} noir(s)."
   for l in *decrire opts.victoires
     lignes[#lignes + 1] = l
