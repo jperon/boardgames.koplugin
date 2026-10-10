@@ -448,6 +448,10 @@ local FORMES3 = {
   "triangle",
   "carre"
 }
+local VIDE = { }
+local COMBOS_VIDE = {
+  VIDE
+}
 local SOURCES = { }
 for i = 1, NCASES do
   local x, y = XI[i], YI[i]
@@ -469,6 +473,49 @@ for i = 1, NCASES do
     t[f] = lst
   end
   SOURCES[i] = t
+end
+local CHEMIN = { }
+for s = 1, NCASES do
+  CHEMIN[s] = { }
+end
+for s = 1, NCASES do
+  local x0, y0 = XI[s], YI[s]
+  for d = 1, NCASES do
+    local x1, y1 = XI[d], YI[d]
+    local dx, dy = x1 - x0, y1 - y0
+    if (dx ~= 0 or dy ~= 0) and (dx == 0 or dy == 0 or abs(dx) == abs(dy)) then
+      local sx, sy = signe(dx), signe(dy)
+      local ch = { }
+      local x, y = x0 + sx, y0 + sy
+      while x ~= x1 or y ~= y1 do
+        ch[#ch + 1] = idx(x, y)
+        x = x + sx
+        y = y + sy
+      end
+      CHEMIN[s][d] = ch
+    end
+  end
+end
+local REG_T = { }
+for s = 1, NCASES do
+  local x0, y0 = XI[s], YI[s]
+  local t = {
+    rond = { },
+    triangle = { },
+    carre = { }
+  }
+  for _index_0 = 1, #FORMES3 do
+    local f = FORMES3[_index_0]
+    local _list_0 = REG[f]
+    for _index_1 = 1, #_list_0 do
+      local o = _list_0[_index_1]
+      local nx, ny = x0 + o[1], y0 + o[2]
+      if dans(nx, ny) then
+        t[f][idx(nx, ny)] = true
+      end
+    end
+  end
+  REG_T[s] = t
 end
 local IDS = { }
 local IDS_N = 0
@@ -674,15 +721,14 @@ valide_paire = function(a, b, vval)
   return progression_valide(a, b, vval)
 end
 local capture_possible
-capture_possible = function(us, n_u, reg, dist, av, av_n, vval)
+capture_possible = function(us, n_u, reg, d, av, av_n, vval)
   for i = 1, n_u do
     local u = us[i]
     local aval = u.valeur
     if reg[i] and aval == vval then
       return true
     end
-    local d = dist[i]
-    if d and d >= 1 then
+    if d then
       if aval * d == vval or vval * d == aval then
         return true
       end
@@ -701,7 +747,7 @@ capture_possible = function(us, n_u, reg, dist, av, av_n, vval)
   return false
 end
 local candidats_allies
-candidats_allies = function(c, col, mi, vi, vx, vy, av)
+candidats_allies = function(c, col, mi, vi, av)
   local n = 0
   local src = SOURCES[vi]
   for _index_0 = 1, #FORMES3 do
@@ -711,8 +757,7 @@ candidats_allies = function(c, col, mi, vi, vx, vy, av)
       local _continue_0 = false
       repeat
         local s = _list_0[_index_1]
-        local sx, sy = s[1], s[2]
-        local si = idx(sx, sy)
+        local si = idx(s[1], s[2])
         if si == mi then
           _continue_0 = true
           break
@@ -722,20 +767,28 @@ candidats_allies = function(c, col, mi, vi, vx, vy, av)
           _continue_0 = true
           break
         end
-        if q.forme == f then
-          if chemin_libre(c, sx, sy, vx, vy) then
-            n = n + 1
-            av[n] = q.valeur
+        local ch = CHEMIN[si][vi]
+        local libre = true
+        for k = 1, #ch do
+          if c[ch[k]] then
+            libre = false
+            break
           end
+        end
+        if not (libre) then
+          _continue_0 = true
+          break
+        end
+        if q.forme == f then
+          n = n + 1
+          av[n] = q.valeur
         elseif q.forme == "pyramide" then
-          if chemin_libre(c, sx, sy, vx, vy) then
-            local _list_1 = q.etages
-            for _index_2 = 1, #_list_1 do
-              local e = _list_1[_index_2]
-              if e.forme == f then
-                n = n + 1
-                av[n] = e.valeur
-              end
+          local _list_1 = q.etages
+          for _index_2 = 1, #_list_1 do
+            local e = _list_1[_index_2]
+            if e.forme == f then
+              n = n + 1
+              av[n] = e.valeur
             end
           end
         end
@@ -777,53 +830,88 @@ resolutions_capture = function(c, mx, my, us, n_u, piece, ennemis, av)
   local mi = idx(mx, my)
   local col = piece.couleur
   local reg = { }
-  local dist = { }
+  local optbuf = { }
   for _index_0 = 1, #ennemis do
     local en = ennemis[_index_0]
-    local vx, vy = en.x, en.y
-    local v = en.p
+    local vi = en.i
+    local ch = CHEMIN[mi][vi]
+    local libre = true
+    if ch then
+      for k = 1, #ch do
+        if c[ch[k]] then
+          libre = false
+          break
+        end
+      end
+    end
+    local d = nil
+    if libre and ch and #ch >= 1 then
+      d = #ch
+    end
+    local any_reg = false
     for i = 1, n_u do
       local u = us[i]
-      reg[i] = atteint_regulier(c, mx, my, u.forme, vx, vy)
-      dist[i] = distance_alignee(c, mx, my, vx, vy)
-    end
-    local av_n = candidats_allies(c, col, mi, en.i, vx, vy, av)
-    local opts = { }
-    if v.forme == "pyramide" then
-      if capture_possible(us, n_u, reg, dist, av, av_n, valeur_piece(v)) then
-        opts[#opts + 1] = {
-          pos = {
-            vx,
-            vy
-          },
-          etage = nil
-        }
+      if libre and REG_T[mi][u.forme][vi] then
+        reg[i] = true
+        any_reg = true
+      else
+        reg[i] = false
       end
-      for k, e in ipairs(v.etages) do
-        if capture_possible(us, n_u, reg, dist, av, av_n, e.valeur) then
-          opts[#opts + 1] = {
+    end
+    if any_reg or d then
+      local av_n = 0
+      if any_reg then
+        av_n = candidats_allies(c, col, mi, vi, av)
+      end
+      local vx, vy = en.x, en.y
+      local v = en.p
+      local opts_n = 0
+      if v.forme == "pyramide" then
+        if capture_possible(us, n_u, reg, d, av, av_n, valeur_piece(v)) then
+          opts_n = opts_n + 1
+          optbuf[opts_n] = {
             pos = {
               vx,
               vy
             },
-            etage = k
+            etage = nil
+          }
+        end
+        for k, e in ipairs(v.etages) do
+          if capture_possible(us, n_u, reg, d, av, av_n, e.valeur) then
+            opts_n = opts_n + 1
+            optbuf[opts_n] = {
+              pos = {
+                vx,
+                vy
+              },
+              etage = k
+            }
+          end
+        end
+      else
+        if capture_possible(us, n_u, reg, d, av, av_n, v.valeur) then
+          opts_n = opts_n + 1
+          optbuf[opts_n] = {
+            pos = {
+              vx,
+              vy
+            },
+            etage = nil
           }
         end
       end
-    else
-      if capture_possible(us, n_u, reg, dist, av, av_n, v.valeur) then
-        opts[#opts + 1] = {
-          pos = {
-            vx,
-            vy
-          },
-          etage = nil
-        }
+      if opts_n > 0 then
+        local o = { }
+        for k = 1, opts_n do
+          o[k] = optbuf[k]
+        end
+        choix[#choix + 1] = o
       end
     end
-    if #opts > 0 then
-      choix[#choix + 1] = opts
-    end
+  end
+  if #choix == 0 then
+    return COMBOS_VIDE
   end
   local combos = { }
   combinaisons(choix, 1, { }, combos)

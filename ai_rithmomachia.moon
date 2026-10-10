@@ -183,6 +183,10 @@ signe = (n) -> n > 0 and 1 or (n < 0 and -1 or 0)
 -- chaque forme, il n'y a que 4 sources possibles par cible.
 FORMES3 = {"rond", "triangle", "carre"}
 
+-- Combo vide partagé (coups sans capture) : évite une table allouée par coup.
+VIDE = {}
+COMBOS_VIDE = {VIDE}
+
 SOURCES = {}
 for i = 1, NCASES
   x, y = XI[i], YI[i]
@@ -194,6 +198,40 @@ for i = 1, NCASES
       lst[#lst + 1] = {sx, sy} if dans(sx, sy)
     t[f] = lst
   SOURCES[i] = t
+
+-- CHEMIN[src][dst] = liste des cases strictement entre deux cases ALIGNÉES
+-- (ligne/colonne/diagonale), ou nil si non alignées. Précaculé : sert à la
+-- fois de test d'alignement, de distance (nombre de cases vides possibles) et
+-- de test de chemin vide (assaut, puissance, rencontre, glissement allié).
+CHEMIN = {}
+for s = 1, NCASES
+  CHEMIN[s] = {}
+for s = 1, NCASES
+  x0, y0 = XI[s], YI[s]
+  for d = 1, NCASES
+    x1, y1 = XI[d], YI[d]
+    dx, dy = x1 - x0, y1 - y0
+    if (dx != 0 or dy != 0) and (dx == 0 or dy == 0 or abs(dx) == abs(dy))
+      sx, sy = signe(dx), signe(dy)
+      ch = {}
+      x, y = x0 + sx, y0 + sy
+      while x != x1 or y != y1
+        ch[#ch + 1] = idx(x, y)
+        x += sx
+        y += sy
+      CHEMIN[s][d] = ch
+
+-- REG_T[src][forme][dst] = vrai si dst est à la portée régulière EXACTE de la
+-- forme depuis src (chemin non testé ici, cf. CHEMIN).
+REG_T = {}
+for s = 1, NCASES
+  x0, y0 = XI[s], YI[s]
+  t = {rond: {}, triangle: {}, carre: {}}
+  for f in *FORMES3
+    for o in *REG[f]
+      nx, ny = x0 + o[1], y0 + o[2]
+      t[f][idx(nx, ny)] = true if dans(nx, ny)
+  REG_T[s] = t
 
 IDS = {}
 IDS_N = 0
@@ -308,15 +346,15 @@ valide_paire = (a, b, vval) ->
   progression_valide a, b, vval
 
 -- Teste si l'une des unités déplacées `us` (positions = arrivée) capture une
--- victime de valeur `vval` : reg[i] = portée régulière, dist[i] = cases vides
--- alignées, av[1..av_n] = valeurs alliées à portée régulière de la victime.
-capture_possible = (us, n_u, reg, dist, av, av_n, vval) ->
+-- victime de valeur `vval` : reg[i] = portée régulière, d = cases vides
+-- alignées (nil si l'assaut/puissance ne s'applique pas), av[1..av_n] = valeurs
+-- alliées à portée régulière de la victime.
+capture_possible = (us, n_u, reg, d, av, av_n, vval) ->
   for i = 1, n_u
     u = us[i]
     aval = u.valeur
     return true if reg[i] and aval == vval
-    d = dist[i]
-    if d and d >= 1
+    if d
       return true if aval * d == vval or vval * d == aval
       return true if est_puissance_relation aval, vval, d
     if reg[i]
@@ -328,26 +366,30 @@ capture_possible = (us, n_u, reg, dist, av, av_n, vval) ->
 -- (remplit le tampon réutilisé `av`, retourne le nombre d'entrées). `mi` est la
 -- case de l'attaquant déplacé, exclue ; seules les 4 sources possibles par
 -- forme sont examinées au lieu de toutes les alliées.
-candidats_allies = (c, col, mi, vi, vx, vy, av) ->
+candidats_allies = (c, col, mi, vi, av) ->
   n = 0
   src = SOURCES[vi]
   for f in *FORMES3
     for s in *src[f]
-      sx, sy = s[1], s[2]
-      si = idx(sx, sy)
+      si = idx(s[1], s[2])
       continue if si == mi
       q = c[si]
       continue unless q and q.couleur == col
+      ch = CHEMIN[si][vi]
+      libre = true
+      for k = 1, #ch
+        if c[ch[k]]
+          libre = false
+          break
+      continue unless libre
       if q.forme == f
-        if chemin_libre c, sx, sy, vx, vy
-          n += 1
-          av[n] = q.valeur
+        n += 1
+        av[n] = q.valeur
       elseif q.forme == "pyramide"
-        if chemin_libre c, sx, sy, vx, vy
-          for e in *q.etages
-            if e.forme == f
-              n += 1
-              av[n] = e.valeur
+        for e in *q.etages
+          if e.forme == f
+            n += 1
+            av[n] = e.valeur
   n
 
 combinaisons = (choix, k, courant, res) ->
@@ -360,32 +402,59 @@ combinaisons = (choix, k, courant, res) ->
     courant[#courant] = nil
 
 -- Liste des combinaisons de victimes (chaque combinaison = un coup distinct).
+-- Renvoie la constante partagée COMBOS_VIDE si aucune victime (évite une
+-- allocation par coup sans capture).
 resolutions_capture = (c, mx, my, us, n_u, piece, ennemis, av) ->
   choix = {}
   mi = idx(mx, my)
   col = piece.couleur
   reg = {}
-  dist = {}
+  optbuf = {}
   for en in *ennemis
-    vx, vy = en.x, en.y
-    v = en.p
+    vi = en.i
+    ch = CHEMIN[mi][vi]
+    libre = true
+    if ch
+      for k = 1, #ch
+        if c[ch[k]]
+          libre = false
+          break
+    d = nil
+    d = #ch if libre and ch and #ch >= 1
+    any_reg = false
     for i = 1, n_u
       u = us[i]
-      reg[i] = atteint_regulier c, mx, my, u.forme, vx, vy
-      dist[i] = distance_alignee c, mx, my, vx, vy
-    av_n = candidats_allies c, col, mi, en.i, vx, vy, av
-    opts = {}
-    if v.forme == "pyramide"
-      if capture_possible us, n_u, reg, dist, av, av_n, valeur_piece(v)
-        opts[#opts + 1] = {pos: {vx, vy}, etage: nil}
-      for k, e in ipairs v.etages
-        if capture_possible us, n_u, reg, dist, av, av_n, e.valeur
-          opts[#opts + 1] = {pos: {vx, vy}, etage: k}
-    else
-      if capture_possible us, n_u, reg, dist, av, av_n, v.valeur
-        opts[#opts + 1] = {pos: {vx, vy}, etage: nil}
-    if #opts > 0
-      choix[#choix + 1] = opts
+      if libre and REG_T[mi][u.forme][vi]
+        reg[i] = true
+        any_reg = true
+      else
+        reg[i] = false
+    -- Sans portée régulière ni alignement dégagé, aucune capture (ni solitaire,
+    -- ni embûche/progression) n'est possible pour cette victime.
+    if any_reg or d
+      av_n = 0
+      av_n = candidats_allies c, col, mi, vi, av if any_reg
+      vx, vy = en.x, en.y
+      v = en.p
+      opts_n = 0
+      if v.forme == "pyramide"
+        if capture_possible us, n_u, reg, d, av, av_n, valeur_piece(v)
+          opts_n += 1
+          optbuf[opts_n] = {pos: {vx, vy}, etage: nil}
+        for k, e in ipairs v.etages
+          if capture_possible us, n_u, reg, d, av, av_n, e.valeur
+            opts_n += 1
+            optbuf[opts_n] = {pos: {vx, vy}, etage: k}
+      else
+        if capture_possible us, n_u, reg, d, av, av_n, v.valeur
+          opts_n += 1
+          optbuf[opts_n] = {pos: {vx, vy}, etage: nil}
+      if opts_n > 0
+        o = {}
+        for k = 1, opts_n
+          o[k] = optbuf[k]
+        choix[#choix + 1] = o
+  return COMBOS_VIDE if #choix == 0
   combos = {}
   combinaisons choix, 1, {}, combos
   combos
