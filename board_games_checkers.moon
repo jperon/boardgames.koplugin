@@ -114,8 +114,8 @@ def_dames = (taille) ->
     table.concat lignes, "\n"
 
   importer = (s) ->
-    return false unless s
-    lignes = [l for l in s\gmatch "[^\n]+"]
+    return false unless s and s != ""
+    lignes = [l for l in (s .. "\n")\gmatch "([^\n]*)\n"]
     return false if #lignes == 0
     taille_sauv = tonumber lignes[1]
     return false if taille_sauv and taille_sauv != taille

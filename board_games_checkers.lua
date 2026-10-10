@@ -115,14 +115,14 @@ def_dames = function(taille)
   end
   local importer
   importer = function(s)
-    if not (s) then
+    if not (s and s ~= "") then
       return false
     end
     local lignes
     do
       local _accum_0 = { }
       local _len_0 = 1
-      for l in s:gmatch("[^\n]+") do
+      for l in (s .. "\n"):gmatch("([^\n]*)\n") do
         _accum_0[_len_0] = l
         _len_0 = _len_0 + 1
       end
