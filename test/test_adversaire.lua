@@ -3,6 +3,8 @@ local Adversaire = require("adversaire")
 local Recherche = require("search")
 local FauxUIManager = require("test.faux_uimanager")
 local Morpion = require("test.jeu_morpion")
+local CheckersEngine = require("checkers")
+local AiCheckers = require("ai_checkers")
 local results = { }
 local push
 push = function(v)
@@ -17,6 +19,20 @@ coup_dans = function(coups, c)
     end
   end
   return false
+end
+local clone_eng
+clone_eng = function(eng)
+  local c = CheckersEngine({
+    board_size = eng.board_size,
+    king_flying = eng.king_flying,
+    pawn_captures_backward = eng.pawn_captures_backward
+  })
+  c:deserialize(eng:serialize())
+  if eng.active_piece then
+    c.active_piece = c.selected
+    c:calculate_valid_moves()
+  end
+  return c
 end
 push(helpers.runTest("adversaire : réflexion aboutie (coup légal, rappel unique)", function()
   local adv = Adversaire.nouveau({
@@ -107,6 +123,46 @@ push(helpers.runTest("adversaire : coup par tranches == coup bloquant de Recherc
     helpers.assertEqual(fait, attendu, "partie " .. tostring(partie) .. " : coup " .. tostring(fait) .. " != " .. tostring(attendu))
     helpers.assertTrue(fait ~= nil, "partie " .. tostring(partie) .. " : aucun coup")
   end
+end))
+push(helpers.runTest("checkers : coup machine rejoué par clics == coup du moteur", function()
+  math.randomseed(99)
+  for partie = 1, 20 do
+    local eng = CheckersEngine({
+      board_size = 10,
+      king_flying = true,
+      pawn_captures_backward = true
+    })
+    local ai = AiCheckers.depuis_jeu(eng)
+    local coup = Recherche.meilleur_coup(ai, {
+      niveau = 3
+    })
+    helpers.assertTrue(coup ~= nil, "partie " .. tostring(partie) .. " : aucun coup rendu")
+    local clics = ai:vers_clics(coup)
+    ai:jouer(coup)
+    local replay = clone_eng(eng)
+    local dx, dy
+    do
+      local _obj_0 = clics[1]
+      dx, dy = _obj_0[1], _obj_0[2]
+    end
+    helpers.assertTrue(replay:select_piece(dx, dy), "partie " .. tostring(partie) .. " : sélection départ " .. tostring(dx) .. "," .. tostring(dy))
+    for i = 2, #clics do
+      local mx, my
+      do
+        local _obj_0 = clics[i]
+        mx, my = _obj_0[1], _obj_0[2]
+      end
+      helpers.assertTrue(replay:move(mx, my), "partie " .. tostring(partie) .. " : clic " .. tostring(i) .. " en " .. tostring(mx) .. "," .. tostring(my) .. " refusé")
+    end
+    for y = 1, 10 do
+      for x = 1, 10 do
+        local p = replay.board[y][x]
+        local code = (p and p:type()) or 0
+        helpers.assertEqual(ai.c[(y - 1) * 10 + x], code, "partie " .. tostring(partie) .. " : case " .. tostring(x) .. "," .. tostring(y))
+      end
+    end
+  end
+  return true
 end))
 if not helpers.report(results) then
   os.exit(1)

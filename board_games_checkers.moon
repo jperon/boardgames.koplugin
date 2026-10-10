@@ -20,6 +20,10 @@ Screen = Device.screen
 Geom = require "ui/geometry"
 CheckersEngine = require "checkers"
 ui_common = require"ui_common"
+AiCheckers = require "ai_checkers"
+Adversaire = require "adversaire"
+dialogue_partie = require "dialogue_partie"
+CONFIG_SAV = "#{DataStorage\getDataDir!}/checkers_config.sav"
 
 CheckersPlugin = InputContainer\extend {
   modal: true
@@ -32,6 +36,7 @@ CheckersPlugin = InputContainer\extend {
       pawn_captures_backward: @board_size == 10  -- International rules
     }
     @load_game!
+    @charger_config!
     @width = Screen\getWidth!
     @height = Screen\getHeight!
 
@@ -75,6 +80,7 @@ CheckersPlugin = InputContainer\extend {
         @selected = nil
         @save_game!
         @draw_board!
+        @machine_tour!
       bordersize: 1
       padding: 5
     }
@@ -158,12 +164,100 @@ CheckersPlugin = InputContainer\extend {
     }
 
     @draw_board!
+    @machine_tour!
+
+  charger_config: =>
+    @config or= {machine: false, joueur: 1, niveau: 5}
+    @config.joueur or= 1
+    @config.niveau or= 5
+    @machine_reflechit = false
+    @adversaire = nil
+    @position_ai = nil
+    if not @config.frais
+      -- Aucune config passée par un dialogue : on relit le fichier de sauvegarde.
+      @config = {machine: false, joueur: 1, niveau: 5}
+      if f = io.open(CONFIG_SAV, "r")
+        machine, joueur, niveau = (f\read!)\match "(%d+)%s+(%d+)%s+(%d+)"
+        f\close!
+        if machine
+          @config.machine = machine == "1"
+          @config.joueur = tonumber(joueur) or 1
+          @config.niveau = tonumber(niveau) or 5
+    @sauver_config!
+    @nb_machine = @config.machine and (3 - @config.joueur) or nil
+
+  sauver_config: =>
+    if f = io.open(CONFIG_SAV, "w")
+      f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5}\n"
+      f\close!
+
+  fermer_adversaire: =>
+    if @adversaire
+      @adversaire\fermer!
+      @adversaire = nil
+    @machine_reflechit = false
+    @position_ai = nil
+    true
+
+  machine_tour: =>
+    return unless @config.machine
+    return if @machine_reflechit
+    return if @game.winner
+    if @game.turn == @nb_machine
+      @jouer_coup_machine!
+
+  jouer_coup_machine: =>
+    @machine_reflechit = true
+    @position_ai = AiCheckers.depuis_jeu @game
+    @adversaire = Adversaire.nouveau {niveau: @config.niveau}
+    @adversaire\reflechir @position_ai, (coup) => @appliquer_coup_machine coup
+    @hints_button\setText("⊗ réfléchit…")
+    @draw_board!
+
+  rejouer_coup_machine: (coup) =>
+    clics = @position_ai\vers_clics coup
+    {dx, dy} = clics[1]
+    @game\select_piece dx, dy
+    for i = 2, #clics
+      {mx, my} = clics[i]
+      @game\move mx, my
+
+  appliquer_coup_machine: (coup) =>
+    @machine_reflechit = false
+    if @adversaire
+      @adversaire\fermer!
+      @adversaire = nil
+    if coup
+      @rejouer_coup_machine coup
+    @position_ai = nil
+    @hints_button\setText(if @show_hints then "⊗ Coups" else "⊕ Coups")
+    @save_game!
+    @draw_board!
+    if @game.winner
+      UIManager\show(ConfirmBox\new{
+        text: "Partie terminée! Vainqueur: " .. (@game.winner == 1 and "Blancs" or "Noirs"),
+        ok_text: "Nouvelle partie",
+        cancel_text: "Fermer",
+        ok_callback: ->
+            @game\reset!
+            @save_game!
+            @draw_board!
+            @machine_tour!
+        cancel_callback: -> UIManager\close @
+      })
+    else
+      @machine_tour!
 
   onShow: =>
     UIManager\setDirty(self, "ui")
 
   onClose: =>
     -- Cleanup if needed
+
+  onCloseWidget: =>
+    @fermer_adversaire!
+    @ges_events = {}
+    UIManager\setDirty(nil, "full")
 
   -- Build the alpha sprites used by draw_board. Every sprite is a TYPE_BB8A
   -- buffer, freshly calloc'ed to {a = 0, alpha = 0}: the margin around the disc
@@ -261,6 +355,10 @@ CheckersPlugin = InputContainer\extend {
         UIManager\close(self)
         return
 
+    -- Pendant la réflexion de la machine, ou hors tour de l'humain,
+    -- la zone de plateau n'accepte pas de tap.
+    return if @config.machine and (@machine_reflechit or @game.turn != @config.joueur)
+
     -- Handle settings button manually if needed, but FrameContainer should handle it?
     -- Actually InputContainer captures input. We need to check if we hit the button or pass it.
     -- But here we are the InputContainer.
@@ -288,8 +386,11 @@ CheckersPlugin = InputContainer\extend {
                     @game\reset!
                     @save_game!
                     @draw_board!
+                    @machine_tour!
                 cancel_callback: -> UIManager\close @
              })
+          else
+            @machine_tour!
     else
         -- Check if clicked on settings button (top right)
         if gesture.pos.x > @width - 60 and gesture.pos.y < 60
@@ -397,7 +498,7 @@ Checkers = with WidgetContainer\extend
           text: "♟ Dames (10x10)",
           callback: ->
               UIManager\close(@mode_dialog)
-              @newGame(10)
+              @demander_config(10)
         }
       },
       {
@@ -405,14 +506,24 @@ Checkers = with WidgetContainer\extend
           text: "♙ Checkers (8x8)",
           callback: ->
             UIManager\close(@mode_dialog)
-            @newGame(8)
+            @demander_config(8)
         }
       }
     }
     @mode_dialog = ButtonDialog\new{buttons: buttons}
     UIManager\show(@mode_dialog)
 
-  .newGame = (board_size=10) =>
+  .demander_config = (board_size) =>
+    dialogue_partie.ouvrir {
+      titre: if board_size == 10 then "Dames (10×10)" else "Checkers (8×8)"
+      machine_possible: true
+      niveau: 5
+      rappel: (cfg) ->
+        cfg.frais = true
+        @newGame board_size, cfg
+    }
+
+  .newGame = (board_size=10, cfg) =>
     -- Delete old save if it exists with different board size
     save_file = DataStorage\getDataDir! .. "/checkers_game.sav"
     f = io.open(save_file, "r")
@@ -423,7 +534,8 @@ Checkers = with WidgetContainer\extend
       if saved_board_size != board_size
         os.remove(save_file)
 
-    UIManager\show CheckersPlugin\new parent: @, board_size: board_size
+    plugin = CheckersPlugin\new parent: @, board_size: board_size, config: cfg
+    UIManager\show plugin
 
 -- Export for Board Games plugin
 CheckersModule = {
