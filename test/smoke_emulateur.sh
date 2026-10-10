@@ -8,15 +8,18 @@
 #            "shot NOM"   capture d'écran -> $OUT/NOM.png
 #            "key K"      envoie une touche (xdotool key)
 #
-# Le script teste le code du worktree COURANT (celui qui contient ce script) :
-# il redirige temporairement le lien plugins/boardgames.koplugin de l'émulateur vers lui,
-# lance l'émulateur, ouvre Outils > Board Games > <jeu>, joue les étapes, puis cherche
-# dans le journal Traceback / "attempt to" / "luajit:". Code de sortie 0 = rien trouvé,
-# 1 = erreur (le journal pertinent est affiché). Un verrou sérialise les exécutions.
+# Le script teste le code du worktree COURANT (celui qui contient ce script) : il redirige
+# temporairement le lien plugins/boardgames.koplugin de l'émulateur vers lui, lance
+# l'émulateur, ouvre Outils > Board Games > <jeu>, joue les étapes, puis cherche dans le
+# journal Traceback / "attempt to" / "luajit:". Code de sortie : 0 = rien trouvé, 1 = erreur
+# Lua dans le journal (affichée), 2 = l'émulateur n'a pas démarré (jamais un faux OK).
+# Un verrou sérialise les exécutions. Une capture est enregistrée après chaque clic de
+# navigation ($OUT/clicN.png). Les messages `require("logger").warn("TRACE ...")` d'un plugin
+# apparaissent dans $OUT/emulateur.log (io.stderr n'y arrive pas).
 # Variables : KOROOT (checkout KOReader), OUT (dossier de sortie), DISPLAY_NUM (défaut 98).
 #
-# Coordonnées utiles (écran 800x1100) : menu = clic (400,50), page suivante (500,823),
-# entrée Board Games (200,276) ; jeux dans le sous-menu y = 138 + 69*<jeu>.
+# Coordonnées utiles (écran 800x1100) : menu = clic (400,50), onglet Outils (250,70), page
+# suivante (500,823), entrée Board Games (200,276) ; jeux dans le sous-menu y = 138 + 69*<jeu>.
 # Dialogue contre la machine : « Contre la machine » (400,590), « Deux joueurs » (400,653) ;
 # couleur : blancs (400,558), noirs (400,621), hasard (400,684) ; niveau : 1 à 5 sur la
 # rangée y=590 (x = 117, 259, 400, 542, 685), 6 à 10 sur la rangée y=653.
@@ -36,37 +39,61 @@ flock 9
 
 ORIG=$(readlink "$LINK")
 restore() {
-  [ -n "${EPID:-}" ] && kill "$EPID" 2>/dev/null
-  pkill -f "[l]uajit ./reader.lua" 2>/dev/null
-  pkill -f "[k]oreader-run-custom-plugins" 2>/dev/null
+  # tue tout le groupe de processus de l'émulateur (lancé via setsid) ; jamais de pkill -f
+  [ -n "${EPID:-}" ] && kill -- "-$EPID" 2>/dev/null
   ln -sfn "$ORIG" "$LINK"
   [ -n "${XPID:-}" ] && kill "$XPID" 2>/dev/null
 }
 trap restore EXIT INT TERM
 ln -sfn "$HERE" "$LINK"
 
+# On NE passe PAS par `nix run .#run-custom-plugins` / `make run` : l'étape « Install plugins »
+# fait `rm -rf plugins` puis recrée les liens vers custom_plugins/, ce qui écraserait la
+# redirection ci-dessus (on testerait alors le code du checkout principal, pas le worktree).
+# On lance donc luajit directement, avec l'environnement du script de `nix run` (PATH des
+# outils, bibliothèque SDL3, pilote X11), lu dans ce script. Il est déjà dans /nix/store : on
+# le cherche (le plus récent) plutôt que de réévaluer le flake (`nix eval` peut relancer des
+# téléchargements du SDK Android).
+WRAPPER=$(ls -t /nix/store/*-koreader-run-custom-plugins/bin/koreader-run-custom-plugins 2>/dev/null | head -1)
+[ -r "$WRAPPER" ] || WRAPPER=$(cd "$KOROOT" && nix eval --raw .#apps.x86_64-linux.run-custom-plugins.program 2>/dev/null)
+[ -r "$WRAPPER" ] || { echo "ÉCHEC : script nix run introuvable" >&2; exit 2; }
+SDL_LIB=$(grep -o '/nix/store/[^:]*sdl3-[^:]*-lib/lib' "$WRAPPER" | head -1)
+WPATH=$(grep '^export PATH=' "$WRAPPER" | head -1 | sed 's/^export PATH=//; s/^"//; s/"$//; s/:\$PATH$//')
+
 Xvfb ":$D" -screen 0 1100x1500x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 &
 XPID=$!
 sleep 2
 export DISPLAY=":$D"
 unset WAYLAND_DISPLAY
-( cd "$KOROOT" && SDL_VIDEODRIVER=x11 NO_BUILD=1 nix run .#run-custom-plugins -- -W 800 -H 1100 >"$LOG" 2>&1 ) &
+
+setsid env PATH="$WPATH:$PATH" LC_MESSAGES=C SDL_VIDEODRIVER=x11 \
+  EMULATE_READER_W=800 EMULATE_READER_H=1100 EMULATE_READER_DPI=160 \
+  LD_LIBRARY_PATH="$SDL_LIB:${LD_LIBRARY_PATH:-}" \
+  sh -c 'cd "$1" && exec ./luajit reader.lua -d' sh "$EMU" >"$LOG" 2>&1 &
 EPID=$!
 
 # attend le premier rafraîchissement d'écran (max 120 s)
 i=0
 while [ $i -lt 120 ]; do
   grep -q "refresh on logical rectangle" "$LOG" 2>/dev/null && break
-  grep -q "Traceback\|attempt to\|luajit:" "$LOG" 2>/dev/null && break
+  grep -q "luajit:" "$LOG" 2>/dev/null && break
   sleep 1; i=$((i+1))
 done
 sleep 3
+if ! grep -q "refresh on logical rectangle" "$LOG"; then
+  echo "ÉCHEC : l'émulateur n'a pas démarré (journal : $LOG)"; tail -15 "$LOG"; exit 2
+fi
 
-click() { xdotool mousemove "$1" "$2" click 1; sleep 2; }
-click 400 50          # menu
-click 500 823         # page 2 de l'onglet Outils
-click 200 276         # Board Games
-click 120 $((138 + 69 * GAME))   # le jeu
+NAV=0
+click() {
+  xdotool mousemove "$1" "$2" click 1; sleep 2
+  NAV=$((NAV+1)); import -window root "$OUT/clic$NAV.png" 2>/dev/null
+}
+click 400 50                      # menu
+click 250 70                      # onglet Outils (KOReader mémorise le dernier onglet)
+click 500 823                     # page 2 de l'onglet Outils
+click 200 276                     # Board Games
+click 120 $((138 + 69 * GAME))    # le jeu
 
 run_step() {
   set -- $1
