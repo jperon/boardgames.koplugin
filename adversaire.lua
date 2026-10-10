@@ -13,6 +13,7 @@ Adversaire.nouveau = function(opts)
     rappel = nil,
     tache = nil,
     ferme = false,
+    debut = nil,
     tranche = opts.tranche or 25
   }, Adversaire)
 end
@@ -28,10 +29,11 @@ Adversaire.reflechir = function(self, position, rappel)
   self.recherche = Recherche.nouveau(position, {
     niveau = self.niveau
   })
+  self.debut = os.clock()
   return self:programmer(self.tranche)
 end
 Adversaire.programmer = function(self, ms)
-  self.tache = self:_uim():scheduleIn(ms, function()
+  self.tache = self:_uim():scheduleIn(ms / 1000, function()
     return self:avancer_tranche()
   end)
 end
@@ -46,6 +48,11 @@ Adversaire.avancer_tranche = function(self)
     self.rappel = nil
     self.recherche = nil
     if rappel then
+      local duree_ms = math.floor((os.clock() - self.debut) * 1000)
+      local ok, logger = pcall(require, "logger")
+      if ok and logger then
+        logger:dbg("adversaire : coup rendu en", duree_ms, "ms")
+      end
       return rappel(coup)
     end
   else

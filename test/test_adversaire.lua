@@ -53,6 +53,17 @@ push(helpers.runTest("adversaire : réflexion aboutie (coup légal, rappel uniqu
   helpers.assertTrue(coup_dans(position:coups(), coup), "coup légal")
   return helpers.assertEqual(adv.uim:pending(), 0, "plus aucune tâche en attente après la fin")
 end))
+push(helpers.runTest("adversaire : délai planifié en SECONDES (<= 0.1)", function()
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim
+  })
+  adv:reflechir(Morpion.nouveau("........."), function(c) end)
+  helpers.assertEqual(#uim.planifies, 1, "une tranche planifiée")
+  local delai = uim.planifies[1].delai
+  return helpers.assertTrue(delai <= 0.1, "délai en secondes attendu (<= 0.1), obtenu " .. tostring(delai))
+end))
 push(helpers.runTest("adversaire : position sans coup -> rappel(nil)", function()
   local adv = Adversaire.nouveau({
     niveau = 1,

@@ -42,6 +42,17 @@ push helpers.runTest "adversaire : réflexion aboutie (coup légal, rappel uniqu
   helpers.assertTrue coup_dans(position\coups!, coup), "coup légal"
   helpers.assertEqual adv.uim\pending!, 0, "plus aucune tâche en attente après la fin"
 
+-- 1bis. L'unité de temps passée à UIManager:scheduleIn est en SECONDES : la
+--       tranche (25 ms) doit donner un délai <= 0.1 s. Avant correction,
+--       scheduleIn recevait 25 (ms) = 25 secondes, d'où le blocage.
+push helpers.runTest "adversaire : délai planifié en SECONDES (<= 0.1)", ->
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim}
+  adv\reflechir Morpion.nouveau("........."), (c) ->
+  helpers.assertEqual #uim.planifies, 1, "une tranche planifiée"
+  delai = uim.planifies[1].delai
+  helpers.assertTrue delai <= 0.1, "délai en secondes attendu (<= 0.1), obtenu #{delai}"
+
 -- 2. Position déjà gagnée (aucun coup) : rappel avec nil, toujours une seule fois.
 push helpers.runTest "adversaire : position sans coup -> rappel(nil)", ->
   adv = Adversaire.nouveau {niveau: 1, uim: FauxUIManager.new!}
