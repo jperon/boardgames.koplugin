@@ -97,6 +97,7 @@ Recherche.nouveau = function(jeu, opts)
     killers = { },
     histe = { },
     histe_n = 0,
+    prec = { },
     noeuds = 0,
     profondeur_atteinte = 0,
     fini = false
@@ -179,6 +180,11 @@ Recherche._iterer = function(self)
     return 
   end
   for prof = 1, self.profondeur_max do
+    if prof > 1 then
+      sort(coups, function(a, b)
+        return (self.prec[a] or -INF) > (self.prec[b] or -INF)
+      end)
+    end
     local coup = nil
     local score = nil
     if self.bruit == 0 and prof >= 3 and self.score ~= nil then
@@ -209,13 +215,6 @@ Recherche._iterer = function(self)
     if abs(score) > MAT - 1000 then
       break
     end
-    for i, c in ipairs(coups) do
-      if c == coup then
-        table.remove(coups, i)
-        insert(coups, 1, c)
-        break
-      end
-    end
   end
 end
 Recherche.racine = function(self, prof, coups, alpha, beta)
@@ -243,6 +242,7 @@ Recherche.racine = function(self, prof, coups, alpha, beta)
     if self.stop then
       return nil
     end
+    self.prec[coup] = s
     if self.bruit > 0 then
       s = s + (self.rng)(-self.bruit, self.bruit)
     end

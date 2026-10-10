@@ -54,6 +54,7 @@ Recherche.nouveau = (jeu, opts={}) ->
     killers: {}
     histe: {}
     histe_n: 0
+    prec: {}
     noeuds: 0
     profondeur_atteinte: 0
     fini: false
@@ -109,6 +110,9 @@ Recherche._iterer = =>
   coups = @jeu\coups!
   return if #coups == 0
   for prof = 1, @profondeur_max
+    if prof > 1
+      -- racine ordonnée par les scores de l'itération précédente
+      sort coups, (a, b) -> (@prec[a] or -INF) > (@prec[b] or -INF)
     coup = nil
     score = nil
     if @bruit == 0 and prof >= 3 and @score != nil
@@ -129,12 +133,6 @@ Recherche._iterer = =>
     break if @stop or coup == nil
     @meilleur, @score, @profondeur_atteinte = coup, score, prof
     break if abs(score) > MAT - 1000
-    -- meilleur coup en tête pour l'itération suivante
-    for i, c in ipairs coups
-      if c == coup
-        table.remove coups, i
-        insert coups, 1, c
-        break
 
 Recherche.racine = (prof, coups, alpha, beta) =>
   alpha or= -INF
@@ -155,6 +153,7 @@ Recherche.racine = (prof, coups, alpha, beta) =>
     premier = false
     @jeu\annuler!
     return nil if @stop
+    @prec[coup] = s
     s += (@rng)(-@bruit, @bruit) if @bruit > 0
     if s > meilleur_s
       meilleur, meilleur_s = coup, s
