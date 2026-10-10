@@ -744,7 +744,10 @@ Plateau = with InputContainer\extend
       if res == nil
         @selectionner x, y
         return
-      if res.choix
+      -- Piège du moteur : tout coup porte un champ `choix` (table VIDE pour
+      -- un mouvement, entrée de réserve pour un retour). Seule une
+      -- destination ambiguë fournit une liste non vide de coups.
+      if res.choix and #res.choix > 0
         @choisir_coup res.choix
         return
       @jouer_coup res

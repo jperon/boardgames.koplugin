@@ -385,6 +385,77 @@ push(helpers.runTest("dialogue : deux joueurs -> aucune réflexion machine", fun
   helpers.assertEqual(#OBS.reflexions, 0, "pas de machine")
   return helpers.assertEqual(p.coups_joues, 0)
 end))
+push(helpers.runTest("coup : destination unique -> coup joué, aucun dialogue de choix", function()
+  os.remove(SAUV)
+  reinit_reglages()
+  reinit_affichages()
+  local p = nouveau_plateau()
+  p:onTap(nil, {
+    pos = {
+      x = 125,
+      y = 625
+    }
+  })
+  helpers.assertEqual(p.selection[1], 3, "pièce sélectionnée (colonne)")
+  helpers.assertEqual(p.selection[2], 13, "pièce sélectionnée (ligne)")
+  helpers.assertEqual(#p.dests, 2, "deux destinations (diagonales)")
+  p:onTap(nil, {
+    pos = {
+      x = 175,
+      y = 575
+    }
+  })
+  helpers.assertEqual(p.dialogue_choix, nil, "aucun dialogue de choix")
+  helpers.assertEqual(p.coups_joues, 1, "le coup est joué")
+  helpers.assertTrue(p.jeu:piece(4, 12), "la pièce est arrivée")
+  helpers.assertFalse(p.jeu:piece(3, 13), "la case de départ est vide")
+  return helpers.assertTrue(lire_fichier(SAUV):find("coups=1", 1, true), "compteur sauvegardé")
+end))
+push(helpers.runTest("coup : destination ambiguë -> dialogue de choix modal (2 coups + Annuler)", function()
+  reinit_affichages()
+  local p = nouveau_plateau()
+  local ai = Moteur.vide()
+  ai:placer_pyramide(V.BLANC, 3, 3, {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "rond",
+      valeur = 52
+    }
+  })
+  ai:placer_pyramide(V.NOIR, 5, 5, {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "carre",
+      valeur = 36
+    }
+  })
+  ai.trait = V.BLANC
+  p.jeu = ai
+  p.coups_joues = 0
+  p:onTap(nil, {
+    pos = {
+      x = 125,
+      y = 125
+    }
+  })
+  helpers.assertTrue(p.dests, "sélection faite")
+  p:onTap(nil, {
+    pos = {
+      x = 175,
+      y = 175
+    }
+  })
+  local d = dernieraffiche()
+  helpers.assertTrue(d.modal, "dialogue de choix modal")
+  helpers.assertEqual(#d.buttons, 3, "2 lectures du coup + Annuler")
+  return helpers.assertEqual(p.coups_joues, 0, "rien n'est joué avant le choix")
+end))
 push(helpers.runTest("source : bouton présent, appui long supprimé, rappels en ->", function()
   local f = io.open("board_games_rithmomachia.moon", "r")
   helpers.assertTrue(f, "fichier source présent")
@@ -397,7 +468,8 @@ push(helpers.runTest("source : bouton présent, appui long supprimé, rappels en
   helpers.assertTrue(src:find("texte: \"Nouvelle partie…\"", 1, true), "libellé du bouton")
   helpers.assertTrue(src:find("modal: true", 1, true), "dialogues modaux")
   helpers.assertFalse(src:find("rappel: (cfg) =>", 1, true), "rappel dialogue en ->")
-  return helpers.assertTrue(src:find("rappel: (cfg) ->", 1, true), "rappel dialogue en -> (existant)")
+  helpers.assertTrue(src:find("rappel: (cfg) ->", 1, true), "rappel dialogue en -> (existant)")
+  return helpers.assertTrue(src:find("if res.choix and #res.choix > 0", 1, true), "choix ambigu = liste de coups non vide")
 end))
 os.remove(SAUV)
 if not helpers.report(results) then

@@ -331,7 +331,47 @@ push helpers.runTest "dialogue : deux joueurs -> aucune réflexion machine", ->
   helpers.assertEqual p.coups_joues, 0
 
 -- ==========================================================================
--- 5. Garde-fous sur la source.
+-- 5. Coup humain : une destination unique doit jouer le coup (le champ
+--    `choix` d'un coup de mouvement est une table VIDE, piège qui ouvrait
+--    à tort le dialogue « Plusieurs coups possibles ici »).
+-- ==========================================================================
+
+push helpers.runTest "coup : destination unique -> coup joué, aucun dialogue de choix", ->
+  os.remove SAUV
+  reinit_reglages!
+  reinit_affichages!
+  p = nouveau_plateau!
+  -- Plateau de test 600x800 -> u = 50 ; Noirs au trait : NR9 en (3,13).
+  p\onTap nil, {pos: {x: 125, y: 625}}
+  helpers.assertEqual p.selection[1], 3, "pièce sélectionnée (colonne)"
+  helpers.assertEqual p.selection[2], 13, "pièce sélectionnée (ligne)"
+  helpers.assertEqual #p.dests, 2, "deux destinations (diagonales)"
+  p\onTap nil, {pos: {x: 175, y: 575}}
+  helpers.assertEqual p.dialogue_choix, nil, "aucun dialogue de choix"
+  helpers.assertEqual p.coups_joues, 1, "le coup est joué"
+  helpers.assertTrue p.jeu\piece(4, 12), "la pièce est arrivée"
+  helpers.assertFalse p.jeu\piece(3, 13), "la case de départ est vide"
+  helpers.assertTrue lire_fichier(SAUV)\find("coups=1", 1, true), "compteur sauvegardé"
+
+push helpers.runTest "coup : destination ambiguë -> dialogue de choix modal (2 coups + Annuler)", ->
+  reinit_affichages!
+  p = nouveau_plateau!
+  ai = Moteur.vide!
+  ai\placer_pyramide V.BLANC, 3, 3, {{forme: "rond", valeur: 16}, {forme: "rond", valeur: 52}}
+  ai\placer_pyramide V.NOIR, 5, 5, {{forme: "rond", valeur: 16}, {forme: "carre", valeur: 36}}
+  ai.trait = V.BLANC
+  p.jeu = ai
+  p.coups_joues = 0
+  p\onTap nil, {pos: {x: 125, y: 125}} -- (3,3)
+  helpers.assertTrue p.dests, "sélection faite"
+  p\onTap nil, {pos: {x: 175, y: 175}} -- (4,4)
+  d = dernieraffiche!
+  helpers.assertTrue d.modal, "dialogue de choix modal"
+  helpers.assertEqual #d.buttons, 3, "2 lectures du coup + Annuler"
+  helpers.assertEqual p.coups_joues, 0, "rien n'est joué avant le choix"
+
+-- ==========================================================================
+-- 6. Garde-fous sur la source.
 -- ==========================================================================
 
 push helpers.runTest "source : bouton présent, appui long supprimé, rappels en ->", ->
@@ -347,6 +387,7 @@ push helpers.runTest "source : bouton présent, appui long supprimé, rappels en
   helpers.assertTrue src\find("modal: true", 1, true), "dialogues modaux"
   helpers.assertFalse src\find("rappel: (cfg) =>", 1, true), "rappel dialogue en ->"
   helpers.assertTrue src\find("rappel: (cfg) ->", 1, true), "rappel dialogue en -> (existant)"
+  helpers.assertTrue src\find("if res.choix and #res.choix > 0", 1, true), "choix ambigu = liste de coups non vide"
 
 os.remove SAUV
 os.exit 1 if not helpers.report results

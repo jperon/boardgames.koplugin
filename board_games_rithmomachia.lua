@@ -1101,7 +1101,7 @@ do
         self:selectionner(x, y)
         return 
       end
-      if res.choix then
+      if res.choix and #res.choix > 0 then
         self:choisir_coup(res.choix)
         return 
       end
