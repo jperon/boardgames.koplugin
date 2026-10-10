@@ -123,7 +123,11 @@ installer "ui/size", {
   radius: {window: 1}
 }
 installer "dump", -> ""
-installer "ui/time", {now: -> 0, split_s_us: -> 0}
+installer "ui/time", {
+  now: (-> 0)
+  split_s_us: (-> 0, 0)
+  to_ms: (-> 0)
+}
 installer "ffi/util", {realpath: (p) -> p}
 installer "apps/reader/readerui", {}
 installer "dispatcher", {registerAction: (->)}

@@ -1,0 +1,246 @@
+-- test/test_chess_def.moon
+-- Tests du `def` echecs (migration vers bg_plateau) : instantanes
+-- (export/import : plateau, historique, prise en passant, coups UCI, chronos),
+-- promotion (dialogue modal), application d'un coup machine UCI, controleur de
+-- repli sans binaire, config au format dump (chess_machine.sav) et bouton a
+-- bascule « Sans vérification ».
+--
+-- La base bg_plateau est testee pour elle-meme dans test_bg_plateau ; ici on
+-- teste ce qui est PROPRE aux echecs.
+helpers = require "test.helpers"
+faux = require "test.faux_koreader"
+import sub, len from require".bg_utf8"
+import concat from table
+
+-- `dump` fonctionnel (faux_koreader le remplace par une chaine vide, ce qui
+-- empeche de tester la persistance de la config) : serialise un tableau
+-- quelconque en litteral Lua lisible par `load "return ..."`.
+serialiser = (v) ->
+  t = type v
+  if t == "table"
+    parties = {}
+    for k, val in pairs v
+      unless type(val) == "function"
+        cle = type(k) == "number" and "[#{k}]" or "[\"#{k}\"]"
+        parties[#parties+1] = "#{cle} = #{serialiser val},"
+    "{" .. concat(parties, "") .. "}"
+  elseif t == "string"
+    string.format "%q", v
+  else
+    tostring v
+package.loaded["dump"] = serialiser
+
+-- Doubles necessaires a l'instanciation des modules d'interface.
+package.loaded["ui/widget/overlapgroup"] = faux.widget!
+package.loaded["ui/widget/iconwidget"] = faux.widget!
+package.loaded["ui/geometry"] = {new: (_, o) -> o or {}}
+package.loaded["ui/gesturerange"] = {new: (_, o) -> o or {}}
+package.loaded["ui/widget/textboxwidget"].setText = ->
+package.loaded["ffi/blitbuffer"] = {
+  COLOR_BLACK: 0x000000
+  COLOR_WHITE: 0xFFFFFF
+  COLOR_GRAY_B: 0xBBBBBB
+  COLOR_GRAY_D: 0xDDDDDD
+  COLOR_GRAY: 0x888888
+  new: (l, h) -> {
+    fill: (->)
+    getWidth: -> (l or 0)
+    getHeight: -> (h or 0)
+    paintCircle: (->)
+    paintRect: (->)
+    setRotation: (->)
+  }
+}
+
+-- Reglages injectes (pas de LuaSettings en test pur).
+store = {}
+R = (require "bg_ouverture").Reglages
+R.data_dir = "./tests/tmp"
+R.new_settings = (chemin) ->
+  store[chemin] or= {}
+  d = store[chemin]
+  {
+    readSetting: (_, cle) -> d[cle]
+    saveSetting: (_, cle, v) -> d[cle] = v
+    flush: -> true
+    close: -> true
+  }
+os.execute "mkdir -p tests/tmp"
+os.remove "./tests/tmp/chess_chrono1.sav"
+os.remove "./tests/tmp/chess_chrono2.sav"
+os.remove "./tests/tmp/chess_machine.sav"
+
+-- Moteur UCI absent par defaut ; AdversaireUci double.
+package.loaded["bg_uci"] = {localiser_binaire: -> nil, emplacements: -> {}}
+faux_adv = {}
+faux_adv.demarrer = -> nil
+package.loaded["adversaire_uci"] = {nouveau: -> faux_adv}
+
+ChessModule = require "board_games_chess"
+def = ChessModule.def
+jeu = require "bg_echecs"
+Uci = require "bg_uci"
+
+results = {}
+push = (v) -> results[#results + 1] = v
+
+replace_col = (s, x, ch) -> sub(s, 1, x - 1) .. ch .. sub(s, x + 1, len s)
+lignes_vides = -> ["        " for i = 1, 8]
+
+-- Prepare une partie minimale : historique non nul, plateau construit a la
+-- main, joueur au trait donne.
+preparer = (lignes, joueur) ->
+  jeu.historique = {{}}
+  jeu\creer_plateau lignes
+  jeu.joueur = joueur
+  jeu.piece = nil
+  jeu.depart = nil
+  jeu.a_promouvoir = nil
+  jeu.prise_en_passant = nil
+  jeu.clics_piece = 0
+  jeu.sans_verification = false
+  true
+
+piece_en = (notation) ->
+  fichier = notation\sub(1, 1)\byte! % 32
+  rangee = tonumber notation\sub(2, 2)
+  p = jeu.plateau[9 - rangee] and jeu.plateau[9 - rangee][fichier]
+  (p and p._let) or nil
+
+-- --------------------------------------------------------------------------
+-- Instantanes
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "exporter/importer : aller-retour apres un coup", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  jeu\toucher {5, 7}   -- e2
+  jeu\toucher {5, 5}   -- e4
+  snap = def.exporter!
+  jeu\toucher {5, 2}   -- e7
+  jeu\toucher {5, 4}   -- e5
+  helpers.assertEqual jeu.joueur, 1, "noirs viennent de jouer"
+  helpers.assertTrue def.importer snap
+  helpers.assertEqual jeu.joueur, 2, "trait restaure (aux noirs)"
+  helpers.assertEqual piece_en("e4"), "P", "pion e4 restaure"
+  helpers.assertFalse piece_en("e5"), "case e5 vide restauree"
+  helpers.assertEqual #jeu.historique, 1, "historique restaure"
+
+push helpers.runTest "exporter/importer : instantane identique apres retour", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  jeu\toucher {5, 7}
+  jeu\toucher {5, 5}
+  snap = def.exporter!
+  jeu\toucher {5, 2}
+  jeu\toucher {5, 4}
+  def.importer snap
+  helpers.assertEqual def.exporter!, snap, "re-export identique (chronos inclus)"
+
+push helpers.runTest "exporter/importer : prise en passant restauree", ->
+  base = lignes_vides!
+  base[5] = replace_col base[5], 5, "♙"       -- pion blanc e5
+  base[7] = replace_col base[7], 4, "♟"       -- pion noir d7
+  base[1] = replace_col base[1], 1, "♔"       -- roi blanc a1
+  base[8] = replace_col base[8], 8, "♚"       -- roi noir h8
+  preparer base, 2
+  -- noir joue d7-d5 (double pas) : prise en passant disponible
+  jeu\toucher {4, 2}
+  jeu\toucher {4, 4}
+  snap = def.exporter!
+  helpers.assertTrue jeu.prise_en_passant ~= nil, "prise en passant disponible"
+  -- blanc capture en passant e5xd6
+  jeu.joueur = 1
+  jeu\toucher {5, 4}
+  jeu\toucher {4, 3}
+  helpers.assertFalse piece_en("d5"), "pion noir pris en passant"
+  helpers.assertTrue def.importer snap
+  helpers.assertEqual jeu.joueur, 1, "trait restaure aux blancs"
+  helpers.assertTrue jeu.prise_en_passant ~= nil, "prise en passant restauree"
+  helpers.assertEqual piece_en("d5"), "P", "pion noir restaure"
+
+-- --------------------------------------------------------------------------
+-- Promotion (dialogue modal)
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "promotion : dialogue modal puis dame", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  base = lignes_vides!
+  base[7] = replace_col base[7], 5, "♙"       -- pion blanc e7
+  base[1] = replace_col base[1], 1, "♔"
+  base[8] = replace_col base[8], 1, "♚"
+  preparer base, 1
+  faux.UIManager.affichages = {}
+  def.tap 5, 2     -- selectionne e7
+  change = def.tap 5, 1  -- joue e8 (promotion)
+  helpers.assertTrue change, "le coup change l'etat"
+  helpers.assertTrue jeu.a_promouvoir ~= nil, "promotion en attente"
+  dlg = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue dlg and dlg.modal, "dialogue de promotion modal"
+  helpers.assertEqual #dlg.buttons, 4, "quatre choix de promotion"
+  dlg.buttons[1][1].callback!
+  helpers.assertEqual piece_en("e8"), "D", "pion promu en dame"
+  helpers.assertFalse jeu.a_promouvoir, "promotion consommee"
+
+-- --------------------------------------------------------------------------
+-- Machine
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "appliquer_coup_machine : coup UCI legal applique", ->
+  def.nouvelle_partie_humaine {machine: true, joueur: 1, niveau: 5}
+  helpers.assertTrue def.appliquer_coup_machine("e2e4", {coups_uci: {}, fen: nil})
+  helpers.assertEqual piece_en("e4"), "P", "coup machine applique"
+  helpers.assertFalse def.appliquer_coup_machine("e2e4", {}), "coup illegal refuse"
+
+push helpers.runTest "controleur : repli inerte si le moteur ne demarre pas", ->
+  adv = def.controleur 5, 300
+  recu = "rien"
+  adv\reflechir {coups_uci: {}}, (coup) -> recu = coup
+  helpers.assertEqual recu, nil, "rappel(nil) appele une fois"
+  adv\annuler!
+  adv\fermer!
+
+push helpers.runTest "position_ia : coups UCI transmis", ->
+  def.nouvelle_partie_humaine {machine: true, joueur: 1, niveau: 5}
+  pos = def.position_ia!
+  helpers.assertTrue type(pos.coups_uci) == "table", "liste de coups UCI"
+
+-- --------------------------------------------------------------------------
+-- Config (format dump, chess_machine.sav)
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "config : aller-retour au format dump", ->
+  ancien = Uci.localiser_binaire
+  Uci.localiser_binaire = -> "/bin/faux-stockfish"   -- le moteur est « present »
+  p = {config: {machine: true, joueur: 2, niveau: 7}}
+  def.config_ecrire p
+  p2 = {}
+  def.config_lire p2
+  helpers.assertEqual p2.config.machine, true, "machine reprise"
+  helpers.assertEqual p2.config.joueur, 2, "joueur repris"
+  helpers.assertEqual p2.config.niveau, 7, "niveau repris"
+  Uci.localiser_binaire = ancien
+
+push helpers.runTest "config : machine desactivee si le binaire manque", ->
+  p = {config: {machine: true, joueur: 2, niveau: 7}}
+  def.config_ecrire p
+  p2 = {}
+  def.config_lire p2          -- Uci.localiser_binaire -> nil (stub)
+  helpers.assertFalse p2.config.machine, "pas de partie machine sans binaire"
+
+-- --------------------------------------------------------------------------
+-- Bouton a bascule « Sans vérification »
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "bouton sans vérification : bascule et icone", ->
+  rafraichis = 0
+  p = {rafraichir_barre: -> rafraichis += 1}
+  avant = jeu.sans_verification
+  extra = def.boutons_extra(p)[1]
+  helpers.assertEqual extra.nom, "Sans vérification"
+  extra.rappel!
+  helpers.assertEqual rafraichis, 1, "barre rafraichie"
+  helpers.assertNotEqual jeu.sans_verification, avant, "etat bascule"
+  extra2 = def.boutons_extra(p)[1]
+  helpers.assertNotEqual extra2.icone, extra.icone, "icone inversee"
+
+os.exit 1 if not helpers.report results
+print "All tests passed"

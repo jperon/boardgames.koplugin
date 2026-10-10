@@ -40,20 +40,10 @@ construire_chess = function()
   local c = setmetatable({ }, {
     __index = ChessModule.Plateau
   })
-  c.plateau = {
-    dimen = {
-      x = 0,
-      y = 0,
-      w = 1,
-      h = 1
-    }
-  }
-  c.coord_w = 0
-  c.coord_h = 0
-  c.dialogue_a_ouvrir = true
-  c.message = {
-    setText = (function() end),
-    dimen = { }
+  c.config = {
+    machine = false,
+    joueur = 1,
+    niveau = 5
   }
   return c
 end
@@ -72,27 +62,11 @@ push(helpers.runTest("othello : onShow n'ouvre aucun dialogue", function()
   o:onShow()
   return helpers.assertEqual(compte(), n, "onShow n'ouvre aucun dialogue")
 end))
-push(helpers.runTest("échecs : onShow ouvre le dialogue une fois, rappel -> config transmise", function()
+push(helpers.runTest("échecs : onShow n'ouvre aucun dialogue", function()
   local n = compte()
   local c = construire_chess()
-  local recu = nil
-  c.appliquer_config = function(self, cfg)
-    recu = cfg
-  end
-  helpers.assertEqual(compte(), n, "aucun dialogue ouvert avant onShow")
   c:onShow()
-  helpers.assertFalse(c.dialogue_a_ouvrir, "le drapeau est consommé")
-  helpers.assertEqual(compte(), n + 1, "onShow ouvre le dialogue")
-  local opts = Captures.dernier
-  local cfg = {
-    machine = true,
-    joueur = 1,
-    niveau = 6
-  }
-  opts.rappel(cfg)
-  helpers.assertEqual(recu, cfg, "appliquer_config reçoit exactement la config")
-  c:onShow()
-  return helpers.assertEqual(compte(), n + 1, "onShow ne rouvre pas le dialogue")
+  return helpers.assertEqual(compte(), n, "onShow n'ouvre aucun dialogue")
 end))
 push(helpers.runTest("dames : onShow n'ouvre aucun dialogue", function()
   local n = compte()

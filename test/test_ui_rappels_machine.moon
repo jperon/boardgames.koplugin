@@ -97,27 +97,39 @@ push helpers.runTest "latrunculorum : le rappel machine reçoit le coup (self = 
   helpers.assertEqual recu.coup, COUP, "le coup est transmis"
 
 -- --------------------------------------------------------------------------
--- Échecs (le rappel reçoit le coup UCI)
+-- Échecs : le cycle de vie (tour de machine, rappel du coup UCI) est dans la
+-- base bg_plateau ; on vérifie ici que la base transmet le coup rendu par le
+-- contrôleur à def.appliquer_coup_machine, et que le coup UCI est intact.
 -- --------------------------------------------------------------------------
-package.loaded["bg_echecs"] = {joueur: 1, a_promouvoir: false}
+Historique = require("bg_historique").Historique
 ChessModule = require "board_games_chess"
 
-push helpers.runTest "échecs : le rappel machine reçoit le coup UCI (self = plateau)", ->
-  ch = setmetatable {}, {__index: ChessModule.Plateau}
-  ch.machine = true
-  ch.couleur_machine = 1
-  ch.reflexion = false
-  ch.coups_uci = {}
-  ch.message = {setText: (->), dimen: {}}
-  ch.adversaire = {
-    disponible: => true
+push helpers.runTest "échecs : la base transmet le coup UCI au def", ->
+  jeu = require "bg_echecs"
+  jeu\commencer!
+  jeu.joueur = 2   -- aux noirs (la machine joue les blancs)
+  o = setmetatable {}, {__index: ChessModule.Plateau}
+  o.def = ChessModule.def
+  o.config = {machine: true, joueur: 1}
+  o.historique = Historique.nouveau!
+  o.machine_reflechit = false
+  o.redessiner = ->
+  o.sauver = ->
+  o._maj_barre = ->
+  o.tour = ->
+  captured = nil
+  original = ChessModule.def.appliquer_coup_machine
+  ChessModule.def.appliquer_coup_machine = (coup, position) -> captured = {coup: coup, position: position}
+  faux_adv2 = {
     reflechir: (position, rappel) => rappel COUP_UCI
+    fermer: => true
+    annuler: => true
   }
-  recu = {}
-  ch.reponse_machine = enregistreur recu
-  ch\jouer_machine!
-  helpers.assertEqual recu.self, ch, "self = le plateau"
-  helpers.assertEqual recu.coup, COUP_UCI, "le coup UCI est transmis"
+  o.nouvel_adversaire = => faux_adv2
+  o\jouer_coup_machine!
+  helpers.assertTrue captured ~= nil, "def.appliquer_coup_machine appelé"
+  helpers.assertEqual captured.coup, COUP_UCI, "coup UCI transmis"
+  ChessModule.def.appliquer_coup_machine = original
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

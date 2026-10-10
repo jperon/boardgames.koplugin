@@ -187,13 +187,15 @@ installer("dump", function()
   return ""
 end)
 installer("ui/time", {
-  now = function()
-    return 0, {
-      split_s_us = function()
-        return 0
-      end
-    }
-  end
+  now = (function()
+    return 0
+  end),
+  split_s_us = (function()
+    return 0, 0
+  end),
+  to_ms = (function()
+    return 0
+  end)
 })
 installer("ffi/util", {
   realpath = function(p)

@@ -1,68 +1,62 @@
+-- board_games_chess.moon
+-- Echecs, adopte de la base factorisee bg_plateau.
 --
--- Chess Game Module for Board Games Plugin
--- This is the chess game implementation extracted from chess.koplugin
+-- Ce module ne contient plus QUE ce qui est propre aux echecs : regles
+-- d'affichage (echiquier + coordonnees + pieces), interaction (selection,
+-- deplacement, dialogue de promotion), export/import des instantanes (pour
+-- l'annulation), position pour le moteur UCI et texte d'etat (message +
+-- chronometres). Tout le cycle de vie commun (ouverture, disposition, barre
+-- d'icones, tour de machine, annulation, reglages, sauvegarde/reprise,
+-- fermeture) est fourni par `bg_plateau.BasePlateau.etendre def`.
 --
--- @module board_games_chess
---
+-- Sauvegardes : chess.sav (partie, format inchange) et chess_machine.sav
+-- (config adversaire/couleur/niveau, format dump inchange) pour que les
+-- anciennes parties restent lisibles ; les chronometres restent dans
+-- chess_chrono1.sav / chess_chrono2.sav.
 
 Blitbuffer = require"ffi/blitbuffer"
-CheckButton = require"ui/widget/checkbutton"
-Button = require"ui/widget/button"
-ConfirmBox = require"ui/widget/confirmbox"
 DataStorage = require"datastorage"
-Device = require"device"
 Font = require"ui/font"
-FrameContainer = require"ui/widget/container/framecontainer"
-Geom = require"ui/geometry"
-GestureRange = require"ui/gesturerange"
-ImageWidget = require"ui/widget/imagewidget"
-InputContainer = require"ui/widget/container/inputcontainer"
 RenderText = require("ui/rendertext")
-Size = require"ui/size"
-TextBoxWidget = require"ui/widget/textboxwidget"
 UIManager = require"ui/uimanager"
-VerticalGroup = require"ui/widget/verticalgroup"
-HorizontalGroup = require"ui/widget/horizontalgroup"
-WidgetContainer = require"ui/widget/container/widgetcontainer"
 dump = require"dump"
 time = require"ui/time"
-_ = require"gettext"
 import realpath from require"ffi/util"
 import open from io
-import floor, max, min from math
+import floor, max from math
 import format from string
 import concat, remove from table
-ui_common = require"ui_common"
 jeu = require"bg_echecs"
 AdversaireUci = require"adversaire_uci"
 CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
-{ :Ouverture, :Reglages } = require"bg_ouverture"
-joueurs = {'blancs', 'noirs'}
-blancs, noirs = 1, 2
+BasePlateau = require("bg_plateau").BasePlateau
 
--- Trace de journal : sert aux parcours de fumée à vérifier le mode d'ouverture
--- et l'absence de dialogue. pcall : absent en test pur.
-dbg = (...) ->
+blancs, noirs = 1, 2
+gray = Blitbuffer.COLOR_GRAY_B
+lightgray = Blitbuffer.COLOR_GRAY_D
+white = Blitbuffer.COLOR_WHITE
+
+-- Trace de journal : sert aux parcours de fumee a prouver chaque action.
+-- pcall : logger absent en test pur.
+trace = (...) ->
   ok, logger = pcall require, "logger"
-  logger.dbg(...) if ok and logger and logger.dbg
+  if ok and logger and logger.warn
+    logger.warn "TRACE boardgames : chess :", ...
+  true
 
 -- Second fichier : config de la partie contre la machine (adversaire, couleur
--- de l'humain, niveau). Le format de chess.sav (jeu.sauver) n'est pas touché.
-CHEMIN_CONFIG = do
-  ok, DataStorage = pcall require, "datastorage"
-  ok and "#{DataStorage\getDataDir!}/chess_machine.sav"
+-- de l'humain, niveau). Format dump inchange (chess_machine.sav).
+CHEMIN_CONFIG = "#{DataStorage\getDataDir!}/chess_machine.sav"
 
-Screen = Device.screen
-
-size = 8
-u = 1/size
-
+-- ==========================================================================
+-- Chronometres (propres aux echecs) : deux compteurs, sauvegardes dans
+-- chess_chrono1.sav / chess_chrono2.sav, affiches dans le texte d'etat.
+-- ==========================================================================
 sum = =>
   res = @[1]
   res += v for v in *@[2,]
   res
-
 
 Chrono = with {}
   .init = (@en_pause) =>
@@ -104,324 +98,220 @@ Chrono = with {}
       \write dump {k, v for k, v in pairs @ when type(v) ~= "function"}
       \close!
 
+  -- Instantane compact pour l'annulation : debut|dernier|en_pause|pauses.
+  .etat = =>
+    pauses = [ (p[2] and "#{p[1]}-#{p[2]}" or "#{p[1]}-") for p in *@_pauses ]
+    concat {"#{@[0] or 0}", "#{@t or 0}", @en_pause and "1" or "0", concat pauses, ","}, "|"
+
+  .restaurer = (s) =>
+    base, t, pause, pauses = s\match "([^|]*)|([^|]*)|([^|]*)|(.*)"
+    @[0] = tonumber base
+    @t = tonumber t
+    @en_pause = pause == "1"
+    @_pauses = {}
+    if pauses and pauses != ""
+      for p in pauses\gmatch "([^,]+)"
+        a, b = p\match "([^-]*)-(.*)"
+        @_pauses[#@_pauses+1] = { tonumber(a), (b != "" and tonumber(b)) or nil }
+    true
+
 Chrono.__index = Chrono
 setmetatable Chrono, __call: (name, o) =>
-  print @, name, o
   if not o
-    print"#{realpath DataStorage\getDataDir!}/chess_chrono#{name}.sav"
     if f = open"#{realpath DataStorage\getDataDir!}/chess_chrono#{name}.sav"
       ctn = "return #{f\read'*a'}"
       f\close!
-      o = ctn and load(ctn)!
-      print o.t
+      chargeur = load ctn
+      o = chargeur and chargeur!
   o or= {}
   o.name = name
   setmetatable o, @
   o\init!
   o
 
+-- ==========================================================================
+-- Etat propre au jeu, au niveau du module (le `def` est appele en fonction
+-- simple, sans self : ces valeurs partagees portent ce qui n'est pas dans le
+-- moteur bg_echecs).
+-- ==========================================================================
+plateau_ref = nil          -- instance courante (flux asynchrones : promotion)
+coups_uci = {}             -- coups UCI envoyes au moteur
+promotion_en_attente = nil -- {depart, arrivee} pour la notation UCI d'une promotion
+retourne = false           -- plateau tourne (humain joue les noirs)
+sans_verification = false
+binaire_absent = false
+chrono = nil
+chrono_texte = {"--:--", "--:--"}
+tick = nil
+dialogue_promotion = nil
 
-Plateau = with InputContainer\extend
-  modal: true
-  parent: nil
-  width: Screen\getWidth!
-  height: Screen\getHeight!
+maj_chrono_texte = ->
+  if chrono
+    chrono_texte[1] = chrono[1]\temps!
+    chrono_texte[2] = chrono[2]\temps!
 
-  gray, lightgray, white = Blitbuffer.COLOR_GRAY_B, Blitbuffer.COLOR_GRAY_D, Blitbuffer.COLOR_WHITE
+init_chrono = (reset, joueur) ->
+  chrono = {Chrono("1"), Chrono("2")}
+  c\init(i == joueur) for i, c in ipairs chrono
+  if reset
+    c\reset(i == joueur) for i, c in ipairs chrono
+  maj_chrono_texte!
+  true
 
-  .init = =>
-    return if not Device\isTouchDevice!
-    jeu\charger!
-    @joueur = jeu.joueur
-    @sans_verification = G_reader_settings\readSetting "chess_sans_verification", false
-    jeu.sans_verification = @sans_verification
-    padding = Size.padding.fullscreen
-    @width, @height = Screen\getWidth!, Screen\getHeight!
-    width, height = @width - 2*padding, @height - 2*padding
-    size, max_size = min(width, height), .75*max(width, height)
-    if size > max_size
-      size = max_size
-    -- Calculer u pour que 8 cases + coordonnées + bordures = size
-    u = size/9
-    coord_w = u/2  -- largeur colonne de chiffres
-    coord_h = u/2  -- hauteur ligne de lettres
-    plateau_size = u * 8
-    -- Créer un plateau pour l'échiquier + coordonnées + bordures symétriques
-    bb = Blitbuffer.new coord_w + plateau_size + coord_w, coord_h + plateau_size + coord_h
-    bb\fill Blitbuffer.COLOR_WHITE
-    -- Zone de clic : seulement sur l'échiquier 8x8 (pas sur les coordonnées)
-    @ges_events.Tap = {GestureRange\new ges: "tap", range: Geom\new x: padding + coord_w, y: padding + coord_h, w: plateau_size, h: plateau_size}
-    face = Font\getFace "scfont", 24
-    pieces_size = (@width*@height)^(1/3) / 128 * 72
-    pieces = Font\getFace "scfont", pieces_size
-    coord_face = Font\getFace "scfont", u/4
-    vertical = @height > @width
-    zone = Geom\new
-      x: vertical and 0 or @width - (@width - size)/2
-      y: vertical and (@height - (@height - size)/2) or 0
-      w: vertical and size or size/2
-      h: vertical and size/2 or size
-    @ges_events.TapClose = {
-      GestureRange\new
-        ges: "tap"
-        range: zone
+basculer_chronos = ->
+  if chrono
+    c\pause! for c in *chrono
+
+promouvoir = (classe) ->
+  if dialogue_promotion
+    UIManager\close dialogue_promotion
+    dialogue_promotion = nil
+  if jeu.a_promouvoir
+    jeu.a_promouvoir\promouvoir classe
+    jeu.a_promouvoir = nil
+    trace "promotion", classe._let
+  if promotion_en_attente
+    d, a = promotion_en_attente[1], promotion_en_attente[2]
+    coups_uci[#coups_uci+1] = CoupsUci.vers_uci d, a, classe
+    promotion_en_attente = nil
+  jeu\sauver!
+  if plateau_ref
+    plateau_ref\redessiner! if plateau_ref.redessiner
+    plateau_ref\tour! if plateau_ref.tour
+  true
+
+ouvrir_promotion = ->
+  ButtonDialog = require "ui/widget/buttondialog"
+  dialogue_promotion = ButtonDialog\new {
+    title: "Promotion"
+    modal: true
+    buttons: {
+      {{text: "♕ Dame", callback: -> promouvoir jeu.Dame}}
+      {{text: "♖ Tour", callback: -> promouvoir jeu.Tour}}
+      {{text: "♘ Cavalier", callback: -> promouvoir jeu.Cavalier}}
+      {{text: "♗ Fou", callback: -> promouvoir jeu.Fou}}
     }
-    @ges_events.Hold = {
-      GestureRange\new
-        ges: "hold"
-        range: zone
-    }
-    @bb, @pieces, @coord_face, @padding, @u, @coord_w, @coord_h = bb, pieces, coord_face, padding, u, coord_w, coord_h
+  }
+  UIManager\show dialogue_promotion
+  true
 
-    @plateau = ImageWidget\new image: bb
-    @scores = TextBoxWidget\new w: size, :face, text: ""
-    message_face = Font\getFace "scfont", 18
-    @message = TextBoxWidget\new w: size, face: message_face, text: "", fgcolor: Blitbuffer.COLOR_DARK_GRAY
+-- ==========================================================================
+-- `def` fourni a la base.
+-- ==========================================================================
 
-    group = vertical and VerticalGroup or HorizontalGroup
-    vgroup = vertical and HorizontalGroup or VerticalGroup
-    buttons = [Button\new{
-      text: p[1],
-      text_font_size: pieces_size/1.5,
-      text_font_bold: false,
-      callback: ->
-        jeu.a_promouvoir\promouvoir p[2]
-        jeu.a_promouvoir = nil
-        @spacer[1] = nil
-        if @promotion_en_attente
-          d, a = @promotion_en_attente[1], @promotion_en_attente[2]
-          @ajouter_coup_uci CoupsUci.vers_uci d, a, p[2]
-          @promotion_en_attente = nil
-        jeu\sauver!
-        @dessinerPieces!
-        @jouer_machine!
-      width: .1*width
-    } for p in *{
-      {"♕", jeu.Dame}, {"♖", jeu.Tour},
-      {"♘", jeu.Cavalier}, {"♗", jeu.Fou}
-    }]
-    @spacer = WidgetContainer\new dimen: Geom\new(vertical and {h: 3*@padding, w: size} or {w: 3*@padding, h:size})
-    @buttons = HorizontalGroup\new buttons
-    @check = CheckButton\new{
-      text: _("Sans vérification")
-      checked: @sans_verification
-      single_line: true
-      width: size
-      parent: @
-      callback: ->
-        @sans_verification = @check.checked
-        jeu.sans_verification = @sans_verification
-        G_reader_settings\saveSetting "chess_sans_verification", @sans_verification
-        G_reader_settings\close!
-        @message\setText @sans_verification and "Vérifications désactivées" or "Vérifications activées"
-        UIManager\setDirty @, -> "ui", @[1][1].dimen
-    }
-    @nouvelle = Ouverture.bouton_nouvelle_partie {
-      texte: "Nouvelle partie…"
-      rappel: -> @nouvelle_partie_bouton!
-    }
-    @[1] = FrameContainer\new {
-      background: Blitbuffer.COLOR_WHITE
-      WidgetContainer\new {
-        dimen: Geom\new h: @height, w: @width
-        group\new{
-          @plateau
-          group\new {
-            @spacer
-            VerticalGroup\new{
-              @scores
-              @message
-              @check
-              @nouvelle
-            }
-          }
-        }
-      }
-    }
+-- Coordonnees (chiffres a gauche, lettres en bas), dessinees dans le plateau.
+dessiner_coordonnees = (bb, u) ->
+  face = Font\getFace "scfont", max(6, floor(u / 5))
+  for i = 1, 8
+    y = retourne and 9 - i or i
+    chiffre = tostring 9 - y
+    RenderText\renderUtf8Text bb, floor(u*.06), floor((i - .72) * u), face, chiffre, true
+    x = retourne and 9 - i or i
+    lettre = string.char 96 + x
+    RenderText\renderUtf8Text bb, floor((i - .78) * u), floor(8 * u - u*.34), face, lettre, true
+  true
 
-    @init_chrono = (reset) ->
-      chrono = {Chrono(blancs), Chrono(noirs)}
-      c\init(i == @joueur) for i, c in ipairs chrono
-      @afficher_chrono = ->
-        @scores\setText concat [c\temps! for c in *chrono], "\n"
-        UIManager\setDirty @, -> "ui", @scores.dimen
-        UIManager\scheduleIn 10, @afficher_chrono
-      if reset
-        c\reset(i == @joueur) for i, c in ipairs chrono
-      @chrono = ->
-        c\pause! for c in *chrono
-      @afficher_chrono!
+def = {
+  nom: "chess"
+  titre: "Échecs"
+  colonnes: 8
+  lignes: 8
+  fichier_partie: "chess.sav"
+  fichier_config: "chess_machine.sav"
 
-    @init_chrono!
-    @dessinerPieces!
-    @initialiser_partie!
+  -- La machine (Stockfish) n'est proposee que si le binaire est trouve.
+  machine_possible: -> Uci.localiser_binaire! != nil
 
-  .dessinerPieces = =>
-    @bb\setRotation 0
-    u, coord_w, coord_h = @u, @coord_w, @coord_h
+  charger_sauvegarde: -> jeu\charger!
+  sauver_sauvegarde: -> jeu\sauver!
 
-    -- Dessiner l'échiquier 8x8 (décalé de coord_w vers la droite et coord_h
-    -- vers le bas). En vue noire (@retourne), la case de jeu est retournée.
-    for cy = 1, 8
-      for cx = 1, 8
-        {x, y} = CoupsUci.ecran_vers_jeu cx, cy, @retourne
-        cellule = jeu.plateau[y] and jeu.plateau[y][x]
-        -- Vérifier que la pièce en surbrillance existe toujours sur le plateau
-        en_surbrillance = cellule and jeu.piece and cellule == jeu.piece
-        @bb\paintRect (coord_w + (cx-1)*u + 1), (coord_h + (cy-1)*u + 1), u-1, u-1, en_surbrillance and lightgray or (x + y) % 2 == 0 and white or gray
-        RenderText\renderUtf8Text @bb, (coord_w + (cx-.92)*u + 1), (coord_h + (cy-.15)*u + 1), @pieces, "#{cellule or ''}", true
-
-    @dessinerCoordonnees @retourne
-
-    UIManager\setDirty @, -> "ui", @[1][1].dimen
-    true
-
-  .dessinerCoordonnees = (retourne) =>
-    u, coord_w, coord_h = @u, @coord_w, @coord_h
-    @bb\setRotation 0
-
-    -- Colonne de chiffres (gauche) et ligne de lettres (bas), inversées en
-    -- vue noire : la rangée 1 et la colonne h sont alors en haut/gauche.
-    for i = 1, 8
-      y = retourne and 9 - i or i
-      chiffre = tostring 9 - y
-      @bb\paintRect 1, (coord_h + (i-1)*u + 1), coord_w-1, u-1, white
-      RenderText\renderUtf8Text @bb, (coord_w/2 - coord_w/4), (coord_h + (i-.4)*u + 1), @coord_face, chiffre, true
-
-      x = retourne and 9 - i or i
-      lettre = string.char 96 + x
-      @bb\paintRect (coord_w + (i-1)*u + 1), (coord_h + 8*u + 1), u-1, coord_h-1, white
-      RenderText\renderUtf8Text @bb, (coord_w + (i-.5)*u + 1), (coord_h + 8*u + coord_h/2), @coord_face, lettre, true
-
-  -- Fermeture : annule la réflexion, ferme le moteur (aucun processus
-  -- orphelin), vide les zones tactiles et déplanifie les tâches.
-  .onCloseWidget = =>
-    @fermer_adversaire!
-    if @afficher_chrono
-      UIManager\unschedule @afficher_chrono
-    @ges_events = {}
-    UIManager\setDirty nil, "full"
-
-  -- Bouton « Nouvelle partie… » : remplace l'ancien appui long (supprimé).
-  -- Demande confirmation si une partie avec au moins un coup joué et non
-  -- terminée est en cours, puis ouvre le dialogue de réglages.
-  .nouvelle_partie_bouton = =>
-    n = #(jeu.historique or {})
-    finie = n > 0 and @est_finie! or false
-    if Ouverture.doit_confirmer {coups_joues: n, finie: finie}
-      @confirm_abandon = ConfirmBox\new {
-        text: "Abandonner la partie en cours ?"
-        modal: true
-        ok_text: "Abandonner"
-        cancel_text: "Annuler"
-        ok_callback: (-> @nouvelle_partie!)
-        cancel_callback: (-> true)
-      }
-      UIManager\show @confirm_abandon
-    else
-      @nouvelle_partie!
-
-  -- Nouvelle partie : remet le plateau à zéro et ouvre le dialogue de
-  -- réglages (adversaire, couleur, niveau).
-  .nouvelle_partie = =>
-    @fermer_adversaire!
+  -- Remise a neuf : le plateau, les coups UCI et les chronometres. La config
+  -- (adversaire, couleur) est fournie par la base.
+  nouvelle_partie_humaine: (cfg) ->
     jeu\commencer!
-    @joueur = jeu.joueur
-    @coups_uci = {}
-    @machine = false
-    @couleur_humain = blancs
-    @retourne = false
-    @promotion_en_attente = nil
-    @dessinerPieces!
-    if @afficher_chrono
-      UIManager\unschedule @afficher_chrono
-    @init_chrono true
-    @ouvrir_dialogue!
+    coups_uci = {}
+    promotion_en_attente = nil
+    retourne = cfg and cfg.machine and cfg.joueur == noirs or false
+    init_chrono true, (cfg and cfg.joueur or blancs)
+    trace "nouvelle partie", retourne and "noirs" or "blancs"
 
-  .onTap = (__, g) =>
-    -- Bloque les taps humains pendant la réflexion de la machine et hors du
-    -- tour de l'humain (contre la machine).
-    if @machine and (@reflexion or jeu.joueur != @couleur_humain)
-      @message\setText "C'est à la machine de jouer."
-      UIManager\setDirty @, -> "ui", @message.dimen
-      return
-    -- Gère les taps sur l'échiquier: conversion de coordonnées écran -> plateau
-    :x, :y = g.pos
-    -- Utiliser la vraie position du plateau si disponible
-    if not @plateau_x
-      @plateau_x = @padding/2 + @coord_w
-      @plateau_y = @padding/2 + @coord_h
-    cx = 1 + floor (x - @plateau_x)/@u
-    cy = 1 + floor (y - @plateau_y)/@u
-
-    cx = max 1, min 8, cx
-    cy = max 1, min 8, cy
-    {px, py} = CoupsUci.ecran_vers_jeu cx, cy, @retourne
-    joueur_avant = jeu.joueur
-    depart_avant = jeu.piece and {jeu.piece.position[1], jeu.piece.position[2]}
-    jeu\toucher{px, py}
-    if jeu.joueur != joueur_avant
-      -- Le coup a effectivement été joué : mémorise sa notation UCI.
-      if jeu.a_promouvoir
-        @promotion_en_attente = {depart_avant, {px, py}}
-        @promouvoirPiece!
-      else
-        @ajouter_coup_uci CoupsUci.vers_uci(depart_avant, {px, py})
-    @message\setText jeu.message or ""
-    @dessinerPieces!
-    if @joueur ~= jeu.joueur
-      @joueur = jeu.joueur
-      @chrono! if @chrono
-    jeu\sauver!
-    @jouer_machine!
-
-  .onTapClose = =>
-    jeu\sauver!
-    @sauver_config!
-    if @afficher_chrono
-      UIManager\unschedule @afficher_chrono
-    UIManager\close @
-
-  .onShow = =>
-    UIManager\setDirty @, -> "ui", @[1][1].dimen
-    -- Mettre à jour la position réelle du plateau pour les calculs de toucher
-    if @plateau.dimen
-      @plateau_x = @plateau.dimen.x + @coord_w
-      @plateau_y = @plateau.dimen.y + @coord_h
-    -- Le dialogue de nouvelle partie est ouvert ici, une fois le plateau
-    -- empilé : sinon le plateau le recouvre. Réservé au premier affichage
-    -- (une reprise de sauvegarde n'ouvre rien, cf. initialiser_partie).
-    if @dialogue_a_ouvrir
-      @dialogue_a_ouvrir = false
-      @ouvrir_dialogue!
+  config_lire: (p) ->
+    cfg = {machine: false, joueur: blancs, niveau: 5, delai: 0.3}
+    f = open CHEMIN_CONFIG
+    if f
+      txt = f\read"*a"
+      f\close!
+      chargeur = load "return #{txt}"
+      d = chargeur and chargeur!
+      if type(d) == "table"
+        cfg.machine = d.machine and true or false
+        cfg.joueur = d.joueur or blancs
+        cfg.niveau = d.niveau or 5
+    -- Pas de moteur : jamais de partie contre la machine (comportement ancien).
+    cfg.machine = false if binaire_absent or Uci.localiser_binaire! == nil
+    p.config = cfg
     true
 
-  .promouvoirPiece = =>
-    @spacer[1] = @buttons
+  config_ecrire: (p) ->
+    f = open CHEMIN_CONFIG, "w"
+    if f
+      f\write dump {machine: p.config.machine, joueur: p.config.joueur, niveau: p.config.niveau}
+      f\close!
+    true
 
-  -- --- Partie contre la machine ---------------------------------------------
+  -- Instantane complet (pour l'annulation) : tour, orientation, coups UCI,
+  -- prise en passant, chronometres, historique (roque inclus) et plateau.
+  exporter: ->
+    hist = jeu.historique or {}
+    pep = jeu.prise_en_passant and "#{jeu.prise_en_passant.position[1]},#{jeu.prise_en_passant.position[2]}" or "-"
+    lignes = {"v1", tostring(jeu.joueur or blancs), retourne and "1" or "0", concat(coups_uci, " "), pep}
+    lignes[#lignes+1] = chrono and chrono[1]\etat! or "|0||"
+    lignes[#lignes+1] = chrono and chrono[2]\etat! or "|0||"
+    lignes[#lignes+1] = tostring #hist
+    for h in *hist
+      lignes[#lignes+1] = concat h, " "
+    for l in jeu\afficher!\gmatch "[^\n]+"
+      lignes[#lignes+1] = l
+    concat lignes, "\n"
 
-  -- Au lancement : l'ouverture décide de reprendre une partie en cours ou
-  -- d'en démarrer une nouvelle, SANS ouvrir de dialogue (le bouton
-  -- « Nouvelle partie… » sert aux réglages). La logique vient de bg_ouverture.
-  .initialiser_partie = =>
-    @reglages = Reglages.charger "chess"
-    @dialogue_a_ouvrir = false
-    mode = "nouvelle_humaine"
-    if jeu.historique and #jeu.historique > 0
-      cfg = @lire_config! or {machine: false, joueur: @reglages.joueur, niveau: @reglages.niveau}
-      finie = @est_finie!
-      choix = Ouverture.choisir {existe: true, finie: finie, config: cfg, defauts: @reglages}
-      mode = choix.mode
-      @appliquer_config choix.config or cfg
-    else
-      choix = Ouverture.choisir {existe: false, defauts: @reglages}
-      mode = choix.mode
-      @appliquer_config choix.config
-    dbg "echecs : ouverture", mode
+  importer: (s) ->
+    return false unless s and s != ""
+    lignes = {}
+    for l in (s .. "\n")\gmatch "([^\n]*)\n"
+      lignes[#lignes+1] = l
+    return false if #lignes < 16
+    idx = 2
+    joueur = tonumber lignes[idx] or blancs
+    retourne = lignes[idx + 1] == "1"
+    coups_uci = [c for c in lignes[idx + 2]\gmatch "%S+"]
+    pep = lignes[idx + 3]
+    if chrono
+      chrono[1]\restaurer lignes[idx + 4]
+      chrono[2]\restaurer lignes[idx + 5]
+    nh = tonumber lignes[idx + 6] or 0
+    idx += 7
+    hist = {}
+    for k = 1, nh
+      hist[k] = [c for c in lignes[idx]\gmatch "%S+"]
+      idx += 1
+    plateau = [lignes[k] for k = idx, #lignes]
+    jeu.historique = hist
+    jeu\creer_plateau plateau
+    jeu.joueur = joueur
+    jeu.piece = nil
+    jeu.depart = nil
+    jeu.a_promouvoir = nil
+    jeu.clics_piece = 0
+    jeu.prise_en_passant = nil
+    if pep and pep != "-"
+      px, py = pep\match "(%d+),(%d+)"
+      if px
+        jeu.prise_en_passant = jeu.plateau[tonumber py] and jeu.plateau[tonumber py][tonumber px]
+    maj_chrono_texte!
+    true
 
-  -- Mat ou pat : le joueur au trait n'a plus aucun coup légal.
-  .est_finie = =>
+  -- Mat ou pat : le joueur au trait n'a plus aucun coup legal.
+  est_finie: ->
     return false unless jeu.plateau
     joueur = jeu.joueur
     for ligne in *jeu.plateau
@@ -433,113 +323,135 @@ Plateau = with InputContainer\extend
                 return false
     true
 
-  -- Ouvre le dialogue commun (agent U1). Repli sans le module : deux joueurs.
-  .ouvrir_dialogue = =>
-    binaire = Uci.localiser_binaire!
-    @binaire = binaire
-    ok, dlg = pcall require, "dialogue_partie"
-    niveau = @reglages and @reglages.niveau or 5
-    if ok and type(dlg) == "table" and dlg.ouvrir
-      dlg.ouvrir {
-        titre: "Échecs"
-        niveau: niveau
-        machine_possible: binaire != nil
-        rappel: (cfg) -> @appliquer_config cfg
-      }
-      unless binaire
-        @message\setText "Moteur Stockfish introuvable : placez le binaire dans " .. concat(Uci.emplacements!, ", ") .. " (partie à deux joueurs possible)."
-        UIManager\setDirty @, -> "ui", @message.dimen
+  coups_joues: -> #(jeu.historique or {})
+
+  -- Dessine l'echiquier, les pieces et les coordonnees dans le tampon (8x8).
+  dessiner: (bb, u, ctx) ->
+    bb\setRotation 0
+    face = Font\getFace "scfont", max(8, floor(u * .9))
+    for cy = 1, 8
+      for cx = 1, 8
+        {x, y} = CoupsUci.ecran_vers_jeu cx, cy, retourne
+        cellule = jeu.plateau and jeu.plateau[y] and jeu.plateau[y][x]
+        en_surbrillance = cellule and jeu.piece and cellule == jeu.piece
+        couleur = en_surbrillance and lightgray or ((x + y) % 2 == 0 and white or gray)
+        bb\paintRect ((cx-1)*u + 1), ((cy-1)*u + 1), u-1, u-1, couleur
+        if cellule
+          RenderText\renderUtf8Text bb, ((cx-1)*u + floor(u*.07)), ((cy-1)*u + floor(u*.15)), face, "#{cellule}", true
+    dessiner_coordonnees bb, u
+    true
+
+  -- Selection, deplacement, promotion. Renvoie vrai si un coup a ete joue.
+  tap: (x, y) ->
+    {px, py} = CoupsUci.ecran_vers_jeu x, y, retourne
+    joueur_avant = jeu.joueur
+    depart_avant = jeu.piece and {jeu.piece.position[1], jeu.piece.position[2]}
+    jeu\toucher {px, py}
+    change = jeu.joueur != joueur_avant
+    if change
+      if jeu.a_promouvoir
+        promotion_en_attente = {depart_avant, {px, py}}
+        ouvrir_promotion!
+      else
+        coups_uci[#coups_uci+1] = CoupsUci.vers_uci(depart_avant, {px, py})
+      basculer_chronos!
+      maj_chrono_texte!
+      trace "coup", px, py
+      true
     else
-      @message\setText "Dialogue de partie indisponible : partie à deux joueurs."
-      @appliquer_config {machine: false, joueur: blancs, niveau: niveau}
+      false
 
-  -- Applique la configuration du dialogue (ou de la sauvegarde).
-  .appliquer_config = (cfg) =>
-    cfg or= {}
-    @fermer_adversaire!
-    @machine = cfg.machine and true or false
-    @couleur_humain = cfg.joueur or blancs
-    @niveau = cfg.niveau or @niveau or 5
-    @retourne = @machine and @couleur_humain == noirs
-    @couleur_machine = @couleur_humain == blancs and noirs or blancs
-    @promotion_en_attente = nil
-    if @machine
-      chemin = @binaire or Uci.localiser_binaire!
-      @adversaire = AdversaireUci.nouveau {niveau: @niveau, chemin: chemin, uimanager: UIManager}
-      ok, err = @adversaire\demarrer!
-      unless ok
-        @adversaire = nil
-        @machine = false
-        @retourne = false
-        @message\setText "Moteur indisponible (#{err or 'inconnu'}) : partie à deux joueurs."
-    @coups_uci = CoupsUci.historique_vers_uci jeu.historique or {}
-    @joueur = jeu.joueur
-    @dessinerPieces!
-    @sauver_config!
-    @reglages or= {}
-    @reglages.niveau = @niveau
-    @reglages.joueur = @couleur_humain
-    Reglages.sauver "chess", {niveau: @niveau, joueur: @couleur_humain}
-    @jouer_machine!
+  -- Texte d'etat : message du moteur, etat des verifications, chronometres.
+  texte_statut: ->
+    lignes = {}
+    lignes[#lignes+1] = jeu.message if jeu.message and jeu.message != ""
+    lignes[#lignes+1] = "Vérifications désactivées" if sans_verification
+    if chrono
+      lignes[#lignes+1] = chrono_texte[1]
+      lignes[#lignes+1] = chrono_texte[2]
+    if binaire_absent
+      lignes[#lignes+1] = "Moteur Stockfish introuvable : partie à deux joueurs possible."
+    lignes
 
-  .fermer_adversaire = =>
-    if @adversaire
-      @adversaire\annuler!
-      @adversaire\fermer!
-      @adversaire = nil
+  cote_humain: (cfg) -> jeu.joueur == (cfg and cfg.joueur or blancs)
+  a_la_machine: (cfg) ->
+    cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente
 
-  -- Déclenche la réflexion de la machine si c'est son tour. Non bloquant.
-  .jouer_machine = =>
-    return unless @machine and @adversaire and @adversaire\disponible!
-    return if @reflexion or jeu.a_promouvoir
-    return unless jeu.joueur == @couleur_machine
-    @reflexion = true
-    @message\setText "réfléchit…"
-    UIManager\setDirty @, -> "ui", @message.dimen
-    @adversaire\reflechir {coups_uci: @coups_uci, fen: nil}, (coup) -> @reponse_machine coup
+  position_ia: -> {coups_uci: coups_uci, fen: nil}
 
-  -- Réponse de la machine : conversion et application par bg_echecs.moon.
-  -- Un coup illégal est journalisé et affiché, jamais fatal.
-  .reponse_machine = (coup) =>
-    @reflexion = false
-    return unless @machine and @adversaire
-    if not coup
-      @message\setText "Le moteur n'a pas répondu."
-      UIManager\setDirty @, -> "ui", @message.dimen
-      return
+  appliquer_coup_machine: (coup, position) ->
+    return false unless coup
     ok, err = CoupsUci.appliquer jeu, coup
     unless ok
-      print "adversaire_uci: coup machine refusé #{coup}: #{err}"
-      @message\setText "Coup machine refusé (#{coup}) : #{err or ''}"
-      @dessinerPieces!
-      return
-    @coups_uci[#@coups_uci+1] = coup
-    @joueur = jeu.joueur
-    @chrono! if @chrono
-    @message\setText jeu.message or "Coup machine : #{coup}"
-    @dessinerPieces!
-    jeu\sauver!
+      trace "coup machine refusé", coup, err
+      return false
+    coups_uci[#coups_uci+1] = coup
+    basculer_chronos!
+    maj_chrono_texte!
+    trace "coup machine", coup
+    true
 
-  .ajouter_coup_uci = (uci) =>
-    @coups_uci[#@coups_uci+1] = uci if uci
+  -- Controleur UCI (Stockfish) ; repli inerte si le moteur ne demarre pas.
+  controleur: (niveau, delai_ms) ->
+    adv = AdversaireUci.nouveau {niveau: niveau, chemin: Uci.localiser_binaire!, uimanager: UIManager}
+    if adv\demarrer!
+      adv
+    else
+      stub = {}
+      stub.reflechir = (position, rappel) => rappel nil
+      stub.annuler = => nil
+      stub.fermer = => nil
+      stub
 
-  .lire_config = =>
-    return nil unless CHEMIN_CONFIG
-    f = open CHEMIN_CONFIG
-    return nil unless f
-    txt = f\read"*a"
-    f\close!
-    ok, cfg = pcall load, "return #{txt}"
-    (ok and type(cfg) == "table") and cfg or nil
+  -- Bouton a bascule « Sans vérification » (extras de la barre).
+  boutons_extra: (p) ->
+    {
+      {
+        icone: sans_verification and "close" or "check"
+        nom: "Sans vérification"
+        actif: true
+        rappel: ->
+          sans_verification = not sans_verification
+          jeu.sans_verification = sans_verification
+          if G_reader_settings
+            G_reader_settings\saveSetting "chess_sans_verification", sans_verification
+            G_reader_settings\close! if G_reader_settings.close
+          trace "sans vérification", sans_verification
+          p\rafraichir_barre! if p and p.rafraichir_barre
+      }
+    }
 
-  .sauver_config = =>
-    return unless CHEMIN_CONFIG
-    f = open CHEMIN_CONFIG, "w"
-    return unless f
-    f\write dump {machine: @machine, joueur: @couleur_humain, niveau: @niveau}
-    f\close!
+  -- Appelee une fois a la fin de init : etat memoire, rafraichissement
+  -- periodique des chronometres.
+  attacher: (p) ->
+    plateau_ref = p
+    binaire_absent = Uci.localiser_binaire! == nil
+    if G_reader_settings
+      sans_verification = G_reader_settings\readSetting "chess_sans_verification", false
+      jeu.sans_verification = sans_verification
+    retourne = p.config and p.config.machine and p.config.joueur == noirs or false
+    init_chrono false, (p.config and p.config.joueur or blancs) if not chrono
+    maj_chrono_texte!
+    -- L'icone du bouton a bascule suit le reglage memorise.
+    p\rafraichir_barre! if sans_verification and p.rafraichir_barre
+    tick = ->
+      if plateau_ref
+        maj_chrono_texte!
+        plateau_ref\redessiner! if plateau_ref.redessiner
+      UIManager\scheduleIn 10, tick
+    UIManager\scheduleIn 10, tick
+    true
 
--- Export the Plateau class
+  avant_fermeture: (p) ->
+    UIManager\unschedule tick if tick
+    tick = nil
+    true
+}
+
+Plateau = BasePlateau.etendre def
+
+-- Export Plateau class for Board Games plugin
 {
   :Plateau
+  :def
 }
