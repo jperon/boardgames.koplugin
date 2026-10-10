@@ -16,6 +16,7 @@ Adversaire.nouveau = function(opts)
     debut = nil,
     echeance = nil,
     tranche = opts.tranche or 100,
+    delai_min = opts.delai_min or 300,
     horloge = opts.horloge
   }, Adversaire)
 end
@@ -59,9 +60,12 @@ Adversaire.programmer = function(self, delai_ms)
   if delai_ms == nil then
     delai_ms = 0
   end
-  self.tache = self:_uim():scheduleIn(delai_ms / 1000, function()
+  local action
+  action = function()
     return self:avancer_tranche()
-  end)
+  end
+  self.tache = action
+  return self:_uim():scheduleIn(delai_ms / 1000, action)
 end
 Adversaire.avancer_tranche = function(self)
   self.tache = nil
@@ -80,15 +84,36 @@ Adversaire.avancer_tranche = function(self)
     self.recherche = nil
     if rappel then
       local duree_ms = math.floor(h - self.debut)
-      local ok, logger = pcall(require, "logger")
-      if ok and logger then
-        logger.dbg("adversaire : coup rendu en", duree_ms, "ms")
+      if self.delai_min > 0 and duree_ms < self.delai_min then
+        local reste = self.delai_min - duree_ms
+        local action
+        action = function()
+          return self:_rendre(rappel, coup, duree_ms, reste)
+        end
+        self.tache = action
+        return self:_uim():scheduleIn(reste / 1000, action)
+      else
+        return self:_rendre(rappel, coup, duree_ms, 0)
       end
-      return rappel(coup)
     end
   else
     return self:programmer(0)
   end
+end
+Adversaire._rendre = function(self, rappel, coup, duree_ms, delai_ajoute)
+  self.tache = nil
+  if self.ferme then
+    return 
+  end
+  local ok, logger = pcall(require, "logger")
+  if ok and logger then
+    local msg = "adversaire : coup rendu en " .. tostring(duree_ms) .. " ms"
+    if delai_ajoute > 0 then
+      msg = msg .. " (delai ajoute " .. tostring(delai_ajoute) .. " ms)"
+    end
+    logger.dbg(msg)
+  end
+  return rappel(coup)
 end
 Adversaire.annuler = function(self)
   self.recherche = nil
