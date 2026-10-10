@@ -264,6 +264,17 @@ unites = (p) ->
   return {{forme: p.forme, valeur: p.valeur}} unless p.forme == "pyramide"
   [{forme: e.forme, valeur: e.valeur} for e in *p.etages]
 
+-- Formes seules (sans valeurs) : constantes partagées pour les pièces simples,
+-- évite une allocation par test de mobilité.
+FORME_SIMPLE = {
+  rond: {{forme: "rond"}}
+  triangle: {{forme: "triangle"}}
+  carre: {{forme: "carre"}}
+}
+formes_de = (p) ->
+  return FORME_SIMPLE[p.forme] unless p.forme == "pyramide"
+  [{forme: e.forme} for e in *p.etages]
+
 parse_code = (code) ->
   coul = code\sub(1, 1) == "B" and BLANC or NOIR
   forme = LETTRE_FORME[code\sub(2, 2)]
@@ -741,13 +752,19 @@ with {}
 
     _a_un_mouvement: (i, p) =>
       x, y = XI[i], YI[i]
-      for u in *unites(p)
+      for u in *formes_de(p)
         for o in *REG[u.forme]
           nx = x + o[1]
           ny = y + o[2]
-          if dans(nx, ny) and not @c[idx(nx, ny)] and chemin_libre(@c, x, y, nx, ny)
-            return true
-      for u in *unites(p)
+          if dans(nx, ny) and not @c[idx(nx, ny)]
+            ch = CHEMIN[i][idx(nx, ny)]
+            libre = true
+            for k = 1, #ch
+              if @c[ch[k]]
+                libre = false
+                break
+            return true if libre
+      for u in *formes_de(p)
         for o in *IRR[u.forme]
           nx = x + o[1]
           ny = y + o[2]

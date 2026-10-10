@@ -590,6 +590,40 @@ unites = function(p)
   end
   return _accum_0
 end
+local FORME_SIMPLE = {
+  rond = {
+    {
+      forme = "rond"
+    }
+  },
+  triangle = {
+    {
+      forme = "triangle"
+    }
+  },
+  carre = {
+    {
+      forme = "carre"
+    }
+  }
+}
+local formes_de
+formes_de = function(p)
+  if not (p.forme == "pyramide") then
+    return FORME_SIMPLE[p.forme]
+  end
+  local _accum_0 = { }
+  local _len_0 = 1
+  local _list_0 = p.etages
+  for _index_0 = 1, #_list_0 do
+    local e = _list_0[_index_0]
+    _accum_0[_len_0] = {
+      forme = e.forme
+    }
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
+end
 local parse_code
 parse_code = function(code)
   local coul = code:sub(1, 1) == "B" and BLANC or NOIR
@@ -1431,7 +1465,7 @@ do
     end,
     _a_un_mouvement = function(self, i, p)
       local x, y = XI[i], YI[i]
-      local _list_0 = unites(p)
+      local _list_0 = formes_de(p)
       for _index_0 = 1, #_list_0 do
         local u = _list_0[_index_0]
         local _list_1 = REG[u.forme]
@@ -1439,12 +1473,22 @@ do
           local o = _list_1[_index_1]
           local nx = x + o[1]
           local ny = y + o[2]
-          if dans(nx, ny) and not self.c[idx(nx, ny)] and chemin_libre(self.c, x, y, nx, ny) then
-            return true
+          if dans(nx, ny) and not self.c[idx(nx, ny)] then
+            local ch = CHEMIN[i][idx(nx, ny)]
+            local libre = true
+            for k = 1, #ch do
+              if self.c[ch[k]] then
+                libre = false
+                break
+              end
+            end
+            if libre then
+              return true
+            end
           end
         end
       end
-      local _list_1 = unites(p)
+      local _list_1 = formes_de(p)
       for _index_0 = 1, #_list_1 do
         local u = _list_1[_index_0]
         local _list_2 = IRR[u.forme]
