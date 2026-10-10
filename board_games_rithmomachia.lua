@@ -9,7 +9,7 @@ local InputContainer = require("ui/widget/container/inputcontainer")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local RightContainer = require("ui/widget/container/rightcontainer")
-local TopContainer = require("ui/widget/container/topcontainer")
+local OverlapGroup = require("ui/widget/overlapgroup")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local RenderText = require("ui/rendertext")
@@ -17,21 +17,44 @@ local Size = require("ui/size")
 local TextWidget = require("ui/widget/textwidget")
 local Button = require("ui/widget/button")
 local ButtonDialog = require("ui/widget/buttondialog")
-local ConfirmBox = require("ui/widget/confirmbox")
-local TextViewer = require("ui/widget/textviewer")
-local OverlapGroup = require("ui/widget/overlapgroup")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
-local Tra = require("gettext")
+local _ = require("gettext")
 local Screen = Device.screen
-local ceil, abs, min, floor
+local ceil, abs, min, max, floor
 do
   local _obj_0 = math
-  ceil, abs, min, floor = _obj_0.ceil, _obj_0.abs, _obj_0.min, _obj_0.floor
+  ceil, abs, min, max, floor = _obj_0.ceil, _obj_0.abs, _obj_0.min, _obj_0.max, _obj_0.floor
 end
-local insert
-insert = table.insert
-local RithmomachiaJeu = require("rithmomachia")
+local insert, remove
+do
+  local _obj_0 = table
+  insert, remove = _obj_0.insert, _obj_0.remove
+end
+local open
+open = io.open
+local Moteur = require("ai_rithmomachia")
+local V = require("victoires_ui")
+local BLANC, NOIR = V.BLANC, V.NOIR
+local ROWS, COLS = V.ROWS, V.COLS
+local ok_ds, DataStorage = pcall(require, "datastorage")
+local SAV = ok_ds and tostring(DataStorage.getDataDir()) .. "/rithmomachia_partie.txt" or nil
+local valeur_de
+valeur_de = function(p)
+  if not (p) then
+    return 0
+  end
+  if not (p.forme == "pyramide") then
+    return p.valeur
+  end
+  local s = 0
+  local _list_0 = p.etages
+  for _index_0 = 1, #_list_0 do
+    local e = _list_0[_index_0]
+    s = s + e.valeur
+  end
+  return s
+end
 local UIPiece
 do
   local _class_0
@@ -40,36 +63,18 @@ do
       return error("Must implement _dessiner_base")
     end,
     _ajouter_texte = function(self)
-      do
-        local valeur = self.piece:get_valeur()
-        if valeur then
-          local text = tostring(valeur)
-          local fw = floor(self.u * 0.2)
-          local dx = floor((fw * 0.9 * #text) / 2)
-          local dy = -floor(fw * 1)
-          local text_color
-          if self.piece.couleur == "noir" then
-            text_color = Blitbuffer.COLOR_BLACK
-          else
-            text_color = Blitbuffer.COLOR_WHITE
-          end
-          return RenderText:renderUtf8Text(self.bb, self.cx - dx, self.cy - dy, self.font, text, true, true, text_color)
-        end
+      local v = valeur_de(self.piece)
+      if v and v > 0 then
+        local text = tostring(v)
+        local fw = floor(self.u * 0.2)
+        local dx = floor((fw * 0.9 * #text) / 2)
+        local dy = -floor(fw * 1)
+        local text_color = self.piece.couleur == NOIR and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+        return RenderText:renderUtf8Text(self.bb, self.cx - dx, self.cy - dy, self.font, text, true, true, text_color)
       end
-    end,
-    update_orientation = function(self, target_angle)
-      if self.orientation ~= target_angle then
-        self.bb:rotate(180)
-        self.orientation = target_angle
-      end
-    end,
-    update_couleur = function(self)
-      self.couleur_actuelle = self.piece.couleur
     end,
     draw = function(self, dest_bb, x, y)
-      local dest_x = x - floor(self.size / 2)
-      local dest_y = y - floor(self.size / 2)
-      return dest_bb:blitFrom(self.bb, dest_x, dest_y)
+      return dest_bb:blitFrom(self.bb, x - floor(self.size / 2), y - floor(self.size / 2))
     end,
     free = function(self)
       return self.bb:free()
@@ -77,22 +82,16 @@ do
   }
   _base_0.__index = _base_0
   _class_0 = setmetatable({
-    __init = function(self, piece, u, font, drawLineOn, fillTriangleOn)
-      self.piece, self.u, self.font, self.drawLineOn, self.fillTriangleOn = piece, u, font, drawLineOn, fillTriangleOn
+    __init = function(self, piece, u, font)
+      self.piece, self.u, self.font = piece, u, font
       self.r = floor(self.u * 0.4)
       self.size = floor(2 * self.r) + 4
       self.bb = Blitbuffer.new(self.size, self.size)
       self.cx = floor(self.size / 2)
       self.cy = floor(self.size / 2)
-      self.orientation = 0
-      self.couleur_actuelle = self.piece.couleur
-      local bg_color
-      if self.piece.couleur == "noir" then
-        bg_color = Blitbuffer.COLOR_BLACK
-      else
-        bg_color = Blitbuffer.COLOR_WHITE
-      end
-      self.bb:fill(bg_color)
+      local bg = self.piece.couleur == NOIR and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+      self.bb:fill(bg)
+      self.shape_color = self.piece.couleur == NOIR and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
       self:_dessiner_base()
       return self:_ajouter_texte()
     end,
@@ -115,14 +114,8 @@ do
   local _parent_0 = UIPiece
   local _base_0 = {
     _dessiner_base = function(self)
-      local shape_color
-      if self.piece.couleur == "noir" then
-        shape_color = Blitbuffer.COLOR_WHITE
-      else
-        shape_color = Blitbuffer.COLOR_BLACK
-      end
-      self.bb:paintCircle(self.cx, self.cy, self.r, shape_color)
-      return self.bb:paintCircle(self.cx, self.cy, self.r, shape_color, 1)
+      self.bb:paintCircle(self.cx, self.cy, self.r, self.shape_color)
+      return self.bb:paintCircle(self.cx, self.cy, self.r, self.shape_color, 1)
     end
   }
   _base_0.__index = _base_0
@@ -164,19 +157,12 @@ do
   local _parent_0 = UIPiece
   local _base_0 = {
     _dessiner_base = function(self)
-      local shape_color
-      if self.piece.couleur == "noir" then
-        shape_color = Blitbuffer.COLOR_WHITE
-      else
-        shape_color = Blitbuffer.COLOR_BLACK
+      local c = self.shape_color
+      for y = self.cy - self.r, self.cy + self.r do
+        local progress = (y - (self.cy - self.r)) / (2 * self.r)
+        local span = floor(self.r * progress)
+        self.bb:paintRect(self.cx - span, y, 2 * span, 1, c)
       end
-      self:fillTriangleOn(self.bb, self.cx, self.cy, self.r, shape_color)
-      local x1, y1 = self.cx, self.cy - self.r
-      local x2, y2 = self.cx - self.r, self.cy + self.r
-      local x3, y3 = self.cx + self.r, self.cy + self.r
-      self:drawLineOn(self.bb, x1, y1, x2, y2, shape_color, 1)
-      self:drawLineOn(self.bb, x2, y2, x3, y3, shape_color, 1)
-      return self:drawLineOn(self.bb, x3, y3, x1, y1, shape_color, 1)
     end
   }
   _base_0.__index = _base_0
@@ -218,17 +204,12 @@ do
   local _parent_0 = UIPiece
   local _base_0 = {
     _dessiner_base = function(self)
-      local shape_color
-      if self.piece.couleur == "noir" then
-        shape_color = Blitbuffer.COLOR_WHITE
-      else
-        shape_color = Blitbuffer.COLOR_BLACK
-      end
-      self.bb:paintRect(self.cx - self.r, self.cy - self.r, 2 * self.r, 2 * self.r, shape_color)
-      self.bb:paintRect(self.cx - self.r, self.cy - self.r, 2 * self.r, 1, shape_color)
-      self.bb:paintRect(self.cx - self.r, self.cy + self.r, 2 * self.r + 1, 1, shape_color)
-      self.bb:paintRect(self.cx - self.r, self.cy - self.r, 1, 2 * self.r, shape_color)
-      return self.bb:paintRect(self.cx + self.r, self.cy - self.r, 1, 2 * self.r + 1, shape_color)
+      local c = self.shape_color
+      self.bb:paintRect(self.cx - self.r, self.cy - self.r, 2 * self.r, 2 * self.r, c)
+      self.bb:paintRect(self.cx - self.r, self.cy - self.r, 2 * self.r, 1, c)
+      self.bb:paintRect(self.cx - self.r, self.cy + self.r, 2 * self.r + 1, 1, c)
+      self.bb:paintRect(self.cx - self.r, self.cy - self.r, 1, 2 * self.r, c)
+      return self.bb:paintRect(self.cx + self.r, self.cy - self.r, 1, 2 * self.r + 1, c)
     end
   }
   _base_0.__index = _base_0
@@ -270,20 +251,13 @@ do
   local _parent_0 = UIPiece
   local _base_0 = {
     _dessiner_base = function(self)
-      local shape_color
-      if self.piece.couleur == "noir" then
-        shape_color = Blitbuffer.COLOR_WHITE
-      else
-        shape_color = Blitbuffer.COLOR_BLACK
-      end
+      local c = self.shape_color
       for y = self.cy - self.r, self.cy do
         local progress = (y - (self.cy - self.r)) / self.r
-        local span_x = floor(self.r * progress)
-        local start_x = self.cx - span_x
-        local width = 2 * span_x
-        self.bb:paintRect(start_x, y, width, 1, shape_color)
+        local span = floor(self.r * progress)
+        self.bb:paintRect(self.cx - span, y, 2 * span, 1, c)
       end
-      return self.bb:paintRect(self.cx - self.r, self.cy, self.r * 2, self.r, shape_color)
+      return self.bb:paintRect(self.cx - self.r, self.cy, self.r * 2, self.r, c)
     end
   }
   _base_0.__index = _base_0
@@ -328,6 +302,7 @@ local UI_CLASSES = {
 local Plateau
 do
   local _with_0 = InputContainer:extend({
+    modal = true,
     parent = nil,
     width = Screen:getWidth(),
     height = Screen:getHeight()
@@ -336,62 +311,67 @@ do
     if not (Device:isTouchDevice()) then
       return 
     end
-    self.jeu = RithmomachiaJeu()
-    self.jeu:charger()
     self.width = Screen:getWidth()
     self.height = Screen:getHeight()
     local padding = Size.padding.fullscreen
-    local avail_w, avail_h = self.width - 2 * padding, self.height - 2 * padding
-    local cols, rows = self.jeu.cols, self.jeu.rows
-    self.u = floor(self.height / rows)
-    local board_w = self.u * cols
-    local board_h = self.u * rows
-    local sidebar_x = board_w
-    local sidebar_w = self.width - board_w
-    self.off_x = 0
-    self.off_y = 0
-    self.font = Font:getFace("scfont", floor(self.u * 0.2))
+    self.u = floor(self.height / ROWS)
+    local board_w = self.u * COLS
+    self.sidebar_x = board_w
+    self.sidebar_w = self.width - board_w
+    self.font = Font:getFace("scfont", max(8, floor(self.u * 0.28)))
     self.bb = Blitbuffer.new(self.width, self.height)
     self.image_widget = ImageWidget:new({
       image = self.bb
     })
-    self.afficher_coups = false
-    self.last_event = "Jeu initialisé"
-    self.mouvement_affiche = false
-    self.event_text_widget = TextWidget:new({
-      text = self.last_event,
-      face = Font:getFace("scfont", 16),
-      width = sidebar_w - 10,
-      alignment = "center"
-    })
+    self.selection = nil
+    self.dests = nil
+    self.reserve_selection = nil
+    self.sprites = { }
+    self.message = ""
+    self.machine = false
+    self.reflexion = false
+    self.adversaire = nil
+    self.couleur_humain = BLANC
+    self.niveau = 5
+    self.nul_apres = 100
+    self.victoires = V.defaut()
+    self.vsel = V.selection_depuis_config(self.victoires)
     self.settings_button = Button:new({
       text = "⚙",
       text_font_face = "scfont",
-      text_font_size = 30,
-      callback = function()
-        return self:show_menu()
-      end,
+      text_font_size = 26,
       bordersize = 0,
-      padding = 5
+      padding = 4,
+      callback = function(self)
+        return self:show_menu()
+      end
     })
     self.close_button = Button:new({
       text = "✖",
       text_font_face = "scfont",
-      text_font_size = 30,
-      callback = function()
+      text_font_size = 26,
+      bordersize = 0,
+      padding = 4,
+      callback = function(self)
         UIManager:close(self)
         return UIManager:setDirty(nil, "full")
-      end,
-      bordersize = 0,
-      padding = 5
+      end
     })
-    local HorizontalSpan = require("ui/widget/horizontalspan")
-    local buttons_group = HorizontalGroup:new({
-      self.settings_button,
-      HorizontalSpan:new({
-        width = 40
-      }),
-      self.close_button
+    self.reserve_button = Button:new({
+      text = "R",
+      text_font_face = "scfont",
+      text_font_size = 26,
+      bordersize = 0,
+      padding = 4,
+      callback = function(self)
+        return self:mode_reintroduction()
+      end
+    })
+    self.event_text_widget = TextWidget:new({
+      text = self.message,
+      face = Font:getFace("scfont", 14),
+      width = max(40, self.sidebar_w - 8),
+      alignment = "center"
     })
     self[1] = FrameContainer:new({
       background = Blitbuffer.COLOR_WHITE,
@@ -412,16 +392,20 @@ do
           }),
           CenterContainer:new({
             dimen = Geom:new({
-              w = sidebar_w,
+              w = max(60, self.sidebar_w),
               h = self.height
             }),
             VerticalGroup:new({
               align = "center",
-              buttons_group,
+              HorizontalGroup:new({
+                self.settings_button,
+                self.reserve_button,
+                self.close_button
+              }),
               FrameContainer:new({
                 background = Blitbuffer.COLOR_WHITE,
                 bordersize = 0,
-                padding = 5,
+                padding = 4,
                 self.event_text_widget
               })
             })
@@ -435,111 +419,655 @@ do
         range = Geom:new({
           x = 0,
           y = 0,
-          w = self.width,
+          w = board_w,
           h = self.height
         })
       })
     }
-    self.sprites = { }
+    self.jeu = Moteur.nouveau({
+      victoires = self.victoires,
+      nul_apres = self.nul_apres
+    })
+    if not (self:charger()) then
+      return self:demander_victoires()
+    end
+  end
+  _with_0.charger = function(self)
+    if not (SAV) then
+      return false
+    end
+    local f = open(SAV, "r")
+    if not (f) then
+      return false
+    end
+    local txt = f:read("*a")
+    f:close()
+    if not (txt and txt:find("rithmo")) then
+      return false
+    end
+    local cfg = nil
+    for ligne in txt:gmatch("[^\n]+") do
+      if ligne:match("^cfg=") then
+        local vals
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for m in ligne:sub(5):gmatch("[^,]+") do
+            _accum_0[_len_0] = tonumber(m)
+            _len_0 = _len_0 + 1
+          end
+          vals = _accum_0
+        end
+        cfg = {
+          machine = vals[1] == 1,
+          joueur = vals[2] or BLANC,
+          niveau = vals[3] or 5,
+          nul = vals[4] or 100
+        }
+      end
+    end
+    local ok, jeu = pcall(Moteur.importer, txt)
+    if not (ok and jeu) then
+      return false
+    end
+    self.jeu = jeu
+    self.victoires = jeu.victoires
+    self.vsel = V.selection_depuis_config(self.victoires)
+    self.nul_apres = jeu.nul_apres
+    if cfg then
+      self.machine = cfg.machine
+      self.couleur_humain = cfg.joueur
+      self.niveau = cfg.niveau
+    end
+    self:_preparer_adversaire()
+    self:dessiner()
+    self:jouer_machine()
+    return true
+  end
+  _with_0.sauver = function(self)
+    if not (SAV) then
+      return 
+    end
+    local f = open(SAV, "w")
+    if not (f) then
+      return 
+    end
+    f:write(self.jeu:exporter())
+    f:write("\ncfg=" .. tostring(self.machine and 1 or 0) .. "," .. tostring(self.couleur_humain) .. "," .. tostring(self.niveau) .. "," .. tostring(self.nul_apres))
+    return f:close()
+  end
+  _with_0.effacer_sauvegarde = function(self)
+    if not (SAV) then
+      return 
+    end
+    return os.remove(SAV)
+  end
+  _with_0.afficher_victoires = function(self)
+    if self.dialogue_victoires then
+      UIManager:close(self.dialogue_victoires)
+    end
+    local lignes = { }
+    local _list_0 = V.ORDRE
+    for _index_0 = 1, #_list_0 do
+      local cle = _list_0[_index_0]
+      local coche = self.vsel[cle] ~= nil
+      insert(lignes, {
+        {
+          text = (coche and "☑ " or "☐ ") .. V.LIBELLES[cle],
+          callback = function(self)
+            if coche then
+              self.vsel[cle] = nil
+            else
+              self.vsel[cle] = V.fusion(cle)
+            end
+            return self:afficher_victoires()
+          end
+        }
+      })
+      if coche then
+        local conf = self.vsel[cle]
+        local _list_1 = {
+          "seuil",
+          "chiffres",
+          "pieces"
+        }
+        for _index_1 = 1, #_list_1 do
+          local p = _list_1[_index_1]
+          if V.DEFAUTS[cle][p] ~= nil then
+            local meta = V.PARAMS[p]
+            insert(lignes, {
+              {
+                text = "    " .. tostring(meta.libelle) .. " : " .. tostring(conf[p]) .. "  (régler)",
+                callback = function(self)
+                  return self:regler_param(cle, p)
+                end
+              }
+            })
+          end
+        end
+      end
+    end
+    insert(lignes, {
+      {
+        text = "✔ Valider",
+        callback = function(self)
+          return self:valider_victoires()
+        end
+      }
+    })
+    insert(lignes, {
+      {
+        text = "Annuler / défaut (bonis 100)",
+        callback = function(self)
+          self.vsel = V.selection_depuis_config(V.defaut())
+          return self:afficher_victoires()
+        end
+      }
+    })
+    self.dialogue_victoires = ButtonDialog:new({
+      title = "Conditions de victoire",
+      buttons = lignes
+    })
+    return UIManager:show(self.dialogue_victoires)
+  end
+  _with_0.regler_param = function(self, cle, p)
+    local meta = V.PARAMS[p]
+    local InputDialog = require("ui/widget/inputdialog")
+    local dlg = nil
+    dlg = InputDialog:new({
+      title = tostring(V.LIBELLES[cle]) .. " — " .. tostring(meta.libelle),
+      input = tostring(self.vsel[cle][p]),
+      input_type = "number",
+      description = "Entier ≥ " .. tostring(meta.min),
+      buttons = {
+        {
+          {
+            text = "Annuler",
+            callback = function()
+              return UIManager:close(dlg)
+            end
+          },
+          {
+            text = "OK",
+            callback = function(self)
+              local txt = dlg.getInputText and dlg:getInputText() or dlg.input
+              local n = tonumber(txt)
+              if n and n == floor(n) and n >= meta.min then
+                self.vsel[cle][p] = n
+              end
+              UIManager:close(dlg)
+              return self:afficher_victoires()
+            end
+          }
+        }
+      }
+    })
+    return UIManager:show(dlg)
+  end
+  _with_0.valider_victoires = function(self)
+    local ok, res = V.valider(self.vsel)
+    if not (ok) then
+      self.message = res
+      self:dessiner_etat()
+      return 
+    end
+    UIManager:close(self.dialogue_victoires)
+    self.victoires = res
+    return self:ouvrir_dialogue()
+  end
+  _with_0.ouvrir_dialogue = function(self)
+    self.jeu = Moteur.nouveau({
+      victoires = self.victoires,
+      nul_apres = self.nul_apres
+    })
+    self.selection, self.dests, self.reserve_selection = nil, nil, nil
+    self:fermer_adversaire()
+    local ok, dlg = pcall(require, "dialogue_partie")
+    if ok and type(dlg) == "table" and dlg.ouvrir then
+      return dlg.ouvrir({
+        titre = "Rithmomachie",
+        niveau = self.niveau,
+        machine_possible = true,
+        rappel = function(self, cfg)
+          return self:appliquer_config(cfg)
+        end
+      })
+    else
+      self.message = "Dialogue indisponible : partie à deux joueurs."
+      return self:appliquer_config({
+        machine = false,
+        joueur = BLANC,
+        niveau = self.niveau
+      })
+    end
+  end
+  _with_0.appliquer_config = function(self, cfg)
+    cfg = cfg or { }
+    self.machine = cfg.machine and true or false
+    self.couleur_humain = cfg.joueur or BLANC
+    self.niveau = cfg.niveau or self.niveau or 5
+    self.selection, self.dests, self.reserve_selection = nil, nil, nil
+    self:fermer_adversaire()
+    self.jeu = Moteur.nouveau({
+      victoires = self.victoires,
+      nul_apres = self.nul_apres
+    })
+    self:_preparer_adversaire()
+    self:sauver()
+    self:dessiner()
+    return self:jouer_machine()
+  end
+  _with_0._preparer_adversaire = function(self)
+    self:fermer_adversaire()
+    if self.machine then
+      local ok, Adv = pcall(require, "adversaire")
+      if ok and Adv and Adv.nouveau then
+        self.adversaire = Adv.nouveau({
+          niveau = self.niveau,
+          uim = UIManager
+        })
+      else
+        self.machine = false
+        self.message = "Contrôleur machine indisponible."
+      end
+    end
+  end
+  _with_0.fermer_adversaire = function(self)
+    if self.adversaire then
+      self.adversaire:annuler()
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    self.reflexion = false
+  end
+  _with_0.jouer_machine = function(self)
+    if not (self.machine and self.adversaire) then
+      return 
+    end
+    if self.reflexion or self.jeu:vainqueur() ~= nil then
+      return 
+    end
+    if not (self.jeu.trait == (self.couleur_humain == BLANC and NOIR or BLANC)) then
+      return 
+    end
+    self.reflexion = true
+    self:dessiner_etat()
+    return self.adversaire:reflechir(self.jeu, function(self, coup)
+      return self:reponse_machine(coup)
+    end)
+  end
+  _with_0.reponse_machine = function(self, coup)
+    self.reflexion = false
+    if not (self.machine and self.adversaire) then
+      return 
+    end
+    if coup then
+      self.jeu:jouer(coup)
+    end
+    self.selection, self.dests, self.reserve_selection = nil, nil, nil
+    self:dessiner()
+    return self:sauver()
+  end
+  _with_0.sprite_de = function(self, piece)
+    local s = self.sprites[piece]
+    if not (s) then
+      local cls = UI_CLASSES[piece.forme]
+      if cls then
+        s = cls(piece, self.u, self.font)
+        self.sprites[piece] = s
+      end
+    end
+    return s
+  end
+  _with_0.dessiner = function(self)
+    self.bb:fill(Blitbuffer.COLOR_WHITE)
+    local u = self.u
+    local black = Blitbuffer.COLOR_BLACK
+    for x = 1, COLS do
+      self.bb:paintRect(x * u, 0, 1, ROWS * u, black)
+    end
+    for y = 1, ROWS do
+      self.bb:paintRect(0, y * u, COLS * u, 1, black)
+      self.bb:paintRect(COLS * u, y * u, 1, u, black)
+    end
+    for x = 1, COLS do
+      self.bb:paintRect(x * u, ROWS * u, 1, 1, black)
+    end
+    for y = 1, ROWS do
+      for x = 1, COLS do
+        if (x + y) % 2 == 0 then
+          self.bb:paintRect((x - 1) * u + 1, (y - 1) * u + 1, u - 1, u - 1, Blitbuffer.COLOR_GRAY_E)
+        end
+      end
+    end
+    if self.selection then
+      local sx, sy
+      do
+        local _obj_0 = self.selection
+        sx, sy = _obj_0[1], _obj_0[2]
+      end
+      self.bb:paintRect((sx - 1) * u, (sy - 1) * u, u, 3, Blitbuffer.COLOR_GRAY_A)
+      self.bb:paintRect((sx - 1) * u, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A)
+      self.bb:paintRect((sx - 1) * u + u - 3, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A)
+      self.bb:paintRect((sx - 1) * u, (sy - 1) * u + u - 3, u, 3, Blitbuffer.COLOR_GRAY_A)
+    end
+    local _list_0 = (self.dests or { })
+    for _index_0 = 1, #_list_0 do
+      local d = _list_0[_index_0]
+      local cx = floor((d.x - 1) * u + u / 2)
+      local cy = floor((d.y - 1) * u + u / 2)
+      if d.capture then
+        self.bb:paintRect(floor((d.x - 1) * u + 1), floor((d.y - 1) * u + 1), u - 2, u - 2, Blitbuffer.COLOR_GRAY_A)
+        self.bb:paintCircle(cx, cy, floor(u / 4), Blitbuffer.COLOR_BLACK, 2)
+      else
+        self.bb:paintCircle(cx, cy, floor(u / 6), Blitbuffer.COLOR_GRAY_8)
+      end
+    end
+    for y = 1, ROWS do
+      for x = 1, COLS do
+        local p = self.jeu:piece(x, y)
+        if p then
+          local sprite = self:sprite_de(p)
+          sprite:draw(self.bb, floor((x - 1) * u + u / 2), floor((y - 1) * u + u / 2))
+        end
+      end
+    end
+    self:dessiner_sidebar()
+    self:dessiner_etat()
+    UIManager:setDirty(self, function()
+      return "ui", self[1].dimen
+    end)
+    return true
+  end
+  _with_0.dessiner_sidebar = function(self)
+    local u = self.u
+    local x0 = self.sidebar_x + 4
+    self.bb:paintRect(self.sidebar_x, 0, self.sidebar_w, self.height, Blitbuffer.COLOR_WHITE)
+    self.bb:paintRect(self.sidebar_x, 0, 1, self.height, Blitbuffer.COLOR_BLACK)
+    local y = 4
+    self.bb:paintRect(x0, y, max(1, self.sidebar_w - 8), 1, Blitbuffer.COLOR_BLACK)
+    y = y + 4
+    local _list_0 = {
+      NOIR,
+      BLANC
+    }
+    for _index_0 = 1, #_list_0 do
+      local j = _list_0[_index_0]
+      local label = j == NOIR and "Noirs" or "Blancs"
+      RenderText:renderUtf8Text(self.bb, x0, y + floor(u * 0.6), self.font, tostring(label), true)
+      y = y + floor(u * 0.9)
+      local _list_1 = (self.jeu.reserve[j] or { })
+      for _index_1 = 1, #_list_1 do
+        local p = _list_1[_index_1]
+        RenderText:renderUtf8Text(self.bb, x0, y + floor(u * 0.6), self.font, V.etiquette_piece(p), true)
+        y = y + floor(u * 0.75)
+      end
+      y = y + 4
+    end
+  end
+  _with_0.dessiner_etat = function(self)
+    local txt = V.texte_etat(self.jeu, {
+      victoires = self.victoires,
+      machine = self.machine,
+      couleur_humain = self.couleur_humain,
+      message = self.message
+    })
+    self.event_text_widget:setText(txt)
+    UIManager:setDirty(self, function()
+      return "ui", self[1].dimen
+    end)
+    return true
+  end
+  _with_0.mode_reintroduction = function(self)
+    if self.jeu:vainqueur() ~= nil then
+      return 
+    end
+    if self.machine and self.jeu.trait ~= self.couleur_humain then
+      self.message = "C'est à la machine de jouer."
+      self:dessiner_etat()
+      return 
+    end
+    self.selection, self.dests = nil, nil
+    self.reserve_selection = nil
+    local reserve = V.reserve_du_trait(self.jeu)
+    if #reserve == 0 then
+      self.message = "Votre réserve est vide."
+      self:dessiner()
+      return 
+    end
+    if self.dialogue_reserve then
+      UIManager:close(self.dialogue_reserve)
+    end
+    local lignes = { }
+    for _index_0 = 1, #reserve do
+      local entry = reserve[_index_0]
+      insert(lignes, {
+        {
+          text = "Réintroduire " .. tostring(V.etiquette_piece(entry)),
+          callback = function(self)
+            UIManager:close(self.dialogue_reserve)
+            self.reserve_selection = entry
+            self.selection, self.dests = nil, nil
+            self.message = "Placez " .. tostring(V.etiquette_piece(entry)) .. " sur une case libre de votre moitié."
+            return self:dessiner()
+          end
+        }
+      })
+    end
+    insert(lignes, {
+      {
+        text = "Annuler",
+        callback = function()
+          return UIManager:close(self.dialogue_reserve)
+        end
+      }
+    })
+    self.dialogue_reserve = ButtonDialog:new({
+      title = "Réintroduire une pièce capturée",
+      buttons = lignes
+    })
+    return UIManager:show(self.dialogue_reserve)
+  end
+  _with_0.onTap = function(self, __, g)
+    if self.jeu:vainqueur() ~= nil then
+      return 
+    end
+    if self.reflexion or (self.machine and self.jeu.trait ~= self.couleur_humain) then
+      self.message = "C'est à la machine de jouer."
+      self:dessiner_etat()
+      return 
+    end
+    local case = V.case_depuis_tap(g.pos.x, g.pos.y, self.u)
+    if not (case) then
+      return 
+    end
+    local x, y = case[1], case[2]
+    if self.reserve_selection then
+      self:tenter_retour(x, y)
+      return 
+    end
+    if self.selection then
+      if self.selection[1] == x and self.selection[2] == y then
+        self.selection, self.dests = nil, nil
+        self.message = ""
+        self:dessiner()
+        return 
+      end
+      local res = V.conseil_destination(self.dests or { }, x, y)
+      if res == nil then
+        self:selectionner(x, y)
+        return 
+      end
+      if res.choix then
+        self:choisir_coup(res.choix)
+        return 
+      end
+      self:jouer_coup(res)
+      return 
+    end
+    return self:selectionner(x, y)
+  end
+  _with_0.selectionner = function(self, x, y)
+    if V.piece_du_trait(self.jeu, x, y) then
+      self.selection = {
+        x,
+        y
+      }
+      self.dests = V.destinations(self.jeu, x, y)
+      self.message = ""
+    else
+      self.selection, self.dests = nil, nil
+      self.message = "Sélectionnez une pièce du joueur au trait."
+    end
     return self:dessiner()
   end
+  _with_0.tenter_retour = function(self, x, y)
+    local map = V.retours_par_piece(self.jeu)
+    local _list_0 = (map[self.reserve_selection] or { })
+    for _index_0 = 1, #_list_0 do
+      local d = _list_0[_index_0]
+      if d.x == x and d.y == y then
+        self:jouer_coup(d.coup)
+        return 
+      end
+    end
+    self.message = "Réintroduction impossible : case occupée ou hors de votre moitié."
+    return self:dessiner()
+  end
+  _with_0.choisir_coup = function(self, coups)
+    if self.dialogue_choix then
+      UIManager:close(self.dialogue_choix)
+    end
+    local lignes = { }
+    local i = 0
+    for _index_0 = 1, #coups do
+      local c = coups[_index_0]
+      i = i + 1
+      local desc = self:decrire_coup(c)
+      insert(lignes, {
+        {
+          text = desc,
+          callback = function(self)
+            UIManager:close(self.dialogue_choix)
+            return self:jouer_coup(c)
+          end
+        }
+      })
+    end
+    insert(lignes, {
+      {
+        text = "Annuler",
+        callback = function()
+          return UIManager:close(self.dialogue_choix)
+        end
+      }
+    })
+    self.dialogue_choix = ButtonDialog:new({
+      title = "Plusieurs coups possibles ici",
+      buttons = lignes
+    })
+    return UIManager:show(self.dialogue_choix)
+  end
+  _with_0.decrire_coup = function(self, c)
+    if c.type == "retour" then
+      return "Réintroduire " .. tostring(V.etiquette_piece(c.choix.entry)) .. " en " .. tostring(c.arrivee[1]) .. "," .. tostring(c.arrivee[2])
+    else
+      local base = "Déplacer en " .. tostring(c.arrivee[1]) .. "," .. tostring(c.arrivee[2])
+      if #c.victimes > 0 then
+        local vs = { }
+        local _list_0 = c.victimes
+        for _index_0 = 1, #_list_0 do
+          local v = _list_0[_index_0]
+          local pos = "en " .. tostring(v.pos[1]) .. "," .. tostring(v.pos[2])
+          if v.etage then
+            pos = pos .. " (étage)"
+          end
+          insert(vs, pos)
+        end
+        return base .. " — capture " .. table.concat(vs, ", ")
+      else
+        return base
+      end
+    end
+  end
+  _with_0.jouer_coup = function(self, coup)
+    self.jeu:jouer(coup)
+    self.selection, self.dests, self.reserve_selection, self.dialogue_choix = nil, nil, nil, nil
+    self.message = ""
+    self:dessiner()
+    self:sauver()
+    return self:jouer_machine()
+  end
+  _with_0.onHold = function(self)
+    self.selection, self.dests, self.reserve_selection = nil, nil, nil
+    self.vsel = V.selection_depuis_config(self.victoires)
+    self:demander_victoires()
+    return true
+  end
+  _with_0.onTapClose = function(self)
+    self:sauver()
+    return UIManager:close(self)
+  end
+  _with_0.onCloseWidget = function(self)
+    if not (self.sprites) then
+      return 
+    end
+    self:fermer_adversaire()
+    if self.dialogue_victoires then
+      UIManager:close(self.dialogue_victoires)
+    end
+    if self.dialogue_choix then
+      UIManager:close(self.dialogue_choix)
+    end
+    if self.dialogue_reserve then
+      UIManager:close(self.dialogue_reserve)
+    end
+    if self.menu_dialog then
+      UIManager:close(self.menu_dialog)
+    end
+    for _, sprite in pairs(self.sprites) do
+      sprite:free()
+    end
+    self.sprites = { }
+    self.ges_events = { }
+    return UIManager:setDirty(nil, "full")
+  end
+  _with_0.onShow = function(self)
+    UIManager:setDirty(self, function()
+      return "ui", self[1].dimen
+    end)
+    return true
+  end
   _with_0.show_menu = function(self)
-    ButtonDialog = require("ui/widget/buttondialog")
-    local buttons = {
-      {
-        {
-          text = (self.afficher_coups and "☑" or "☐") .. " Afficher les coups possibles",
-          callback = function()
-            self.afficher_coups = not self.afficher_coups
-            self:dessiner()
-            return UIManager:close(self.menu_dialog)
-          end
-        }
-      },
-      {
-        {
-          text = (self.jeu.mode_libre and "☑" or "☐") .. " Mode libre (déplacements)",
-          callback = function()
-            self.jeu.mode_libre = not self.jeu.mode_libre
-            self:dessiner()
-            return UIManager:close(self.menu_dialog)
-          end
-        }
-      },
-      {
-        {
-          text = "⬅ Coup précédent",
-          callback = function()
-            if self.jeu:aller_coup_arriere() then
-              self:dessiner()
-              self:set_event_text("Retour au coup précédent")
-              return UIManager:close(self.menu_dialog)
-            else
-              return UIManager:show(require("ui/widget/infomessage"):new({
-                text = "Aucun coup précédent"
-              }))
-            end
-          end
-        },
-        {
-          text = "Coup suivant ➜",
-          callback = function()
-            if self.jeu:aller_coup_avant() then
-              self:dessiner()
-              self:set_event_text("Avancer au coup suivant")
-              return UIManager:close(self.menu_dialog)
-            else
-              return UIManager:show(require("ui/widget/infomessage"):new({
-                text = "Aucun coup suivant"
-              }))
-            end
-          end
-        }
-      },
-      {
-        {
-          text = "Historique",
-          callback = function()
-            local info = self.jeu:get_info_historique()
-            local msg
-            if info.coup_actuel == 0 then
-              msg = "État initial (0 coups)"
-            else
-              msg = "Coup " .. tostring(info.coup_actuel) .. "/" .. tostring(info.total_coups)
-            end
-            return UIManager:show(require("ui/widget/infomessage"):new({
-              text = msg
-            }))
-          end
-        }
-      },
+    if self.menu_dialog then
+      UIManager:close(self.menu_dialog)
+    end
+    local lignes = {
       {
         {
           text = "Nouvelle partie",
-          callback = function()
+          callback = function(self)
             UIManager:close(self.menu_dialog)
-            local confirm = ConfirmBox:new({
-              text = "Voulez-vous vraiment commencer une nouvelle partie ?",
-              ok_text = "Oui",
-              cancel_text = "Non",
-              ok_callback = function()
-                self.jeu:initialiser()
-                self.jeu:sauvegarder()
-                for _, sprite in pairs(self.sprites) do
-                  sprite:free()
-                end
-                self.sprites = { }
-                return self:dessiner()
-              end
-            })
-            return UIManager:show(confirm)
+            self:effacer_sauvegarde()
+            self.selection, self.dests, self.reserve_selection = nil, nil, nil
+            self.vsel = V.selection_depuis_config(self.victoires)
+            return self:demander_victoires()
           end
         }
       },
       {
         {
-          text = "📖 Règles du jeu",
-          callback = function()
+          text = "Rapprocher la dernière sauvegarde",
+          callback = function(self)
+            UIManager:close(self.menu_dialog)
+            return self:charger()
+          end
+        }
+      },
+      {
+        {
+          text = "Règles du jeu",
+          callback = function(self)
             UIManager:close(self.menu_dialog)
             return self:show_rules()
           end
@@ -555,798 +1083,17 @@ do
       }
     }
     self.menu_dialog = ButtonDialog:new({
-      buttons = buttons
+      buttons = lignes
     })
-    UIManager:show(self.menu_dialog)
-    return UIManager:setDirty(self.menu_dialog, "ui")
+    return UIManager:show(self.menu_dialog)
   end
   _with_0.show_rules = function(self)
-    self.jeu:sauvegarder()
-    UIManager:close(self)
+    self:sauver()
     local info = debug.getinfo(1, "S")
     local plugin_dir = info.source:match("@(.*/)")
-    local rules_path = plugin_dir .. "Rithmomachia.md"
-    local f = io.open(rules_path, "r")
-    if not (f) then
-      UIManager:show(require("ui/widget/infomessage"):new({
-        text = "Impossible de charger les règles.\nFichier non trouvé: " .. tostring(rules_path)
-      }))
-      return 
-    end
-    f:close()
+    local rules_path = (plugin_dir or "") .. "Rithmomachia.md"
     local ReaderUI = require("apps/reader/readerui")
     return ReaderUI:showReader(rules_path)
-  end
-  _with_0.dessiner = function(self)
-    self.bb:fill(Blitbuffer.COLOR_WHITE)
-    local u = self.u
-    local black = Blitbuffer.COLOR_BLACK
-    local board_offset_y = 0
-    print("Dessiner la grille", self.jeu.cols, self.jeu.rows)
-    for x = 1, self.jeu.cols do
-      self.bb:paintRect(x * u, 0, 1, self.jeu.rows * u, black)
-    end
-    for y = 1, self.jeu.rows do
-      self.bb:paintRect(0, y * u, self.jeu.cols * u, 1, black)
-    end
-    local target_orientation = self.jeu.joueur_actuel == "blanc" and 180 or 0
-    for y = 1, self.jeu.rows do
-      for x = 1, self.jeu.cols do
-        if (x + y) % 2 == 0 then
-          self.bb:paintRect((x - 1) * u + 1, (y - 1) * u + 1, u - 1, u - 1, Blitbuffer.COLOR_GRAY_E)
-        end
-        if self.jeu:est_selectionnee({
-          x,
-          y
-        }) then
-          if self.jeu.etat == "capture_avant" or self.jeu.etat == "capture_apres" then
-            self.bb:paintRect((x - 1) * u + 1, (y - 1) * u + 1, u - 1, u - 1, Blitbuffer.COLOR_GRAY_A)
-            self.bb:paintRect((x - 1) * u, (y - 1) * u, u, 3, Blitbuffer.COLOR_BLACK)
-            self.bb:paintRect((x - 1) * u, (y - 1) * u, 3, u, Blitbuffer.COLOR_BLACK)
-            self.bb:paintRect((x - 1) * u + u - 3, (y - 1) * u, 3, u, Blitbuffer.COLOR_BLACK)
-            self.bb:paintRect((x - 1) * u, (y - 1) * u + u - 3, u, 3, Blitbuffer.COLOR_BLACK)
-          else
-            self.bb:paintRect((x - 1) * u + 1, (y - 1) * u + 1, u - 1, u - 1, Blitbuffer.COLOR_GRAY_E)
-            self.bb:paintRect((x - 1) * u, (y - 1) * u, u, 2, Blitbuffer.COLOR_GRAY_8)
-            self.bb:paintRect((x - 1) * u, (y - 1) * u, 2, u, Blitbuffer.COLOR_GRAY_8)
-            self.bb:paintRect((x - 1) * u + u - 2, (y - 1) * u, 2, u, Blitbuffer.COLOR_GRAY_8)
-            self.bb:paintRect((x - 1) * u, (y - 1) * u + u - 2, u, 2, Blitbuffer.COLOR_GRAY_8)
-          end
-        end
-        local is_libered = false
-        local _list_0 = self.jeu.cases_liberees
-        for _index_0 = 1, #_list_0 do
-          local libered_pos = _list_0[_index_0]
-          if libered_pos[1] == x and libered_pos[2] == y then
-            self.bb:paintRect((x - 1) * u + 1, (y - 1) * u + 1, u - 1, u - 1, Blitbuffer.COLOR_GRAY_C)
-            is_libered = true
-            break
-          end
-        end
-        local piece = self.jeu:get_piece({
-          x,
-          y
-        })
-        if piece then
-          local sprite = self.sprites[piece]
-          if not (sprite) then
-            local ui_class = UI_CLASSES[piece.forme]
-            if ui_class then
-              sprite = ui_class(piece, self.u, self.font, self.drawLineOn, self.fillTriangleOn)
-              self.sprites[piece] = sprite
-            end
-          end
-          if sprite then
-            sprite:update_couleur()
-            sprite:update_orientation(target_orientation)
-            local cx = floor((x - 1) * u + u / 2)
-            local cy = floor((y - 1) * u + u / 2)
-            sprite:draw(self.bb, cx, cy)
-          end
-        end
-      end
-    end
-    if self.afficher_coups and self.jeu.piece_selectionnee then
-      local coups
-      if self.jeu.etat == "mouvement_regulier" then
-        if self.jeu.a_fait_capture_avant and not self.jeu.mode_libre then
-          coups = self.jeu.piece_selectionnee:mouvements_reguliers()
-        else
-          coups = self.jeu.piece_selectionnee:coups_possibles()
-        end
-      else
-        coups = self.jeu:coups_possibles({
-          self.jeu.piece_selectionnee[1],
-          self.jeu.piece_selectionnee[2]
-        })
-      end
-      for _index_0 = 1, #coups do
-        local coup = coups[_index_0]
-        local x, y
-        x, y = coup[1], coup[2]
-        if not (self.jeu:get_piece({
-          x,
-          y
-        })) then
-          local cx = floor((x - 1) * u + u / 2)
-          local cy = floor((y - 1) * u + u / 2)
-          self.bb:paintCircle(cx, cy, floor(u / 6), Blitbuffer.COLOR_GRAY_8)
-        end
-      end
-    end
-    if self.afficher_coups and (self.jeu.etat == "capture_avant" or self.jeu.etat == "capture_apres") and self.jeu.piece_selectionnee then
-      local victimes = self.jeu:get_victimes_adjacentes({
-        self.jeu.piece_selectionnee[1],
-        self.jeu.piece_selectionnee[2]
-      })
-      for _index_0 = 1, #victimes do
-        local victime_info = victimes[_index_0]
-        local cx = floor((victime_info.pos[1] - 1) * u + u / 2)
-        local cy = floor((victime_info.pos[2] - 1) * u + u / 2)
-        local is_selected = false
-        local _list_0 = self.jeu.victimes_selectionnees
-        for _index_1 = 1, #_list_0 do
-          local v = _list_0[_index_1]
-          if v.pos[1] == victime_info.pos[1] and v.pos[2] == victime_info.pos[2] then
-            is_selected = true
-            break
-          end
-        end
-        local color = is_selected and Blitbuffer.COLOR_GRAY_8 or Blitbuffer.COLOR_GRAY_7
-        self.bb:paintCircle(cx, cy, floor(u / 4), color, 2)
-      end
-    end
-    local sidebar_x = self.jeu.cols * u
-    local sidebar_w = self.width - sidebar_x
-    if self.jeu.reserve then
-      if self.jeu.reserve["blanc"] then
-        for i, piece in ipairs(self.jeu.reserve["blanc"]) do
-          local cols_res = floor(sidebar_w / u)
-          if cols_res < 1 then
-            cols_res = 1
-          end
-          local x_res = ((i - 1) % cols_res)
-          local y_res = floor((i - 1) / cols_res)
-          local cx = sidebar_x + x_res * u + u / 2
-          local cy = y_res * u + u / 2
-          local sprite = self.sprites[piece]
-          if not (sprite) then
-            local ui_class = UI_CLASSES[piece.forme]
-            if ui_class then
-              sprite = ui_class(piece, self.u, self.font, self.drawLineOn, self.fillTriangleOn)
-              self.sprites[piece] = sprite
-            end
-          end
-          if sprite then
-            sprite:update_couleur()
-            sprite:update_orientation(0)
-            sprite:draw(self.bb, cx, cy)
-          end
-        end
-      end
-      if self.jeu.reserve["noir"] then
-        for i, piece in ipairs(self.jeu.reserve["noir"]) do
-          local cols_res = floor(sidebar_w / u)
-          if cols_res < 1 then
-            cols_res = 1
-          end
-          local x_res = ((i - 1) % cols_res)
-          local y_res = floor((i - 1) / cols_res)
-          local cx = sidebar_x + x_res * u + u / 2
-          local cy = self.height - (y_res * u + u / 2) - u / 2
-          local sprite = self.sprites[piece]
-          if not (sprite) then
-            local ui_class = UI_CLASSES[piece.forme]
-            if ui_class then
-              sprite = ui_class(piece, self.u, self.font, self.drawLineOn, self.fillTriangleOn)
-              self.sprites[piece] = sprite
-            end
-          end
-          if sprite then
-            sprite:update_couleur()
-            sprite:update_orientation(0)
-            sprite:draw(self.bb, cx, cy)
-          end
-        end
-      end
-    end
-    return UIManager:setDirty(self, function()
-      return "ui", self[1].dimen
-    end)
-  end
-  _with_0.dessiner_piece = function(self, x, y, piece)
-    local u = self.u
-    local cx = floor((x - 1) * u + u / 2)
-    local cy = floor((y - 1) * u + u / 2)
-    local r = floor(u * 0.4)
-    local piece_size = floor(2 * r) + 4
-    local piece_bb = Blitbuffer.new(piece_size, piece_size)
-    piece_bb:fill(Blitbuffer.COLOR_WHITE)
-    local pcx = floor(piece_size / 2)
-    local pcy = floor(piece_size / 2)
-    local color = Blitbuffer.COLOR_BLACK
-    local rendu = RENDUS[piece.forme]
-    if rendu then
-      if piece.forme == "triangle" then
-        rendu:dessiner(piece_bb, pcx, pcy, r, color, self.drawLineOn, self.fillTriangleOn)
-      elseif piece.forme == "pyramide" then
-        rendu:dessiner(piece_bb, pcx, pcy, r, color, self.drawLineOn)
-      else
-        rendu:dessiner(piece_bb, pcx, pcy, r, color)
-      end
-    end
-    piece_bb:invert()
-    do
-      local valeur = piece:get_valeur()
-      if valeur then
-        local text = tostring(valeur)
-        local fw = floor(self.u * 0.2)
-        local dx = floor((fw * 0.9 * #text) / 2)
-        local dy = -floor(fw * 1)
-        RenderText:renderUtf8Text(piece_bb, pcx - dx, pcy - dy, self.font, text, true, Blitbuffer.COLOR_BLACK)
-      end
-    end
-    if piece.couleur == "noir" then
-      piece_bb:invert()
-    end
-    if self.jeu.joueur_actuel ~= "noir" then
-      piece_bb:rotate(180)
-    end
-    local dest_x = cx - floor(piece_size / 2)
-    local dest_y = cy - floor(piece_size / 2)
-    self.bb:blitFrom(piece_bb, dest_x, dest_y)
-    return piece_bb:free()
-  end
-  _with_0.fillTriangleOn = function(self, bb, cx, cy, r, color)
-    local x1, y1 = cx, cy - r
-    local x2, y2 = cx - r, cy + r
-    for y = y1, y2 do
-      local progress = (y - y1) / (y2 - y1)
-      local span_x = floor(r * progress)
-      local start_x = cx - span_x
-      local width = 2 * span_x
-      bb:paintRect(start_x, y, width, 1, color)
-    end
-  end
-  _with_0.drawLineOn = function(self, bb, x1, y1, x2, y2, color, width)
-    if width == nil then
-      width = 1
-    end
-    x1, y1, x2, y2 = floor(x1), floor(y1), floor(x2), floor(y2)
-    local dx = abs(x2 - x1)
-    local dy = abs(y2 - y1)
-    local sx = x1 < x2 and 1 or -1
-    local sy = y1 < y2 and 1 or -1
-    local err = dx - dy
-    local iters = 0
-    local max_iters = 1000
-    while iters < max_iters do
-      iters = iters + 1
-      if width == 1 then
-        bb:paintRect(x1, y1, 1, 1, color)
-      else
-        local offset = floor(width / 2)
-        bb:paintRect(x1 - offset, y1 - offset, width, width, color)
-      end
-      if x1 == x2 and y1 == y2 then
-        break
-      end
-      local e2 = 2 * err
-      if e2 > -dy then
-        err = err - dy
-        x1 = x1 + sx
-      end
-      if e2 < dx then
-        err = err + dx
-        y1 = y1 + sy
-      end
-    end
-  end
-  _with_0.get_piece_from_reserve = function(self, screen_x, screen_y)
-    local u = self.u
-    local sidebar_x = self.jeu.cols * u
-    local sidebar_w = self.width - sidebar_x
-    if screen_x < sidebar_x then
-      return nil
-    end
-    local rel_x = screen_x - sidebar_x
-    local rel_y = screen_y
-    local cols_res = floor(sidebar_w / u)
-    if cols_res < 1 then
-      cols_res = 1
-    end
-    local col = floor(rel_x / u)
-    local row = floor(rel_y / u)
-    local index_blanc = row * cols_res + col + 1
-    if self.jeu.reserve["blanc"] and index_blanc <= #self.jeu.reserve["blanc"] then
-      return {
-        piece = self.jeu.reserve["blanc"][index_blanc],
-        couleur = "blanc"
-      }
-    end
-    local total_rows_h = floor(self.height / u)
-    local row_from_bottom = total_rows_h - row - 1
-    if row_from_bottom >= 0 then
-      local index_noir = row_from_bottom * cols_res + col + 1
-      if self.jeu.reserve["noir"] and index_noir <= #self.jeu.reserve["noir"] then
-        return {
-          piece = self.jeu.reserve["noir"][index_noir],
-          couleur = "noir"
-        }
-      end
-    end
-    return nil
-  end
-  _with_0.onTap = function(self, arg, gesture)
-    if self.jeu.etat == "selection" then
-      local reserve_info = self:get_piece_from_reserve(gesture.pos.x, gesture.pos.y)
-      if reserve_info then
-        local piece = reserve_info.piece
-        local couleur = reserve_info.couleur
-        if couleur == self.jeu.joueur_actuel then
-          self.jeu.piece_selectionnee = piece
-          self.jeu.piece_en_reserve = true
-          local piece_notation = RithmomachiaJeu.piece_notation(piece)
-          self:set_event_text("Réintroduire " .. tostring(piece_notation) .. " sur première ligne")
-        else
-          self:set_event_text("Ce n'est pas votre pièce!")
-        end
-        self:dessiner()
-        return 
-      end
-    end
-    local board_offset_y = 0
-    local x = ceil(gesture.pos.x / self.u)
-    local y = ceil(gesture.pos.y / self.u)
-    print("[TAP] Écran: (" .. tostring(gesture.pos.x) .. ", " .. tostring(gesture.pos.y) .. ") Plateau: (x=" .. tostring(x) .. ", y=" .. tostring(y) .. ")")
-    if x < 1 or x > self.jeu.cols or y < 1 or y > self.jeu.rows then
-      print("[TAP] Clic hors limites du plateau")
-      return 
-    end
-    local _exp_0 = self.jeu.etat
-    if "selection" == _exp_0 then
-      return self:handle_selection(x, y)
-    elseif "capture_avant" == _exp_0 then
-      return self:handle_capture_avant(x, y)
-    elseif "choix_depart" == _exp_0 then
-      return self:handle_choix_depart(x, y)
-    elseif "mouvement_regulier" == _exp_0 then
-      return self:handle_mouvement_regulier(x, y)
-    elseif "capture_apres" == _exp_0 then
-      return self:handle_capture_apres(x, y)
-    end
-  end
-  _with_0.set_event_text = function(self, event)
-    self.last_event = event
-    self.event_text_widget:setText(event)
-    print("[RITHMOMACHIE] " .. tostring(event))
-    return UIManager:setDirty(self, function()
-      return "ui", self[1].dimen
-    end)
-  end
-  _with_0.handle_selection = function(self, x, y)
-    local piece = self.jeu:get_piece({
-      x,
-      y
-    })
-    if self.jeu.piece_en_reserve then
-      local couleur = self.jeu.joueur_actuel
-      if couleur == "blanc" and y ~= 1 then
-        self:set_event_text("Les blancs réintroduisent sur la ligne 1")
-        self:dessiner()
-        return 
-      end
-      if couleur == "noir" and y ~= self.jeu.rows then
-        self:set_event_text("Les noirs réintroduisent sur la ligne " .. tostring(self.jeu.rows))
-        self:dessiner()
-        return 
-      end
-      if self.jeu:introduire_piece_reserve(self.jeu.piece_selectionnee, {
-        x,
-        y
-      }) then
-        local piece_notation = RithmomachiaJeu.piece_notation(self.jeu.piece_selectionnee)
-        local end_notation = RithmomachiaJeu.pos_to_notation(x, y)
-        self.jeu.piece_en_reserve = false
-        self.mouvement_affiche = false
-        print("[RÉINTRODUCTION] " .. tostring(piece_notation) .. " " .. tostring(end_notation))
-        self:set_event_text("Pièce réintroduite - attendre captures")
-        self:dessiner()
-        return 
-      else
-        self:set_event_text("Réintroduction impossible (case occupée)")
-        self:dessiner()
-        return 
-      end
-    end
-    if piece and piece.couleur == self.jeu.joueur_actuel then
-      if self.jeu.piece_selectionnee and self.jeu.piece_selectionnee[1] == x and self.jeu.piece_selectionnee[2] == y then
-        self.jeu.piece_selectionnee = nil
-        self:set_event_text("Pièce déselectionnée")
-      else
-        self.jeu.piece_selectionnee = piece
-        self.jeu.etat = "capture_avant"
-        print("[SELECTION] " .. tostring(piece:to_s()) .. " - Mode capture libre")
-        self:set_event_text("Double-clic pour ignorer captures et bouger")
-      end
-      self:dessiner()
-      return 
-    end
-    if self.jeu.piece_selectionnee then
-      local coups = self.jeu:coups_possibles({
-        self.jeu.piece_selectionnee[1],
-        self.jeu.piece_selectionnee[2]
-      })
-      for _index_0 = 1, #coups do
-        local coup = coups[_index_0]
-        if self.jeu:est_a(coup, x, y) then
-          local start_notation = RithmomachiaJeu.pos_to_notation(self.jeu.piece_selectionnee[1], self.jeu.piece_selectionnee[2])
-          local end_notation = RithmomachiaJeu.pos_to_notation(x, y)
-          self.jeu:deplacer({
-            self.jeu.piece_selectionnee[1],
-            self.jeu.piece_selectionnee[2]
-          }, {
-            x,
-            y
-          })
-          self.jeu.etat = "capture_apres"
-          self.mouvement_affiche = false
-          print("[MOUVEMENT] " .. tostring(self.jeu.piece_selectionnee:to_s()) .. " " .. tostring(start_notation) .. "-" .. tostring(end_notation))
-          self:set_event_text("Pièce déplacée")
-          self:dessiner()
-          return 
-        end
-      end
-    end
-    self:set_event_text("Action invalide")
-    return self:dessiner()
-  end
-  _with_0.choisir_capture_pyramide = function(self, piece, x, y, on_capture)
-    ButtonDialog = require("ui/widget/buttondialog")
-    local buttons = { }
-    insert(buttons, {
-      {
-        text = "Capturer toute la pyramide",
-        callback = function()
-          UIManager:close(self.capture_dialog)
-          return on_capture(nil)
-        end
-      }
-    })
-    if piece.etages then
-      for i, etage in ipairs(piece.etages) do
-        local etage_notation = RithmomachiaJeu.piece_notation(etage)
-        insert(buttons, {
-          {
-            text = "Capturer étage " .. tostring(etage_notation),
-            callback = function()
-              UIManager:close(self.capture_dialog)
-              return on_capture(etage)
-            end
-          }
-        })
-      end
-    end
-    insert(buttons, {
-      {
-        text = "Annuler",
-        callback = function()
-          return UIManager:close(self.capture_dialog)
-        end
-      }
-    })
-    self.capture_dialog = ButtonDialog:new({
-      buttons = buttons,
-      title = "Choix de capture"
-    })
-    UIManager:show(self.capture_dialog)
-    return UIManager:setDirty(self.capture_dialog, "ui")
-  end
-  _with_0.handle_capture_avant = function(self, x, y)
-    for i, capture_info in ipairs(self.jeu.captures_temporaires) do
-      if capture_info.pos[1] == x and capture_info.pos[2] == y then
-        local piece = capture_info.piece
-        local etage_pris = capture_info.etage_pris
-        local px, py
-        do
-          local _obj_0 = capture_info.pos
-          px, py = _obj_0[1], _obj_0[2]
-        end
-        if etage_pris then
-          if piece and piece.forme == "pyramide" and piece.etages then
-            insert(piece.etages, etage_pris)
-            self.sprites[piece] = nil
-          end
-        else
-          if piece then
-            self.jeu.plateau[py][px] = piece
-          end
-        end
-        table.remove(self.jeu.captures_temporaires, i)
-        for j, libered_pos in ipairs(self.jeu.cases_liberees) do
-          if libered_pos[1] == px and libered_pos[2] == py then
-            table.remove(self.jeu.cases_liberees, j)
-            break
-          end
-        end
-        local piece_notation = RithmomachiaJeu.piece_notation(piece)
-        self:set_event_text(tostring(piece_notation) .. " remis en place")
-        self:dessiner()
-        return 
-      end
-    end
-    local piece = self.jeu:get_piece({
-      x,
-      y
-    })
-    if piece and piece.couleur ~= self.jeu.joueur_actuel then
-      local do_capture
-      do_capture = function(etage_choisi)
-        local attaquant_notation
-        if self.jeu.piece_selectionnee then
-          attaquant_notation = RithmomachiaJeu.piece_notation(self.jeu.piece_selectionnee)
-        end
-        local victime_notation = RithmomachiaJeu.piece_notation(piece)
-        local victime_pos = RithmomachiaJeu.pos_to_notation(x, y)
-        if etage_choisi then
-          local found = false
-          for i, e in ipairs(piece.etages) do
-            if e == etage_choisi then
-              table.remove(piece.etages, i)
-              found = true
-              break
-            end
-          end
-          if found then
-            victime_notation = RithmomachiaJeu.piece_notation(etage_choisi)
-            insert(self.jeu.captures_temporaires, {
-              pos = {
-                x,
-                y
-              },
-              piece = piece,
-              etage_pris = etage_choisi
-            })
-            self.sprites[piece] = nil
-            if #piece.etages == 0 then
-              self.jeu.plateau[y][x] = nil
-              insert(self.jeu.cases_liberees, {
-                x,
-                y
-              })
-            end
-          end
-        else
-          insert(self.jeu.captures_temporaires, {
-            pos = {
-              x,
-              y
-            },
-            piece = piece,
-            etage_pris = nil
-          })
-          self.jeu.plateau[y][x] = nil
-          insert(self.jeu.cases_liberees, {
-            x,
-            y
-          })
-        end
-        self.jeu.a_fait_capture_avant = true
-        print("[CAPTURE AVANT] " .. tostring(attaquant_notation) .. "x" .. tostring(victime_notation) .. tostring(victime_pos))
-        self:set_event_text("Pièce capturée (à valider en fin de phase)")
-        return self:dessiner()
-      end
-      if piece.forme == "pyramide" then
-        self:choisir_capture_pyramide(piece, x, y, do_capture)
-        return 
-      else
-        do_capture(nil)
-        return 
-      end
-    end
-    if x == self.jeu.piece_selectionnee[1] and y == self.jeu.piece_selectionnee[2] then
-      if #self.jeu.cases_liberees > 0 then
-        self.jeu.etat = "choix_depart"
-        self:set_event_text("Choisissez une case grisée comme point de départ")
-      else
-        self.jeu.etat = "mouvement_regulier"
-        self:set_event_text("Déplacement libre (régulier ou irrégulier)")
-      end
-      self:dessiner()
-      return 
-    end
-    return self:dessiner()
-  end
-  _with_0.handle_choix_depart = function(self, x, y)
-    for i, libered_pos in ipairs(self.jeu.cases_liberees) do
-      if libered_pos[1] == x and libered_pos[2] == y then
-        local old_x, old_y = self.jeu.piece_selectionnee[1], self.jeu.piece_selectionnee[2]
-        self.jeu.plateau[old_y][old_x] = nil
-        self.jeu.plateau[y][x] = self.jeu.piece_selectionnee
-        self.jeu.piece_selectionnee[1], self.jeu.piece_selectionnee[2] = x, y
-        table.remove(self.jeu.cases_liberees, i)
-        self.jeu.etat = "mouvement_regulier"
-        local pos_notation = RithmomachiaJeu.pos_to_notation(x, y)
-        self:set_event_text("Départ depuis " .. tostring(pos_notation) .. " - mouvement régulier")
-        self:dessiner()
-        return 
-      end
-    end
-    self:set_event_text("Cliquez sur une case grisée!")
-    return self:dessiner()
-  end
-  _with_0.handle_mouvement_regulier = function(self, x, y)
-    if self.jeu.piece_selectionnee then
-      local coups
-      if self.jeu.a_fait_capture_avant and not self.jeu.mode_libre then
-        coups = self.jeu.piece_selectionnee:mouvements_reguliers()
-      else
-        coups = self.jeu.piece_selectionnee:coups_possibles()
-      end
-      for _index_0 = 1, #coups do
-        local coup = coups[_index_0]
-        if self.jeu:est_a(coup, x, y) then
-          if not self.jeu:get_piece({
-            x,
-            y
-          }) then
-            local start_notation = RithmomachiaJeu.pos_to_notation(self.jeu.piece_selectionnee[1], self.jeu.piece_selectionnee[2])
-            local end_notation = RithmomachiaJeu.pos_to_notation(x, y)
-            self.jeu:deplacer({
-              self.jeu.piece_selectionnee[1],
-              self.jeu.piece_selectionnee[2]
-            }, {
-              x,
-              y
-            })
-            self.jeu.etat = "capture_apres"
-            self.mouvement_affiche = false
-            local move_type = self.jeu.a_fait_capture_avant and "REGULIER" or "LIBRE"
-            print("[MOUVEMENT " .. tostring(move_type) .. "] " .. tostring(start_notation) .. "-" .. tostring(end_notation))
-            self:set_event_text("Pièce déplacée - captures après possibles")
-            self:dessiner()
-            return 
-          end
-        end
-      end
-    end
-    local msg = self.jeu.a_fait_capture_avant and "Mouvement régulier uniquement!" or "Mouvement invalide!"
-    self:set_event_text(msg)
-    return self:dessiner()
-  end
-  _with_0.handle_capture_apres = function(self, x, y)
-    for i, capture_info in ipairs(self.jeu.captures_temporaires) do
-      if capture_info.pos[1] == x and capture_info.pos[2] == y then
-        local piece = capture_info.piece
-        local etage_pris = capture_info.etage_pris
-        local px, py
-        do
-          local _obj_0 = capture_info.pos
-          px, py = _obj_0[1], _obj_0[2]
-        end
-        if etage_pris then
-          if piece and piece.forme == "pyramide" and piece.etages then
-            insert(piece.etages, etage_pris)
-            self.sprites[piece] = nil
-          end
-        else
-          if piece then
-            self.jeu.plateau[py][px] = piece
-          end
-        end
-        table.remove(self.jeu.captures_temporaires, i)
-        for j, libered_pos in ipairs(self.jeu.cases_liberees) do
-          if libered_pos[1] == px and libered_pos[2] == py then
-            table.remove(self.jeu.cases_liberees, j)
-            break
-          end
-        end
-        local piece_notation = RithmomachiaJeu.piece_notation(piece)
-        self:set_event_text(tostring(piece_notation) .. " remis en place")
-        self:dessiner()
-        return 
-      end
-    end
-    if not (self.mouvement_affiche) then
-      local piece_pos = {
-        self.jeu.piece_selectionnee[1],
-        self.jeu.piece_selectionnee[2]
-      }
-      local piece_notation
-      if self.jeu.piece_selectionnee then
-        piece_notation = RithmomachiaJeu.piece_notation(self.jeu.piece_selectionnee)
-      end
-      local piece_notation_pos = RithmomachiaJeu.pos_to_notation(piece_pos[1], piece_pos[2])
-      if piece_notation then
-        self:set_event_text(tostring(piece_notation) .. tostring(piece_notation_pos) .. " - attendre captures")
-      end
-      self.mouvement_affiche = true
-    end
-    local piece = self.jeu:get_piece({
-      x,
-      y
-    })
-    if piece and piece.couleur ~= self.jeu.joueur_actuel then
-      local do_capture
-      do_capture = function(etage_choisi)
-        local attaquant_notation
-        if self.jeu.piece_selectionnee then
-          attaquant_notation = RithmomachiaJeu.piece_notation(self.jeu.piece_selectionnee)
-        end
-        local victime_notation = RithmomachiaJeu.piece_notation(piece)
-        local victime_pos = RithmomachiaJeu.pos_to_notation(x, y)
-        if etage_choisi then
-          local found = false
-          for i, e in ipairs(piece.etages) do
-            if e == etage_choisi then
-              table.remove(piece.etages, i)
-              found = true
-              break
-            end
-          end
-          if found then
-            victime_notation = RithmomachiaJeu.piece_notation(etage_choisi)
-            insert(self.jeu.captures_temporaires, {
-              pos = {
-                x,
-                y
-              },
-              piece = piece,
-              etage_pris = etage_choisi
-            })
-            self.sprites[piece] = nil
-            if #piece.etages == 0 then
-              self.jeu.plateau[y][x] = nil
-              insert(self.jeu.cases_liberees, {
-                x,
-                y
-              })
-            end
-          end
-        else
-          insert(self.jeu.captures_temporaires, {
-            pos = {
-              x,
-              y
-            },
-            piece = piece,
-            etage_pris = nil
-          })
-          self.jeu.plateau[y][x] = nil
-          insert(self.jeu.cases_liberees, {
-            x,
-            y
-          })
-        end
-        print("[CAPTURE APRES] " .. tostring(attaquant_notation) .. "x" .. tostring(victime_notation) .. tostring(victime_pos))
-        self:set_event_text("Pièce capturée (à valider en fin de phase)")
-        return self:dessiner()
-      end
-      if piece.forme == "pyramide" then
-        self:choisir_capture_pyramide(piece, x, y, do_capture)
-        return 
-      else
-        do_capture(nil)
-        return 
-      end
-    end
-    if x == self.jeu.piece_selectionnee[1] and y == self.jeu.piece_selectionnee[2] then
-      self.jeu:finir_tour()
-      self.mouvement_affiche = false
-      self:set_event_text("Tour terminé")
-      self:dessiner()
-      return 
-    end
-    return self:dessiner()
-  end
-  _with_0.onTapClose = function(self)
-    return UIManager:close(self)
-  end
-  _with_0.onShow = function(self)
-    UIManager:setDirty(self, function()
-      return "ui", self[1].dimen
-    end)
-    return true
   end
   Plateau = _with_0
 end
