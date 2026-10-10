@@ -147,6 +147,14 @@ push helpers.runTest "init : disposition, tampon, zones tactiles, historique", -
   helpers.assertEqual #o.ges_events.Hold, 4
   helpers.assertTrue o.historique, "historique présent"
 
+push helpers.runTest "texte d'état : TextBoxWidget reçoit width = texte.w", ->
+  o = construire!
+  helpers.assertTrue o.disposition.texte.w > 0, "largeur de texte positive"
+  helpers.assertEqual o.texte.width, o.disposition.texte.w, "largeur exacte du rect texte"
+  helpers.assertEqual o.texte.height, o.disposition.texte.h, "hauteur bornée à texte.h"
+  helpers.assertEqual o.texte.overlap_offset[1], o.disposition.texte.x
+  helpers.assertEqual o.texte.overlap_offset[2], o.disposition.texte.y
+
 push helpers.runTest "onShow : aucun dialogue", ->
   o = construire!
   n = #faux.DialoguePartieCaptures.tous
@@ -364,6 +372,32 @@ push helpers.runTest "fichiers de partie/config surchargés (compat. sauvegardes
   helpers.assertEqual o.config_sav\sub(-16), "fauxjeu_conf.sav", "fichier de config surchargé"
   def.fichier_partie = nil
   def.fichier_config = nil
+
+push helpers.runTest "config_partie : prime sur <nom>_config.sav en reprise", ->
+  f = io.open SAV, "w"
+  f\write "2:100000000"
+  f\close!
+  def.config_partie = -> {machine: true, joueur: 2, niveau: 9}
+  o = setmetatable {}, {__index: Plateau}
+  o.def = def
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+  o.historique = Historique.nouveau!
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, false, "reprise sans reset"
+  helpers.assertTrue o._recu.cfg.machine, "machine reprise du fichier de partie"
+  helpers.assertEqual o._recu.cfg.joueur, 2, "couleur reprise du fichier de partie"
+  helpers.assertEqual o._recu.cfg.niveau, 9, "niveau repris du fichier de partie"
+  def.config_partie = nil
+  os.remove SAV
+
+push helpers.runTest "def._base : l'instance courante est exposée au def", ->
+  o = construire!
+  helpers.assertTrue def._base == o, "def._base pointe le plateau courant"
+  helpers.assertTrue def._base\jouer_humain, "jouer_humain accessible depuis le def"
 
 push helpers.runTest "charger_config : ancien format multi-lignes", ->
   f = io.open CSAV, "w"

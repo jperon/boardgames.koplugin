@@ -82,144 +82,47 @@ push(helpers.runTest("interface pure : état sérialisé après coup", function(
   helpers.assertTrue(txt:find("Trait aux Noirs", 1, true), "trait noir après le coup")
   return helpers.assertTrue(txt:find("Réserve", 1, true), "réserve affichée")
 end))
-local stub_widget
-stub_widget = function()
-  local _scrap_0 = {
-    new = function() end
-  }
-  return {
-    extend = function()
-      return { }
-    end
-  }
-end
-local stubs = {
-  ["ffi/blitbuffer"] = {
-    COLOR_BLACK = 0,
-    COLOR_WHITE = 1,
-    COLOR_GRAY_A = 2,
-    COLOR_GRAY_E = 3,
-    COLOR_GRAY_8 = 4,
-    new = function()
-      return {
-        fill = function() end,
-        paintRect = function() end,
-        paintCircle = function() end,
-        blitFrom = function() end,
-        free = function() end,
-        getWidth = function()
-          return 1
-        end,
-        getHeight = function()
-          return 1
-        end
-      }
-    end
-  },
-  ["device"] = {
-    screen = {
-      getWidth = function()
-        return 800
-      end,
-      getHeight = function()
-        return 1200
-      end
-    },
-    isTouchDevice = function()
-      return true
-    end
-  },
-  ["dispatcher"] = {
-    registerAction = function() end
-  },
-  ["ui/font"] = {
-    getFace = function()
-      return { }
-    end
-  },
-  ["ui/geometry"] = {
-    new = function(o)
-      return o or { }
-    end
-  },
-  ["ui/gesturerange"] = {
-    new = function(o)
-      return o or { }
-    end
-  },
-  ["ui/rendertext"] = {
-    renderUtf8Text = function() end
-  },
-  ["ui/size"] = {
-    padding = {
-      fullscreen = 10
-    }
-  },
-  ["ui/uimanager"] = {
-    show = function() end,
-    close = function() end,
-    setDirty = function() end,
-    scheduleIn = function() end,
-    unschedule = function() end
-  },
-  ["ui/widget/imagewidget"] = stub_widget(),
-  ["ui/widget/textwidget"] = stub_widget(),
-  ["ui/widget/button"] = stub_widget(),
-  ["ui/widget/buttondialog"] = stub_widget(),
-  ["ui/widget/verticalgroup"] = stub_widget(),
-  ["ui/widget/horizontalgroup"] = stub_widget(),
-  ["ui/widget/overlapgroup"] = stub_widget(),
-  ["ui/widget/container/inputcontainer"] = stub_widget(),
-  ["ui/widget/container/framecontainer"] = stub_widget(),
-  ["ui/widget/container/centercontainer"] = stub_widget(),
-  ["ui/widget/container/rightcontainer"] = stub_widget(),
-  ["ui/widget/container/widgetcontainer"] = stub_widget(),
-  ["gettext"] = function(s)
-    return s
-  end
-}
-push(helpers.runTest("interface : require avec stubs KOReader résout Plateau", function()
-  for mod, val in pairs(stubs) do
-    package.loaded[mod] = val
-  end
+push(helpers.runTest("interface : require avec faux KOReader résout Plateau + def", function()
+  require("test.faux_koreader")
   local ok, mod = pcall(require, "board_games_rithmomachia")
   if not ok then
     error("require board_games_rithmomachia a échoué : " .. tostring(mod))
   end
-  return helpers.assertTrue(type(mod) == "table" and mod.Plateau ~= nil, "Plateau exporté")
+  helpers.assertTrue(type(mod) == "table" and mod.Plateau ~= nil, "Plateau exporté")
+  helpers.assertTrue(type(mod.def) == "table", "def exporté")
+  helpers.assertEqual(mod.def.nom, "rithmomachia", "nom du jeu")
+  helpers.assertEqual(mod.def.colonnes, 8, "8 colonnes")
+  return helpers.assertEqual(mod.def.lignes, 16, "16 lignes")
 end))
 push(helpers.runTest("rappel : appelé en fonction simple, l'argument est reçu", function()
-  local plateau = {
+  local fige = {
     vue = false,
     dernier = nil
   }
-  plateau.appliquer_config = function(self, cfg)
-    plateau.vue = true
-    plateau.dernier = cfg
-  end
-  local rappel
-  rappel = function(cfg)
-    return plateau:appliquer_config(cfg)
+  local cb
+  cb = function(cfg)
+    fige.vue = true
+    fige.dernier = cfg
   end
   local cfg = {
     machine = true,
     joueur = 2
   }
-  rappel(cfg)
-  helpers.assertTrue(plateau.vue, "le rappel a été appelé")
-  return helpers.assertEqual(plateau.dernier, cfg, "l'unique argument est transmis")
+  cb(cfg)
+  helpers.assertTrue(fige.vue, "le callback a été appelé")
+  return helpers.assertEqual(fige.dernier, cfg, "l'unique argument est transmis")
 end))
-push(helpers.runTest("interface : rappels en ->, méthode demander_victoires définie", function()
+push(helpers.runTest("interface : callbacks en ->, avant_dialogue défini", function()
   local f = io.open("board_games_rithmomachia.moon", "r")
   helpers.assertTrue(f, "fichier d'interface présent dans le worktree")
   local src = f:read("*a")
   f:close()
-  helpers.assertTrue(src:find("rappel: (cfg) ->", 1, true), "rappel en fermeture -> attendu")
-  helpers.assertFalse(src:find("rappel: (cfg) =>", 1, true), "rappel: (cfg) => interdit")
   helpers.assertFalse(src:find("callback: =>", 1, true), "callback: => interdit dans les options")
-  helpers.assertTrue(src:find("reflechir @jeu, (coup) ->", 1, true), "rappel machine -> attendu")
-  helpers.assertFalse(src:find("reflechir @jeu, (coup) =>", 1, true), "rappel machine => interdit")
-  return helpers.assertTrue(src:find("demander_victoires = =>", 1, true), "demander_victoires défini")
+  helpers.assertTrue(src:find("callback: ->", 1, true), "callbacks en fermeture -> attendus")
+  helpers.assertFalse(src:find("rappel: (cfg) =>", 1, true), "rappel: (cfg) => interdit")
+  helpers.assertTrue(src:find("avant_dialogue: (ouvrir) ->", 1, true), "avant_dialogue défini (conditions avant le dialogue)")
+  helpers.assertTrue(src:find("BasePlateau.etendre def", 1, true), "adopte la base bg_plateau")
+  return helpers.assertEqual(src:find("class ", 1, true), nil, "aucun mot-cle class (module KOReader)")
 end))
 if not helpers.report(results) then
   os.exit(1)

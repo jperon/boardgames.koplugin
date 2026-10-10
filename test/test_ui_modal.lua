@@ -15,14 +15,8 @@ local reinitialiser
 reinitialiser = function()
   faux.UIManager.affichages = { }
 end
-local plateau_rithmo
-plateau_rithmo = function()
-  local p = setmetatable({ }, {
-    __index = require("board_games_rithmomachia").Plateau
-  })
-  p.vsel = V.selection_depuis_config(V.defaut())
-  return p
-end
+local Rithmo = require("board_games_rithmomachia")
+local RUI = Rithmo.UI
 local Ck = require("board_games_checkers")
 push(helpers.runTest("dames : les deux variantes sont distinctes (nom/titre/taille)", function()
   helpers.assertEqual(Ck.PlateauCheckers.def.nom, "checkers")
@@ -38,16 +32,14 @@ push(helpers.runTest("dames : le bouton « Capture » (extra) ouvre une InfoMess
   extra_capture.rappel()
   return helpers.assertTrue(dernieraffiche().modal, "InfoMessage de capture modale")
 end))
-push(helpers.runTest("rithmomachie : menu (ButtonDialog) modal", function()
+push(helpers.runTest("rithmomachie : conditions de victoire (InfoMessage) modale", function()
   reinitialiser()
-  local p = plateau_rithmo()
-  p:show_menu()
-  return helpers.assertTrue(dernieraffiche().modal, "menu_dialog modale")
+  RUI.afficher_conditions()
+  return helpers.assertTrue(dernieraffiche().modal, "InfoMessage des conditions modale")
 end))
 push(helpers.runTest("rithmomachie : écran de victoires (ButtonDialog) modal", function()
   reinitialiser()
-  local p = plateau_rithmo()
-  p:afficher_victoires()
+  RUI.afficher_victoires()
   return helpers.assertTrue(dernieraffiche().modal, "dialogue_victoires modal")
 end))
 push(helpers.runTest("rithmomachie : réintroduction (ButtonDialog) modal", function()
@@ -55,17 +47,17 @@ push(helpers.runTest("rithmomachie : réintroduction (ButtonDialog) modal", func
   local ai = Moteur.vide()
   ai:donner_reserve(Moteur.BLANC, "rond", 5)
   ai.trait = Moteur.BLANC
-  local p = plateau_rithmo()
-  p.jeu = ai
-  p.machine = false
-  p.couleur_humain = Moteur.BLANC
-  p:mode_reintroduction()
+  Rithmo.S.jeu = ai
+  Rithmo.S.cfg_actuel = {
+    machine = false,
+    joueur = Moteur.BLANC
+  }
+  RUI.mode_reintroduction()
   return helpers.assertTrue(dernieraffiche().modal, "dialogue_reserve modal")
 end))
 push(helpers.runTest("rithmomachie : choix ambigu (ButtonDialog) modal", function()
   reinitialiser()
-  local p = plateau_rithmo()
-  p:choisir_coup({
+  RUI.ouvrir_choix({
     {
       type = "mouvement",
       arrivee = {
@@ -79,8 +71,8 @@ push(helpers.runTest("rithmomachie : choix ambigu (ButtonDialog) modal", functio
 end))
 push(helpers.runTest("rithmomachie : réglage de paramètre (InputDialog) modal", function()
   reinitialiser()
-  local p = plateau_rithmo()
-  p:regler_param("bonis", "seuil")
+  Rithmo.S.vsel = V.selection_depuis_config(V.defaut())
+  RUI.regler_param("bonis", "seuil")
   return helpers.assertTrue(dernieraffiche().modal, "InputDialog de réglage modale")
 end))
 if not helpers.report(Results) then

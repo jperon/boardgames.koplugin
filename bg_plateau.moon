@@ -57,6 +57,10 @@
 -- Fonctions (toutes appelees par la base) :
 --   def.charger_sauvegarde!  (option) charge <nom>.sav
 --   def.sauver_sauvegarde!   (option) ecrit <nom>.sav
+--   def.config_partie!       (option) -> {machine, joueur, niveau} lu DANS le
+--                            fichier de partie (compatibilite des anciennes
+--                            sauvegardes ou la config y etait stockee) ; prime
+--                            sur <nom>_config.sav en mode « reprendre »
 --   def.nouvelle_partie_humaine!   remet le jeu a neuf ; recoit la config
 --                            (machine/joueur/niveau) en argument
 --   def.exporter!            -> chaine (instantane complet pour l'annulation)
@@ -131,6 +135,11 @@ BasePlateau = with InputContainer\extend
 
   -- -- Etat initial commun -------------------------------------------------
   ._etats_initial = =>
+    -- Reference a l'instance courante, exposée au `def` : les fonctions du
+    -- `def` appelées sans self (tap, rappels de dialogues) peuvent y relancer
+    -- une mutation humaine via @def._base\jouer_humain (historique, sauvegarde,
+    -- tour machine). Un seul plateau modal est ouvert à la fois.
+    @def._base = @ if @def
     @machine_reflechit = false
     @adversaire = nil
     @position_ai = nil
@@ -200,8 +209,25 @@ BasePlateau = with InputContainer\extend
     trace "barre icone=#{ic} max=#{@taille_max_icone}"
     @plateau_img = ImageWidget\new image: @bb
     @plateau_img.overlap_offset = {@disposition.plateau.x, @disposition.plateau.y}
-    @texte = TextBoxWidget\new w: @disposition.texte.w, face: Font\getFace("scfont", 20), text: ""
-    @texte.overlap_offset = {@disposition.texte.x, @disposition.texte.y}
+    -- Texte d'etat : largeur EXACTE du rect calcule (repli a la ligne sur
+    -- cette largeur) et hauteur bornee a texte.h. Police normale (20) ; si la
+    -- hauteur manque (moins de deux lignes), on essaie une police plus petite
+    -- (16). texte.h = 0 (colonne d'icones saturee) : pas de hauteur, la base
+    -- le signale (le statut reste lisible comme ligne unique tronquee).
+    tx, ty = @disposition.texte.x, @disposition.texte.y
+    tw, th = @disposition.texte.w, @disposition.texte.h
+    taille_police = 20
+    if th > 0 and th < 2 * (1.3 * 20)
+      taille_police = 16
+    @texte = TextBoxWidget\new {
+      width: tw
+      height: th > 0 and th or nil
+      face: Font\getFace("scfont", taille_police)
+      text: ""
+    }
+    trace "texte x=#{tx} y=#{ty} w=#{tw} h=#{th} police=#{taille_police}"
+    trace @def.nom, ": texte h=0 (bande saturee) : statut en ligne courte" if th == 0
+    @texte.overlap_offset = {tx, ty}
     groupe = OverlapGroup\new {}
     groupe[#groupe + 1] = @plateau_img
     groupe[#groupe + 1] = @texte
@@ -300,7 +326,21 @@ BasePlateau = with InputContainer\extend
       f\close!
     fini = @def.est_finie!
     defauts = Reglages.charger @def.nom
-    choix = Ouverture.choisir {existe: existe, finie: fini, config: @config, defauts: defauts}
+    -- Compatibilite des anciennes sauvegardes : un jeu dont la config
+    -- (adversaire/couleur/niveau) etait stockee DANS le fichier de partie peut
+    -- l'exposer via def.config_partie (lue par def.charger_sauvegarde). Elle
+    -- prime alors sur <nom>_config.sav pour le mode « reprendre ».
+    config = @config
+    if existe and @def.config_partie
+      pc = @def.config_partie!
+      if pc
+        config = {
+          machine: pc.machine and true or false
+          joueur: pc.joueur or config.joueur
+          niveau: pc.niveau or config.niveau
+          delai: config.delai
+        }
+    choix = Ouverture.choisir {existe: existe, finie: fini, config: config, defauts: defauts}
     trace @def.nom, ": ouverture", choix.mode
     if choix.mode == "reprendre"
       @appliquer_config choix.config, false
@@ -384,12 +424,20 @@ BasePlateau = with InputContainer\extend
 
   .jouer_coup_machine = =>
     @machine_reflechit = true
+    @_t0_reflexion = os.clock!
     @position_ai = @def.position_ia!
     @adversaire = @nouvel_adversaire!
     @adversaire\reflechir @position_ai, (coup) -> @appliquer_coup_machine coup
     @redessiner!
 
   .appliquer_coup_machine = (coup) =>
+    if @_t0_reflexion
+      -- Trace au niveau warn (visible dans le journal de l'emulateur, le
+      -- niveau dbg par defaut etant masque) : prouve qu'un coup machine a bien
+      -- ete rendu, avec la duree ecoulee.
+      ms = floor((os.clock! - @_t0_reflexion) * 1000)
+      trace "adversaire : coup rendu en #{ms} ms"
+      @_t0_reflexion = nil
     @machine_reflechit = false
     if @adversaire
       @adversaire\fermer!

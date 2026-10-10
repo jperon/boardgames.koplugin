@@ -43,6 +43,9 @@ do
     height = Device.screen:getHeight()
   })
   _with_0._etats_initial = function(self)
+    if self.def then
+      self.def._base = self
+    end
     self.machine_reflechit = false
     self.adversaire = nil
     self.position_ai = nil
@@ -133,14 +136,25 @@ do
       self.disposition.plateau.x,
       self.disposition.plateau.y
     }
+    local tx, ty = self.disposition.texte.x, self.disposition.texte.y
+    local tw, th = self.disposition.texte.w, self.disposition.texte.h
+    local taille_police = 20
+    if th > 0 and th < 2 * (1.3 * 20) then
+      taille_police = 16
+    end
     self.texte = TextBoxWidget:new({
-      w = self.disposition.texte.w,
-      face = Font:getFace("scfont", 20),
+      width = tw,
+      height = th > 0 and th or nil,
+      face = Font:getFace("scfont", taille_police),
       text = ""
     })
+    trace("texte x=" .. tostring(tx) .. " y=" .. tostring(ty) .. " w=" .. tostring(tw) .. " h=" .. tostring(th) .. " police=" .. tostring(taille_police))
+    if th == 0 then
+      trace(self.def.nom, ": texte h=0 (bande saturee) : statut en ligne courte")
+    end
     self.texte.overlap_offset = {
-      self.disposition.texte.x,
-      self.disposition.texte.y
+      tx,
+      ty
     }
     local groupe = OverlapGroup:new({ })
     groupe[#groupe + 1] = self.plateau_img
@@ -294,10 +308,22 @@ do
     end
     local fini = self.def.est_finie()
     local defauts = Reglages.charger(self.def.nom)
+    local config = self.config
+    if existe and self.def.config_partie then
+      local pc = self.def.config_partie()
+      if pc then
+        config = {
+          machine = pc.machine and true or false,
+          joueur = pc.joueur or config.joueur,
+          niveau = pc.niveau or config.niveau,
+          delai = config.delai
+        }
+      end
+    end
     local choix = Ouverture.choisir({
       existe = existe,
       finie = fini,
-      config = self.config,
+      config = config,
       defauts = defauts
     })
     trace(self.def.nom, ": ouverture", choix.mode)
@@ -417,6 +443,7 @@ do
   end
   _with_0.jouer_coup_machine = function(self)
     self.machine_reflechit = true
+    self._t0_reflexion = os.clock()
     self.position_ai = self.def.position_ia()
     self.adversaire = self:nouvel_adversaire()
     self.adversaire:reflechir(self.position_ai, function(coup)
@@ -425,6 +452,11 @@ do
     return self:redessiner()
   end
   _with_0.appliquer_coup_machine = function(self, coup)
+    if self._t0_reflexion then
+      local ms = floor((os.clock() - self._t0_reflexion) * 1000)
+      trace("adversaire : coup rendu en " .. tostring(ms) .. " ms")
+      self._t0_reflexion = nil
+    end
     self.machine_reflechit = false
     if self.adversaire then
       self.adversaire:fermer()

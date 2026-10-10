@@ -214,6 +214,14 @@ push(helpers.runTest("init : disposition, tampon, zones tactiles, historique", f
   helpers.assertEqual(#o.ges_events.Hold, 4)
   return helpers.assertTrue(o.historique, "historique présent")
 end))
+push(helpers.runTest("texte d'état : TextBoxWidget reçoit width = texte.w", function()
+  local o = construire()
+  helpers.assertTrue(o.disposition.texte.w > 0, "largeur de texte positive")
+  helpers.assertEqual(o.texte.width, o.disposition.texte.w, "largeur exacte du rect texte")
+  helpers.assertEqual(o.texte.height, o.disposition.texte.h, "hauteur bornée à texte.h")
+  helpers.assertEqual(o.texte.overlap_offset[1], o.disposition.texte.x)
+  return helpers.assertEqual(o.texte.overlap_offset[2], o.disposition.texte.y)
+end))
 push(helpers.runTest("onShow : aucun dialogue", function()
   local o = construire()
   local n = #faux.DialoguePartieCaptures.tous
@@ -564,6 +572,56 @@ push(helpers.runTest("fichiers de partie/config surchargés (compat. sauvegardes
   helpers.assertEqual(o.config_sav:sub(-16), "fauxjeu_conf.sav", "fichier de config surchargé")
   def.fichier_partie = nil
   def.fichier_config = nil
+end))
+push(helpers.runTest("config_partie : prime sur <nom>_config.sav en reprise", function()
+  local f = io.open(SAV, "w")
+  f:write("2:100000000")
+  f:close()
+  def.config_partie = function()
+    return {
+      machine = true,
+      joueur = 2,
+      niveau = 9
+    }
+  end
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.def = def
+  o.config = {
+    machine = false,
+    joueur = 1,
+    niveau = 5,
+    delai = 0.3
+  }
+  o.historique = Historique.nouveau()
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = function(self, cfg, reset)
+    self._recu = {
+      cfg = cfg,
+      reset = reset
+    }
+  end
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, false, "reprise sans reset")
+  helpers.assertTrue(o._recu.cfg.machine, "machine reprise du fichier de partie")
+  helpers.assertEqual(o._recu.cfg.joueur, 2, "couleur reprise du fichier de partie")
+  helpers.assertEqual(o._recu.cfg.niveau, 9, "niveau repris du fichier de partie")
+  def.config_partie = nil
+  return os.remove(SAV)
+end))
+push(helpers.runTest("def._base : l'instance courante est exposée au def", function()
+  local o = construire()
+  helpers.assertTrue(def._base == o, "def._base pointe le plateau courant")
+  return helpers.assertTrue((function()
+    local _base_0 = def._base
+    local _fn_0 = _base_0.jouer_humain
+    return function(...)
+      return _fn_0(_base_0, ...)
+    end
+  end)(), "jouer_humain accessible depuis le def")
 end))
 push(helpers.runTest("charger_config : ancien format multi-lignes", function()
   local f = io.open(CSAV, "w")

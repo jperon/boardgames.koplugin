@@ -19,6 +19,9 @@
 # navigation ($OUT/clicN.png). Les messages `require("logger").warn("TRACE ...")` d'un plugin
 # apparaissent dans $OUT/emulateur.log (io.stderr n'y arrive pas).
 # Variables : KOROOT (checkout KOReader), OUT (dossier de sortie), DISPLAY_NUM (défaut 98),
+# SMOKE_W / SMOKE_H : taille de l'écran simulé (défaut 800x1100) ; SMOKE_NAV="x,y;x,y;..." remplace les
+# clics de navigation vers le jeu (menu, onglet Outils, page, Board Games, jeu) quand l'écran n'est
+# pas 800x1100 (les positions du menu KOReader changent).
 # SMOKE_NOSAVES=1 : efface les sauvegardes de parties (*.sav des jeux) avant de lancer, pour
 # tester l'ouverture « sans partie en cours » ; sans elle, les sauvegardes sont CONSERVÉES d'un
 # lancement à l'autre (utile pour tester la reprise d'une partie en cours).
@@ -85,7 +88,7 @@ export DISPLAY=":$D"
 unset WAYLAND_DISPLAY
 
 setsid env PATH="$WPATH:$PATH" LC_MESSAGES=C SDL_VIDEODRIVER=x11 \
-  EMULATE_READER_W=800 EMULATE_READER_H=1100 EMULATE_READER_DPI=160 \
+  EMULATE_READER_W=${SMOKE_W:-800} EMULATE_READER_H=${SMOKE_H:-1100} EMULATE_READER_DPI=160 \
   LD_LIBRARY_PATH="$SDL_LIB:${LD_LIBRARY_PATH:-}" \
   sh -c 'cd "$1" && exec ./luajit reader.lua -d "$2"' sh "$EMU" "$HOME" >"$LOG" 2>&1 &
 EPID=$!
@@ -107,11 +110,16 @@ click() {
   xdotool mousemove "$1" "$2" click 1; sleep 2
   NAV=$((NAV+1)); import -window root "$OUT/clic$NAV.png" 2>/dev/null
 }
-click 400 50                      # menu
-click 250 70                      # onglet Outils (KOReader mémorise le dernier onglet)
-click 500 823                     # page 2 de l'onglet Outils
-click 200 276                     # Board Games
-click 120 $((138 + 69 * GAME))    # le jeu
+if [ -n "${SMOKE_NAV:-}" ]; then
+  # navigation personnalisée : "x,y;x,y;..." (le dernier clic doit ouvrir le jeu)
+  OLDIFS=$IFS; IFS=';'; for xy in $SMOKE_NAV; do IFS=$OLDIFS; click "${xy%,*}" "${xy#*,}"; IFS=';'; done; IFS=$OLDIFS
+else
+  click 400 50                      # menu
+  click 250 70                      # onglet Outils (KOReader mémorise le dernier onglet)
+  click 500 823                     # page 2 de l'onglet Outils
+  click 200 276                     # Board Games
+  click 120 $((138 + 69 * GAME))    # le jeu
+fi
 
 run_step() {
   set -- $1

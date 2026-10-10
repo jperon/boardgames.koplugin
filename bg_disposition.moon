@@ -154,8 +154,15 @@ Disposition.calculer = (opts={}) ->
     barre = {x: bande.x, y: bande.y, w: cols * icone, h: lignes * icone, orientation: "ligne", cols: cols, lignes: lignes, icone: icone}
     texte = {x: bande.x, y: bande.y + lignes * icone, w: bande.w, h: max(0, bande.h - lignes * icone)}
   else
+    -- Bande verticale : la colonne d'icones est empilee en HAUT de la bande ;
+    -- le texte d'etat est place SOUS la colonne, sur toute la largeur de la
+    -- bande (encadre de la marge). La fin `... - marge` borne le bas au bord
+    -- bas de la bande (ecran_h - marge). Si la colonne occupe toute la
+    -- hauteur, le texte n'a plus de place : texte.h = 0 (la base le signale).
     barre = {x: bande.x, y: bande.y, w: cols * icone, h: lignes * icone, orientation: "colonne", cols: cols, lignes: lignes, icone: icone}
-    texte = {x: bande.x + cols * icone, y: bande.y, w: max(0, bande.w - cols * icone), h: bande.h}
+    tx = bande.x + m
+    ty = bande.y + lignes * icone + m
+    texte = {x: tx, y: ty, w: max(0, bande.w - 2 * m), h: max(0, bande.y + bande.h - ty)}
   {
     plateau: plateau
     barre: barre

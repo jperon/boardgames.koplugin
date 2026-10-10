@@ -211,6 +211,24 @@ push(helpers.runTest("état : trait, réserves, config ; et fin de partie", func
   helpers.assertTrue(txt2:find("Victoire des Blancs", 1, true), "fin affichée")
   return helpers.assertTrue(txt2:find("bonis", 1, true), "raison affichée")
 end))
+push(helpers.runTest("état : réserve = nombres de pièces (jamais table/nil)", function()
+  local ai = Ai.vide()
+  ai:donner_reserve(B, "rond", 5)
+  ai:donner_reserve(B, "carre", 9)
+  ai:donner_reserve(N, "triangle", 16)
+  ai.trait = B
+  ai.victoires = {
+    bonis = {
+      seuil = 100
+    }
+  }
+  local txt = V.texte_etat(ai, {
+    victoires = ai.victoires
+  })
+  helpers.assertTrue(txt:find("Réserve : 2 blanc(s), 1 noir(s).", 1, true), "nombres attendus (obtenu : " .. tostring(txt:match('Réserve : [^\n]*')) .. ")")
+  helpers.assertFalse(txt:find("table:", 1, true), "aucune adresse de table")
+  return helpers.assertFalse(txt:find("nil", 1, true), "aucun nil")
+end))
 push(helpers.runTest("étiquette pièce : forme et valeur", function()
   local ai = Ai.vide()
   ai:placer("carre", B, 25, 4, 4)

@@ -351,7 +351,8 @@ texte_etat = function(jeu, opts)
       lignes[#lignes + 1] = "Trait " .. tostring(trait) .. "."
     end
   end
-  local b, n = compte_reserves(jeu)
+  local reserves = compte_reserves(jeu)
+  local b, n = reserves[1], reserves[2]
   lignes[#lignes + 1] = "Réserve : " .. tostring(b) .. " blanc(s), " .. tostring(n) .. " noir(s)."
   local _list_0 = decrire(opts.victoires)
   for _index_0 = 1, #_list_0 do

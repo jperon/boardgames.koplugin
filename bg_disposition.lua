@@ -183,11 +183,13 @@ Disposition.calculer = function(opts)
       lignes = lignes,
       icone = icone
     }
+    local tx = bande.x + m
+    local ty = bande.y + lignes * icone + m
     texte = {
-      x = bande.x + cols * icone,
-      y = bande.y,
-      w = max(0, bande.w - cols * icone),
-      h = bande.h
+      x = tx,
+      y = ty,
+      w = max(0, bande.w - 2 * m),
+      h = max(0, bande.y + bande.h - ty)
     }
   end
   return {
