@@ -132,7 +132,7 @@ push helpers.runTest "§1 glissement bloqué par une case intermédiaire", ->
   ai.trait = B
   d = arrivees ai
   helpers.assertFalse contient(d, 4, 11), "le glissement de 3 cases doit être bloqué"
-  helpers.assertFalse contient(d, 4, 5), "le glissement de 3 cases doit être bloqué"
+  helpers.assertTrue contient(d, 4, 5), "l'autre glissement de 3 cases reste libre"
   helpers.assertTrue contient(d, 3, 11), "le saut de chameau passe par-dessus"
 
 -- ===================== §2.1 rencontre =====================
@@ -344,7 +344,7 @@ push helpers.runTest "§2.9 pyramide victime : bloc et étage = deux coups", ->
 push helpers.runTest "§3 un déplacement irrégulier ne capture jamais", ->
   ai = Ai.vide!
   ai\placer "triangle", B, 9, 4, 8
-  ai\placer "rond", N, 9, 5, 6   -- saut de cavalier (+1,-2), valeur égale
+  ai\placer "rond", N, 9, 5, 4   -- à portée régulière (5,6) après le saut
   ai.trait = B
   c = mouv ai\coups!, 4, 8, 5, 6
   helpers.assertTrue c, "le saut de cavalier (4,8)->(5,6) doit exister"

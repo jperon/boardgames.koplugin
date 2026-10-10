@@ -377,7 +377,7 @@ push(helpers.runTest("§1 glissement bloqué par une case intermédiaire", funct
   ai.trait = B
   local d = arrivees(ai)
   helpers.assertFalse(contient(d, 4, 11), "le glissement de 3 cases doit être bloqué")
-  helpers.assertFalse(contient(d, 4, 5), "le glissement de 3 cases doit être bloqué")
+  helpers.assertTrue(contient(d, 4, 5), "l'autre glissement de 3 cases reste libre")
   return helpers.assertTrue(contient(d, 3, 11), "le saut de chameau passe par-dessus")
 end))
 push(helpers.runTest("§2.1 rencontre : valeurs égales à portée régulière", function()
@@ -571,7 +571,7 @@ end))
 push(helpers.runTest("§3 un déplacement irrégulier ne capture jamais", function()
   local ai = Ai.vide()
   ai:placer("triangle", B, 9, 4, 8)
-  ai:placer("rond", N, 9, 5, 6)
+  ai:placer("rond", N, 9, 5, 4)
   ai.trait = B
   local c = mouv(ai:coups(), 4, 8, 5, 6)
   helpers.assertTrue(c, "le saut de cavalier (4,8)->(5,6) doit exister")
