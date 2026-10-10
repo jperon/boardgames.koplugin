@@ -60,6 +60,11 @@ for i = 1, 64
 idx = (x, y) -> (y - 1) * 8 + x
 dans = (x, y) -> x >= 1 and x <= 8 and y >= 1 and y <= 8
 
+-- Bonus de centralite (phase 1 et ordonnancement des coups).
+bonus_centre = (i) ->
+  d = abs(XI[i] - 4.5) + abs(YI[i] - 4.5)
+  floor 7 - d
+
 -- §3 : la piece en pos (couleur `cap` adverse) est-elle encerclee par deux
 -- pieces ACTIVES de couleur cap, sur deux cotes opposes (ou deux voisines du
 -- coin) ? Les pieces marquees n'encerclent pas.
@@ -327,11 +332,97 @@ with {}
       @demi_sans_capture = s.demi
       @raison = s.raison
 
-    fin: => nil
+    fin: =>
+      @raison = nil
+      return nil if @phase ~= 2
+      t = @trait
+      opp = 3 - t
+      nt, no = 0, 0
+      for i = 1, 64
+        v = @b[i]
+        if v == t
+          nt += 1
+        elseif v == opp
+          no += 1
+      if nt <= 1 or no <= 1
+        @raison = "une seule piece"
+        return @_resultat nt, no
+      if #@coups! == 0
+        @raison = "aucun coup"
+        return @_resultat nt, no
+      if @demi_sans_capture >= @nul_apres
+        @raison = "nul"
+        return 0
+      nil
 
-    evaluer: => 0
+    _resultat: (nt, no) =>
+      if nt > no
+        MAT
+      elseif nt < no
+        -MAT
+      else
+        0
 
-    ordre: (coup) => 0
+    vainqueur: =>
+      f = @fin!
+      return nil if f == nil
+      if f == 0
+        "nul"
+      elseif f > 0
+        @trait
+      else
+        3 - @trait
+
+    raison_fin: =>
+      @fin!
+      @raison
+
+    evaluer: =>
+      t = @trait
+      opp = 3 - t
+      if @phase == 1
+        s = 0
+        for i = 1, 64
+          v = @b[i]
+          if v == t
+            s += 10 + bonus_centre i
+          elseif v == opp
+            s -= 10 + bonus_centre i
+        return s
+      nt, no = 0, 0
+      for i = 1, 64
+        v = @b[i]
+        if v == t
+          nt += 1
+        elseif v == opp
+          no += 1
+      s = (nt - no) * 100
+      s + 3 * (@mobilite(t) - @mobilite(opp))
+
+    mobilite: (couleur) =>
+      n = 0
+      for i = 1, 64
+        if @b[i] == couleur
+          x, y = XI[i], YI[i]
+          for d in *DIRS
+            nx, ny = x + d[1], y + d[2]
+            if dans(nx, ny)
+              v = @b[idx(nx, ny)]
+              if v == 0 or v == couleur + 2
+                n += 1
+              elseif v == couleur or v == 3 - couleur
+                lx, ly = nx + d[1], ny + d[2]
+                if dans(lx, ly)
+                  lv = @b[idx(lx, ly)]
+                  n += 1 if lv == 0 or lv == couleur + 2
+      n
+
+    ordre: (coup) =>
+      if coup.type == "placement"
+        return bonus_centre idx(coup.x, coup.y)
+      n = 100 * #coup.prises
+      last = coup.chemin[#coup.chemin]
+      n + bonus_centre idx(last[1], last[2])
 
     vers_clics: (coup) =>
       if coup.type == "placement"

@@ -40,6 +40,11 @@ local dans
 dans = function(x, y)
   return x >= 1 and x <= 8 and y >= 1 and y <= 8
 end
+local bonus_centre
+bonus_centre = function(i)
+  local d = abs(XI[i] - 4.5) + abs(YI[i] - 4.5)
+  return floor(7 - d)
+end
 local encercle_dans
 encercle_dans = function(w, pos, cap)
   local x, y = XI[pos], YI[pos]
@@ -462,13 +467,122 @@ do
       self.raison = s.raison
     end,
     fin = function(self)
+      self.raison = nil
+      if self.phase ~= 2 then
+        return nil
+      end
+      local t = self.trait
+      local opp = 3 - t
+      local nt, no = 0, 0
+      for i = 1, 64 do
+        local v = self.b[i]
+        if v == t then
+          nt = nt + 1
+        elseif v == opp then
+          no = no + 1
+        end
+      end
+      if nt <= 1 or no <= 1 then
+        self.raison = "une seule piece"
+        return self:_resultat(nt, no)
+      end
+      if #self:coups() == 0 then
+        self.raison = "aucun coup"
+        return self:_resultat(nt, no)
+      end
+      if self.demi_sans_capture >= self.nul_apres then
+        self.raison = "nul"
+        return 0
+      end
       return nil
     end,
+    _resultat = function(self, nt, no)
+      if nt > no then
+        return MAT
+      elseif nt < no then
+        return -MAT
+      else
+        return 0
+      end
+    end,
+    vainqueur = function(self)
+      local f = self:fin()
+      if f == nil then
+        return nil
+      end
+      if f == 0 then
+        return "nul"
+      elseif f > 0 then
+        return self.trait
+      else
+        return 3 - self.trait
+      end
+    end,
+    raison_fin = function(self)
+      self:fin()
+      return self.raison
+    end,
     evaluer = function(self)
-      return 0
+      local t = self.trait
+      local opp = 3 - t
+      if self.phase == 1 then
+        local s = 0
+        for i = 1, 64 do
+          local v = self.b[i]
+          if v == t then
+            s = s + (10 + bonus_centre(i))
+          elseif v == opp then
+            s = s - (10 + bonus_centre(i))
+          end
+        end
+        return s
+      end
+      local nt, no = 0, 0
+      for i = 1, 64 do
+        local v = self.b[i]
+        if v == t then
+          nt = nt + 1
+        elseif v == opp then
+          no = no + 1
+        end
+      end
+      local s = (nt - no) * 100
+      return s + 3 * (self:mobilite(t) - self:mobilite(opp))
+    end,
+    mobilite = function(self, couleur)
+      local n = 0
+      for i = 1, 64 do
+        if self.b[i] == couleur then
+          local x, y = XI[i], YI[i]
+          for _index_0 = 1, #DIRS do
+            local d = DIRS[_index_0]
+            local nx, ny = x + d[1], y + d[2]
+            if dans(nx, ny) then
+              local v = self.b[idx(nx, ny)]
+              if v == 0 or v == couleur + 2 then
+                n = n + 1
+              elseif v == couleur or v == 3 - couleur then
+                local lx, ly = nx + d[1], ny + d[2]
+                if dans(lx, ly) then
+                  local lv = self.b[idx(lx, ly)]
+                  if lv == 0 or lv == couleur + 2 then
+                    n = n + 1
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+      return n
     end,
     ordre = function(self, coup)
-      return 0
+      if coup.type == "placement" then
+        return bonus_centre(idx(coup.x, coup.y))
+      end
+      local n = 100 * #coup.prises
+      local last = coup.chemin[#coup.chemin]
+      return n + bonus_centre(idx(last[1], last[2]))
     end,
     vers_clics = function(self, coup)
       if coup.type == "placement" then

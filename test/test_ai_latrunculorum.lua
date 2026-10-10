@@ -1,5 +1,6 @@
 local helpers = require("test.helpers")
 local Latrunculorum = require("ai_latrunculorum")
+local Recherche = require("search")
 local concat
 concat = table.concat
 local results = { }
@@ -252,6 +253,407 @@ push(helpers.runTest("latrunculorum : libération quand un encercleur est captur
   helpers.assertEqual(j.b[idx(3, 4)], 1, "encercleur restauré actif")
   helpers.assertEqual(j.b[idx(4, 4)], 4, "marque (4,4) restaurée")
   return helpers.assertEqual(j.trait, 2, "trait restauré")
+end))
+push(helpers.runTest("latrunculorum : placement initial (Phases Ludi)", function()
+  local j = Latrunculorum.nouveau()
+  helpers.assertEqual(j.phase, 1, "phase 1 au départ")
+  helpers.assertEqual(j.trait, 1, "les Blancs commencent")
+  helpers.assertEqual(#j:coups(), 64, "64 cases vides à la première pose")
+  j:jouer({
+    type = "placement",
+    x = 1,
+    y = 1
+  })
+  helpers.assertEqual(j.trait, 2, "au tour des Noirs")
+  helpers.assertEqual(j.b[idx(1, 1)], 1, "pièce blanche posée en (1,1)")
+  for n = 2, 40 do
+    j:jouer(j:coups()[1])
+  end
+  helpers.assertEqual(j.phase, 2, "phase 2 après 40 poses")
+  helpers.assertEqual(j.trait, 1, "les Blancs entament la phase 2")
+  helpers.assertEqual(j.pp[1], 20, "20 pièces blanches posées")
+  return helpers.assertEqual(j.pp[2], 20, "20 pièces noires posées")
+end))
+push(helpers.runTest("latrunculorum : capture forcée (Regulae Motionum)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      7,
+      7,
+      1
+    },
+    {
+      2,
+      1,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1)
+  local coups = j:coups()
+  helpers.assertEqual(#coups, 1, "seul le saut capturant est jouable : " .. tostring(liste_cles(coups)))
+  local c = coups[1]
+  helpers.assertEqual(c.chemin[1][1], 3, "le saut va en (3,1)")
+  return helpers.assertEqual(#c.prises, 1, "le saut capture (2,1)")
+end))
+push(helpers.runTest("latrunculorum : capture en coin (Regulae Capturae)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      2,
+      1,
+      2
+    },
+    {
+      1,
+      3,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      7,
+      7,
+      1
+    }
+  }, 2)
+  local c = trouver(j:coups(), {
+    1,
+    3
+  }, {
+    1,
+    2
+  })
+  helpers.assertTrue(c ~= nil, "le simple (1,3)->(1,2) doit être généré : " .. tostring(liste_cles(j:coups())))
+  j:jouer(c)
+  return helpers.assertEqual(j.b[idx(1, 1)], 3, "le coin (1,1) blanc est marqué (3)")
+end))
+push(helpers.runTest("latrunculorum : mouvement entre deux ennemis sans capture (Regulae Capturae)", function()
+  local j = construire({
+    {
+      2,
+      4,
+      1
+    },
+    {
+      4,
+      4,
+      1
+    },
+    {
+      3,
+      3,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      7,
+      7,
+      2
+    }
+  }, 2)
+  local c = trouver(j:coups(), {
+    3,
+    3
+  }, {
+    3,
+    4
+  })
+  helpers.assertTrue(c ~= nil, "le simple (3,3)->(3,4) doit être généré : " .. tostring(liste_cles(j:coups())))
+  j:jouer(c)
+  helpers.assertEqual(j.b[idx(3, 4)], 2, "la pièce déplacée reste active (non capturée)")
+  return helpers.assertEqual(#j:pieces_a_retirer(), 0, "aucune capture par ce déplacement")
+end))
+push(helpers.runTest("latrunculorum : fin par une seule pièce (Finis Ludi)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      1,
+      2,
+      1
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1)
+  helpers.assertEqual(j:fin(), Latrunculorum.MAT, "2 pièces contre 1 : les Blancs gagnent")
+  return helpers.assertEqual(j:vainqueur(), 1, "vainqueur = Blancs (1)")
+end))
+push(helpers.runTest("latrunculorum : nul après nul_apres demi-coups (Finis Ludi)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      8,
+      1,
+      1
+    },
+    {
+      1,
+      8,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1, {
+    nul_apres = 4
+  })
+  local joue
+  joue = function(d, a)
+    local _list_0 = j:coups()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.depart[1] == d[1] and c.depart[2] == d[2] and c.chemin[#c.chemin][1] == a[1] and c.chemin[#c.chemin][2] == a[2] then
+        j:jouer(c)
+        return 
+      end
+    end
+    return error("coup " .. tostring(d[1]) .. "," .. tostring(d[2]) .. "->" .. tostring(a[1]) .. "," .. tostring(a[2]) .. " introuvable")
+  end
+  joue({
+    1,
+    1
+  }, {
+    1,
+    2
+  })
+  joue({
+    1,
+    8
+  }, {
+    1,
+    7
+  })
+  joue({
+    1,
+    2
+  }, {
+    1,
+    3
+  })
+  joue({
+    1,
+    7
+  }, {
+    1,
+    6
+  })
+  helpers.assertEqual(j.demi_sans_capture, 4, "4 demi-coups sans capture")
+  helpers.assertEqual(j:fin(), 0, "partie nulle")
+  return helpers.assertEqual(j:raison_fin(), "nul", "raison = nul")
+end))
+push(helpers.runTest("latrunculorum : aller-retour jouer/annuler sur 100 parties aléatoires", function()
+  math.randomseed(20261010)
+  local etat
+  etat = function(j)
+    return tostring(concat(j.b, ",")) .. "|" .. tostring(j.trait) .. "|" .. tostring(j.phase) .. "|" .. tostring(j.h1) .. "|" .. tostring(j.h2)
+  end
+  for partie = 1, 100 do
+    local j = Latrunculorum.nouveau()
+    local total = 0
+    while j:fin() == nil and total < 400 do
+      local coups = j:coups()
+      if #coups == 0 then
+        break
+      end
+      local c = coups[math.random(#coups)]
+      local avant = etat(j)
+      j:jouer(c)
+      local h1, h2 = j:hachage()
+      helpers.assertTrue(h1 == j.h1 and h2 == j.h2, "hachage cohérent après jouer (partie " .. tostring(partie) .. ")")
+      j:annuler()
+      helpers.assertEqual(etat(j), avant, "état restauré par annuler (partie " .. tostring(partie) .. ", coup " .. tostring(total) .. ")")
+      j:jouer(c)
+      total = total + 1
+    end
+  end
+  return true
+end))
+local POSITION_FORCE = {
+  {
+    2,
+    2,
+    1
+  },
+  {
+    2,
+    4,
+    1
+  },
+  {
+    2,
+    6,
+    1
+  },
+  {
+    2,
+    8,
+    1
+  },
+  {
+    7,
+    2,
+    2
+  },
+  {
+    7,
+    4,
+    2
+  },
+  {
+    7,
+    6,
+    2
+  },
+  {
+    7,
+    8,
+    2
+  },
+  {
+    1,
+    3,
+    1
+  },
+  {
+    1,
+    6,
+    1
+  },
+  {
+    8,
+    3,
+    2
+  },
+  {
+    8,
+    6,
+    2
+  },
+  {
+    4,
+    1,
+    1
+  },
+  {
+    5,
+    1,
+    1
+  },
+  {
+    4,
+    8,
+    2
+  },
+  {
+    5,
+    8,
+    2
+  }
+}
+local position_force
+position_force = function()
+  local j = Latrunculorum.nouveau()
+  j.phase = 2
+  j.pp = {
+    20,
+    20
+  }
+  for _index_0 = 1, #POSITION_FORCE do
+    local s = POSITION_FORCE[_index_0]
+    j.b[idx(s[1], s[2])] = s[3]
+  end
+  j.trait = 1
+  j:recalculer_hachage()
+  return j
+end
+local jouer_partie
+jouer_partie = function(niveau_blanc, niveau_noir)
+  local j = position_force()
+  local n = 0
+  while true do
+    local f = j:fin()
+    if f ~= nil then
+      local w = (f > 0 and j.trait) or (f < 0 and 3 - j.trait) or 0
+      return w, n
+    end
+    local coups = j:coups()
+    if #coups == 0 then
+      return 0, n
+    end
+    local lvl = j.trait == 1 and niveau_blanc or niveau_noir
+    local c = nil
+    if lvl == 0 then
+      c = coups[math.random(#coups)]
+    else
+      c = Recherche.meilleur_coup(j, {
+        niveau = lvl
+      })
+    end
+    if not c then
+      return nil, n
+    end
+    j:jouer(c)
+    n = n + 1
+    if n > 300 then
+      return "nul", n
+    end
+  end
+end
+push(helpers.runTest("latrunculorum : force, niveau 5 bat niveau 1 (>= 4/6)", function()
+  local victoires = 0
+  for g = 1, 6 do
+    local lb = (g % 2 == 1) and 5 or 1
+    local ln = (g % 2 == 1) and 1 or 5
+    local w = jouer_partie(lb, ln)
+    if (w == 1 and lb == 5) or (w == 2 and ln == 5) then
+      victoires = victoires + 1
+    end
+  end
+  return helpers.assertTrue(victoires >= 4, "niveau 5 doit gagner >= 4/6, obtenu " .. tostring(victoires))
+end))
+push(helpers.runTest("latrunculorum : force, niveau 3 bat un joueur aléatoire (>= 5/6)", function()
+  math.randomseed(20261010)
+  local victoires = 0
+  for g = 1, 6 do
+    local lb = (g % 2 == 1) and 3 or 0
+    local ln = (g % 2 == 1) and 0 or 3
+    local w = jouer_partie(lb, ln)
+    if (w == 1 and lb == 3) or (w == 2 and ln == 3) then
+      victoires = victoires + 1
+    end
+  end
+  return helpers.assertTrue(victoires >= 5, "niveau 3 doit gagner >= 5/6, obtenu " .. tostring(victoires))
 end))
 if not helpers.report(results) then
   os.exit(1)
