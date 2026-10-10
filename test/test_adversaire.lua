@@ -203,6 +203,108 @@ push(helpers.runTest("checkers : coup machine rejoué par clics == coup du moteu
   end
   return true
 end))
+push(helpers.runTest("adversaire : delai_min retarde un coup rapide (>= 300 ms)", function()
+  local t = 0
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim,
+    horloge = (function()
+      return t
+    end),
+    delai_min = 300
+  })
+  local appels = 0
+  adv:reflechir(Morpion.nouveau("........."), function(c)
+    appels = appels + 1
+  end)
+  uim:avancer_temps(0)
+  helpers.assertEqual(appels, 0, "aucun rappel avant le délai")
+  helpers.assertEqual(uim:pending(), 1, "le rappel différé est planifié")
+  uim:avancer_temps(0.299)
+  helpers.assertEqual(appels, 0, "toujours rien avant 300 ms")
+  uim:avancer_temps(0.05)
+  helpers.assertEqual(appels, 1, "rappel après 300 ms")
+  return helpers.assertEqual(uim:pending(), 0, "plus aucune tâche")
+end))
+push(helpers.runTest("adversaire : coup lent (> delai_min) rendu sans délai", function()
+  local t = 0
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim,
+    horloge = (function()
+      return t
+    end),
+    delai_min = 300
+  })
+  local appels = 0
+  adv:reflechir(Morpion.nouveau("........."), function(c)
+    appels = appels + 1
+  end)
+  t = 500
+  uim:avancer_temps(0)
+  helpers.assertEqual(appels, 1, "rappel immédiat (durée >= delai_min)")
+  return helpers.assertEqual(uim:pending(), 0, "aucune tâche différée")
+end))
+push(helpers.runTest("adversaire : annuler pendant le délai -> aucun rappel", function()
+  local t = 0
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim,
+    horloge = (function()
+      return t
+    end),
+    delai_min = 300
+  })
+  local appels = 0
+  adv:reflechir(Morpion.nouveau("........."), function(c)
+    appels = appels + 1
+  end)
+  uim:avancer_temps(0)
+  helpers.assertEqual(uim:pending(), 1, "rappel différé en attente")
+  adv:annuler()
+  helpers.assertEqual(uim:pending(), 0, "tâche différée déplanifiée")
+  uim:avancer_temps(1)
+  return helpers.assertEqual(appels, 0, "aucun rappel après annulation")
+end))
+push(helpers.runTest("adversaire : fermer pendant le délai -> aucun rappel", function()
+  local t = 0
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim,
+    horloge = (function()
+      return t
+    end),
+    delai_min = 300
+  })
+  local appels = 0
+  adv:reflechir(Morpion.nouveau("........."), function(c)
+    appels = appels + 1
+  end)
+  uim:avancer_temps(0)
+  adv:fermer()
+  helpers.assertEqual(uim:pending(), 0, "tâche différée déplanifiée par fermer")
+  uim:avancer_temps(1)
+  return helpers.assertEqual(appels, 0, "aucun rappel après fermeture")
+end))
+push(helpers.runTest("adversaire : delai_min 0 -> rappel immédiat (comportement actuel)", function()
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim,
+    delai_min = 0
+  })
+  local appels = 0
+  adv:reflechir(Morpion.nouveau("........."), function(c)
+    appels = appels + 1
+  end)
+  uim:avancer_temps(0)
+  helpers.assertEqual(appels, 1, "rappel immédiat sans délai")
+  return helpers.assertEqual(uim:pending(), 0, "aucune tâche différée")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
