@@ -78,6 +78,30 @@ do
     end
     self.marge = Size.padding.fullscreen
     self.taille_min_icone = self.def.taille_min_icone or (Device.screen.scaleBySize and Device.screen:scaleBySize(40)) or 40
+    self:_recalculer()
+    self:init_gestes()
+    self:redessiner()
+    self:demarrer_ouverture()
+    return self
+  end
+  _with_0._scale = function(self, dp)
+    if Device.screen.scaleBySize then
+      return Device.screen:scaleBySize(dp)
+    else
+      return dp
+    end
+  end
+  _with_0._taille_max = function(self)
+    local s = Reglages.ouvrir(self.def.nom)
+    local v = s:readSetting("icones")
+    if v then
+      return self:_scale(v)
+    else
+      return self.def.taille_max_icone or Barre.taille_max_icone()
+    end
+  end
+  _with_0._recalculer = function(self)
+    self.taille_max_icone = self:_taille_max()
     local nb = #Barre.standard + #(self.def.boutons_extra or { })
     self.disposition = Disposition.calculer({
       ecran_w = self.width,
@@ -86,6 +110,7 @@ do
       lignes = self.def.lignes,
       nb_boutons = nb,
       taille_min_icone = self.taille_min_icone,
+      taille_max_icone = self.taille_max_icone,
       marge = self.marge
     })
     self.u = self.disposition.plateau.u
@@ -96,6 +121,8 @@ do
       peut_annuler = self:peut_annuler(),
       extras = self.def.boutons_extra
     })
+    local ic = self.barre.boutons[1] and self.barre.boutons[1].rect.w or 0
+    trace("barre icone=" .. tostring(ic) .. " max=" .. tostring(self.taille_max_icone))
     self.plateau_img = ImageWidget:new({
       image = self.bb
     })
@@ -126,10 +153,21 @@ do
         groupe
       })
     })
+    return true
+  end
+  _with_0.appliquer_taille_icone = function(self, dp)
+    self.config.icones = dp
+    Reglages.sauver(self.def.nom, {
+      niveau = self.config.niveau,
+      joueur = self.config.joueur,
+      delai = self.config.delai,
+      icones = dp
+    })
+    self:_recalculer()
     self:init_gestes()
+    self:_maj_barre()
     self:redessiner()
-    self:demarrer_ouverture()
-    return self
+    return true
   end
   _with_0.init_gestes = function(self)
     self.ges_events = { }
@@ -485,6 +523,42 @@ do
       })
       return UIManager:show(etape)
     end
+    local choisir_taille
+    choisir_taille = function()
+      fermer()
+      local lignes = {
+        {
+          {
+            text = "Taille des icônes : petite",
+            callback = function()
+              return self:appliquer_taille_icone(48)
+            end
+          }
+        },
+        {
+          {
+            text = "Taille des icônes : moyenne",
+            callback = function()
+              return self:appliquer_taille_icone(64)
+            end
+          }
+        },
+        {
+          {
+            text = "Taille des icônes : grande",
+            callback = function()
+              return self:appliquer_taille_icone(88)
+            end
+          }
+        }
+      }
+      etape = ButtonDialog:new({
+        title = self.def.titre,
+        modal = true,
+        buttons = lignes
+      })
+      return UIManager:show(etape)
+    end
     local boutons_niveau
     boutons_niveau = function()
       local lignes = { }
@@ -500,6 +574,12 @@ do
         end
         lignes[#lignes + 1] = ligne
       end
+      lignes[#lignes + 1] = {
+        {
+          text = "Taille des icônes",
+          callback = choisir_taille
+        }
+      }
       return lignes
     end
     etape = ButtonDialog:new({

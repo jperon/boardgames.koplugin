@@ -22,6 +22,10 @@
 --   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
 --   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
 --                            Screen:scaleBySize(40)
+--   def.taille_max_icone     (option) cote maximal d'une icone (pixels) ;
+--                            par defaut Barre.taille_max_icone!
+--                            (Screen:scaleBySize(64)) ; surchargeable par un
+--                            jeu (ex. rithmomachie, bande en colonne etroite)
 --   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
 --   def.boutons_extra        (option) [{icone, nom, rappel, actif}]
 --   def.action_extra         (option) (nom, base) -> traite un bouton extra
@@ -131,6 +135,32 @@ BasePlateau = with InputContainer\extend
     @def.charger_sauvegarde! if @def.charger_sauvegarde
     @marge = Size.padding.fullscreen
     @taille_min_icone = @def.taille_min_icone or (Device.screen.scaleBySize and Device.screen\scaleBySize(40)) or 40
+    @_recalculer!
+    @init_gestes!
+    @redessiner!
+    @demarrer_ouverture!
+    @
+
+  -- Echelle dp -> px (independante de la densite) ; identite si l'ecran ne
+  -- l'expose pas (tests purs).
+  ._scale = (dp) =>
+    if Device.screen.scaleBySize then Device.screen\scaleBySize dp else dp
+
+  -- Plafond de taille d'icone effectif : reglage utilisateur memorise, sinon
+  -- surcharge du jeu (def.taille_max_icone), sinon defaut de bg_barre
+  -- (Screen:scaleBySize(64)).
+  ._taille_max = =>
+    s = Reglages.ouvrir @def.nom
+    v = s\readSetting "icones"
+    if v
+      @_scale v
+    else
+      @def.taille_max_icone or Barre.taille_max_icone!
+
+  -- (Re)calcule disposition, tampon, barre, texte et widgets. Reutilise par init
+  -- et par le changement de taille d'icones (reglage utilisateur).
+  ._recalculer = =>
+    @taille_max_icone = @_taille_max!
     nb = #Barre.standard + #(@def.boutons_extra or {})
     @disposition = Disposition.calculer {
       ecran_w: @width
@@ -139,12 +169,15 @@ BasePlateau = with InputContainer\extend
       lignes: @def.lignes
       nb_boutons: nb
       taille_min_icone: @taille_min_icone
+      taille_max_icone: @taille_max_icone
       marge: @marge
     }
     @u = @disposition.plateau.u
     @bb = Blitbuffer.new @disposition.plateau.w, @disposition.plateau.h
     @bb\fill @_couleur_opposee!
     @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @def.boutons_extra}
+    ic = @barre.boutons[1] and @barre.boutons[1].rect.w or 0
+    trace "barre icone=#{ic} max=#{@taille_max_icone}"
     @plateau_img = ImageWidget\new image: @bb
     @plateau_img.overlap_offset = {@disposition.plateau.x, @disposition.plateau.y}
     @texte = TextBoxWidget\new w: @disposition.texte.w, face: Font\getFace("scfont", 20), text: ""
@@ -160,10 +193,18 @@ BasePlateau = with InputContainer\extend
         groupe
       }
     }
+    true
+
+  -- Applique le reglage utilisateur « Taille des icones » (dp : 48/64/88) :
+  -- memorise dans les reglages du jeu et redessine immediatement.
+  .appliquer_taille_icone = (dp) =>
+    @config.icones = dp
+    Reglages.sauver @def.nom, {niveau: @config.niveau, joueur: @config.joueur, delai: @config.delai, icones: dp}
+    @_recalculer!
     @init_gestes!
+    @_maj_barre!
     @redessiner!
-    @demarrer_ouverture!
-    @
+    true
 
   -- Zones tactiles : le plateau + un range tap/hold par bouton de la barre.
   -- Ranges tous sous les clefs Tap / Hold : onTap/onHold routent le point
@@ -383,6 +424,15 @@ BasePlateau = with InputContainer\extend
       }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
+    choisir_taille = ->
+      fermer!
+      lignes = {
+        {{text: "Taille des icônes : petite", callback: -> @appliquer_taille_icone 48}}
+        {{text: "Taille des icônes : moyenne", callback: -> @appliquer_taille_icone 64}}
+        {{text: "Taille des icônes : grande", callback: -> @appliquer_taille_icone 88}}
+      }
+      etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
+      UIManager\show etape
     boutons_niveau = ->
       lignes = {}
       for base = 1, 10, 5
@@ -390,6 +440,7 @@ BasePlateau = with InputContainer\extend
         for k = base, min(base + 4, 10)
           ligne[#ligne + 1] = {text: tostring(k), callback: -> demander_delai k}
         lignes[#lignes + 1] = ligne
+      lignes[#lignes + 1] = {{text: "Taille des icônes", callback: choisir_taille}}
       lignes
     etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: boutons_niveau!}
     UIManager\show etape

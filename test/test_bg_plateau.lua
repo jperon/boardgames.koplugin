@@ -668,6 +668,73 @@ push(helpers.runTest("jouer_humain + extra_actif : instantané, maj du bouton ex
   def.boutons_extra = nil
   def.extra_actif = nil
 end))
+local vider_icones
+vider_icones = function()
+  Reglages.sauver("fauxjeu", { })
+  store[Reglages.chemin("fauxjeu")].icones = nil
+end
+push(helpers.runTest("taille max : defaut Screen:scaleBySize(64) -> 64 en test", function()
+  vider_icones()
+  local o = construire()
+  helpers.assertEqual(o.taille_max_icone, 64)
+  return helpers.assertTrue(o.barre.boutons[1].rect.w <= 64, "icône plafonnée")
+end))
+push(helpers.runTest("taille max : surcharge par def.taille_max_icone", function()
+  vider_icones()
+  def.taille_max_icone = 100
+  local o = construire()
+  helpers.assertEqual(o.taille_max_icone, 100)
+  helpers.assertTrue(o.barre.boutons[1].rect.w <= 100, "plafond du jeu appliqué")
+  def.taille_max_icone = nil
+end))
+push(helpers.runTest("réglage : entrée « Taille des icônes », applique et mémorise", function()
+  vider_icones()
+  local o = construire()
+  faux.UIManager.affichages = { }
+  o:action_bouton("reglages")
+  local d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  local entree = nil
+  local _list_0 = d1.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == "Taille des icônes" then
+        entree = b
+      end
+    end
+  end
+  helpers.assertTrue(entree, "entrée Taille des icônes présente")
+  entree.callback()
+  local d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d2.modal, "dialogue icônes modal")
+  local petite, moyenne, grande = nil, nil, nil
+  local _list_1 = d2.buttons
+  for _index_0 = 1, #_list_1 do
+    local ligne = _list_1[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text:match("petite") then
+        petite = b
+      end
+      if b.text:match("moyenne") then
+        moyenne = b
+      end
+      if b.text:match("grande") then
+        grande = b
+      end
+    end
+  end
+  helpers.assertTrue(petite and moyenne and grande, "trois choix 48/64/88")
+  petite.callback()
+  helpers.assertEqual(o.taille_max_icone, 48, "appliqué tout de suite")
+  helpers.assertTrue(o.barre.boutons[1].rect.w <= 48, "barre redimensionnée")
+  local s = Reglages.ouvrir("fauxjeu")
+  helpers.assertEqual(s:readSetting("icones"), 48, "réglage mémorisé")
+  local o2 = construire()
+  helpers.assertEqual(o2.taille_max_icone, 48, "réglage relu à la construction")
+  return vider_icones()
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

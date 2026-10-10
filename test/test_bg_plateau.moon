@@ -425,5 +425,56 @@ push helpers.runTest "jouer_humain + extra_actif : instantané, maj du bouton ex
   def.boutons_extra = nil
   def.extra_actif = nil
 
+-- Taille maximale des icônes : défaut, surcharge du jeu, réglage utilisateur.
+vider_icones = ->
+  Reglages.sauver "fauxjeu", {}
+  store[Reglages.chemin "fauxjeu"].icones = nil
+
+push helpers.runTest "taille max : defaut Screen:scaleBySize(64) -> 64 en test", ->
+  vider_icones!
+  o = construire!
+  helpers.assertEqual o.taille_max_icone, 64
+  helpers.assertTrue o.barre.boutons[1].rect.w <= 64, "icône plafonnée"
+
+push helpers.runTest "taille max : surcharge par def.taille_max_icone", ->
+  vider_icones!
+  def.taille_max_icone = 100
+  o = construire!
+  helpers.assertEqual o.taille_max_icone, 100
+  helpers.assertTrue o.barre.boutons[1].rect.w <= 100, "plafond du jeu appliqué"
+  def.taille_max_icone = nil
+
+push helpers.runTest "réglage : entrée « Taille des icônes », applique et mémorise", ->
+  vider_icones!
+  o = construire!
+  faux.UIManager.affichages = {}
+  o\action_bouton "reglages"
+  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  entree = nil
+  for ligne in *d1.buttons
+    for b in *ligne
+      entree = b if b.text == "Taille des icônes"
+  helpers.assertTrue entree, "entrée Taille des icônes présente"
+  entree.callback!
+  d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d2.modal, "dialogue icônes modal"
+  petite, moyenne, grande = nil, nil, nil
+  for ligne in *d2.buttons
+    for b in *ligne
+      petite = b if b.text\match "petite"
+      moyenne = b if b.text\match "moyenne"
+      grande = b if b.text\match "grande"
+  helpers.assertTrue petite and moyenne and grande, "trois choix 48/64/88"
+  petite.callback!
+  helpers.assertEqual o.taille_max_icone, 48, "appliqué tout de suite"
+  helpers.assertTrue o.barre.boutons[1].rect.w <= 48, "barre redimensionnée"
+  s = Reglages.ouvrir "fauxjeu"
+  helpers.assertEqual s\readSetting("icones"), 48, "réglage mémorisé"
+  -- Une nouvelle construction relit le réglage mémorisé.
+  o2 = construire!
+  helpers.assertEqual o2.taille_max_icone, 48, "réglage relu à la construction"
+  -- Remise en place pour ne pas polluer d'éventuels tests suivants.
+  vider_icones!
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
