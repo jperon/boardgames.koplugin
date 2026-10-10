@@ -1,0 +1,279 @@
+local abs, huge, max, min
+do
+  local _obj_0 = math
+  abs, huge, max, min = _obj_0.abs, _obj_0.huge, _obj_0.max, _obj_0.min
+end
+local clock
+clock = os.clock
+local create, resume, yield, status
+do
+  local _obj_0 = coroutine
+  create, resume, yield, status = _obj_0.create, _obj_0.resume, _obj_0.yield, _obj_0.status
+end
+local sort, insert
+do
+  local _obj_0 = table
+  sort, insert = _obj_0.sort, _obj_0.insert
+end
+local MAT = 1000000
+local TT_MAX = 200000
+local NIVEAUX = {
+  {
+    profondeur = 1,
+    temps = 100,
+    bruit = 150
+  },
+  {
+    profondeur = 2,
+    temps = 150,
+    bruit = 100
+  },
+  {
+    profondeur = 2,
+    temps = 200,
+    bruit = 60
+  },
+  {
+    profondeur = 3,
+    temps = 300,
+    bruit = 30
+  },
+  {
+    profondeur = 4,
+    temps = 500,
+    bruit = 10
+  },
+  {
+    profondeur = 5,
+    temps = 800,
+    bruit = 0
+  },
+  {
+    profondeur = 6,
+    temps = 1200,
+    bruit = 0
+  },
+  {
+    profondeur = 8,
+    temps = 2000,
+    bruit = 0
+  },
+  {
+    profondeur = 12,
+    temps = 3000,
+    bruit = 0
+  },
+  {
+    profondeur = 64,
+    temps = 5000,
+    bruit = 0
+  }
+}
+local maintenant
+maintenant = function()
+  return clock() * 1000
+end
+local Recherche = {
+  MAT = MAT,
+  NIVEAUX = NIVEAUX
+}
+Recherche.__index = Recherche
+Recherche.nouveau = function(jeu, opts)
+  if opts == nil then
+    opts = { }
+  end
+  local niveau = opts.niveau
+  local cfg = NIVEAUX[niveau or 5]
+  local r = setmetatable({
+    jeu = jeu,
+    profondeur_max = opts.profondeur or cfg.profondeur,
+    temps = opts.temps or cfg.temps,
+    bruit = opts.bruit or (niveau and cfg.bruit or 0),
+    rng = opts.rng or math.random,
+    tt = { },
+    tt_n = 0,
+    noeuds = 0,
+    profondeur_atteinte = 0,
+    fini = false
+  }, Recherche)
+  r.co = create(function()
+    return r:_iterer()
+  end)
+  return r
+end
+Recherche.avancer = function(self, ms)
+  if self.fini then
+    return true, self.meilleur
+  end
+  self.debut = self.debut or maintenant()
+  self.echeance = self.echeance or (self.debut + self.temps)
+  self.fin_tranche = maintenant() + ms
+  local ok, err = resume(self.co)
+  if not ok then
+    error(err)
+  end
+  self.fini = status(self.co) == "dead"
+  if self.fini then
+    return true, self.meilleur
+  end
+  return false
+end
+Recherche.meilleur_coup = function(jeu, opts)
+  local r = Recherche.nouveau(jeu, opts)
+  while true do
+    local fini, coup = r:avancer(1e9)
+    if fini then
+      return coup
+    end
+  end
+end
+Recherche.verifier = function(self)
+  local t = maintenant()
+  if self.meilleur ~= nil and t >= self.echeance then
+    self.stop = true
+  elseif t >= self.fin_tranche then
+    return yield()
+  end
+end
+Recherche.ordonner = function(self, coups, coup_tt)
+  if not (self.jeu.ordre or coup_tt ~= nil) then
+    return 
+  end
+  local cles = { }
+  for _index_0 = 1, #coups do
+    local c = coups[_index_0]
+    cles[c] = (c == coup_tt) and huge or (self.jeu.ordre and self.jeu:ordre(c) or 0)
+  end
+  return sort(coups, function(a, b)
+    return cles[a] > cles[b]
+  end)
+end
+Recherche._iterer = function(self)
+  local coups = self.jeu:coups()
+  if #coups == 0 then
+    return 
+  end
+  for prof = 1, self.profondeur_max do
+    local coup, score = self:racine(prof, coups)
+    if self.stop or coup == nil then
+      break
+    end
+    self.meilleur, self.score, self.profondeur_atteinte = coup, score, prof
+    if abs(score) > MAT - 1000 then
+      break
+    end
+    for i, c in ipairs(coups) do
+      if c == coup then
+        table.remove(coups, i)
+        insert(coups, 1, c)
+        break
+      end
+    end
+  end
+end
+Recherche.racine = function(self, prof, coups)
+  local alpha = -huge
+  local meilleur, meilleur_s = nil, -huge
+  for _index_0 = 1, #coups do
+    local coup = coups[_index_0]
+    self.jeu:jouer(coup)
+    local s = -self:negamax(prof - 1, -huge, -alpha, 1)
+    self.jeu:annuler()
+    if self.stop then
+      return nil
+    end
+    if self.bruit > 0 then
+      s = s + (self.rng)(-self.bruit, self.bruit)
+    end
+    if s > meilleur_s then
+      meilleur, meilleur_s = coup, s
+    end
+    if self.bruit == 0 and s > alpha then
+      alpha = s
+    end
+  end
+  return meilleur, meilleur_s
+end
+Recherche.negamax = function(self, prof, alpha, beta, ply)
+  self.noeuds = self.noeuds + 1
+  if self.noeuds % 256 == 0 then
+    self:verifier()
+  end
+  if self.stop then
+    return 0
+  end
+  do
+    local f = self.jeu:fin()
+    if f then
+      if f > 0 then
+        return f - ply
+      elseif f < 0 then
+        return f + ply
+      else
+        return 0
+      end
+    end
+  end
+  if prof <= 0 then
+    return self.jeu:evaluer()
+  end
+  local h1, h2 = self.jeu:hachage()
+  local e = self.tt[h1]
+  local coup_tt = nil
+  if e and e.h2 == h2 then
+    coup_tt = e.coup
+    if e.prof >= prof then
+      if e.drap == 0 then
+        return e.score
+      elseif e.drap == 1 then
+        alpha = max(alpha, e.score)
+      else
+        beta = min(beta, e.score)
+      end
+      if alpha >= beta then
+        return e.score
+      end
+    end
+  end
+  local coups = self.jeu:coups()
+  if #coups == 0 then
+    return self.jeu:evaluer()
+  end
+  self:ordonner(coups, coup_tt)
+  local alpha0 = alpha
+  local meilleur_s, meilleur_c = -huge, nil
+  for _index_0 = 1, #coups do
+    local coup = coups[_index_0]
+    self.jeu:jouer(coup)
+    local s = -self:negamax(prof - 1, -beta, -alpha, ply + 1)
+    self.jeu:annuler()
+    if self.stop then
+      return 0
+    end
+    if s > meilleur_s then
+      meilleur_s, meilleur_c = s, coup
+    end
+    if s > alpha then
+      alpha = s
+    end
+    if alpha >= beta then
+      break
+    end
+  end
+  local drap = (meilleur_s <= alpha0 and 2) or (meilleur_s >= beta and 1) or 0
+  if self.tt_n >= TT_MAX then
+    self.tt, self.tt_n = { }, 0
+  end
+  if not self.tt[h1] then
+    self.tt_n = self.tt_n + 1
+  end
+  self.tt[h1] = {
+    h2 = h2,
+    prof = prof,
+    drap = drap,
+    score = meilleur_s,
+    coup = meilleur_c
+  }
+  return meilleur_s
+end
+return Recherche
