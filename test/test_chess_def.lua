@@ -1,0 +1,392 @@
+local helpers = require("test.helpers")
+local faux = require("test.faux_koreader")
+local sub, len
+do
+  local _obj_0 = require(".bg_utf8")
+  sub, len = _obj_0.sub, _obj_0.len
+end
+local concat
+concat = table.concat
+local serialiser
+serialiser = function(v)
+  local t = type(v)
+  if t == "table" then
+    local parties = { }
+    for k, val in pairs(v) do
+      if not (type(val) == "function") then
+        local cle = type(k) == "number" and "[" .. tostring(k) .. "]" or "[\"" .. tostring(k) .. "\"]"
+        parties[#parties + 1] = tostring(cle) .. " = " .. tostring(serialiser(val)) .. ","
+      end
+    end
+    return "{" .. concat(parties, "") .. "}"
+  elseif t == "string" then
+    return string.format("%q", v)
+  else
+    return tostring(v)
+  end
+end
+package.loaded["dump"] = serialiser
+package.loaded["ui/widget/overlapgroup"] = faux.widget()
+package.loaded["ui/widget/iconwidget"] = faux.widget()
+package.loaded["ui/geometry"] = {
+  new = function(_, o)
+    return o or { }
+  end
+}
+package.loaded["ui/gesturerange"] = {
+  new = function(_, o)
+    return o or { }
+  end
+}
+package.loaded["ui/widget/textboxwidget"].setText = function() end
+package.loaded["ffi/blitbuffer"] = {
+  COLOR_BLACK = 0x000000,
+  COLOR_WHITE = 0xFFFFFF,
+  COLOR_GRAY_B = 0xBBBBBB,
+  COLOR_GRAY_D = 0xDDDDDD,
+  COLOR_GRAY = 0x888888,
+  new = function(l, h)
+    return {
+      fill = (function() end),
+      getWidth = function()
+        return (l or 0)
+      end,
+      getHeight = function()
+        return (h or 0)
+      end,
+      paintCircle = (function() end),
+      paintRect = (function() end),
+      setRotation = (function() end)
+    }
+  end
+}
+local store = { }
+local R = (require("bg_ouverture")).Reglages
+R.data_dir = "./tests/tmp"
+R.new_settings = function(chemin)
+  local _update_0 = chemin
+  store[_update_0] = store[_update_0] or { }
+  local d = store[chemin]
+  return {
+    readSetting = function(_, cle)
+      return d[cle]
+    end,
+    saveSetting = function(_, cle, v)
+      d[cle] = v
+    end,
+    flush = function()
+      return true
+    end,
+    close = function()
+      return true
+    end
+  }
+end
+os.execute("mkdir -p tests/tmp")
+os.remove("./tests/tmp/chess_chrono1.sav")
+os.remove("./tests/tmp/chess_chrono2.sav")
+os.remove("./tests/tmp/chess_machine.sav")
+package.loaded["bg_uci"] = {
+  localiser_binaire = function()
+    return nil, {
+      emplacements = function()
+        return { }
+      end
+    }
+  end
+}
+local faux_adv = { }
+faux_adv.demarrer = function()
+  return nil
+end
+package.loaded["adversaire_uci"] = {
+  nouveau = function()
+    return faux_adv
+  end
+}
+local ChessModule = require("board_games_chess")
+local def = ChessModule.def
+local jeu = require("bg_echecs")
+local Uci = require("bg_uci")
+local results = { }
+local push
+push = function(v)
+  results[#results + 1] = v
+end
+local replace_col
+replace_col = function(s, x, ch)
+  return sub(s, 1, x - 1) .. ch .. sub(s, x + 1, len(s))
+end
+local lignes_vides
+lignes_vides = function()
+  local _accum_0 = { }
+  local _len_0 = 1
+  for i = 1, 8 do
+    _accum_0[_len_0] = "        "
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
+end
+local preparer
+preparer = function(lignes, joueur)
+  jeu.historique = {
+    { }
+  }
+  jeu:creer_plateau(lignes)
+  jeu.joueur = joueur
+  jeu.piece = nil
+  jeu.depart = nil
+  jeu.a_promouvoir = nil
+  jeu.prise_en_passant = nil
+  jeu.clics_piece = 0
+  jeu.sans_verification = false
+  return true
+end
+local piece_en
+piece_en = function(notation)
+  local fichier = notation:sub(1, 1):byte() % 32
+  local rangee = tonumber(notation:sub(2, 2))
+  local p = jeu.plateau[9 - rangee] and jeu.plateau[9 - rangee][fichier]
+  return (p and p._let) or nil
+end
+push(helpers.runTest("exporter/importer : aller-retour apres un coup", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  jeu:toucher({
+    5,
+    7
+  })
+  jeu:toucher({
+    5,
+    5
+  })
+  local snap = def.exporter()
+  jeu:toucher({
+    5,
+    2
+  })
+  jeu:toucher({
+    5,
+    4
+  })
+  helpers.assertEqual(jeu.joueur, 1, "noirs viennent de jouer")
+  helpers.assertTrue(def.importer(snap))
+  helpers.assertEqual(jeu.joueur, 2, "trait restaure (aux noirs)")
+  helpers.assertEqual(piece_en("e4"), "P", "pion e4 restaure")
+  helpers.assertFalse(piece_en("e5"), "case e5 vide restauree")
+  return helpers.assertEqual(#jeu.historique, 1, "historique restaure")
+end))
+push(helpers.runTest("exporter/importer : instantane identique apres retour", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  jeu:toucher({
+    5,
+    7
+  })
+  jeu:toucher({
+    5,
+    5
+  })
+  local snap = def.exporter()
+  jeu:toucher({
+    5,
+    2
+  })
+  jeu:toucher({
+    5,
+    4
+  })
+  def.importer(snap)
+  return helpers.assertEqual(def.exporter(), snap, "re-export identique (chronos inclus)")
+end))
+push(helpers.runTest("exporter/importer : prise en passant restauree", function()
+  local base = lignes_vides()
+  base[5] = replace_col(base[5], 5, "♙")
+  base[7] = replace_col(base[7], 4, "♟")
+  base[1] = replace_col(base[1], 1, "♔")
+  base[8] = replace_col(base[8], 8, "♚")
+  preparer(base, 2)
+  jeu:toucher({
+    4,
+    2
+  })
+  jeu:toucher({
+    4,
+    4
+  })
+  local snap = def.exporter()
+  helpers.assertTrue(jeu.prise_en_passant ~= nil, "prise en passant disponible")
+  jeu.joueur = 1
+  jeu:toucher({
+    5,
+    4
+  })
+  jeu:toucher({
+    4,
+    3
+  })
+  helpers.assertFalse(piece_en("d5"), "pion noir pris en passant")
+  helpers.assertTrue(def.importer(snap))
+  helpers.assertEqual(jeu.joueur, 1, "trait restaure aux blancs")
+  helpers.assertTrue(jeu.prise_en_passant ~= nil, "prise en passant restauree")
+  return helpers.assertEqual(piece_en("d5"), "P", "pion noir restaure")
+end))
+push(helpers.runTest("promotion : dialogue modal puis dame", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local base = lignes_vides()
+  base[7] = replace_col(base[7], 5, "♙")
+  base[1] = replace_col(base[1], 1, "♔")
+  base[8] = replace_col(base[8], 1, "♚")
+  preparer(base, 1)
+  faux.UIManager.affichages = { }
+  def.tap(5, 2)
+  local change = def.tap(5, 1)
+  helpers.assertTrue(change, "le coup change l'etat")
+  helpers.assertTrue(jeu.a_promouvoir ~= nil, "promotion en attente")
+  local dlg = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(dlg and dlg.modal, "dialogue de promotion modal")
+  helpers.assertEqual(#dlg.buttons, 4, "quatre choix de promotion")
+  dlg.buttons[1][1].callback()
+  helpers.assertEqual(piece_en("e8"), "D", "pion promu en dame")
+  return helpers.assertFalse(jeu.a_promouvoir, "promotion consommee")
+end))
+push(helpers.runTest("appliquer_coup_machine : coup UCI legal applique", function()
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertTrue(def.appliquer_coup_machine("e2e4", {
+    coups_uci = { },
+    fen = nil
+  }))
+  helpers.assertEqual(piece_en("e4"), "P", "coup machine applique")
+  return helpers.assertFalse(def.appliquer_coup_machine("e2e4", { }), "coup illegal refuse")
+end))
+push(helpers.runTest("controleur : repli inerte si le moteur ne demarre pas", function()
+  local adv = def.controleur(5, 300)
+  local recu = "rien"
+  adv:reflechir({
+    coups_uci = { }
+  }, function(coup)
+    recu = coup
+  end)
+  helpers.assertEqual(recu, nil, "rappel(nil) appele une fois")
+  adv:annuler()
+  return adv:fermer()
+end))
+push(helpers.runTest("moteur muet : la machine ne se relance pas en boucle", function()
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  jeu.joueur = 2
+  helpers.assertTrue(def.a_la_machine({
+    machine = true,
+    joueur = 1
+  }))
+  def.appliquer_coup_machine(nil, { })
+  helpers.assertFalse(def.a_la_machine({
+    machine = true,
+    joueur = 1
+  }, "machine bloquee"))
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  jeu.joueur = 2
+  return helpers.assertTrue(def.a_la_machine({
+    machine = true,
+    joueur = 1
+  }, "machine relancee apres nouvelle partie"))
+end))
+push(helpers.runTest("position_ia : coups UCI transmis", function()
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  local pos = def.position_ia()
+  return helpers.assertTrue(type(pos.coups_uci) == "table", "liste de coups UCI")
+end))
+push(helpers.runTest("orientation : plateau retourne si l'humain joue les noirs", function()
+  def.nouvelle_partie_humaine({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  local base = lignes_vides()
+  base[7] = replace_col(base[7], 1, "♟")
+  base[1] = replace_col(base[1], 1, "♔")
+  base[8] = replace_col(base[8], 8, "♚")
+  preparer(base, 2)
+  def.tap(8, 7)
+  local change = def.tap(8, 6)
+  helpers.assertTrue(change, "le pion noir a7 se deplace en a6 (vue retournee)")
+  return helpers.assertEqual(piece_en("a6"), "P", "pion noir en a6")
+end))
+push(helpers.runTest("config : aller-retour au format dump", function()
+  local ancien = Uci.localiser_binaire
+  Uci.localiser_binaire = function()
+    return "/bin/faux-stockfish"
+  end
+  local p = {
+    config = {
+      machine = true,
+      joueur = 2,
+      niveau = 7
+    }
+  }
+  def.config_ecrire(p)
+  local p2 = { }
+  def.config_lire(p2)
+  helpers.assertEqual(p2.config.machine, true, "machine reprise")
+  helpers.assertEqual(p2.config.joueur, 2, "joueur repris")
+  helpers.assertEqual(p2.config.niveau, 7, "niveau repris")
+  Uci.localiser_binaire = ancien
+end))
+push(helpers.runTest("config : machine desactivee si le binaire manque", function()
+  local p = {
+    config = {
+      machine = true,
+      joueur = 2,
+      niveau = 7
+    }
+  }
+  def.config_ecrire(p)
+  local p2 = { }
+  def.config_lire(p2)
+  return helpers.assertFalse(p2.config.machine, "pas de partie machine sans binaire")
+end))
+push(helpers.runTest("bouton sans vérification : bascule et icone", function()
+  local rafraichis = 0
+  local p = {
+    rafraichir_barre = function()
+      rafraichis = rafraichis + 1
+    end
+  }
+  local avant = jeu.sans_verification
+  local extra = def.boutons_extra(p)[1]
+  helpers.assertEqual(extra.nom, "Sans vérification")
+  extra.rappel()
+  helpers.assertEqual(rafraichis, 1, "barre rafraichie")
+  helpers.assertNotEqual(jeu.sans_verification, avant, "etat bascule")
+  local extra2 = def.boutons_extra(p)[1]
+  return helpers.assertNotEqual(extra2.icone, extra.icone, "icone inversee")
+end))
+if not helpers.report(results) then
+  os.exit(1)
+end
+return print("All tests passed")

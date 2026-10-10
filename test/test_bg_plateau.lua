@@ -718,6 +718,87 @@ push(helpers.runTest("jouer_humain + extra_actif : instantané, maj du bouton ex
   def.boutons_extra = nil
   def.extra_actif = nil
 end))
+push(helpers.runTest("attacher : appelé à l'init avec l'instance", function()
+  local recu = nil
+  def.attacher = function(p)
+    recu = p
+  end
+  local o = construire()
+  helpers.assertTrue(recu == o, "attacher reçoit le plateau")
+  def.attacher = nil
+end))
+push(helpers.runTest("avant_fermeture : appelé une fois à la fermeture", function()
+  local n = 0
+  def.avant_fermeture = function(p)
+    n = n + 1
+  end
+  local o = construire()
+  o:onCloseWidget()
+  helpers.assertEqual(n, 1, "avant_fermeture appelé")
+  def.avant_fermeture = nil
+end))
+push(helpers.runTest("config_lire / config_ecrire : format propre au jeu", function()
+  local recu = nil
+  def.config_lire = function(p)
+    p.config = {
+      machine = true,
+      joueur = 2,
+      niveau = 7,
+      delai = 0.3
+    }
+  end
+  def.config_ecrire = function(p)
+    recu = p.config
+  end
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.config_sav = CSAV
+  o:charger_config()
+  helpers.assertEqual(o.config.machine, true, "config lue par le jeu")
+  helpers.assertEqual(o.config.joueur, 2)
+  o:sauver_config()
+  helpers.assertTrue(recu == o.config, "config écrite par le jeu")
+  def.config_lire = nil
+  def.config_ecrire = nil
+end))
+push(helpers.runTest("boutons_extra fonction : rafraichir_barre suit l'état", function()
+  local etat = false
+  def.boutons_extra = function(p)
+    return {
+      {
+        icone = etat and "close" or "check",
+        nom = "Bascule",
+        actif = true
+      }
+    }
+  end
+  local o = construire()
+  helpers.assertEqual(#o.barre.boutons, 5, "un extra")
+  helpers.assertEqual(o.barre.boutons[5].icone, "check", "icône initiale")
+  etat = true
+  o:rafraichir_barre()
+  helpers.assertEqual(o.barre.boutons[5].icone, "close", "icône après bascule")
+  helpers.assertEqual(#o.ges_events.Tap, 1 + 5, "zones tactiles reconstruites")
+  def.boutons_extra = nil
+end))
+push(helpers.runTest("nouvelle_partie_humaine reçoit la config", function()
+  local recu = nil
+  local original = def.nouvelle_partie_humaine
+  def.nouvelle_partie_humaine = function(cfg)
+    recu = cfg, reset()
+  end
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 6
+  })
+  helpers.assertTrue(recu ~= nil, "config transmise")
+  helpers.assertEqual(recu.machine, true)
+  helpers.assertEqual(recu.joueur, 2)
+  helpers.assertEqual(recu.niveau, 6)
+  def.nouvelle_partie_humaine = original
+end))
 push(helpers.runTest("appliquer_config (reset) : la partie est sauvegardée", function()
   local sauv = false
   local save_orig = def.sauver_sauvegarde

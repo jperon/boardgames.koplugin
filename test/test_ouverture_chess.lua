@@ -1,31 +1,57 @@
 local helpers = require("test.helpers")
 local faux = require("test.faux_koreader")
-local Captures = faux.DialoguePartieCaptures
-local LogCalls = { }
-package.loaded["logger"] = {
-  dbg = function(...)
-    LogCalls[#LogCalls + 1] = {
-      ...
+local sub, len
+do
+  local _obj_0 = require(".bg_utf8")
+  sub, len = _obj_0.sub, _obj_0.len
+end
+package.loaded["ui/widget/overlapgroup"] = faux.widget()
+package.loaded["ui/widget/iconwidget"] = faux.widget()
+package.loaded["ui/geometry"] = {
+  new = function(_, o)
+    return o or { }
+  end
+}
+package.loaded["ui/gesturerange"] = {
+  new = function(_, o)
+    return o or { }
+  end
+}
+package.loaded["ui/widget/textboxwidget"].setText = function() end
+package.loaded["ffi/blitbuffer"] = {
+  COLOR_BLACK = 0x000000,
+  COLOR_WHITE = 0xFFFFFF,
+  COLOR_GRAY_B = 0xBBBBBB,
+  COLOR_GRAY_D = 0xDDDDDD,
+  COLOR_GRAY = 0x888888,
+  new = function(l, h)
+    return {
+      fill = (function() end),
+      getWidth = function()
+        return (l or 0)
+      end,
+      getHeight = function()
+        return (h or 0)
+      end,
+      paintCircle = (function() end),
+      paintRect = (function() end),
+      setRotation = (function() end)
     }
   end
 }
-local ConfirmerCaptures = { }
-package.loaded["ui/widget/confirmbox"] = {
-  new = function(self, conf)
-    ConfirmerCaptures[#ConfirmerCaptures + 1] = conf
-    return conf
-  end
-}
+local store = { }
 local Reglages = (require("bg_ouverture")).Reglages
-Reglages.data_dir = "/tmp/bg_test_chess"
+Reglages.data_dir = "./tests/tmp"
 Reglages.new_settings = function(chemin)
-  local data = { }
+  local _update_0 = chemin
+  store[_update_0] = store[_update_0] or { }
+  local d = store[chemin]
   return {
     readSetting = function(_, cle)
-      return data[cle]
+      return d[cle]
     end,
     saveSetting = function(_, cle, v)
-      data[cle] = v
+      d[cle] = v
     end,
     flush = function()
       return true
@@ -35,18 +61,7 @@ Reglages.new_settings = function(chemin)
     end
   }
 end
-local faux_jeu = {
-  joueur = 1,
-  historique = { },
-  plateau = {
-    { }
-  },
-  sans_verification = false,
-  verifier_coup = function()
-    return true
-  end
-}
-package.loaded["bg_echecs"] = faux_jeu
+os.execute("mkdir -p tests/tmp")
 package.loaded["bg_uci"] = {
   localiser_binaire = function()
     return nil, {
@@ -58,259 +73,180 @@ package.loaded["bg_uci"] = {
 }
 package.loaded["adversaire_uci"] = {
   nouveau = function()
-    return { }
+    return error("controleur non attendu")
   end
 }
 local ChessModule = require("board_games_chess")
-local JeuModule = ChessModule.Plateau
+local Plateau = ChessModule.Plateau
+local def = ChessModule.def
+local jeu = require("bg_echecs")
+local Historique = require("bg_historique").Historique
+local SAV = "./tests/tmp/chess.sav"
 local results = { }
 local push
 push = function(v)
   results[#results + 1] = v
 end
-local construire
-construire = function()
-  local ch = setmetatable({ }, {
-    __index = JeuModule
-  })
-  ch.message = {
-    setText = (function() end),
-    dimen = { }
-  }
-  ch[1] = {
-    {
-      dimen = {
-        x = 0,
-        y = 0,
-        w = 1,
-        h = 1
-      }
-    }
-  }
-  ch.plateau = {
-    dimen = {
-      x = 0,
-      y = 0,
-      w = 1,
-      h = 1
-    }
-  }
-  ch.coord_w = 0
-  ch.coord_h = 0
-  ch.appliquer_config = function(self, cfg)
-    self._recu_config = cfg
-  end
-  ch.dessinerPieces = function() end
-  ch.fermer_adversaire = function() end
-  ch.sauver_config = function() end
-  ch.jouer_machine = function() end
-  ch.init_chrono = function(reset) end
-  ch.ouvrir_dialogue = function(self)
-    self._dialogue_ouvert = true
-  end
-  ch.nouvelle_partie = function(self)
-    self._nouvelle = true
-  end
-  return ch
+local replace_col
+replace_col = function(s, x, ch)
+  return sub(s, 1, x - 1) .. ch .. sub(s, x + 1, len(s))
 end
-push(helpers.runTest("ouverture : pas de sauvegarde -> nouvelle_humaine, pas de dialogue", function()
-  LogCalls = { }
-  Captures.tous = { }
-  faux_jeu.historique = { }
-  local ch = construire()
-  ch:initialiser_partie()
-  local cfg = ch._recu_config
-  helpers.assertFalse(cfg == nil, "une config est appliquée")
-  helpers.assertEqual(cfg.machine, false, "contre humain")
-  helpers.assertEqual(cfg.joueur, 1, "blancs/premier")
-  helpers.assertTrue(cfg.niveau > 0, "niveau défini")
-  helpers.assertFalse(ch.dialogue_a_ouvrir, "aucun dialogue retenu pour l'ouverture")
-  return helpers.assertEqual(#Captures.tous, 0, "dialogue jamais ouvert")
-end))
-push(helpers.runTest("ouverture : partie en cours non finie -> reprendre, pas de dialogue", function()
-  LogCalls = { }
-  Captures.tous = { }
-  faux_jeu.historique = {
-    {
-      "e2e4"
-    }
+local lignes_vides
+lignes_vides = function()
+  local _accum_0 = { }
+  local _len_0 = 1
+  for i = 1, 8 do
+    _accum_0[_len_0] = "        "
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
+end
+local construire
+construire = function(cfg)
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.config = cfg or {
+    machine = false,
+    joueur = 1,
+    niveau = 5,
+    delai = 0.3
   }
-  local ch = construire()
-  ch.lire_config = function()
-    return {
-      machine = false,
-      joueur = 2,
-      niveau = 6
+  o.historique = Historique.nouveau()
+  o.partie_sav = SAV
+  o.config_sav = "./tests/tmp/chess_machine.sav"
+  o.machine_reflechit = false
+  o.appliquer_config = function(self, c, reset)
+    self._recu = {
+      cfg = c,
+      reset = reset
     }
   end
-  ch.est_finie = function()
-    return false
-  end
-  ch:initialiser_partie()
-  local cfg = ch._recu_config
-  helpers.assertEqual(cfg.machine, false, "adversaire repris")
-  helpers.assertEqual(cfg.joueur, 2, "couleur humaine reprise")
-  helpers.assertEqual(cfg.niveau, 6, "niveau repris")
-  return helpers.assertEqual(#Captures.tous, 0, "dialogue jamais ouvert")
+  return o
+end
+push(helpers.runTest("ouverture : sans sauvegarde -> nouvelle_humaine, pas de dialogue", function()
+  os.remove(SAV)
+  jeu:commencer()
+  local n = #faux.DialoguePartieCaptures.tous
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 7
+  })
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, true, "plateau remis a zero")
+  helpers.assertEqual(o._recu.cfg.machine, false, "contre humain")
+  helpers.assertEqual(o._recu.cfg.joueur, 1, "blancs")
+  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
 end))
-push(helpers.runTest("ouverture : partie en cours mais terminée (mat/pat) -> nouvelle_humaine", function()
-  LogCalls = { }
-  faux_jeu.historique = {
-    {
-      "e2e4"
-    },
-    {
-      "a7a5"
-    }
-  }
-  local ch = construire()
-  ch.lire_config = function()
-    return {
-      machine = true,
-      joueur = 2,
-      niveau = 9
-    }
-  end
-  ch.est_finie = function()
+push(helpers.runTest("ouverture : sauvegarde non finie -> reprendre la config, sans dialogue", function()
+  jeu:commencer()
+  jeu:sauver()
+  local n = #faux.DialoguePartieCaptures.tous
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 7
+  })
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, false, "plateau conserve")
+  helpers.assertTrue(o._recu.cfg == o.config, "config de la sauvegarde reprise")
+  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
+  return os.remove(SAV)
+end))
+push(helpers.runTest("ouverture : sauvegarde terminee -> nouvelle_humaine", function()
+  jeu:commencer()
+  jeu:sauver()
+  local original = def.est_finie
+  def.est_finie = function()
     return true
   end
-  ch:initialiser_partie()
-  local cfg = ch._recu_config
-  helpers.assertEqual(cfg.machine, false, "nouvelle partie humaine")
-  helpers.assertEqual(cfg.joueur, 1, "premier joueur")
-  return helpers.assertEqual(#Captures.tous, 0, "dialogue jamais ouvert")
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 7
+  })
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, true, "nouvelle partie")
+  helpers.assertEqual(o._recu.cfg.machine, false)
+  def.est_finie = original
+  return os.remove(SAV)
 end))
-push(helpers.runTest("ouverture : pas de config mémorisée mais partie en cours -> on reprend avec défauts", function()
-  LogCalls = { }
-  faux_jeu.historique = {
-    {
-      "e2e4"
-    }
-  }
-  local ch = construire()
-  ch.lire_config = function()
-    return nil
-  end
-  ch.est_finie = function()
-    return false
-  end
-  ch:initialiser_partie()
-  local cfg = ch._recu_config
-  helpers.assertFalse(cfg == nil, "on reprend quand même avec une config par défaut")
-  return helpers.assertEqual(cfg.machine, false, "humain par défaut")
+push(helpers.runTest("est_finie : position initiale -> faux", function()
+  jeu:commencer()
+  return helpers.assertFalse(def.est_finie(), "des coups legaux existent")
 end))
-push(helpers.runTest("ouverture : émet la trace `echecs : ouverture <mode>`", function()
-  LogCalls = { }
-  faux_jeu.historique = { }
-  local ch = construire()
-  ch:initialiser_partie()
-  helpers.assertTrue(#LogCalls > 0, "au moins un appel dbg")
-  local dernier = LogCalls[#LogCalls]
-  helpers.assertEqual(dernier[1], "echecs : ouverture", "préfixe du message")
-  return helpers.assertEqual(dernier[2], "nouvelle_humaine", "mode dans le second argument")
-end))
-push(helpers.runTest("ouverture (reprendre) : émet la trace avec mode reprendre", function()
-  LogCalls = { }
-  faux_jeu.historique = {
-    {
-      "e2e4"
-    }
-  }
-  local ch = construire()
-  ch.lire_config = function()
-    return {
-      machine = false,
-      joueur = 1,
-      niveau = 5
-    }
-  end
-  ch.est_finie = function()
-    return false
-  end
-  ch:initialiser_partie()
-  local dernier = LogCalls[#LogCalls]
-  return helpers.assertEqual(dernier[2], "reprendre", "mode reprendre")
-end))
-push(helpers.runTest("est_finie : aucun coup légal -> vrai (mat/pat)", function()
-  faux_jeu.joueur = 1
-  faux_jeu.plateau = {
+push(helpers.runTest("est_finie : aucun coup legal -> vrai (mat/pat)", function()
+  jeu.plateau = {
     {
       {
         couleur = 1
       }
     }
   }
-  faux_jeu.verifier_coup = function()
+  jeu.joueur = 1
+  local original = jeu.verifier_coup
+  jeu.verifier_coup = function()
     return false
   end
-  local ch = construire()
-  return helpers.assertTrue(ch:est_finie(), "aucun coup légal = finie")
-end))
-push(helpers.runTest("est_finie : un coup légal existe -> faux", function()
-  faux_jeu.joueur = 1
-  faux_jeu.plateau = {
-    {
-      {
-        couleur = 1
-      }
-    }
-  }
-  faux_jeu.verifier_coup = function()
+  helpers.assertTrue(def.est_finie(), "aucun coup legal = finie")
+  jeu.verifier_coup = function()
     return true
   end
-  local ch = construire()
-  return helpers.assertFalse(ch:est_finie(), "un coup légal reste = non finie")
+  helpers.assertFalse(def.est_finie(), "un coup legal reste = non finie")
+  jeu.verifier_coup = original
 end))
-push(helpers.runTest("bouton nouvelle partie : partie vide -> ouvre le dialogue sans confirmation", function()
-  ConfirmerCaptures = { }
-  faux_jeu.historique = { }
-  local ch = construire()
-  ch.est_finie = function()
-    return false
-  end
-  ch._nouvelle = false
-  ch:nouvelle_partie_bouton()
-  helpers.assertEqual(#ConfirmerCaptures, 0, "aucune confirmation demandée")
-  return helpers.assertTrue(ch._nouvelle, "nouvelle_partie lancée")
+push(helpers.runTest("coups_joues : 0 au depart, 1 apres un coup", function()
+  jeu:commencer()
+  helpers.assertEqual(def.coups_joues(), 0)
+  jeu:toucher({
+    5,
+    7
+  })
+  jeu:toucher({
+    5,
+    5
+  })
+  return helpers.assertEqual(def.coups_joues(), 1)
 end))
 push(helpers.runTest("bouton nouvelle partie : partie en cours -> confirmation modale", function()
-  ConfirmerCaptures = { }
-  faux_jeu.historique = {
-    {
-      "e2e4"
-    }
-  }
-  local ch = construire()
-  ch.est_finie = function()
-    return false
+  jeu:commencer()
+  local o = construire()
+  o.coups_joues = function(self)
+    return 3
   end
-  ch._nouvelle = false
-  ch:nouvelle_partie_bouton()
-  helpers.assertEqual(#ConfirmerCaptures, 1, "une confirmation demandée")
-  local c = ConfirmerCaptures[1]
-  helpers.assertEqual(c.text, "Abandonner la partie en cours ?", "texte")
-  helpers.assertTrue(c.modal, "la confirmation est modale")
-  c.ok_callback()
-  return helpers.assertTrue(ch._nouvelle, "confirmer lance nouvelle_partie")
+  o.ouvrir_dialogue = function(self)
+    self._dlg = true
+  end
+  faux.UIManager.affichages = { }
+  o:ouvrir_nouvelle_partie()
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d and d.modal, "ConfirmBox modale")
+  helpers.assertFalse(o._dlg, "pas de dialogue avant confirmation")
+  d.ok_callback()
+  return helpers.assertTrue(o._dlg, "dialogue apres confirmation")
 end))
-push(helpers.runTest("bouton nouvelle partie : partie terminée -> pas de confirmation", function()
-  ConfirmerCaptures = { }
-  faux_jeu.historique = {
-    {
-      "e2e4"
-    },
-    {
-      "a7a5"
-    }
-  }
-  local ch = construire()
-  ch.est_finie = function()
-    return true
+push(helpers.runTest("bouton nouvelle partie : aucun coup -> dialogue direct", function()
+  jeu:commencer()
+  local o = construire()
+  o.coups_joues = function(self)
+    return 0
   end
-  ch._nouvelle = false
-  ch:nouvelle_partie_bouton()
-  helpers.assertEqual(#ConfirmerCaptures, 0, "aucune confirmation (partie finie)")
-  return helpers.assertTrue(ch._nouvelle, "nouvelle_partie lancée")
+  o.ouvrir_dialogue = function(self)
+    self._dlg = true
+  end
+  o:ouvrir_nouvelle_partie()
+  return helpers.assertTrue(o._dlg, "dialogue sans confirmation")
+end))
+push(helpers.runTest("dialogue : sans binaire -> seulement deux joueurs", function()
+  jeu:commencer()
+  local n = #faux.DialoguePartieCaptures.tous
+  local o = construire()
+  o:ouvrir_dialogue()
+  local opts = faux.DialoguePartieCaptures.dernier
+  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert")
+  helpers.assertEqual(opts.titre, "Échecs")
+  return helpers.assertFalse(opts.machine_possible, "moteur absent : pas de partie machine")
 end))
 if not helpers.report(results) then
   os.exit(1)

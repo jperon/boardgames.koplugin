@@ -85,6 +85,9 @@ do
     self:init_gestes()
     self:redessiner()
     self:demarrer_ouverture()
+    if self.def.attacher then
+      self.def.attacher(self)
+    end
     return self
   end
   _with_0._scale = function(self, dp)
@@ -105,7 +108,7 @@ do
   end
   _with_0._recalculer = function(self)
     self.taille_max_icone = self:_taille_max()
-    local nb = #Barre.standard + #(self.def.boutons_extra or { })
+    local nb = #Barre.standard + #self:_extras()
     self.disposition = Disposition.calculer({
       ecran_w = self.width,
       ecran_h = self.height,
@@ -122,7 +125,7 @@ do
     self.barre = Barre.construire({
       disposition = self.disposition,
       peut_annuler = self:peut_annuler(),
-      extras = self.def.boutons_extra
+      extras = self:_extras()
     })
     local ic = self.barre.boutons[1] and self.barre.boutons[1].rect.w or 0
     trace("barre icone=" .. tostring(ic) .. " max=" .. tostring(self.taille_max_icone))
@@ -146,6 +149,7 @@ do
     groupe[#groupe + 1] = self.plateau_img
     groupe[#groupe + 1] = self.texte
     groupe[#groupe + 1] = Barre.widget(self.barre)
+    self.groupe = groupe
     self[1] = FrameContainer:new({
       background = self:_couleur_opposee(),
       WidgetContainer:new({
@@ -171,6 +175,13 @@ do
     self:_maj_barre()
     self:redessiner()
     return true
+  end
+  _with_0._extras = function(self)
+    local e = self.def.boutons_extra
+    if type(e) == "function" then
+      e = e(self)
+    end
+    return e or { }
   end
   _with_0.init_gestes = function(self)
     self.ges_events = { }
@@ -219,29 +230,33 @@ do
       niveau = 5,
       delai = 0.3
     }
-    do
-      local f = io.open(self.config_sav, "r")
-      if f then
-        local contenu = f:read("*a")
-        f:close()
-        local machine, joueur, niveau, delai = nil, nil, nil, nil
-        if contenu then
-          machine, joueur, niveau, delai = contenu:match("^%s*(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)")
-        end
-        if not (machine) then
+    if self.def.config_lire then
+      self.def.config_lire(self)
+    else
+      do
+        local f = io.open(self.config_sav, "r")
+        if f then
+          local contenu = f:read("*a")
+          f:close()
+          local machine, joueur, niveau, delai = nil, nil, nil, nil
           if contenu then
-            machine = contenu:match("machine%s+(%d+)")
-            joueur = contenu:match("joueur%s+(%d+)")
-            niveau = contenu:match("niveau%s+(%d+)")
-            delai = contenu:match("delai%s+([%d%.]+)")
+            machine, joueur, niveau, delai = contenu:match("^%s*(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)")
           end
-        end
-        if machine then
-          self.config.machine = machine == "1"
-          self.config.joueur = tonumber(joueur) or 1
-          self.config.niveau = tonumber(niveau) or 5
-          if delai and delai ~= "" then
-            self.config.delai = tonumber(delai)
+          if not (machine) then
+            if contenu then
+              machine = contenu:match("machine%s+(%d+)")
+              joueur = contenu:match("joueur%s+(%d+)")
+              niveau = contenu:match("niveau%s+(%d+)")
+              delai = contenu:match("delai%s+([%d%.]+)")
+            end
+          end
+          if machine then
+            self.config.machine = machine == "1"
+            self.config.joueur = tonumber(joueur) or 1
+            self.config.niveau = tonumber(niveau) or 5
+            if delai and delai ~= "" then
+              self.config.delai = tonumber(delai)
+            end
           end
         end
       end
@@ -249,7 +264,9 @@ do
     return true
   end
   _with_0.sauver_config = function(self)
-    if self.def.ecrire_config then
+    if self.def.config_ecrire then
+      self.def.config_ecrire(self)
+    elseif self.def.ecrire_config then
       self.def.ecrire_config(self.config_sav, self.config)
     else
       do
@@ -320,7 +337,7 @@ do
     self.orien = self.def.orientation and self.def.orientation(self.config) or false
     if reset then
       self.historique = Historique.nouveau()
-      self.def.nouvelle_partie_humaine()
+      self.def.nouvelle_partie_humaine(self.config)
     end
     self:sauver()
     self:_maj_barre()
@@ -660,6 +677,21 @@ do
     end
     return true
   end
+  _with_0.rafraichir_barre = function(self)
+    if not (self.barre and self.groupe) then
+      return false
+    end
+    self.barre = Barre.construire({
+      disposition = self.disposition,
+      peut_annuler = self:peut_annuler(),
+      extras = self:_extras()
+    })
+    self.groupe[#self.groupe] = Barre.widget(self.barre)
+    self:init_gestes()
+    self:_maj_barre()
+    self:redessiner()
+    return true
+  end
   _with_0.vers_case = function(self, x, y)
     local p = self.disposition.plateau
     local c = 1 + floor((x - p.x) / self.u)
@@ -773,6 +805,9 @@ do
     return true
   end
   _with_0.onCloseWidget = function(self)
+    if self.def.avant_fermeture then
+      self.def.avant_fermeture(self)
+    end
     self:_annuler_reflexion()
     self.ges_events = { }
     UIManager:setDirty(nil, "full")

@@ -26,11 +26,7 @@ construire_othello = ->
 
 construire_chess = ->
   c = setmetatable({}, {__index: ChessModule.Plateau})
-  c.plateau = {dimen: {x: 0, y: 0, w: 1, h: 1}}
-  c.coord_w = 0
-  c.coord_h = 0
-  c.dialogue_a_ouvrir = true
-  c.message = {setText: (->), dimen: {}}
+  c.config = {machine: false, joueur: 1, niveau: 5}
   c
 
 construire_checkers = ->
@@ -49,23 +45,15 @@ push helpers.runTest "othello : onShow n'ouvre aucun dialogue", ->
   helpers.assertEqual compte!, n, "onShow n'ouvre aucun dialogue"
 
 -- --------------------------------------------------------------------------
--- Défauts 1 et 2 : échecs
+-- Échecs : l'ouverture directe n'ouvre AUCUN dialogue (reprise ou nouvelle
+-- partie humaine) — le cycle de vie est celui de bg_plateau, comme pour
+-- l'othello. Le dialogue n'est ouvert que par le bouton « Nouvelle partie… ».
 -- --------------------------------------------------------------------------
-push helpers.runTest "échecs : onShow ouvre le dialogue une fois, rappel -> config transmise", ->
+push helpers.runTest "échecs : onShow n'ouvre aucun dialogue", ->
   n = compte!
   c = construire_chess!
-  recu = nil
-  c.appliquer_config = (cfg) => recu = cfg
-  helpers.assertEqual compte!, n, "aucun dialogue ouvert avant onShow"
   c\onShow!
-  helpers.assertFalse c.dialogue_a_ouvrir, "le drapeau est consommé"
-  helpers.assertEqual compte!, n + 1, "onShow ouvre le dialogue"
-  opts = Captures.dernier
-  cfg = {machine: true, joueur: 1, niveau: 6}
-  opts.rappel cfg
-  helpers.assertEqual recu, cfg, "appliquer_config reçoit exactement la config"
-  c\onShow!
-  helpers.assertEqual compte!, n + 1, "onShow ne rouvre pas le dialogue"
+  helpers.assertEqual compte!, n, "onShow n'ouvre aucun dialogue"
 
 -- --------------------------------------------------------------------------
 -- Dames / checkers : l'ouverture directe n'ouvre AUCUN dialogue ; il n'est

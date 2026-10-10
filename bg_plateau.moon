@@ -13,11 +13,6 @@
 --                            ex. "latrunculorum_machine.sav")
 --   def.fichier_config       (option) nom du fichier de config ; par defaut
 --                            "<nom>_config.sav"
---   def.ecrire_config        (option) (chemin, config) -> redige le fichier de
---                            config dans un format propre au jeu (permet de
---                            garder un ancien format ; lecture assuree par
---                            charger_config, qui accepte ligne unique et
---                            multi-lignes "cle valeur")
 --   def.titre                titre du dialogue de nouvelle partie
 --   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
 --   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
@@ -27,7 +22,9 @@
 --                            (Screen:scaleBySize(64)) ; surchargeable par un
 --                            jeu (ex. rithmomachie, bande en colonne etroite)
 --   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
---   def.boutons_extra        (option) [{icone, nom, rappel, actif}]
+--   def.boutons_extra        (option) [{icone, nom, rappel, actif}] ou une
+--                            fonction (base) -> liste (permet un bouton a
+--                            bascule dont l'icone suit l'etat courant)
 --   def.action_extra         (option) (nom, base) -> traite un bouton extra
 --                            AVEC la machinerie commune (historique,
 --                            sauvegarde, tour machine) via base\jouer_humain.
@@ -36,6 +33,27 @@
 --                            apres chaque coup)
 --   def.avant_dialogue       (option) fonction (ouvrir) -> écran préalable
 --                            (ex. victoires) avant le dialogue de partie
+--
+-- Configuration : trois modes de lecture/ecriture, par ordre de specificite
+-- (le plus specifique d'abord) :
+--   1. def.config_lire (base)  / def.config_ecrire (base)
+--      -> le jeu lit/ecrit lui-meme base.config (tout format) ;
+--   2. def.ecrire_config (chemin, config)
+--      -> ecriture a la charge du jeu ; la LECTURE reste generique et accepte
+--         la ligne unique "machine joueur niveau delai" comme l'ancien format
+--         multi-lignes "cle valeur" (machine 1 / joueur 2 / niveau 5 / ...) ;
+--   3. aucun crochet -> format generique une ligne.
+-- Un jeu qui fournit def.config_lire court-circuite tout le reste en lecture ;
+-- def.config_ecrire est prioritaire sur def.ecrire_config et sur le generique.
+--
+-- Cycle de vie (hooks optionnels) :
+--   def.attacher             (option) (base) -> appele une fois a la fin de
+--                            init (demarrage d'un rafraichissement periodique,
+--                            reference vers l'instance pour un flux asynchrone)
+--   def.avant_fermeture      (option) (base) -> appele au debut de
+--                            onCloseWidget (arreter un rafraichissement
+--                            periodique, fermer des ressources propres)
+--
 -- Fonctions (toutes appelees par la base) :
 --   def.charger_sauvegarde!  (option) charge <nom>.sav
 --   def.sauver_sauvegarde!   (option) ecrit <nom>.sav
@@ -43,7 +61,8 @@
 --                            fichier de partie (compatibilite des anciennes
 --                            sauvegardes ou la config y etait stockee) ; prime
 --                            sur <nom>_config.sav en mode « reprendre »
---   def.nouvelle_partie_humaine!   remet le jeu a neuf
+--   def.nouvelle_partie_humaine!   remet le jeu a neuf ; recoit la config
+--                            (machine/joueur/niveau) en argument
 --   def.exporter!            -> chaine (instantane complet pour l'annulation)
 --   def.importer! chaine     restaure un instantane
 --   def.est_finie!           -> vrai|faux
@@ -148,6 +167,7 @@ BasePlateau = with InputContainer\extend
     @init_gestes!
     @redessiner!
     @demarrer_ouverture!
+    @def.attacher @ if @def.attacher
     @
 
   -- Echelle dp -> px (independante de la densite) ; identite si l'ecran ne
@@ -170,7 +190,7 @@ BasePlateau = with InputContainer\extend
   -- et par le changement de taille d'icones (reglage utilisateur).
   ._recalculer = =>
     @taille_max_icone = @_taille_max!
-    nb = #Barre.standard + #(@def.boutons_extra or {})
+    nb = #Barre.standard + #@_extras!
     @disposition = Disposition.calculer {
       ecran_w: @width
       ecran_h: @height
@@ -184,7 +204,7 @@ BasePlateau = with InputContainer\extend
     @u = @disposition.plateau.u
     @bb = Blitbuffer.new @disposition.plateau.w, @disposition.plateau.h
     @bb\fill @_couleur_opposee!
-    @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @def.boutons_extra}
+    @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @_extras!}
     ic = @barre.boutons[1] and @barre.boutons[1].rect.w or 0
     trace "barre icone=#{ic} max=#{@taille_max_icone}"
     @plateau_img = ImageWidget\new image: @bb
@@ -195,6 +215,7 @@ BasePlateau = with InputContainer\extend
     groupe[#groupe + 1] = @plateau_img
     groupe[#groupe + 1] = @texte
     groupe[#groupe + 1] = Barre.widget @barre
+    @groupe = groupe
     @[1] = FrameContainer\new {
       background: @_couleur_opposee!
       WidgetContainer\new {
@@ -215,6 +236,13 @@ BasePlateau = with InputContainer\extend
     @redessiner!
     true
 
+  -- Liste des boutons extra du jeu, reevaluee si def.boutons_extra est une
+  -- fonction de l'instance (bouton a bascule).
+  ._extras = =>
+    e = @def.boutons_extra
+    e = e @ if type(e) == "function"
+    e or {}
+
   -- Zones tactiles : le plateau + un range tap/hold par bouton de la barre.
   -- Ranges tous sous les clefs Tap / Hold : onTap/onHold routent le point
   -- vers le plateau ou le bouton concerne.
@@ -230,12 +258,15 @@ BasePlateau = with InputContainer\extend
     true
 
   -- -- Configuration -------------------------------------------------------
-  -- Lit la config au format courant (une ligne "machine joueur niveau delai")
-  -- ou a l'ancien format multi-lignes "machine 1\njoueur 2\nniveau 5\n" pour
-  -- que les sauvegardes d'avant la base restent exploitables.
+  -- Lit la config. Crochets, par ordre de specificite : def.config_lire (le jeu
+  -- lit base.config lui-meme), sinon le format generique qui accepte la ligne
+  -- unique "machine joueur niveau delai" ET l'ancien format multi-lignes
+  -- "machine 1\njoueur 2\nniveau 5\n" (sauvegardes d'avant la base).
   .charger_config = =>
     @config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
-    if f = io.open @config_sav, "r"
+    if @def.config_lire
+      @def.config_lire @
+    elseif f = io.open @config_sav, "r"
       contenu = f\read "*a"
       f\close!
       machine, joueur, niveau, delai = nil, nil, nil, nil
@@ -255,7 +286,9 @@ BasePlateau = with InputContainer\extend
     true
 
   .sauver_config = =>
-    if @def.ecrire_config
+    if @def.config_ecrire
+      @def.config_ecrire @
+    elseif @def.ecrire_config
       @def.ecrire_config @config_sav, @config
     elseif f = io.open @config_sav, "w"
       f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5} #{@config.delai or 0.3}\n"
@@ -309,7 +342,7 @@ BasePlateau = with InputContainer\extend
     @orien = @def.orientation and @def.orientation(@config) or false
     if reset
       @historique = Historique.nouveau!
-      @def.nouvelle_partie_humaine!
+      @def.nouvelle_partie_humaine @config
     @sauver!
     @_maj_barre!
     @redessiner!
@@ -506,6 +539,18 @@ BasePlateau = with InputContainer\extend
           b.icone_widget.dim = b.dim if b.icone_widget
     true
 
+  -- Reconstruit la barre d'icones (utile a un bouton extra a bascule dont
+  -- l'icone depend de l'etat) : nouvelles icones, nouvelles zones tactiles,
+  -- redessin. La disposition ne change pas (meme nombre de boutons).
+  .rafraichir_barre = =>
+    return false unless @barre and @groupe
+    @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @_extras!}
+    @groupe[#@groupe] = Barre.widget @barre
+    @init_gestes!
+    @_maj_barre!
+    @redessiner!
+    true
+
   -- -- Interaction ---------------------------------------------------------
   .vers_case = (x, y) =>
     p = @disposition.plateau
@@ -590,6 +635,7 @@ BasePlateau = with InputContainer\extend
     true
 
   .onCloseWidget = =>
+    @def.avant_fermeture @ if @def.avant_fermeture
     @_annuler_reflexion!
     @ges_events = {}
     UIManager\setDirty nil, "full"

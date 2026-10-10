@@ -122,36 +122,52 @@ push(helpers.runTest("latrunculorum : le rappel machine reçoit le coup (base ->
   deflatr.controleur = orig_controleur
   deflatr.appliquer_coup_machine = orig_appliquer
 end))
-package.loaded["bg_echecs"] = {
-  joueur = 1,
-  a_promouvoir = false
-}
+local Historique = require("bg_historique").Historique
 local ChessModule = require("board_games_chess")
-push(helpers.runTest("échecs : le rappel machine reçoit le coup UCI (self = plateau)", function()
-  local ch = setmetatable({ }, {
+push(helpers.runTest("échecs : la base transmet le coup UCI au def", function()
+  local jeu = require("bg_echecs")
+  jeu:commencer()
+  jeu.joueur = 2
+  local o = setmetatable({ }, {
     __index = ChessModule.Plateau
   })
-  ch.machine = true
-  ch.couleur_machine = 1
-  ch.reflexion = false
-  ch.coups_uci = { }
-  ch.message = {
-    setText = (function() end),
-    dimen = { }
+  o.def = ChessModule.def
+  o.config = {
+    machine = true,
+    joueur = 1
   }
-  ch.adversaire = {
-    disponible = function(self)
-      return true
-    end,
+  o.historique = Historique.nouveau()
+  o.machine_reflechit = false
+  o.redessiner = function() end
+  o.sauver = function() end
+  o._maj_barre = function() end
+  o.tour = function() end
+  local captured = nil
+  local original = ChessModule.def.appliquer_coup_machine
+  ChessModule.def.appliquer_coup_machine = function(coup, position)
+    captured = {
+      coup = coup,
+      position = position
+    }
+  end
+  local faux_adv2 = {
     reflechir = function(self, position, rappel)
       return rappel(COUP_UCI)
+    end,
+    fermer = function(self)
+      return true
+    end,
+    annuler = function(self)
+      return true
     end
   }
-  local recu = { }
-  ch.reponse_machine = enregistreur(recu)
-  ch:jouer_machine()
-  helpers.assertEqual(recu.self, ch, "self = le plateau")
-  return helpers.assertEqual(recu.coup, COUP_UCI, "le coup UCI est transmis")
+  o.nouvel_adversaire = function(self)
+    return faux_adv2
+  end
+  o:jouer_coup_machine()
+  helpers.assertTrue(captured ~= nil, "def.appliquer_coup_machine appelé")
+  helpers.assertEqual(captured.coup, COUP_UCI, "coup UCI transmis")
+  ChessModule.def.appliquer_coup_machine = original
 end))
 if not helpers.report(results) then
   os.exit(1)
