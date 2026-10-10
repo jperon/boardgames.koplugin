@@ -665,41 +665,6 @@ chemin_libre = function(c, x0, y0, x1, y1)
   end
   return true
 end
-local atteint_regulier
-atteint_regulier = function(c, x0, y0, forme, x1, y1)
-  local _list_0 = REG[forme]
-  for _index_0 = 1, #_list_0 do
-    local o = _list_0[_index_0]
-    if x0 + o[1] == x1 and y0 + o[2] == y1 then
-      return chemin_libre(c, x0, y0, x1, y1)
-    end
-  end
-  return false
-end
-local distance_alignee
-distance_alignee = function(c, x0, y0, x1, y1)
-  local dx = x1 - x0
-  local dy = y1 - y0
-  if dx == 0 and dy == 0 then
-    return nil
-  end
-  if not (dx == 0 or dy == 0 or abs(dx) == abs(dy)) then
-    return nil
-  end
-  local sx = signe(dx)
-  local sy = signe(dy)
-  local x, y = x0 + sx, y0 + sy
-  local n = 0
-  while x ~= x1 or y ~= y1 do
-    if c[idx(x, y)] then
-      return nil
-    end
-    n = n + 1
-    x = x + sx
-    y = y + sy
-  end
-  return n
-end
 local est_puissance_relation
 est_puissance_relation = function(a, b, d)
   if a <= 1 or b <= 1 then

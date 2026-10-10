@@ -297,31 +297,6 @@ chemin_libre = (c, x0, y0, x1, y1) ->
     y += dy
   true
 
--- V est-il à la portée régulière exacte d'une pièce de forme `forme` en (x0,y0) ?
-atteint_regulier = (c, x0, y0, forme, x1, y1) ->
-  for o in *REG[forme]
-    if x0 + o[1] == x1 and y0 + o[2] == y1
-      return chemin_libre c, x0, y0, x1, y1
-  false
-
--- Nombre de cases vides entre deux pièces alignées, nil si non alignées ou
--- si une case intermédiaire est occupée.
-distance_alignee = (c, x0, y0, x1, y1) ->
-  dx = x1 - x0
-  dy = y1 - y0
-  return nil if dx == 0 and dy == 0
-  return nil unless dx == 0 or dy == 0 or abs(dx) == abs(dy)
-  sx = signe dx
-  sy = signe dy
-  x, y = x0 + sx, y0 + sy
-  n = 0
-  while x != x1 or y != y1
-    return nil if c[idx(x, y)]
-    n += 1
-    x += sx
-    y += sy
-  n
-
 -- a^d == b ou b^d == a, valeurs 1 exclues (§2.4).
 est_puissance_relation = (a, b, d) ->
   return false if a <= 1 or b <= 1
