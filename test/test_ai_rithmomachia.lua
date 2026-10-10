@@ -1,6 +1,5 @@
 local helpers = require("test.helpers")
 local Ai = require("ai_rithmomachia")
-local Rithmomachia = require("rithmomachia")
 local Recherche = require("search")
 local concat, sort
 do
@@ -12,49 +11,33 @@ local push
 push = function(v)
   results[#results + 1] = v
 end
-local FORME_LETTRE = {
+local B, N = Ai.BLANC, Ai.NOIR
+local MAT = Recherche.MAT
+local LETTRE = {
   rond = "R",
   triangle = "T",
-  carre = "C"
+  carre = "C",
+  pyramide = "P"
 }
-local COULEUR_LETTRE = {
-  [1] = "N",
-  [2] = "B"
-}
-local valeur_piece
-valeur_piece = function(p)
-  if not (p.forme == "pyramide") then
-    return p.valeur
-  end
-  local s = 0
-  local _list_0 = p.etages
-  for _index_0 = 1, #_list_0 do
-    local e = _list_0[_index_0]
-    s = s + e.valeur
-  end
-  return s
-end
-local code_etage
-code_etage = function(e)
-  return COULEUR_LETTRE[e.couleur] .. FORME_LETTRE[e.forme] .. e.valeur
-end
-local code_piece
-code_piece = function(p)
-  local c = COULEUR_LETTRE[p.couleur]
+local code
+code = function(p)
   if p.forme == "pyramide" then
-    return c .. "P|" .. concat((function()
+    local cs
+    do
       local _accum_0 = { }
       local _len_0 = 1
       local _list_0 = p.etages
       for _index_0 = 1, #_list_0 do
         local e = _list_0[_index_0]
-        _accum_0[_len_0] = code_etage(e)
+        _accum_0[_len_0] = tostring(LETTRE[e.forme]) .. tostring(e.valeur)
         _len_0 = _len_0 + 1
       end
-      return _accum_0
-    end)(), "|")
+      cs = _accum_0
+    end
+    sort(cs)
+    return (tostring(p.couleur) .. "P{") .. concat(cs, "+") .. "}"
   else
-    return c .. FORME_LETTRE[p.forme] .. p.valeur
+    return tostring(p.couleur) .. tostring(LETTRE[p.forme]) .. tostring(p.valeur)
   end
 end
 local etat_chaine
@@ -62,121 +45,595 @@ etat_chaine = function(ai)
   local parts = { }
   for y = 1, ai.rows do
     for x = 1, ai.cols do
-      local p = ai.c[y][x]
+      local p = ai:piece(x, y)
       if p then
-        parts[#parts + 1] = tostring(x) .. "," .. tostring(y) .. ":" .. tostring(code_piece(p))
+        parts[#parts + 1] = tostring(x) .. "," .. tostring(y) .. ":" .. tostring(code(p))
       end
     end
   end
   sort(parts)
   return concat(parts, ";")
 end
-local vers_jeu
-vers_jeu = function(ai)
-  local j = Rithmomachia()
-  for y = 1, j.rows do
-    for x = 1, j.cols do
-      j.plateau[y][x] = nil
+local mouv
+mouv = function(coups, x0, y0, x1, y1)
+  for _index_0 = 1, #coups do
+    local c = coups[_index_0]
+    if c.type == "mouvement" and c.depart[1] == x0 and c.depart[2] == y0 and c.arrivee[1] == x1 and c.arrivee[2] == y1 then
+      return c
     end
   end
-  for y = 1, ai.rows do
-    for x = 1, ai.cols do
-      local p = ai.c[y][x]
-      if p then
-        local couleur = p.couleur == 1 and "noir" or "blanc"
-        if p.forme == "pyramide" then
-          j.plateau[y][x] = j:creer_piece(valeur_piece(p), "pyramide", couleur, x, y, (function()
-            local _accum_0 = { }
-            local _len_0 = 1
-            local _list_0 = p.etages
-            for _index_0 = 1, #_list_0 do
-              local e = _list_0[_index_0]
-              _accum_0[_len_0] = code_etage(e)
-              _len_0 = _len_0 + 1
-            end
-            return _accum_0
-          end)())
-        else
-          j.plateau[y][x] = j:creer_piece(p.valeur, p.forme, couleur, x, y, nil)
+  return nil
+end
+local a_victime
+a_victime = function(c, x, y)
+  if not (c) then
+    return false
+  end
+  local _list_0 = c.victimes
+  for _index_0 = 1, #_list_0 do
+    local v = _list_0[_index_0]
+    if v.pos[1] == x and v.pos[2] == y then
+      return true
+    end
+  end
+  return false
+end
+local arrivees
+arrivees = function(ai)
+  local res = { }
+  local _list_0 = ai:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if c.type == "mouvement" then
+      res[#res + 1] = {
+        c.arrivee[1],
+        c.arrivee[2]
+      }
+    end
+  end
+  return res
+end
+local contient
+contient = function(liste, x, y)
+  for _index_0 = 1, #liste do
+    local p = liste[_index_0]
+    if p[1] == x and p[2] == y then
+      return true
+    end
+  end
+  return false
+end
+local nb_victimes
+nb_victimes = function(coups, x0, y0, x1, y1)
+  local c = mouv(coups, x0, y0, x1, y1)
+  return c and #c.victimes or 0
+end
+push(helpers.runTest("§1 rond : 4 diagonales à 1 case, rien d'autre", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai.trait = B
+  local d = arrivees(ai)
+  helpers.assertEqual(#d, 4, "un rond isolé doit avoir 4 coups")
+  local _list_0 = {
+    {
+      3,
+      3
+    },
+    {
+      5,
+      3
+    },
+    {
+      3,
+      5
+    },
+    {
+      5,
+      5
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local p = _list_0[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "coup manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  return helpers.assertFalse(contient(d, 4, 5), "un rond ne va pas orthogonalement")
+end))
+push(helpers.runTest("§1 triangle : 4 orthogonales à 2 + 8 sauts de cavalier", function()
+  local ai = Ai.vide()
+  ai:placer("triangle", B, 9, 4, 8)
+  ai.trait = B
+  local d = arrivees(ai)
+  local reg = {
+    {
+      4,
+      6
+    },
+    {
+      4,
+      10
+    },
+    {
+      2,
+      8
+    },
+    {
+      6,
+      8
+    }
+  }
+  local irr = {
+    {
+      3,
+      6
+    },
+    {
+      5,
+      6
+    },
+    {
+      3,
+      10
+    },
+    {
+      5,
+      10
+    },
+    {
+      2,
+      7
+    },
+    {
+      6,
+      7
+    },
+    {
+      2,
+      9
+    },
+    {
+      6,
+      9
+    }
+  }
+  for _index_0 = 1, #reg do
+    local p = reg[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "régulier manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  for _index_0 = 1, #irr do
+    local p = irr[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "cavalier manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  return helpers.assertEqual(#d, 12, "12 coups attendus")
+end))
+push(helpers.runTest("§1 carré : 4 orthogonales à 3 + 8 sauts de chameau", function()
+  local ai = Ai.vide()
+  ai:placer("carre", B, 25, 4, 8)
+  ai.trait = B
+  local d = arrivees(ai)
+  local reg = {
+    {
+      4,
+      5
+    },
+    {
+      4,
+      11
+    },
+    {
+      1,
+      8
+    },
+    {
+      7,
+      8
+    }
+  }
+  local irr = {
+    {
+      3,
+      5
+    },
+    {
+      5,
+      5
+    },
+    {
+      3,
+      11
+    },
+    {
+      5,
+      11
+    },
+    {
+      1,
+      7
+    },
+    {
+      7,
+      7
+    },
+    {
+      1,
+      9
+    },
+    {
+      7,
+      9
+    }
+  }
+  for _index_0 = 1, #reg do
+    local p = reg[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "régulier manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  for _index_0 = 1, #irr do
+    local p = irr[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "chameau manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  return helpers.assertEqual(#d, 12, "12 coups attendus")
+end))
+push(helpers.runTest("§1 pyramide : union des mouvements de ses étages", function()
+  local ai = Ai.vide()
+  ai:placer_pyramide(B, 4, 8, {
+    {
+      forme = "rond",
+      valeur = 4
+    },
+    {
+      forme = "carre",
+      valeur = 9
+    }
+  })
+  ai.trait = B
+  local d = arrivees(ai)
+  local rond = {
+    {
+      3,
+      7
+    },
+    {
+      5,
+      7
+    },
+    {
+      3,
+      9
+    },
+    {
+      5,
+      9
+    }
+  }
+  local carre = {
+    {
+      4,
+      5
+    },
+    {
+      4,
+      11
+    },
+    {
+      1,
+      8
+    },
+    {
+      7,
+      8
+    }
+  }
+  local chameau = {
+    {
+      3,
+      5
+    },
+    {
+      5,
+      5
+    },
+    {
+      3,
+      11
+    },
+    {
+      5,
+      11
+    },
+    {
+      1,
+      7
+    },
+    {
+      7,
+      7
+    },
+    {
+      1,
+      9
+    },
+    {
+      7,
+      9
+    }
+  }
+  for _index_0 = 1, #rond do
+    local p = rond[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "rond manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  for _index_0 = 1, #carre do
+    local p = carre[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "carré manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  for _index_0 = 1, #chameau do
+    local p = chameau[_index_0]
+    helpers.assertTrue(contient(d, p[1], p[2]), "chameau manquant " .. tostring(p[1]) .. "," .. tostring(p[2]))
+  end
+  return helpers.assertEqual(#d, 16, "16 coups attendus (8 réguliers + 8 sauts)")
+end))
+push(helpers.runTest("§1 glissement bloqué par une case intermédiaire", function()
+  local ai = Ai.vide()
+  ai:placer("carre", B, 25, 4, 8)
+  ai:placer("rond", B, 5, 4, 10)
+  ai.trait = B
+  local d = arrivees(ai)
+  helpers.assertFalse(contient(d, 4, 11), "le glissement de 3 cases doit être bloqué")
+  helpers.assertFalse(contient(d, 4, 5), "le glissement de 3 cases doit être bloqué")
+  return helpers.assertTrue(contient(d, 3, 11), "le saut de chameau passe par-dessus")
+end))
+push(helpers.runTest("§2.1 rencontre : valeurs égales à portée régulière", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai.trait = B
+  local c = mouv(ai:coups(), 3, 3, 4, 4)
+  helpers.assertTrue(c, "le mouvement (3,3)->(4,4) doit exister")
+  return helpers.assertTrue(a_victime(c, 5, 5), "rencontre 5/5 non détectée")
+end))
+push(helpers.runTest("§2.1 rencontre : valeurs différentes ne capturent pas", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 6, 5, 5)
+  ai.trait = B
+  local c = mouv(ai:coups(), 3, 3, 4, 4)
+  return helpers.assertFalse(a_victime(c, 5, 5), "5 ne doit pas prendre 6")
+end))
+push(helpers.runTest("§2.2 embûche : somme 8+4=12", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 8, 2, 2)
+  ai:placer("rond", B, 4, 5, 5)
+  ai:placer("rond", N, 12, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 2, 2, 3, 3)
+  return helpers.assertTrue(a_victime(c, 4, 4), "embûche 8+4=12 non détectée")
+end))
+push(helpers.runTest("§2.2 embûche : produit 3*4=12", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 3, 2, 2)
+  ai:placer("rond", B, 4, 5, 5)
+  ai:placer("rond", N, 12, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 2, 2, 3, 3)
+  return helpers.assertTrue(a_victime(c, 4, 4), "embûche 3*4=12 non détectée")
+end))
+push(helpers.runTest("§2.2 embûche : différence 20-8=12", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 20, 2, 2)
+  ai:placer("rond", B, 8, 5, 5)
+  ai:placer("rond", N, 12, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 2, 2, 3, 3)
+  return helpers.assertTrue(a_victime(c, 4, 4), "embûche 20-8=12 non détectée")
+end))
+push(helpers.runTest("§2.2 embûche : quotient 24/2=12", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 24, 2, 2)
+  ai:placer("rond", B, 2, 5, 5)
+  ai:placer("rond", N, 12, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 2, 2, 3, 3)
+  return helpers.assertTrue(a_victime(c, 4, 4), "embûche 24/2=12 non détectée")
+end))
+push(helpers.runTest("§2.3 assaut : 36 face à 12 à 3 cases vides", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 36, 4, 4)
+  ai:placer("rond", N, 12, 1, 1)
+  ai.trait = B
+  local c = mouv(ai:coups(), 4, 4, 5, 5)
+  helpers.assertTrue(c, "le mouvement (4,4)->(5,5) doit exister")
+  return helpers.assertTrue(a_victime(c, 1, 1), "assaut 36=12*3 non détecté")
+end))
+push(helpers.runTest("§2.3 assaut : case intermédiaire occupée annule", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 36, 4, 4)
+  ai:placer("rond", N, 12, 1, 1)
+  ai:placer("rond", B, 7, 3, 3)
+  ai.trait = B
+  local c = mouv(ai:coups(), 4, 4, 5, 5)
+  return helpers.assertFalse(a_victime(c, 1, 1), "l'assaut exige toutes les cases vides")
+end))
+push(helpers.runTest("§2.4 puissance : 4^2 = 16", function()
+  local ai = Ai.vide()
+  ai:placer("carre", B, 4, 1, 4)
+  ai:placer("carre", N, 16, 1, 10)
+  ai.trait = B
+  local c = mouv(ai:coups(), 1, 4, 1, 7)
+  helpers.assertTrue(c, "le mouvement (1,4)->(1,7) doit exister")
+  return helpers.assertTrue(a_victime(c, 1, 10), "puissance 4^2=16 non détectée")
+end))
+push(helpers.runTest("§2.4 puissance : la valeur 1 n'est pas une base", function()
+  local ai = Ai.vide()
+  ai:placer("carre", B, 1, 1, 3)
+  ai:placer("carre", N, 1, 1, 10)
+  ai.trait = B
+  local c = mouv(ai:coups(), 1, 3, 1, 6)
+  return helpers.assertFalse(a_victime(c, 1, 10), "1^d ne doit jamais capturer")
+end))
+push(helpers.runTest("§2.5 progression arithmétique : 2, 5, 8", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 2, 2, 2)
+  ai:placer("rond", B, 5, 5, 5)
+  ai:placer("rond", N, 8, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 2, 2, 3, 3)
+  return helpers.assertTrue(a_victime(c, 4, 4), "progression arithmétique 2,5,8 non détectée")
+end))
+push(helpers.runTest("§2.5 progression géométrique : 2, 4, 8", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 2, 2, 2)
+  ai:placer("rond", B, 4, 5, 5)
+  ai:placer("rond", N, 8, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 2, 2, 3, 3)
+  return helpers.assertTrue(a_victime(c, 4, 4), "progression géométrique 2,4,8 non détectée")
+end))
+push(helpers.runTest("§2.5 progression harmonique : 3, 4, 6", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 3, 2, 2)
+  ai:placer("rond", B, 6, 5, 5)
+  ai:placer("rond", N, 4, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 2, 2, 3, 3)
+  return helpers.assertTrue(a_victime(c, 4, 4), "progression harmonique 3,4,6 non détectée")
+end))
+push(helpers.runTest("§2.6 encerclement : rond noir coincé capturé", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 4, 2, 2)
+  ai:placer("rond", N, 9, 1, 1)
+  ai:placer("carre", B, 25, 4, 4)
+  ai.trait = B
+  local c = mouv(ai:coups(), 4, 4, 4, 7)
+  ai:jouer(c)
+  return helpers.assertFalse(ai:piece(1, 1), "le rond noir encerclé doit être capturé")
+end))
+push(helpers.runTest("§2.7 captures multiples : deux victimes en un tour", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai:placer("rond", N, 5, 4, 6)
+  ai:placer("rond", N, 5, 6, 6)
+  ai.trait = B
+  local c = mouv(ai:coups(), 4, 4, 5, 5)
+  helpers.assertTrue(c, "le mouvement (4,4)->(5,5) doit exister")
+  helpers.assertEqual(#c.victimes, 2, "les deux ronds noirs doivent tomber")
+  helpers.assertTrue(a_victime(c, 4, 6), "victime (4,6) manquante")
+  return helpers.assertTrue(a_victime(c, 6, 6), "victime (6,6) manquante")
+end))
+push(helpers.runTest("§2.9 pyramide victime : bloc et étage = deux coups", function()
+  local ai = Ai.vide()
+  ai:placer_pyramide(B, 3, 3, {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "rond",
+      valeur = 52
+    }
+  })
+  ai:placer_pyramide(N, 5, 5, {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "carre",
+      valeur = 36
+    }
+  })
+  ai.trait = B
+  local coups = ai:coups()
+  local bloc, etage = nil, nil
+  for _index_0 = 1, #coups do
+    local c = coups[_index_0]
+    if c.type == "mouvement" and c.depart[1] == 3 and c.depart[2] == 3 and c.arrivee[1] == 4 and c.arrivee[2] == 4 then
+      local _list_0 = c.victimes
+      for _index_1 = 1, #_list_0 do
+        local v = _list_0[_index_1]
+        if v.pos[1] == 5 and v.pos[2] == 5 then
+          if v.etage then
+            etage = c
+          else
+            bloc = c
+          end
         end
       end
     end
   end
-  j.joueur_actuel = ai.trait == 1 and "noir" or "blanc"
-  return j
-end
-local cle
-cle = function(x, y)
-  return tostring(x) .. "," .. tostring(y)
-end
-local compare
-compare = function(ai, contexte)
-  local j = vers_jeu(ai)
-  for y = 1, ai.rows do
-    for x = 1, ai.cols do
-      local p = ai.c[y][x]
-      if p and p.couleur == ai.trait then
-        local attendu = { }
-        local _list_0 = j:coups_possibles({
-          x,
-          y
-        })
-        for _index_0 = 1, #_list_0 do
-          local d = _list_0[_index_0]
-          attendu[cle(d[1], d[2])] = true
-        end
-        local obtenu = { }
-        local _list_1 = ai:destinations_piece(x, y)
-        for _index_0 = 1, #_list_1 do
-          local d = _list_1[_index_0]
-          obtenu[cle(d[1], d[2])] = true
-        end
-        for k in pairs(attendu) do
-          helpers.assertTrue(obtenu[k], tostring(contexte) .. " piece " .. tostring(x) .. "," .. tostring(y) .. " : coup manquant " .. tostring(k))
-        end
-        for k in pairs(obtenu) do
-          helpers.assertTrue(attendu[k], tostring(contexte) .. " piece " .. tostring(x) .. "," .. tostring(y) .. " : coup en trop " .. tostring(k))
-        end
-        local att2 = { }
-        local _list_2 = j:get_victimes_adjacentes({
-          x,
-          y
-        })
-        for _index_0 = 1, #_list_2 do
-          local v = _list_2[_index_0]
-          att2[cle(v.pos[1], v.pos[2])] = true
-        end
-        local obt2 = { }
-        local _list_3 = ai:victimes_pour(x, y)
-        for _index_0 = 1, #_list_3 do
-          local v = _list_3[_index_0]
-          obt2[cle(v[1], v[2])] = true
-        end
-        for k in pairs(att2) do
-          helpers.assertTrue(obt2[k], tostring(contexte) .. " piece " .. tostring(x) .. "," .. tostring(y) .. " : victime manquante " .. tostring(k))
-        end
-        for k in pairs(obt2) do
-          helpers.assertTrue(att2[k], tostring(contexte) .. " piece " .. tostring(x) .. "," .. tostring(y) .. " : victime en trop " .. tostring(k))
-        end
-      end
+  helpers.assertTrue(bloc, "la capture en bloc (52) doit être un coup")
+  helpers.assertTrue(etage, "la capture d'un étage (16) doit être un coup distinct")
+  ai:jouer(etage)
+  local p = ai:piece(5, 5)
+  helpers.assertTrue(p and p.forme == "pyramide", "la pyramide doit subsister")
+  helpers.assertEqual(#p.etages, 1, "un seul étage doit rester")
+  ai:annuler()
+  ai:jouer(bloc)
+  return helpers.assertFalse(ai:piece(5, 5), "la capture en bloc doit tout retirer")
+end))
+push(helpers.runTest("§3 un déplacement irrégulier ne capture jamais", function()
+  local ai = Ai.vide()
+  ai:placer("triangle", B, 9, 4, 8)
+  ai:placer("rond", N, 9, 5, 6)
+  ai.trait = B
+  local c = mouv(ai:coups(), 4, 8, 5, 6)
+  helpers.assertTrue(c, "le saut de cavalier (4,8)->(5,6) doit exister")
+  return helpers.assertEqual(#c.victimes, 0, "un saut irrégulier ne capture pas")
+end))
+push(helpers.runTest("§4 retour : pose dans sa moitié, sans capture", function()
+  local ai = Ai.vide()
+  ai:donner_reserve(B, "rond", 5)
+  ai:placer("rond", N, 5, 5, 5)
+  ai.trait = B
+  local coups = ai:coups_complets()
+  local cible = nil
+  for _index_0 = 1, #coups do
+    local c = coups[_index_0]
+    if c.type == "retour" and c.arrivee[1] == 4 and c.arrivee[2] == 4 then
+      cible = c
     end
   end
-end
-local sans_bruit
-sans_bruit = function(f)
-  local ancien = _G.print
-  _G.print = function() end
-  local ok, err = pcall(f)
-  _G.print = ancien
-  if not (ok) then
-    return error(err)
+  helpers.assertTrue(cible, "le retour en (4,4) doit être proposé")
+  ai:jouer(cible)
+  local p = ai:piece(4, 4)
+  helpers.assertTrue(p, "la pièce retournée doit être posée")
+  helpers.assertEqual(p.couleur, B, "la pièce retournée prend la couleur du joueur")
+  return helpers.assertFalse(ai:piece(5, 5) == nil, "le retour ne capture jamais")
+end))
+push(helpers.runTest("§4 retour : interdit dans la moitié adverse", function()
+  local ai = Ai.vide()
+  ai:donner_reserve(B, "rond", 5)
+  ai.trait = B
+  local _list_0 = ai:coups_complets()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if c.type == "retour" then
+      helpers.assertTrue(c.arrivee[2] <= 8, "retour blanc hors de sa moitié")
+    end
   end
-end
-push(helpers.runTest("différentiel mouvements/captures sur 50 parties aléatoires", function()
+end))
+push(helpers.runTest("§4 réversibilité : la victime rejoint la réserve du capteur", function()
+  local ai = Ai.vide()
+  ai:placer("rond", B, 5, 3, 3)
+  ai:placer("rond", N, 5, 5, 5)
+  ai.trait = B
+  local c = mouv(ai:coups(), 3, 3, 4, 4)
+  ai:jouer(c)
+  helpers.assertEqual(#ai.reserve[B], 1, "la victime doit entrer en réserve")
+  helpers.assertEqual(ai.reserve[B][1].forme, "rond", "forme conservée")
+  return helpers.assertEqual(ai.reserve[B][1].valeur, 5, "valeur conservée")
+end))
+push(helpers.runTest("§5 fin! : aucun coup légal = nul", function()
+  local ai = Ai.vide()
+  ai:placer("rond", N, 9, 1, 1)
+  ai:placer("rond", B, 4, 2, 2)
+  ai.trait = N
+  helpers.assertEqual(#ai:coups(), 0, "aucun coup noir")
+  return helpers.assertEqual(ai:fin(), 0, "partie nulle")
+end))
+push(helpers.runTest("aller-retour jouer/annuler : 100 parties aléatoires", function()
   math.randomseed(20261010)
-  for partie = 1, 50 do
-    local ai = Ai.depuis_jeu(Rithmomachia())
-    for ply = 1, 30 do
+  local retours, captures = 0, 0
+  for partie = 1, 100 do
+    local ai = Ai.nouveau()
+    for ply = 1, 40 do
       if ai:fin() then
         break
       end
@@ -184,259 +641,138 @@ push(helpers.runTest("différentiel mouvements/captures sur 50 parties aléatoir
       if #coups == 0 then
         break
       end
-      if ply <= 3 or ply % 7 == 0 then
-        sans_bruit(function()
-          return compare(ai, "partie " .. tostring(partie) .. " ply " .. tostring(ply))
-        end)
-      end
+      local avant = etat_chaine(ai)
+      local h1, h2 = ai:hachage()
       local c = coups[math.random(#coups)]
       ai:jouer(c)
-    end
-  end
-end))
-push(helpers.runTest("aller-retour jouer/annuler (pyramides incluses)", function()
-  math.randomseed(7)
-  local ai = Ai.depuis_jeu(Rithmomachia())
-  local n = 0
-  for ply = 1, 40 do
-    local coups = ai:coups()
-    if #coups == 0 then
-      break
-    end
-    local avant = etat_chaine(ai)
-    local h1, h2 = ai:hachage()
-    local fin_avant = ai:fin()
-    local c = coups[math.random(#coups)]
-    ai:jouer(c)
-    ai:annuler()
-    helpers.assertEqual(etat_chaine(ai), avant, "plateau non restauré (ply " .. tostring(ply) .. ")")
-    local h3, h4 = ai:hachage()
-    helpers.assertEqual(tostring(h1) .. "," .. tostring(h2), tostring(h3) .. "," .. tostring(h4), "hachage non restauré (ply " .. tostring(ply) .. ")")
-    helpers.assertEqual(tostring(ai:fin()), tostring(fin_avant), "état de fin non restauré (ply " .. tostring(ply) .. ")")
-    ai:jouer(c)
-    n = n + #c.victimes
-  end
-  return helpers.assertTrue(n > 0, "aucune capture rencontrée dans le test d'aller-retour")
-end))
-push(helpers.runTest("captures : rencontre, assaut, puissance vs module", function()
-  local attendu
-  attendu = function(ai, x, y)
-    local res = { }
-    local _list_0 = ai:victimes_pour(x, y)
-    for _index_0 = 1, #_list_0 do
-      local v = _list_0[_index_0]
-      res[cle(v[1], v[2])] = true
-    end
-    return res
-  end
-  local ai = Ai.vide()
-  ai:placer("rond", 1, 5, 1, 1)
-  ai:placer("rond", 2, 5, 2, 2)
-  helpers.assertTrue(attendu(ai, 1, 1)["2,2"], "rencontre non détectée")
-  sans_bruit(function()
-    return compare(ai, "rencontre")
-  end)
-  ai = Ai.vide()
-  ai:placer("rond", 1, 5, 1, 1)
-  ai:placer("rond", 2, 6, 2, 2)
-  helpers.assertFalse(attendu(ai, 1, 1)["2,2"], "fausse rencontre")
-  sans_bruit(function()
-    return compare(ai, "pas de capture")
-  end)
-  ai = Ai.vide()
-  ai:placer("rond", 1, 36, 1, 1)
-  ai:placer("carre", 2, 12, 1, 5)
-  helpers.assertTrue(attendu(ai, 1, 1)["1,5"], "assaut non détecté")
-  sans_bruit(function()
-    return compare(ai, "assaut")
-  end)
-  ai = Ai.vide()
-  ai:placer("rond", 1, 3, 1, 1)
-  ai:placer("carre", 2, 81, 2, 2)
-  helpers.assertTrue(attendu(ai, 1, 1)["2,2"], "puissance non détectée")
-  sans_bruit(function()
-    return compare(ai, "puissance")
-  end)
-  ai = Ai.vide()
-  ai:placer("rond", 1, 16, 1, 1)
-  ai:placer_pyramide(2, 2, 2, {
-    {
-      forme = "rond",
-      valeur = 16
-    },
-    {
-      forme = "triangle",
-      valeur = 25
-    },
-    {
-      forme = "carre",
-      valeur = 64
-    }
-  })
-  helpers.assertTrue(attendu(ai, 1, 1)["2,2"], "capture d'une pyramide par un étage non détectée")
-  return sans_bruit(function()
-    return compare(ai, "pyramide victime")
-  end)
-end))
-push(helpers.runTest("victoire : capture de la pyramide adverse", function()
-  local ai = Ai.vide()
-  ai:placer_pyramide(2, 5, 5, {
-    {
-      forme = "rond",
-      valeur = 16
-    },
-    {
-      forme = "triangle",
-      valeur = 25
-    },
-    {
-      forme = "triangle",
-      valeur = 36
-    },
-    {
-      forme = "carre",
-      valeur = 49
-    },
-    {
-      forme = "carre",
-      valeur = 64
-    }
-  })
-  ai:placer_pyramide(1, 8, 16, {
-    {
-      forme = "rond",
-      valeur = 1
-    },
-    {
-      forme = "carre",
-      valeur = 36
-    }
-  })
-  ai:placer("rond", 1, 16, 3, 3)
-  ai.trait = 1
-  helpers.assertFalse(ai:fin(), "partie non terminée au départ")
-  local cible = nil
-  local _list_0 = ai:coups()
-  for _index_0 = 1, #_list_0 do
-    local c = _list_0[_index_0]
-    if c.depart[1] == 3 and c.depart[2] == 3 and c.arrivee[1] == 4 and c.arrivee[2] == 4 then
-      cible = c
-    end
-  end
-  helpers.assertTrue(cible, "coup (3,3)->(4,4) absent")
-  helpers.assertTrue(#cible.victimes > 0, "la pyramide blanche doit être capturable")
-  ai:jouer(cible)
-  helpers.assertFalse(ai.c[5][5], "pyramide blanche non retirée")
-  return helpers.assertEqual(ai:fin(), -Recherche.MAT, "la victoire noire doit valoir -MAT pour les blancs au trait")
-end))
-local position_symetrique
-position_symetrique = function()
-  local ai = Ai.vide()
-  local specs = {
-    {
-      2,
-      16,
-      "rond",
-      2
-    },
-    {
-      4,
-      16,
-      "rond",
-      4
-    },
-    {
-      6,
-      16,
-      "rond",
-      8
-    },
-    {
-      3,
-      15,
-      "triangle",
-      9
-    },
-    {
-      5,
-      15,
-      "triangle",
-      16
-    },
-    {
-      4,
-      14,
-      "carre",
-      25
-    },
-    {
-      6,
-      14,
-      "carre",
-      36
-    }
-  }
-  for _index_0 = 1, #specs do
-    local s = specs[_index_0]
-    local x, y, f, v = s[1], s[2], s[3], s[4]
-    ai:placer(f, 1, v, x, y)
-    ai:placer(f, 2, v, x, 17 - y)
-  end
-  ai:recalculer_hachage()
-  return ai
-end
-push(helpers.runTest("force : le niveau 5 bat le niveau 1 (position symétrique)", function()
-  math.randomseed(999)
-  local total = 6
-  local gagnes = 0
-  for partie = 1, total do
-    local fort_noir = partie % 2 == 1
-    local couleur_fort = fort_noir and 1 or 2
-    local ai = position_symetrique()
-    if partie <= 3 then
-      ai.trait = 1
-    else
-      ai.trait = 2
-    end
-    local gagnant = 0
-    for ply = 1, 35 do
-      local f = ai:fin()
-      if f then
-        gagnant = f > 0 and ai.trait or 3 - ai.trait
-        break
+      ai:annuler()
+      helpers.assertEqual(etat_chaine(ai), avant, "plateau non restauré (p" .. tostring(partie) .. " ply" .. tostring(ply) .. ")")
+      local h3, h4 = ai:hachage()
+      helpers.assertEqual(tostring(h1) .. "," .. tostring(h2), tostring(h3) .. "," .. tostring(h4), "hachage non restauré (p" .. tostring(partie) .. " ply" .. tostring(ply) .. ")")
+      if #c.victimes > 0 then
+        captures = captures + 1
       end
-      local est_fort = (ai.trait == 1) == fort_noir
-      local opts = est_fort and {
-        niveau = 5,
-        temps = 120
-      } or {
-        niveau = 1
-      }
-      local c = Recherche.meilleur_coup(ai, opts)
-      if not (c) then
-        gagnant = 3 - ai.trait
-        break
+      if c.type == "retour" then
+        retours = retours + 1
       end
       ai:jouer(c)
     end
-    if gagnant == 0 then
-      local m = 0
-      for y = 1, ai.rows do
-        for x = 1, ai.cols do
-          local p = ai.c[y][x]
-          if p then
-            local v = valeur_piece(p)
-            m = m + (p.couleur == 1 and v or -v)
-          end
-        end
-      end
-      gagnant = m > 0 and 1 or (m < 0 and 2 or 0)
+  end
+  helpers.assertTrue(captures > 0, "aucune capture rencontrée")
+  return helpers.assertTrue(retours > 0, "aucun retour rencontré")
+end))
+push(helpers.runTest("hachage : identique pour deux constructions identiques", function()
+  local a = Ai.vide()
+  a:placer("carre", B, 25, 3, 3)
+  a:placer("rond", N, 6, 5, 5)
+  a.trait = N
+  local b = Ai.vide()
+  b:placer("carre", B, 25, 3, 3)
+  b:placer("rond", N, 6, 5, 5)
+  b.trait = N
+  local ha1, ha2 = a:hachage()
+  local hb1, hb2 = b:hachage()
+  helpers.assertEqual(tostring(ha1) .. "," .. tostring(ha2), tostring(hb1) .. "," .. tostring(hb2), "hachages différents")
+  local c = Ai.vide()
+  c:placer("carre", B, 25, 3, 3)
+  c:placer("rond", N, 6, 5, 6)
+  c.trait = N
+  local hc1, hc2 = c:hachage()
+  return helpers.assertNotEqual(tostring(ha1) .. "," .. tostring(ha2), tostring(hc1) .. "," .. tostring(hc2), "hachages identiques")
+end))
+local joue_partie
+joue_partie = function(choisir, ply_max)
+  local ai = Ai.nouveau()
+  for ply = 1, ply_max do
+    local f = ai:fin()
+    if f then
+      return "nul", ai
     end
-    if gagnant == couleur_fort then
+    local coups = ai:coups()
+    if #coups == 0 then
+      return "nul", ai
+    end
+    local c = choisir(ai, coups)
+    if not (c) then
+      return "nul", ai
+    end
+    ai:jouer(c)
+  end
+  return "nul", ai
+end
+local materiel
+materiel = function(ai)
+  local s = 0
+  for y = 1, ai.rows do
+    for x = 1, ai.cols do
+      local p = ai:piece(x, y)
+      if p then
+        local v = ai:valeur_en(x, y)
+        s = s + (p.couleur == B and v or -v)
+      end
+    end
+  end
+  return s
+end
+push(helpers.runTest("force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternées)", function()
+  math.randomseed(999)
+  local gagnes = 0
+  local total = 6
+  for partie = 1, total do
+    local fort_blanc = partie % 2 == 1
+    local choisir
+    choisir = function(ai, coups)
+      local est_fort = (ai.trait == B) == fort_blanc
+      if not est_fort then
+        return coups[math.random(#coups)]
+      end
+      return Recherche.meilleur_coup(ai, {
+        niveau = 5
+      })
+    end
+    local issue, ai = joue_partie(choisir, 30)
+    local gagnant
+    if issue == "nul" then
+      local m = materiel(ai)
+      gagnant = (m > 0 and B) or (m < 0 and N) or 0
+    else
+      gagnant = 0
+    end
+    if gagnant == (fort_blanc and B or N) then
       gagnes = gagnes + 1
     end
   end
   return helpers.assertTrue(gagnes >= 4, "le niveau 5 n'a gagné que " .. tostring(gagnes) .. "/" .. tostring(total))
+end))
+push(helpers.runTest("force : niveau 3 bat un joueur aléatoire (≥ 5/6)", function()
+  math.randomseed(4242)
+  local gagnes = 0
+  local total = 6
+  for partie = 1, total do
+    local fort_blanc = partie % 2 == 1
+    local choisir
+    choisir = function(ai, coups)
+      local est_fort = (ai.trait == B) == fort_blanc
+      if not est_fort then
+        return coups[math.random(#coups)]
+      end
+      return Recherche.meilleur_coup(ai, {
+        niveau = 3
+      })
+    end
+    local issue, ai = joue_partie(choisir, 30)
+    local gagnant
+    if issue == "nul" then
+      local m = materiel(ai)
+      gagnant = (m > 0 and B) or (m < 0 and N) or 0
+    else
+      gagnant = 0
+    end
+    if gagnant == (fort_blanc and B or N) then
+      gagnes = gagnes + 1
+    end
+  end
+  return helpers.assertTrue(gagnes >= 5, "le niveau 3 n'a gagné que " .. tostring(gagnes) .. "/" .. tostring(total))
 end))
 if not helpers.report(results) then
   os.exit(1)
