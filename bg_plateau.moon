@@ -1,0 +1,474 @@
+-- bg_plateau.moon
+-- FONDATION : base factorisee du cycle de vie d'un plateau de jeu. Un jeu
+-- fournit un `def` (table de donnees + fonctions propres) et obtient un widget
+-- InputContainer complet via `BasePlateau.etendre def`.
+--
+-- =========================================================================
+-- API du `def` fourni par chaque jeu
+-- =========================================================================
+-- Donnees :
+--   def.nom                  cle de sauvegarde et des reglages (ex. "othello")
+--   def.titre                titre du dialogue de nouvelle partie
+--   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
+--   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
+--                            Screen:scaleBySize(40)
+--   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
+--   def.boutons_extra        (option) [{icone, nom, rappel, actif}]
+--   def.avant_dialogue       (option) fonction (ouvrir) -> écran préalable
+--                            (ex. victoires) avant le dialogue de partie
+-- Fonctions (toutes appelees par la base) :
+--   def.charger_sauvegarde!  (option) charge <nom>.sav
+--   def.sauver_sauvegarde!   (option) ecrit <nom>.sav
+--   def.nouvelle_partie_humaine!   remet le jeu a neuf
+--   def.exporter!            -> chaine (instantane complet pour l'annulation)
+--   def.importer! chaine     restaure un instantane
+--   def.est_finie!           -> vrai|faux
+--   def.coups_joues!         -> entier
+--   def.dessiner bb, u, ctx  dessine plateau et pieces dans bb
+--                            (ctx : {nuit, orientation, u})
+--   def.tap x, y             interaction humaine -> vrai si l'etat a change
+--   def.texte_statut!        -> liste de lignes d'etat
+--   def.cote_humain! config  -> le camp humain joue-t-il maintenant ?
+--   def.a_la_machine! config -> est-ce au tour de la machine ?
+--   def.position_ia!         -> objet position pour le controleur
+--   def.appliquer_coup_machine! coup, position
+--   def.controleur           (option) (niveau, delai_ms) -> controleur ;
+--                            par defaut Adversaire.nouveau
+--   def.orientation          (option) config -> vrai si plateau retourne
+--
+-- La base ecrit tout le reste : disposition, tampon, zones tactiles, barre
+-- d'icones (bg_barre), ouverture (bg_ouverture), tour de machine, annulation
+-- (bg_historique), reglages, sauvegarde/reprise, fermeture propre.
+--
+-- =========================================================================
+-- Exemple d'adoption (Othello)
+-- =========================================================================
+--   def = { nom: "othello", titre: "Othello", colonnes: 8, lignes: 8
+--           nouvelle_partie_humaine!: -> jeu\commencer!
+--           exporter!: -> "#{jeu.joueur}\n#{jeu\afficher!}"
+--           importer!: (s) -> ...
+--           dessiner: (bb, u, ctx) -> ..., tap: (x, y) -> ..., ... }
+--   Plateau = require("bg_plateau").BasePlateau.etendre def
+--   -- puis  UIManager\show Plateau\new parent: @
+Blitbuffer = require"ffi/blitbuffer"
+Device = require"device"
+Font = require"ui/font"
+FrameContainer = require"ui/widget/container/framecontainer"
+Geom = require"ui/geometry"
+GestureRange = require"ui/gesturerange"
+ImageWidget = require"ui/widget/imagewidget"
+InputContainer = require"ui/widget/container/inputcontainer"
+OverlapGroup = require"ui/widget/overlapgroup"
+Size = require"ui/size"
+TextBoxWidget = require"ui/widget/textboxwidget"
+UIManager = require"ui/uimanager"
+WidgetContainer = require"ui/widget/container/widgetcontainer"
+ConfirmBox = require"ui/widget/confirmbox"
+DataStorage = require"datastorage"
+Adversaire = require"adversaire"
+dialogue_partie = require"dialogue_partie"
+bg_ouverture = require"bg_ouverture"
+Disposition = require("bg_disposition").Disposition
+Barre = require("bg_barre").Barre
+Historique = require("bg_historique").Historique
+Reglages = bg_ouverture.Reglages
+Ouverture = bg_ouverture.Ouverture
+import floor, max, min from math
+
+-- Trace de journal visible (logger absent en test pur). Niveau warn pour
+-- apparaitre dans le journal de l'emulateur (le niveau par defaut masque dbg) ;
+-- sert aux parcours de fumee a prouver chaque action.
+trace = (prefixe, ...) ->
+  ok, logger = pcall require, "logger"
+  if ok and logger and logger.warn
+    logger.warn "TRACE boardgames :", prefixe, ...
+  true
+
+BasePlateau = with InputContainer\extend
+  modal: true
+  parent: nil
+  width: Device.screen\getWidth!
+  height: Device.screen\getHeight!
+
+  -- -- Etat initial commun -------------------------------------------------
+  ._etats_initial = =>
+    @machine_reflechit = false
+    @adversaire = nil
+    @position_ai = nil
+    @orien = false
+    @historique = Historique.nouveau!
+    @partie_sav = "#{DataStorage\getDataDir!}/#{@def.nom}.sav"
+    @config_sav = "#{DataStorage\getDataDir!}/#{@def.nom}_config.sav"
+
+  ._fond = => if Device.screen.night_mode then Blitbuffer.COLOR_BLACK else Blitbuffer.COLOR_WHITE
+
+  ._couleur_opposee = =>
+    if Device.screen.night_mode then Blitbuffer.COLOR_BLACK else Blitbuffer.COLOR_WHITE
+
+  -- -- Cycle de vie --------------------------------------------------------
+  .init = =>
+    return if not Device\isTouchDevice!
+    @_etats_initial!
+    @charger_config!
+    @def.charger_sauvegarde! if @def.charger_sauvegarde
+    @marge = Size.padding.fullscreen
+    @taille_min_icone = @def.taille_min_icone or (Device.screen.scaleBySize and Device.screen\scaleBySize(40)) or 40
+    nb = #Barre.standard + #(@def.boutons_extra or {})
+    @disposition = Disposition.calculer {
+      ecran_w: @width
+      ecran_h: @height
+      colonnes: @def.colonnes
+      lignes: @def.lignes
+      nb_boutons: nb
+      taille_min_icone: @taille_min_icone
+      marge: @marge
+    }
+    @u = @disposition.plateau.u
+    @bb = Blitbuffer.new @disposition.plateau.w, @disposition.plateau.h
+    @bb\fill @_couleur_opposee!
+    @barre = Barre.construire {disposition: @disposition, peut_annuler: @peut_annuler!, extras: @def.boutons_extra}
+    @plateau_img = ImageWidget\new image: @bb
+    @plateau_img.overlap_offset = {@disposition.plateau.x, @disposition.plateau.y}
+    @texte = TextBoxWidget\new w: @disposition.texte.w, face: Font\getFace("scfont", 20), text: ""
+    @texte.overlap_offset = {@disposition.texte.x, @disposition.texte.y}
+    groupe = OverlapGroup\new {}
+    groupe[#groupe + 1] = @plateau_img
+    groupe[#groupe + 1] = @texte
+    groupe[#groupe + 1] = Barre.widget @barre
+    @[1] = FrameContainer\new {
+      background: @_couleur_opposee!
+      WidgetContainer\new {
+        dimen: Geom\new w: @width, h: @height
+        groupe
+      }
+    }
+    @init_gestes!
+    @redessiner!
+    @demarrer_ouverture!
+    @
+
+  -- Zones tactiles : le plateau + un range tap/hold par bouton de la barre.
+  -- Ranges tous sous les clefs Tap / Hold : onTap/onHold routent le point
+  -- vers le plateau ou le bouton concerne.
+  .init_gestes = =>
+    @ges_events = {}
+    p = @disposition.plateau
+    @ges_events.Tap = {GestureRange\new ges: "tap", range: Geom\new x: p.x, y: p.y, w: p.w, h: p.h}
+    @ges_events.Hold = {}
+    for b in *@barre.boutons
+      r = b.rect
+      @ges_events.Tap[#@ges_events.Tap + 1] = GestureRange\new ges: "tap", range: Geom\new x: r.x, y: r.y, w: r.w, h: r.h
+      @ges_events.Hold[#@ges_events.Hold + 1] = GestureRange\new ges: "hold", range: Geom\new x: r.x, y: r.y, w: r.w, h: r.h
+    true
+
+  -- -- Configuration -------------------------------------------------------
+  .charger_config = =>
+    @config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+    if f = io.open @config_sav, "r"
+      ligne = f\read!
+      f\close!
+      machine, joueur, niveau, delai = ligne\match "(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)"
+      if machine
+        @config.machine = machine == "1"
+        @config.joueur = tonumber(joueur) or 1
+        @config.niveau = tonumber(niveau) or 5
+        @config.delai = tonumber(delai) if delai and delai != ""
+    true
+
+  .sauver_config = =>
+    if f = io.open @config_sav, "w"
+      f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5} #{@config.delai or 0.3}\n"
+      f\close!
+    true
+
+  .sauver = =>
+    @def.sauver_sauvegarde! if @def.sauver_sauvegarde
+    @sauver_config!
+    true
+
+  -- -- Ouverture -----------------------------------------------------------
+  -- Decide du mode d'ouverture (reprendre / nouvelle humaine) sans dialogue.
+  .demarrer_ouverture = =>
+    existe = false
+    if f = io.open @partie_sav, "r"
+      existe = true
+      f\close!
+    fini = @def.est_finie!
+    defauts = Reglages.charger @def.nom
+    choix = Ouverture.choisir {existe: existe, finie: fini, config: @config, defauts: defauts}
+    trace @def.nom, ": ouverture", choix.mode
+    if choix.mode == "reprendre"
+      @appliquer_config choix.config, false
+    else
+      @appliquer_config choix.config, true
+
+  .appliquer_config = (cfg, reset=false) =>
+    cfg or= {}
+    reglages = Reglages.charger @def.nom
+    @config = {
+      machine: cfg.machine and true or false
+      joueur: cfg.joueur or 1
+      niveau: cfg.niveau or reglages.niveau or 5
+      delai: reglages.delai or 0.3
+    }
+    @orien = @def.orientation and @def.orientation(@config) or false
+    if reset
+      @historique = Historique.nouveau!
+      @def.nouvelle_partie_humaine!
+    @sauver_config!
+    @_maj_barre!
+    @redessiner!
+    @tour!
+
+  .demarrer_partie = (cfg) =>
+    Reglages.sauver @def.nom, {niveau: cfg.niveau, joueur: cfg.joueur, delai: @config.delai or 0.3}
+    @appliquer_config cfg, true
+    trace @def.nom, ": nouvelle partie"
+
+  -- -- Nouvelle partie -----------------------------------------------------
+  .ouvrir_nouvelle_partie = =>
+    unless @def.est_finie!
+      if Ouverture.doit_confirmer {coups_joues: @def.coups_joues!, finie: false}
+        trace @def.nom, ": confirmation abandon"
+        UIManager\show ConfirmBox\new {
+          text: "Abandonner la partie en cours ?"
+          ok_text: "Abandonner"
+          cancel_text: "Continuer"
+          modal: true
+          ok_callback: -> @ouvrir_dialogue!
+        }
+        return true
+    @ouvrir_dialogue!
+    true
+
+  .machine_possible = =>
+    mp = @def.machine_possible
+    mp = mp! if type(mp) == "function"
+    mp = true if mp == nil
+    mp
+
+  .ouvrir_dialogue = =>
+    defauts = Reglages.charger @def.nom
+    ouvrir = -> dialogue_partie.ouvrir {
+      titre: @def.titre
+      machine_possible: @machine_possible!
+      niveau: defauts.niveau or 5
+      rappel: (cfg) -> @demarrer_partie cfg
+    }
+    if @def.avant_dialogue
+      @def.avant_dialogue ouvrir
+    else
+      ouvrir!
+    true
+
+  -- -- Tour de la machine --------------------------------------------------
+  .tour = =>
+    @redessiner!
+    return unless @config.machine
+    return if @machine_reflechit
+    return unless @def.a_la_machine @config
+    @jouer_coup_machine!
+
+  .nouvel_adversaire = =>
+    niveau = @config.niveau or 5
+    delai_ms = floor((@config.delai or 0.3) * 1000)
+    if @def.controleur
+      @def.controleur niveau, delai_ms
+    else
+      Adversaire.nouveau {niveau: niveau, delai_min: delai_ms}
+
+  .jouer_coup_machine = =>
+    @machine_reflechit = true
+    @position_ai = @def.position_ia!
+    @adversaire = @nouvel_adversaire!
+    @adversaire\reflechir @position_ai, (coup) -> @appliquer_coup_machine coup
+    @redessiner!
+
+  .appliquer_coup_machine = (coup) =>
+    @machine_reflechit = false
+    if @adversaire
+      @adversaire\fermer!
+      @adversaire = nil
+    if @def.a_la_machine @config
+      @historique\pousser @def.exporter!
+      @def.appliquer_coup_machine coup, @position_ai
+    @position_ai = nil
+    @sauver!
+    @_maj_barre!
+    @redessiner!
+    @tour!
+    true
+
+  ._annuler_reflexion = =>
+    if @adversaire
+      @adversaire\annuler! if @adversaire.annuler
+      @adversaire\fermer!
+      @adversaire = nil
+    @machine_reflechit = false
+    @position_ai = nil
+    true
+
+  -- -- Annulation ----------------------------------------------------------
+  ._restaurer_dernier = =>
+    s = @historique\annuler!
+    if s then @def.importer s else false
+
+  .peut_annuler = => @historique\peut_annuler!
+
+  .coups_joues = => @def.coups_joues!
+
+  .annuler = =>
+    if @config.machine and @machine_reflechit
+      @_annuler_reflexion!
+      @_restaurer_dernier!
+    elseif @config.machine
+      @_restaurer_dernier!
+      @_restaurer_dernier!
+    else
+      @_restaurer_dernier!
+    trace @def.nom, ": annuler"
+    @sauver!
+    @_maj_barre!
+    @redessiner!
+    true
+
+  -- -- Reglages ------------------------------------------------------------
+  .ouvrir_reglages = =>
+    ButtonDialog = require "ui/widget/buttondialog"
+    etape = nil
+    fermer = -> UIManager\close etape if etape
+    finir = (niveau, delai) ->
+      @config.niveau = niveau
+      @config.delai = delai
+      Reglages.sauver @def.nom, {niveau: niveau, joueur: @config.joueur, delai: delai}
+      @sauver_config!
+      trace @def.nom, ": reglages", niveau, delai
+    demander_delai = (niveau) ->
+      fermer!
+      lignes = {
+        {{text: "Reponse immediate", callback: -> finir niveau, 0}}
+        {{text: "Reponse apres 0,3 s", callback: -> finir niveau, 0.3}}
+        {{text: "Reponse apres 1 s", callback: -> finir niveau, 1}}
+      }
+      etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
+      UIManager\show etape
+    boutons_niveau = ->
+      lignes = {}
+      for base = 1, 10, 5
+        ligne = {}
+        for k = base, min(base + 4, 10)
+          ligne[#ligne + 1] = {text: tostring(k), callback: -> demander_delai k}
+        lignes[#lignes + 1] = ligne
+      lignes
+    etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: boutons_niveau!}
+    UIManager\show etape
+    true
+
+  -- -- Affichage -----------------------------------------------------------
+  .ctx = => {nuit: Device.screen.night_mode, orientation: @orien, u: @u}
+
+  .statut = =>
+    lignes = @def.texte_statut! or {}
+    lignes[#lignes + 1] = "La machine réfléchit…" if @machine_reflechit
+    table.concat lignes, "\n"
+
+  .redessiner = =>
+    @def.dessiner @bb, @u, @ctx!
+    @texte\setText @statut!
+    UIManager\setDirty @, -> "ui", @[1][1].dimen
+    true
+
+  ._maj_barre = =>
+    return unless @barre
+    annuler = @barre.boutons[2]
+    if annuler
+      annuler.actif = @peut_annuler!
+      annuler.dim = not annuler.actif
+      annuler.icone_widget.dim = annuler.dim if annuler.icone_widget
+    true
+
+  -- -- Interaction ---------------------------------------------------------
+  .vers_case = (x, y) =>
+    p = @disposition.plateau
+    c = 1 + floor (x - p.x) / @u
+    r = 1 + floor (y - p.y) / @u
+    c = max 1, min(@def.colonnes, c)
+    r = max 1, min(@def.lignes, r)
+    r = @def.lignes + 1 - r if @orien
+    {c, r}
+
+  ._dans_plateau = (x, y) =>
+    p = @disposition.plateau
+    x >= p.x and x < p.x + p.w and y >= p.y and y < p.y + p.h
+
+  .taps_bloques = =>
+    @config.machine and (@machine_reflechit or not @def.cote_humain(@config))
+
+  ._coup_humain = (x, y) =>
+    {c, r} = @vers_case x, y
+    avant = @def.exporter!
+    change = @def.tap c, r
+    if change
+      @historique\pousser avant
+      @sauver!
+    @_maj_barre!
+    @redessiner!
+    @tour! if change
+    true
+
+  .action_bouton = (action) =>
+    switch action
+      when "nouvelle_partie" then @ouvrir_nouvelle_partie!
+      when "annuler" then @annuler! if @peut_annuler!
+      when "reglages" then @ouvrir_reglages!
+      when "quitter" then UIManager\close @
+    true
+
+  .onTap = (_, g) =>
+    pos = g.pos
+    x = pos.x or pos[1]
+    y = pos.y or pos[2]
+    b = Barre.trouver @barre, x, y
+    if b
+      trace @def.nom, ": bouton", b.nom
+      if b.action == "extra"
+        Barre.declencher b
+      else
+        @action_bouton b.action
+      return true
+    if @_dans_plateau x, y
+      return true if @taps_bloques!
+      @_coup_humain x, y
+    true
+
+  .onHold = (_, g) =>
+    pos = g.pos
+    b = Barre.trouver @barre, (pos.x or pos[1]), (pos.y or pos[2])
+    if b
+      trace @def.nom, ": appui long", b.nom
+      Barre.afficher_nom b.nom
+    true
+
+  -- -- Affichage / fermeture ----------------------------------------------
+  .onShow = =>
+    UIManager\setDirty @, -> "ui", @[1] and @[1][1] and @[1][1].dimen
+    if @barre
+      for b in *@barre.boutons
+        trace @def.nom, ": bouton", b.nom, b.rect.x, b.rect.y, b.rect.w, b.rect.h
+    true
+
+  .onCloseWidget = =>
+    @_annuler_reflexion!
+    @ges_events = {}
+    UIManager\setDirty nil, "full"
+    true
+
+-- `etendre def` renvoie la classe du jeu : BasePlateau + champ def.
+BasePlateau.etendre = (def) ->
+  assert def and def.nom, "bg_plateau : def.nom requis"
+  assert def.colonnes and def.lignes, "bg_plateau : def.colonnes/lignes requis"
+  BasePlateau\extend {def: def}
+
+{
+  :BasePlateau
+}

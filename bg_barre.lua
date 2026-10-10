@@ -103,6 +103,7 @@ Barre.widget = function(barre)
       b.rect.x,
       b.rect.y
     }
+    b.icone_widget = ic
     g[#g + 1] = ic
   end
   return g

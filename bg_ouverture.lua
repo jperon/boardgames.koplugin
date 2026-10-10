@@ -67,7 +67,8 @@ Reglages.charger = function(nom_jeu)
   local _list_0 = {
     "niveau",
     "joueur",
-    "victoires"
+    "victoires",
+    "delai"
   }
   for _index_0 = 1, #_list_0 do
     local cle = _list_0[_index_0]

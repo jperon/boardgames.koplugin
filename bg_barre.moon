@@ -91,6 +91,7 @@ Barre.widget = (barre) ->
     ic = Barre.new_icon b.icone, b.rect.w
     ic.dim = true unless b.actif
     ic.overlap_offset = {b.rect.x, b.rect.y}
+    b.icone_widget = ic
     g[#g + 1] = ic
   g
 

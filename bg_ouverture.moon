@@ -89,7 +89,7 @@ Reglages.ouvrir = (nom_jeu) ->
 Reglages.charger = (nom_jeu) ->
   s = Reglages.ouvrir nom_jeu
   r = {}
-  for cle in *{"niveau", "joueur", "victoires"}
+  for cle in *{"niveau", "joueur", "victoires", "delai"}
     v = s\readSetting cle
     r[cle] = v if v != nil
   r.niveau = Reglages.defauts.niveau if r.niveau == nil

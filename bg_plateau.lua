@@ -1,0 +1,648 @@
+local Blitbuffer = require("ffi/blitbuffer")
+local Device = require("device")
+local Font = require("ui/font")
+local FrameContainer = require("ui/widget/container/framecontainer")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local ImageWidget = require("ui/widget/imagewidget")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local OverlapGroup = require("ui/widget/overlapgroup")
+local Size = require("ui/size")
+local TextBoxWidget = require("ui/widget/textboxwidget")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local ConfirmBox = require("ui/widget/confirmbox")
+local DataStorage = require("datastorage")
+local Adversaire = require("adversaire")
+local dialogue_partie = require("dialogue_partie")
+local bg_ouverture = require("bg_ouverture")
+local Disposition = require("bg_disposition").Disposition
+local Barre = require("bg_barre").Barre
+local Historique = require("bg_historique").Historique
+local Reglages = bg_ouverture.Reglages
+local Ouverture = bg_ouverture.Ouverture
+local floor, max, min
+do
+  local _obj_0 = math
+  floor, max, min = _obj_0.floor, _obj_0.max, _obj_0.min
+end
+local trace
+trace = function(prefixe, ...)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.warn then
+    logger.warn("TRACE boardgames :", prefixe, ...)
+  end
+  return true
+end
+local BasePlateau
+do
+  local _with_0 = InputContainer:extend({
+    modal = true,
+    parent = nil,
+    width = Device.screen:getWidth(),
+    height = Device.screen:getHeight()
+  })
+  _with_0._etats_initial = function(self)
+    self.machine_reflechit = false
+    self.adversaire = nil
+    self.position_ai = nil
+    self.orien = false
+    self.historique = Historique.nouveau()
+    self.partie_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(self.def.nom) .. ".sav"
+    self.config_sav = tostring(DataStorage:getDataDir()) .. "/" .. tostring(self.def.nom) .. "_config.sav"
+  end
+  _with_0._fond = function(self)
+    if Device.screen.night_mode then
+      return Blitbuffer.COLOR_BLACK
+    else
+      return Blitbuffer.COLOR_WHITE
+    end
+  end
+  _with_0._couleur_opposee = function(self)
+    if Device.screen.night_mode then
+      return Blitbuffer.COLOR_BLACK
+    else
+      return Blitbuffer.COLOR_WHITE
+    end
+  end
+  _with_0.init = function(self)
+    if not Device:isTouchDevice() then
+      return 
+    end
+    self:_etats_initial()
+    self:charger_config()
+    if self.def.charger_sauvegarde then
+      self.def.charger_sauvegarde()
+    end
+    self.marge = Size.padding.fullscreen
+    self.taille_min_icone = self.def.taille_min_icone or (Device.screen.scaleBySize and Device.screen:scaleBySize(40)) or 40
+    local nb = #Barre.standard + #(self.def.boutons_extra or { })
+    self.disposition = Disposition.calculer({
+      ecran_w = self.width,
+      ecran_h = self.height,
+      colonnes = self.def.colonnes,
+      lignes = self.def.lignes,
+      nb_boutons = nb,
+      taille_min_icone = self.taille_min_icone,
+      marge = self.marge
+    })
+    self.u = self.disposition.plateau.u
+    self.bb = Blitbuffer.new(self.disposition.plateau.w, self.disposition.plateau.h)
+    self.bb:fill(self:_couleur_opposee())
+    self.barre = Barre.construire({
+      disposition = self.disposition,
+      peut_annuler = self:peut_annuler(),
+      extras = self.def.boutons_extra
+    })
+    self.plateau_img = ImageWidget:new({
+      image = self.bb
+    })
+    self.plateau_img.overlap_offset = {
+      self.disposition.plateau.x,
+      self.disposition.plateau.y
+    }
+    self.texte = TextBoxWidget:new({
+      w = self.disposition.texte.w,
+      face = Font:getFace("scfont", 20),
+      text = ""
+    })
+    self.texte.overlap_offset = {
+      self.disposition.texte.x,
+      self.disposition.texte.y
+    }
+    local groupe = OverlapGroup:new({ })
+    groupe[#groupe + 1] = self.plateau_img
+    groupe[#groupe + 1] = self.texte
+    groupe[#groupe + 1] = Barre.widget(self.barre)
+    self[1] = FrameContainer:new({
+      background = self:_couleur_opposee(),
+      WidgetContainer:new({
+        dimen = Geom:new({
+          w = self.width,
+          h = self.height
+        }),
+        groupe
+      })
+    })
+    self:init_gestes()
+    self:redessiner()
+    self:demarrer_ouverture()
+    return self
+  end
+  _with_0.init_gestes = function(self)
+    self.ges_events = { }
+    local p = self.disposition.plateau
+    self.ges_events.Tap = {
+      GestureRange:new({
+        ges = "tap",
+        range = Geom:new({
+          x = p.x,
+          y = p.y,
+          w = p.w,
+          h = p.h
+        })
+      })
+    }
+    self.ges_events.Hold = { }
+    local _list_0 = self.barre.boutons
+    for _index_0 = 1, #_list_0 do
+      local b = _list_0[_index_0]
+      local r = b.rect
+      self.ges_events.Tap[#self.ges_events.Tap + 1] = GestureRange:new({
+        ges = "tap",
+        range = Geom:new({
+          x = r.x,
+          y = r.y,
+          w = r.w,
+          h = r.h
+        })
+      })
+      self.ges_events.Hold[#self.ges_events.Hold + 1] = GestureRange:new({
+        ges = "hold",
+        range = Geom:new({
+          x = r.x,
+          y = r.y,
+          w = r.w,
+          h = r.h
+        })
+      })
+    end
+    return true
+  end
+  _with_0.charger_config = function(self)
+    self.config = {
+      machine = false,
+      joueur = 1,
+      niveau = 5,
+      delai = 0.3
+    }
+    do
+      local f = io.open(self.config_sav, "r")
+      if f then
+        local ligne = f:read()
+        f:close()
+        local machine, joueur, niveau, delai = ligne:match("(%d+)%s+(%d+)%s+(%d+)%s*([%d%.]*)")
+        if machine then
+          self.config.machine = machine == "1"
+          self.config.joueur = tonumber(joueur) or 1
+          self.config.niveau = tonumber(niveau) or 5
+          if delai and delai ~= "" then
+            self.config.delai = tonumber(delai)
+          end
+        end
+      end
+    end
+    return true
+  end
+  _with_0.sauver_config = function(self)
+    do
+      local f = io.open(self.config_sav, "w")
+      if f then
+        f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. " " .. tostring(self.config.delai or 0.3) .. "\n")
+        f:close()
+      end
+    end
+    return true
+  end
+  _with_0.sauver = function(self)
+    if self.def.sauver_sauvegarde then
+      self.def.sauver_sauvegarde()
+    end
+    self:sauver_config()
+    return true
+  end
+  _with_0.demarrer_ouverture = function(self)
+    local existe = false
+    do
+      local f = io.open(self.partie_sav, "r")
+      if f then
+        existe = true
+        f:close()
+      end
+    end
+    local fini = self.def.est_finie()
+    local defauts = Reglages.charger(self.def.nom)
+    local choix = Ouverture.choisir({
+      existe = existe,
+      finie = fini,
+      config = self.config,
+      defauts = defauts
+    })
+    trace(self.def.nom, ": ouverture", choix.mode)
+    if choix.mode == "reprendre" then
+      return self:appliquer_config(choix.config, false)
+    else
+      return self:appliquer_config(choix.config, true)
+    end
+  end
+  _with_0.appliquer_config = function(self, cfg, reset)
+    if reset == nil then
+      reset = false
+    end
+    cfg = cfg or { }
+    local reglages = Reglages.charger(self.def.nom)
+    self.config = {
+      machine = cfg.machine and true or false,
+      joueur = cfg.joueur or 1,
+      niveau = cfg.niveau or reglages.niveau or 5,
+      delai = reglages.delai or 0.3
+    }
+    self.orien = self.def.orientation and self.def.orientation(self.config) or false
+    if reset then
+      self.historique = Historique.nouveau()
+      self.def.nouvelle_partie_humaine()
+    end
+    self:sauver_config()
+    self:_maj_barre()
+    self:redessiner()
+    return self:tour()
+  end
+  _with_0.demarrer_partie = function(self, cfg)
+    Reglages.sauver(self.def.nom, {
+      niveau = cfg.niveau,
+      joueur = cfg.joueur,
+      delai = self.config.delai or 0.3
+    })
+    self:appliquer_config(cfg, true)
+    return trace(self.def.nom, ": nouvelle partie")
+  end
+  _with_0.ouvrir_nouvelle_partie = function(self)
+    if not (self.def.est_finie()) then
+      if Ouverture.doit_confirmer({
+        coups_joues = self.def.coups_joues(),
+        finie = false
+      }) then
+        trace(self.def.nom, ": confirmation abandon")
+        UIManager:show(ConfirmBox:new({
+          text = "Abandonner la partie en cours ?",
+          ok_text = "Abandonner",
+          cancel_text = "Continuer",
+          modal = true,
+          ok_callback = function()
+            return self:ouvrir_dialogue()
+          end
+        }))
+        return true
+      end
+    end
+    self:ouvrir_dialogue()
+    return true
+  end
+  _with_0.machine_possible = function(self)
+    local mp = self.def.machine_possible
+    if type(mp) == "function" then
+      mp = mp()
+    end
+    if mp == nil then
+      mp = true
+    end
+    return mp
+  end
+  _with_0.ouvrir_dialogue = function(self)
+    local defauts = Reglages.charger(self.def.nom)
+    local ouvrir
+    ouvrir = function()
+      return dialogue_partie.ouvrir({
+        titre = self.def.titre,
+        machine_possible = self:machine_possible(),
+        niveau = defauts.niveau or 5,
+        rappel = function(cfg)
+          return self:demarrer_partie(cfg)
+        end
+      })
+    end
+    if self.def.avant_dialogue then
+      self.def.avant_dialogue(ouvrir)
+    else
+      ouvrir()
+    end
+    return true
+  end
+  _with_0.tour = function(self)
+    self:redessiner()
+    if not (self.config.machine) then
+      return 
+    end
+    if self.machine_reflechit then
+      return 
+    end
+    if not (self.def.a_la_machine(self.config)) then
+      return 
+    end
+    return self:jouer_coup_machine()
+  end
+  _with_0.nouvel_adversaire = function(self)
+    local niveau = self.config.niveau or 5
+    local delai_ms = floor((self.config.delai or 0.3) * 1000)
+    if self.def.controleur then
+      return self.def.controleur(niveau, delai_ms)
+    else
+      return Adversaire.nouveau({
+        niveau = niveau,
+        delai_min = delai_ms
+      })
+    end
+  end
+  _with_0.jouer_coup_machine = function(self)
+    self.machine_reflechit = true
+    self.position_ai = self.def.position_ia()
+    self.adversaire = self:nouvel_adversaire()
+    self.adversaire:reflechir(self.position_ai, function(coup)
+      return self:appliquer_coup_machine(coup)
+    end)
+    return self:redessiner()
+  end
+  _with_0.appliquer_coup_machine = function(self, coup)
+    self.machine_reflechit = false
+    if self.adversaire then
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    if self.def.a_la_machine(self.config) then
+      self.historique:pousser(self.def.exporter())
+      self.def.appliquer_coup_machine(coup, self.position_ai)
+    end
+    self.position_ai = nil
+    self:sauver()
+    self:_maj_barre()
+    self:redessiner()
+    self:tour()
+    return true
+  end
+  _with_0._annuler_reflexion = function(self)
+    if self.adversaire then
+      if self.adversaire.annuler then
+        self.adversaire:annuler()
+      end
+      self.adversaire:fermer()
+      self.adversaire = nil
+    end
+    self.machine_reflechit = false
+    self.position_ai = nil
+    return true
+  end
+  _with_0._restaurer_dernier = function(self)
+    local s = self.historique:annuler()
+    if s then
+      return self.def.importer(s)
+    else
+      return false
+    end
+  end
+  _with_0.peut_annuler = function(self)
+    return self.historique:peut_annuler()
+  end
+  _with_0.coups_joues = function(self)
+    return self.def.coups_joues()
+  end
+  _with_0.annuler = function(self)
+    if self.config.machine and self.machine_reflechit then
+      self:_annuler_reflexion()
+      self:_restaurer_dernier()
+    elseif self.config.machine then
+      self:_restaurer_dernier()
+      self:_restaurer_dernier()
+    else
+      self:_restaurer_dernier()
+    end
+    trace(self.def.nom, ": annuler")
+    self:sauver()
+    self:_maj_barre()
+    self:redessiner()
+    return true
+  end
+  _with_0.ouvrir_reglages = function(self)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local etape = nil
+    local fermer
+    fermer = function()
+      if etape then
+        return UIManager:close(etape)
+      end
+    end
+    local finir
+    finir = function(niveau, delai)
+      self.config.niveau = niveau
+      self.config.delai = delai
+      Reglages.sauver(self.def.nom, {
+        niveau = niveau,
+        joueur = self.config.joueur,
+        delai = delai
+      })
+      self:sauver_config()
+      return trace(self.def.nom, ": reglages", niveau, delai)
+    end
+    local demander_delai
+    demander_delai = function(niveau)
+      fermer()
+      local lignes = {
+        {
+          {
+            text = "Reponse immediate",
+            callback = function()
+              return finir(niveau, 0)
+            end
+          }
+        },
+        {
+          {
+            text = "Reponse apres 0,3 s",
+            callback = function()
+              return finir(niveau, 0.3)
+            end
+          }
+        },
+        {
+          {
+            text = "Reponse apres 1 s",
+            callback = function()
+              return finir(niveau, 1)
+            end
+          }
+        }
+      }
+      etape = ButtonDialog:new({
+        title = self.def.titre,
+        modal = true,
+        buttons = lignes
+      })
+      return UIManager:show(etape)
+    end
+    local boutons_niveau
+    boutons_niveau = function()
+      local lignes = { }
+      for base = 1, 10, 5 do
+        local ligne = { }
+        for k = base, min(base + 4, 10) do
+          ligne[#ligne + 1] = {
+            text = tostring(k),
+            callback = function()
+              return demander_delai(k)
+            end
+          }
+        end
+        lignes[#lignes + 1] = ligne
+      end
+      return lignes
+    end
+    etape = ButtonDialog:new({
+      title = self.def.titre,
+      modal = true,
+      buttons = boutons_niveau()
+    })
+    UIManager:show(etape)
+    return true
+  end
+  _with_0.ctx = function(self)
+    return {
+      nuit = Device.screen.night_mode,
+      orientation = self.orien,
+      u = self.u
+    }
+  end
+  _with_0.statut = function(self)
+    local lignes = self.def.texte_statut() or { }
+    if self.machine_reflechit then
+      lignes[#lignes + 1] = "La machine réfléchit…"
+    end
+    return table.concat(lignes, "\n")
+  end
+  _with_0.redessiner = function(self)
+    self.def.dessiner(self.bb, self.u, self:ctx())
+    self.texte:setText(self:statut())
+    UIManager:setDirty(self, function()
+      return "ui", self[1][1].dimen
+    end)
+    return true
+  end
+  _with_0._maj_barre = function(self)
+    if not (self.barre) then
+      return 
+    end
+    local annuler = self.barre.boutons[2]
+    if annuler then
+      annuler.actif = self:peut_annuler()
+      annuler.dim = not annuler.actif
+      if annuler.icone_widget then
+        annuler.icone_widget.dim = annuler.dim
+      end
+    end
+    return true
+  end
+  _with_0.vers_case = function(self, x, y)
+    local p = self.disposition.plateau
+    local c = 1 + floor((x - p.x) / self.u)
+    local r = 1 + floor((y - p.y) / self.u)
+    c = max(1, min(self.def.colonnes, c))
+    r = max(1, min(self.def.lignes, r))
+    if self.orien then
+      r = self.def.lignes + 1 - r
+    end
+    return {
+      c,
+      r
+    }
+  end
+  _with_0._dans_plateau = function(self, x, y)
+    local p = self.disposition.plateau
+    return x >= p.x and x < p.x + p.w and y >= p.y and y < p.y + p.h
+  end
+  _with_0.taps_bloques = function(self)
+    return self.config.machine and (self.machine_reflechit or not self.def.cote_humain(self.config))
+  end
+  _with_0._coup_humain = function(self, x, y)
+    local c, r
+    do
+      local _obj_0 = self:vers_case(x, y)
+      c, r = _obj_0[1], _obj_0[2]
+    end
+    local avant = self.def.exporter()
+    local change = self.def.tap(c, r)
+    if change then
+      self.historique:pousser(avant)
+      self:sauver()
+    end
+    self:_maj_barre()
+    self:redessiner()
+    if change then
+      self:tour()
+    end
+    return true
+  end
+  _with_0.action_bouton = function(self, action)
+    local _exp_0 = action
+    if "nouvelle_partie" == _exp_0 then
+      self:ouvrir_nouvelle_partie()
+    elseif "annuler" == _exp_0 then
+      if self:peut_annuler() then
+        self:annuler()
+      end
+    elseif "reglages" == _exp_0 then
+      self:ouvrir_reglages()
+    elseif "quitter" == _exp_0 then
+      UIManager:close(self)
+    end
+    return true
+  end
+  _with_0.onTap = function(self, _, g)
+    local pos = g.pos
+    local x = pos.x or pos[1]
+    local y = pos.y or pos[2]
+    local b = Barre.trouver(self.barre, x, y)
+    if b then
+      trace(self.def.nom, ": bouton", b.nom)
+      if b.action == "extra" then
+        Barre.declencher(b)
+      else
+        self:action_bouton(b.action)
+      end
+      return true
+    end
+    if self:_dans_plateau(x, y) then
+      if self:taps_bloques() then
+        return true
+      end
+      self:_coup_humain(x, y)
+    end
+    return true
+  end
+  _with_0.onHold = function(self, _, g)
+    local pos = g.pos
+    local b = Barre.trouver(self.barre, (pos.x or pos[1]), (pos.y or pos[2]))
+    if b then
+      trace(self.def.nom, ": appui long", b.nom)
+      Barre.afficher_nom(b.nom)
+    end
+    return true
+  end
+  _with_0.onShow = function(self)
+    UIManager:setDirty(self, function()
+      return "ui", self[1] and self[1][1] and self[1][1].dimen
+    end)
+    if self.barre then
+      local _list_0 = self.barre.boutons
+      for _index_0 = 1, #_list_0 do
+        local b = _list_0[_index_0]
+        trace(self.def.nom, ": bouton", b.nom, b.rect.x, b.rect.y, b.rect.w, b.rect.h)
+      end
+    end
+    return true
+  end
+  _with_0.onCloseWidget = function(self)
+    self:_annuler_reflexion()
+    self.ges_events = { }
+    UIManager:setDirty(nil, "full")
+    return true
+  end
+  BasePlateau = _with_0
+end
+BasePlateau.etendre = function(def)
+  assert(def and def.nom, "bg_plateau : def.nom requis")
+  assert(def.colonnes and def.lignes, "bg_plateau : def.colonnes/lignes requis")
+  return BasePlateau:extend({
+    def = def
+  })
+end
+return {
+  BasePlateau = BasePlateau
+}

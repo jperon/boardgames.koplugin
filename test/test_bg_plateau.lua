@@ -1,0 +1,562 @@
+local helpers = require("test.helpers")
+local faux = require("test.faux_koreader")
+package.loaded["ui/widget/overlapgroup"] = faux.widget()
+package.loaded["ui/widget/iconwidget"] = faux.widget()
+package.loaded["ui/geometry"] = {
+  new = function(_, o)
+    return o or { }
+  end
+}
+package.loaded["ui/gesturerange"] = {
+  new = function(_, o)
+    return o or { }
+  end
+}
+package.loaded["ui/widget/textboxwidget"].setText = function() end
+package.loaded["ffi/blitbuffer"] = {
+  COLOR_BLACK = 0x000000,
+  COLOR_WHITE = 0xFFFFFF,
+  new = function(l, h)
+    return {
+      fill = (function() end),
+      getWidth = function()
+        return (l or 0)
+      end,
+      getHeight = function()
+        return (h or 0)
+      end,
+      paintCircle = (function() end),
+      paintRect = (function() end),
+      setRotation = (function() end)
+    }
+  end
+}
+local Bg = require("bg_plateau")
+local B = require("bg_ouverture")
+local Reglages = B.Reglages
+local Historique = require("bg_historique").Historique
+local store = { }
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = function(chemin)
+  local _update_0 = chemin
+  store[_update_0] = store[_update_0] or { }
+  local d = store[chemin]
+  return {
+    readSetting = function(_, cle)
+      return d[cle]
+    end,
+    saveSetting = function(_, cle, v)
+      d[cle] = v
+    end,
+    flush = function()
+      return true
+    end,
+    close = function()
+      return true
+    end
+  }
+end
+os.execute("mkdir -p tests/tmp")
+local SAV = "./tests/tmp/fauxjeu.sav"
+local CSAV = "./tests/tmp/fauxjeu_config.sav"
+local grille = { }
+local joueur = 1
+local dessine_appels = 0
+local dernier_adv = nil
+local reset
+reset = function()
+  grille = {
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  }
+  joueur = 1
+end
+reset()
+local creer_adv
+creer_adv = function()
+  local adv = { }
+  adv.reflechir = function(self, pos, rappel)
+    self.pos = pos
+    self.rappel = rappel
+    return self
+  end
+  adv.fermer = function(self)
+    self.ferme = true
+  end
+  adv.annuler = function(self)
+    self.annule = true
+  end
+  dernier_adv = adv
+  return adv
+end
+local def = {
+  nom = "fauxjeu",
+  titre = "Faux jeu",
+  colonnes = 3,
+  lignes = 3,
+  taille_min_icone = 40,
+  machine_possible = true,
+  nouvelle_partie_humaine = function()
+    return reset()
+  end,
+  exporter = function()
+    return (tostring(joueur) .. ":") .. table.concat(grille, "")
+  end,
+  importer = function(s)
+    local j, cells = s:match("(%d+):(%d*)")
+    joueur = tonumber(j)
+    for i = 1, 9 do
+      grille[i] = tonumber(cells:sub(i, i))
+    end
+    return true
+  end,
+  est_finie = function()
+    return false
+  end,
+  coups_joues = function()
+    local n = 0
+    for _index_0 = 1, #grille do
+      local v = grille[_index_0]
+      if v ~= 0 then
+        n = n + 1
+      end
+    end
+    return n
+  end,
+  dessiner = function(bb, u, ctx)
+    dessine_appels = dessine_appels + 1
+  end,
+  tap = function(x, y)
+    local i = (y - 1) * 3 + x
+    if grille[i] == 0 then
+      grille[i] = 1
+      joueur = 3 - joueur
+      return true
+    else
+      return false
+    end
+  end,
+  texte_statut = function()
+    return {
+      "statut " .. tostring(joueur)
+    }
+  end,
+  cote_humain = function(cfg)
+    return joueur == cfg.joueur
+  end,
+  a_la_machine = function(cfg)
+    return cfg.machine and joueur == (3 - cfg.joueur)
+  end,
+  position_ia = function()
+    return {
+      coup = 1
+    }
+  end,
+  appliquer_coup_machine = function(coup, pos)
+    grille[1] = 2
+    joueur = 3 - joueur
+    return true
+  end,
+  controleur = function(niveau, delai)
+    return creer_adv()
+  end
+}
+local Plateau = Bg.BasePlateau.etendre(def)
+local construire
+construire = function(config)
+  os.remove(SAV)
+  os.remove(CSAV)
+  local o = Plateau:new({
+    parent = nil
+  })
+  o:appliquer_config((config or {
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  }), true)
+  return o
+end
+local g
+g = function(x, y)
+  return {
+    pos = {
+      x = x,
+      y = y
+    }
+  }
+end
+local position_case
+position_case = function(o, c, r)
+  local p = o.disposition.plateau
+  return {
+    x = p.x + (c - 0.5) * o.u,
+    y = p.y + (r - 0.5) * o.u
+  }
+end
+local results = { }
+local push
+push = function(v)
+  results[#results + 1] = v
+end
+push(helpers.runTest("init : disposition, tampon, zones tactiles, historique", function()
+  local o = construire()
+  helpers.assertTrue(o.disposition and o.disposition.plateau.u > 0)
+  helpers.assertTrue(o.bb, "tampon créé")
+  helpers.assertTrue(o.barre and #o.barre.boutons == 4, "barre standard")
+  helpers.assertEqual(#o.ges_events.Tap, 1 + 4)
+  helpers.assertEqual(#o.ges_events.Hold, 4)
+  return helpers.assertTrue(o.historique, "historique présent")
+end))
+push(helpers.runTest("onShow : aucun dialogue", function()
+  local o = construire()
+  local n = #faux.DialoguePartieCaptures.tous
+  o:onShow()
+  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "onShow n'ouvre aucun dialogue")
+end))
+push(helpers.runTest("ouverture : sans sauvegarde -> nouvelle humaine, reset", function()
+  os.remove(SAV)
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.def = def
+  o.config = {
+    machine = true,
+    joueur = 2,
+    niveau = 7,
+    delai = 0.3
+  }
+  o.historique = Historique.nouveau()
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = function(self, cfg, reset)
+    self._recu = {
+      cfg = cfg,
+      reset = reset
+    }
+  end
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, true, "plateau remis à zéro")
+  helpers.assertEqual(o._recu.cfg.machine, false)
+  return helpers.assertEqual(o._recu.cfg.joueur, 1)
+end))
+push(helpers.runTest("ouverture : sauvegarde non finie -> reprendre sans reset", function()
+  local f = io.open(SAV, "w")
+  f:write("2:100000000")
+  f:close()
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.def = def
+  o.config = {
+    machine = true,
+    joueur = 2,
+    niveau = 7,
+    delai = 0.3
+  }
+  o.historique = Historique.nouveau()
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = function(self, cfg, reset)
+    self._recu = {
+      cfg = cfg,
+      reset = reset
+    }
+  end
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, false, "plateau conservé")
+  helpers.assertTrue(o._recu.cfg == o.config, "config reprise")
+  return os.remove(SAV)
+end))
+push(helpers.runTest("tap plateau : déf.tap appelé, historique + sauvegarde", function()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local avant = def.exporter()
+  local p = position_case(o, 1, 1)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  helpers.assertNotEqual(def.exporter(), avant, "état modifié")
+  helpers.assertEqual(#o.historique.t, 1, "instantané empilé")
+  return helpers.assertEqual(o.barre.boutons[2].actif, true, "Annuler actif après un coup")
+end))
+push(helpers.runTest("tap hors plateau et hors barre : ignoré", function()
+  local o = construire()
+  local avant = def.exporter()
+  o:onTap(nil, {
+    pos = {
+      x = 1,
+      y = 1
+    }
+  })
+  helpers.assertEqual(def.exporter(), avant)
+  return helpers.assertEqual(#o.historique.t, 0)
+end))
+push(helpers.runTest("taps bloqués pendant la réflexion de la machine", function()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  joueur = 2
+  o.machine_reflechit = true
+  local avant = def.exporter()
+  local p = position_case(o, 2, 2)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  return helpers.assertEqual(def.exporter(), avant, "tap ignoré pendant la réflexion")
+end))
+push(helpers.runTest("tour machine : contrôleur créé, position_ia, puis réponse", function()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  joueur = 2
+  o:jouer_coup_machine()
+  helpers.assertTrue(o.machine_reflechit, "réflexion en cours")
+  helpers.assertTrue(o.adversaire == dernier_adv, "contrôleur en place")
+  helpers.assertTrue(dernier_adv.pos, "position_ia transmise")
+  dernier_adv.rappel(1)
+  helpers.assertFalse(o.machine_reflechit, "réflexion terminée")
+  helpers.assertEqual(o.adversaire, nil, "contrôleur fermé")
+  helpers.assertEqual(grille[1], 2, "coup appliqué")
+  return helpers.assertEqual(#o.historique.t, 1, "instantané machine empilé")
+end))
+push(helpers.runTest("annuler contre la machine : retire la paire", function()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  joueur = 1
+  local p = position_case(o, 1, 1)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  dernier_adv.rappel(1)
+  local n1 = o:coups_joues()
+  helpers.assertTrue(n1 >= 1)
+  o:annuler()
+  helpers.assertEqual(o:coups_joues(), 0, "paire retirée")
+  return helpers.assertEqual(#o.historique.t, 0)
+end))
+push(helpers.runTest("annuler pendant la réflexion : annule le calcul, retire le coup humain", function()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  joueur = 1
+  local p = position_case(o, 1, 1)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  helpers.assertTrue(o.machine_reflechit, "machine en train de réfléchir")
+  o:annuler()
+  helpers.assertFalse(o.machine_reflechit, "réflexion annulée")
+  helpers.assertEqual(o:coups_joues(), 0, "coup humain retiré")
+  return helpers.assertTrue(dernier_adv.annule, "contrôleur annulé")
+end))
+push(helpers.runTest("annuler à deux joueurs : retire un coup", function()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local p = position_case(o, 1, 1)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  helpers.assertEqual(#o.historique.t, 1)
+  o:annuler()
+  helpers.assertEqual(#o.historique.t, 0)
+  return helpers.assertEqual(o:coups_joues(), 0)
+end))
+push(helpers.runTest("nouvelle partie : confirmation si coups joués", function()
+  local o = construire()
+  grille = {
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  }
+  faux.UIManager.affichages = { }
+  local n = #faux.DialoguePartieCaptures.tous
+  o:ouvrir_nouvelle_partie()
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d.modal, "ConfirmBox modale")
+  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation")
+  d.ok_callback()
+  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue après confirmation")
+end))
+push(helpers.runTest("nouvelle partie : dialogue direct si aucun coup", function()
+  local o = construire()
+  grille = {
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  }
+  local n = #faux.DialoguePartieCaptures.tous
+  o:ouvrir_nouvelle_partie()
+  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1)
+end))
+push(helpers.runTest("dialogue : rappel -> nouvelle partie, réglages mémorisés", function()
+  local o = construire()
+  o:ouvrir_dialogue()
+  local opts = faux.DialoguePartieCaptures.dernier
+  helpers.assertEqual(opts.titre, "Faux jeu")
+  helpers.assertTrue(opts.machine_possible)
+  opts.rappel({
+    machine = true,
+    joueur = 2,
+    niveau = 7
+  })
+  helpers.assertEqual(o.config.machine, true)
+  helpers.assertEqual(o.config.joueur, 2)
+  helpers.assertEqual(o.config.niveau, 7)
+  local r = Reglages.charger("fauxjeu")
+  return helpers.assertEqual(r.niveau, 7)
+end))
+push(helpers.runTest("réglages : dialogue modal, niveau + délai mémorisés", function()
+  local o = construire()
+  faux.UIManager.affichages = { }
+  o:action_bouton("reglages")
+  local d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d1.modal, "dialogue niveau modal")
+  local b6 = nil
+  local _list_0 = d1.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == "6" then
+        b6 = b
+      end
+    end
+  end
+  helpers.assertTrue(b6, "bouton niveau 6")
+  b6.callback()
+  local d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d2.modal, "dialogue délai modal")
+  local b1 = nil
+  local _list_1 = d2.buttons
+  for _index_0 = 1, #_list_1 do
+    local ligne = _list_1[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == "Reponse apres 1 s" then
+        b1 = b
+      end
+    end
+  end
+  b1.callback()
+  helpers.assertEqual(o.config.niveau, 6)
+  helpers.assertEqual(o.config.delai, 1)
+  local r = Reglages.charger("fauxjeu")
+  helpers.assertEqual(r.niveau, 6)
+  return helpers.assertEqual(r.delai, 1)
+end))
+push(helpers.runTest("sauvegarde config : format compatible (machine joueur niveau delai)", function()
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 8
+  })
+  o:sauver_config()
+  local f = io.open(CSAV, "r")
+  local ligne = f:read()
+  f:close()
+  local machine, j, niv = ligne:match("(%d+)%s+(%d+)%s+(%d+)")
+  helpers.assertEqual(machine, "1")
+  helpers.assertEqual(j, "2")
+  return helpers.assertEqual(niv, "8")
+end))
+push(helpers.runTest("onCloseWidget : zones tactiles vidées, réflexion annulée", function()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  joueur = 2
+  o:jouer_coup_machine()
+  helpers.assertTrue(o.machine_reflechit)
+  o:onCloseWidget()
+  helpers.assertEqual(#o.ges_events, 0)
+  helpers.assertFalse(o.machine_reflechit)
+  return helpers.assertTrue(dernier_adv.ferme)
+end))
+push(helpers.runTest("orientation : plateau retourné pour le second joueur", function()
+  def.orientation = function(cfg)
+    return cfg.joueur == 2
+  end
+  local o = construire({
+    machine = false,
+    joueur = 2,
+    niveau = 5
+  })
+  local c, r
+  do
+    local _obj_0 = o:vers_case(o.disposition.plateau.x + 0.5 * o.u, o.disposition.plateau.y + 0.5 * o.u)
+    c, r = _obj_0[1], _obj_0[2]
+  end
+  helpers.assertEqual(c, 1)
+  helpers.assertEqual(r, def.lignes, "première ligne renversée")
+  def.orientation = nil
+end))
+push(helpers.runTest("appui long : affiche le nom du bouton", function()
+  local o = construire()
+  faux.UIManager.affichages = { }
+  local b = o.barre.boutons[1].rect
+  o:onHold(nil, {
+    pos = {
+      x = b.x + 1,
+      y = b.y + 1
+    }
+  })
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual(d.text, o.barre.boutons[1].nom)
+  return helpers.assertTrue(d.modal)
+end))
+if not helpers.report(results) then
+  os.exit(1)
+end
+return print("All tests passed")

@@ -1,0 +1,360 @@
+-- test/test_bg_plateau.moon
+-- Tests purs de la base bg_plateau avec un faux jeu minimal (faux `def`) :
+-- disposition, zones tactiles, ouverture, tour de machine, annulation,
+-- nouvelle partie, réglages, sauvegarde/reprise, fermeture.
+helpers = require "test.helpers"
+faux = require "test.faux_koreader"
+
+-- Doubles supplémentaires absents de faux_koreader.
+package.loaded["ui/widget/overlapgroup"] = faux.widget!
+package.loaded["ui/widget/iconwidget"] = faux.widget!
+-- Geom/GestureRange : le doublon de faux_koreader ne renvoie pas la table
+-- construite quand on l'appelle en méthode (Geom\new{...}) : on le corrige.
+package.loaded["ui/geometry"] = {new: (_, o) -> o or {}}
+package.loaded["ui/gesturerange"] = {new: (_, o) -> o or {}}
+-- TextBoxWidget\setText n'est pas fourni par le doublon générique.
+package.loaded["ui/widget/textboxwidget"].setText = ->
+-- Le doublon Blitbuffer de faux_koreader ne renvoie qu'une méthode (bug de
+-- construction) : on fournit un tampon complet.
+package.loaded["ffi/blitbuffer"] = {
+  COLOR_BLACK: 0x000000
+  COLOR_WHITE: 0xFFFFFF
+  new: (l, h) -> {
+    fill: (->)
+    getWidth: -> (l or 0)
+    getHeight: -> (h or 0)
+    paintCircle: (->)
+    paintRect: (->)
+    setRotation: (->)
+  }
+}
+
+Bg = require "bg_plateau"
+B = require "bg_ouverture"
+Reglages = B.Reglages
+Historique = require("bg_historique").Historique
+
+-- Réglages injectés (pas de LuaSettings en test pur).
+store = {}
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = (chemin) ->
+  store[chemin] or= {}
+  d = store[chemin]
+  {
+    readSetting: (_, cle) -> d[cle]
+    saveSetting: (_, cle, v) -> d[cle] = v
+    flush: -> true
+    close: -> true
+  }
+os.execute "mkdir -p tests/tmp"
+SAV = "./tests/tmp/fauxjeu.sav"
+CSAV = "./tests/tmp/fauxjeu_config.sav"
+
+-- ==========================================================================
+-- Faux moteur + def minimaux (3x3).
+-- ==========================================================================
+grille = {}
+joueur = 1
+dessine_appels = 0
+dernier_adv = nil
+
+reset = ->
+  grille = {0,0,0,0,0,0,0,0,0}
+  joueur = 1
+
+reset!
+
+creer_adv = ->
+  adv = {}
+  adv.reflechir = (self, pos, rappel) ->
+    self.pos = pos
+    self.rappel = rappel
+    self
+  adv.fermer = (self) ->
+    self.ferme = true
+  adv.annuler = (self) ->
+    self.annule = true
+  dernier_adv = adv
+  adv
+
+def = {
+  nom: "fauxjeu"
+  titre: "Faux jeu"
+  colonnes: 3
+  lignes: 3
+  taille_min_icone: 40
+  machine_possible: true
+  nouvelle_partie_humaine: -> reset!
+  exporter: -> "#{joueur}:" .. table.concat(grille, "")
+  importer: (s) ->
+    j, cells = s\match "(%d+):(%d*)"
+    joueur = tonumber j
+    for i = 1, 9
+      grille[i] = tonumber cells\sub i, i
+    true
+  est_finie: -> false
+  coups_joues: ->
+    n = 0
+    n += 1 for v in *grille when v != 0
+    n
+  dessiner: (bb, u, ctx) -> dessine_appels += 1
+  tap: (x, y) ->
+    i = (y - 1) * 3 + x
+    if grille[i] == 0
+      grille[i] = 1
+      joueur = 3 - joueur
+      true
+    else
+      false
+  texte_statut: -> {"statut #{joueur}"}
+  cote_humain: (cfg) -> joueur == cfg.joueur
+  a_la_machine: (cfg) -> cfg.machine and joueur == (3 - cfg.joueur)
+  position_ia: -> {coup: 1}
+  appliquer_coup_machine: (coup, pos) ->
+    grille[1] = 2
+    joueur = 3 - joueur
+    true
+  controleur: (niveau, delai) -> creer_adv!
+}
+
+Plateau = Bg.BasePlateau.etendre def
+
+construire = (config) ->
+  os.remove SAV
+  os.remove CSAV
+  o = Plateau\new parent: nil
+  o\appliquer_config (config or {machine: false, joueur: 1, niveau: 5}), true
+  o
+
+g = (x, y) -> {pos: {x: x, y: y}}
+
+position_case = (o, c, r) ->
+  p = o.disposition.plateau
+  {x: p.x + (c - 0.5) * o.u, y: p.y + (r - 0.5) * o.u}
+
+results = {}
+push = (v) -> results[#results + 1] = v
+
+-- ==========================================================================
+
+push helpers.runTest "init : disposition, tampon, zones tactiles, historique", ->
+  o = construire!
+  helpers.assertTrue o.disposition and o.disposition.plateau.u > 0
+  helpers.assertTrue o.bb, "tampon créé"
+  helpers.assertTrue o.barre and #o.barre.boutons == 4, "barre standard"
+  -- 1 range tap pour le plateau + 1 par bouton.
+  helpers.assertEqual #o.ges_events.Tap, 1 + 4
+  helpers.assertEqual #o.ges_events.Hold, 4
+  helpers.assertTrue o.historique, "historique présent"
+
+push helpers.runTest "onShow : aucun dialogue", ->
+  o = construire!
+  n = #faux.DialoguePartieCaptures.tous
+  o\onShow!
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "onShow n'ouvre aucun dialogue"
+
+push helpers.runTest "ouverture : sans sauvegarde -> nouvelle humaine, reset", ->
+  os.remove SAV
+  o = setmetatable {}, {__index: Plateau}
+  o.def = def
+  o.config = {machine: true, joueur: 2, niveau: 7, delai: 0.3}
+  o.historique = Historique.nouveau!
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, true, "plateau remis à zéro"
+  helpers.assertEqual o._recu.cfg.machine, false
+  helpers.assertEqual o._recu.cfg.joueur, 1
+
+push helpers.runTest "ouverture : sauvegarde non finie -> reprendre sans reset", ->
+  f = io.open SAV, "w"
+  f\write "2:100000000"
+  f\close!
+  o = setmetatable {}, {__index: Plateau}
+  o.def = def
+  o.config = {machine: true, joueur: 2, niveau: 7, delai: 0.3}
+  o.historique = Historique.nouveau!
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, false, "plateau conservé"
+  helpers.assertTrue o._recu.cfg == o.config, "config reprise"
+  os.remove SAV
+
+push helpers.runTest "tap plateau : déf.tap appelé, historique + sauvegarde", ->
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  avant = def.exporter!
+  p = position_case o, 1, 1
+  o\onTap nil, {pos: {x: p.x, y: p.y}}
+  helpers.assertNotEqual def.exporter!, avant, "état modifié"
+  helpers.assertEqual #o.historique.t, 1, "instantané empilé"
+  helpers.assertEqual o.barre.boutons[2].actif, true, "Annuler actif après un coup"
+
+push helpers.runTest "tap hors plateau et hors barre : ignoré", ->
+  o = construire!
+  avant = def.exporter!
+  o\onTap nil, {pos: {x: 1, y: 1}}
+  helpers.assertEqual def.exporter!, avant
+  helpers.assertEqual #o.historique.t, 0
+
+push helpers.runTest "taps bloqués pendant la réflexion de la machine", ->
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  joueur = 2  -- au tour de la machine
+  o.machine_reflechit = true
+  avant = def.exporter!
+  p = position_case o, 2, 2
+  o\onTap nil, {pos: {x: p.x, y: p.y}}
+  helpers.assertEqual def.exporter!, avant, "tap ignoré pendant la réflexion"
+
+push helpers.runTest "tour machine : contrôleur créé, position_ia, puis réponse", ->
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  joueur = 2
+  o\jouer_coup_machine!
+  helpers.assertTrue o.machine_reflechit, "réflexion en cours"
+  helpers.assertTrue o.adversaire == dernier_adv, "contrôleur en place"
+  helpers.assertTrue dernier_adv.pos, "position_ia transmise"
+  -- La machine rend son coup.
+  dernier_adv.rappel 1
+  helpers.assertFalse o.machine_reflechit, "réflexion terminée"
+  helpers.assertEqual o.adversaire, nil, "contrôleur fermé"
+  helpers.assertEqual grille[1], 2, "coup appliqué"
+  helpers.assertEqual #o.historique.t, 1, "instantané machine empilé"
+
+push helpers.runTest "annuler contre la machine : retire la paire", ->
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  joueur = 1
+  -- coup humain
+  p = position_case o, 1, 1
+  o\onTap nil, {pos: {x: p.x, y: p.y}}
+  -- réponse machine
+  dernier_adv.rappel 1
+  n1 = o\coups_joues!
+  helpers.assertTrue n1 >= 1
+  o\annuler!
+  -- retour à la position avant le coup humain
+  helpers.assertEqual o\coups_joues!, 0, "paire retirée"
+  helpers.assertEqual #o.historique.t, 0
+
+push helpers.runTest "annuler pendant la réflexion : annule le calcul, retire le coup humain", ->
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  joueur = 1
+  p = position_case o, 1, 1
+  o\onTap nil, {pos: {x: p.x, y: p.y}}
+  helpers.assertTrue o.machine_reflechit, "machine en train de réfléchir"
+  o\annuler!
+  helpers.assertFalse o.machine_reflechit, "réflexion annulée"
+  helpers.assertEqual o\coups_joues!, 0, "coup humain retiré"
+  helpers.assertTrue dernier_adv.annule, "contrôleur annulé"
+
+push helpers.runTest "annuler à deux joueurs : retire un coup", ->
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  p = position_case o, 1, 1
+  o\onTap nil, {pos: {x: p.x, y: p.y}}
+  helpers.assertEqual #o.historique.t, 1
+  o\annuler!
+  helpers.assertEqual #o.historique.t, 0
+  helpers.assertEqual o\coups_joues!, 0
+
+push helpers.runTest "nouvelle partie : confirmation si coups joués", ->
+  o = construire!
+  grille = {1,1,0,0,0,0,0,0,0}
+  faux.UIManager.affichages = {}
+  n = #faux.DialoguePartieCaptures.tous
+  o\ouvrir_nouvelle_partie!
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d.modal, "ConfirmBox modale"
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation"
+  d.ok_callback!
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue après confirmation"
+
+push helpers.runTest "nouvelle partie : dialogue direct si aucun coup", ->
+  o = construire!
+  grille = {0,0,0,0,0,0,0,0,0}
+  n = #faux.DialoguePartieCaptures.tous
+  o\ouvrir_nouvelle_partie!
+  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1
+
+push helpers.runTest "dialogue : rappel -> nouvelle partie, réglages mémorisés", ->
+  o = construire!
+  o\ouvrir_dialogue!
+  opts = faux.DialoguePartieCaptures.dernier
+  helpers.assertEqual opts.titre, "Faux jeu"
+  helpers.assertTrue opts.machine_possible
+  opts.rappel {machine: true, joueur: 2, niveau: 7}
+  helpers.assertEqual o.config.machine, true
+  helpers.assertEqual o.config.joueur, 2
+  helpers.assertEqual o.config.niveau, 7
+  r = Reglages.charger "fauxjeu"
+  helpers.assertEqual r.niveau, 7
+
+push helpers.runTest "réglages : dialogue modal, niveau + délai mémorisés", ->
+  o = construire!
+  faux.UIManager.affichages = {}
+  o\action_bouton "reglages"
+  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d1.modal, "dialogue niveau modal"
+  -- choisir le niveau 6 (rangée 2, 1re case)
+  b6 = nil
+  for ligne in *d1.buttons
+    for b in *ligne
+      b6 = b if b.text == "6"
+  helpers.assertTrue b6, "bouton niveau 6"
+  b6.callback!
+  d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d2.modal, "dialogue délai modal"
+  -- choisir « réponse après 1 s »
+  b1 = nil
+  for ligne in *d2.buttons
+    for b in *ligne
+      b1 = b if b.text == "Reponse apres 1 s"
+  b1.callback!
+  helpers.assertEqual o.config.niveau, 6
+  helpers.assertEqual o.config.delai, 1
+  r = Reglages.charger "fauxjeu"
+  helpers.assertEqual r.niveau, 6
+  helpers.assertEqual r.delai, 1
+
+push helpers.runTest "sauvegarde config : format compatible (machine joueur niveau delai)", ->
+  o = construire {machine: true, joueur: 2, niveau: 8}
+  o\sauver_config!
+  f = io.open CSAV, "r"
+  ligne = f\read!
+  f\close!
+  machine, j, niv = ligne\match "(%d+)%s+(%d+)%s+(%d+)"
+  helpers.assertEqual machine, "1"
+  helpers.assertEqual j, "2"
+  helpers.assertEqual niv, "8"
+
+push helpers.runTest "onCloseWidget : zones tactiles vidées, réflexion annulée", ->
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  joueur = 2
+  o\jouer_coup_machine!
+  helpers.assertTrue o.machine_reflechit
+  o\onCloseWidget!
+  helpers.assertEqual #o.ges_events, 0
+  helpers.assertFalse o.machine_reflechit
+  helpers.assertTrue dernier_adv.ferme
+
+push helpers.runTest "orientation : plateau retourné pour le second joueur", ->
+  def.orientation = (cfg) -> cfg.joueur == 2
+  o = construire {machine: false, joueur: 2, niveau: 5}
+  {c, r} = o\vers_case o.disposition.plateau.x + 0.5 * o.u, o.disposition.plateau.y + 0.5 * o.u
+  helpers.assertEqual c, 1
+  helpers.assertEqual r, def.lignes, "première ligne renversée"
+  def.orientation = nil
+
+push helpers.runTest "appui long : affiche le nom du bouton", ->
+  o = construire!
+  faux.UIManager.affichages = {}
+  b = o.barre.boutons[1].rect
+  o\onHold nil, {pos: {x: b.x + 1, y: b.y + 1}}
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual d.text, o.barre.boutons[1].nom
+  helpers.assertTrue d.modal
+
+os.exit 1 if not helpers.report results
+print "All tests passed"
