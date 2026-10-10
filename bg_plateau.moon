@@ -246,7 +246,7 @@ BasePlateau = with InputContainer\extend
     if reset
       @historique = Historique.nouveau!
       @def.nouvelle_partie_humaine!
-    @sauver_config!
+    @sauver!
     @_maj_barre!
     @redessiner!
     @tour!
@@ -479,8 +479,10 @@ BasePlateau = with InputContainer\extend
       if b.action == "extra"
         if @def.action_extra
           @def.action_extra b.nom, @
-        else
-          Barre.declencher b
+        elseif Barre.declencher b
+          @_maj_barre!
+          @sauver!
+          @redessiner!
       else
         @action_bouton b.action
       return true

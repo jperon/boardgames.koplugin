@@ -33,6 +33,12 @@ BoardGames = with WidgetContainer\extend{
       title: _"Show Checkers",
       general: true,
     })
+    Dispatcher\registerAction("dames_show", {
+      category: "none",
+      event: "DamesShow",
+      title: _"Show Dames",
+      general: true,
+    })
     Dispatcher\registerAction("othello_show", {
       category: "none",
       event: "OthelloShow",
@@ -66,6 +72,10 @@ BoardGames = with WidgetContainer\extend{
           callback: -> @playCheckers!
         },
         {
+          text: _"Dames",
+          callback: -> @playDames!
+        },
+        {
           text: _"Othello",
           callback: -> @playOthello!
         },
@@ -87,9 +97,16 @@ BoardGames = with WidgetContainer\extend{
     UIManager\show chess_widget
 
   .playCheckers = =>
-    -- Load Checkers module and show mode selection
+    -- Load Checkers (8×8) module and show the board directly.
     CheckersModule = require"board_games_checkers"
-    CheckersModule\showModeSelection @
+    checkers_widget = CheckersModule.PlateauCheckers\new parent: @
+    UIManager\show checkers_widget
+
+  .playDames = =>
+    -- Load Dames (10×10) module and show the board directly.
+    CheckersModule = require"board_games_checkers"
+    dames_widget = CheckersModule.PlateauDames\new parent: @
+    UIManager\show dames_widget
 
   .playOthello = =>
     -- Load Othello module and start game
@@ -112,6 +129,8 @@ BoardGames = with WidgetContainer\extend{
   .onChessShow = => @playChess!
 
   .onCheckersShow = => @playCheckers!
+
+  .onDamesShow = => @playDames!
 
   .onOthelloShow = => @playOthello!
 

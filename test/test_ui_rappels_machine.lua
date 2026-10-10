@@ -64,17 +64,14 @@ package.loaded["ai_checkers"] = {
 local CheckersModule = require("board_games_checkers")
 push(helpers.runTest("dames : le rappel machine reçoit le coup (self = plateau)", function()
   local c = setmetatable({ }, {
-    __index = CheckersModule.CheckersPlugin
+    __index = CheckersModule.PlateauDames
   })
-  c.game = { }
+  c.def = CheckersModule.PlateauDames.def
   c.config = {
     niveau = 1,
     machine = true
   }
-  c.hints_button = {
-    setText = (function() end)
-  }
-  c.draw_board = function() end
+  c.redessiner = function() end
   local recu = { }
   c.appliquer_coup_machine = enregistreur(recu)
   c:jouer_coup_machine()

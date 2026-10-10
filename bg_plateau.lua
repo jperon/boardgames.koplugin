@@ -269,7 +269,7 @@ do
       self.historique = Historique.nouveau()
       self.def.nouvelle_partie_humaine()
     end
-    self:sauver_config()
+    self:sauver()
     self:_maj_barre()
     self:redessiner()
     return self:tour()
@@ -631,8 +631,10 @@ do
       if b.action == "extra" then
         if self.def.action_extra then
           self.def.action_extra(b.nom, self)
-        else
-          Barre.declencher(b)
+        elseif Barre.declencher(b) then
+          self:_maj_barre()
+          self:sauver()
+          self:redessiner()
         end
       else
         self:action_bouton(b.action)

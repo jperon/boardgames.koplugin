@@ -66,11 +66,10 @@ package.loaded["ai_checkers"] = {depuis_jeu: (g) -> {}}
 CheckersModule = require "board_games_checkers"
 
 push helpers.runTest "dames : le rappel machine reçoit le coup (self = plateau)", ->
-  c = setmetatable {}, {__index: CheckersModule.CheckersPlugin}
-  c.game = {}
+  c = setmetatable {}, {__index: CheckersModule.PlateauDames}
+  c.def = CheckersModule.PlateauDames.def
   c.config = {niveau: 1, machine: true}
-  c.hints_button = {setText: (->)}
-  c.draw_board = ->
+  c.redessiner = ->
   recu = {}
   c.appliquer_coup_machine = enregistreur recu
   c\jouer_coup_machine!
