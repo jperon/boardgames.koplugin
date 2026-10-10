@@ -541,9 +541,10 @@ Plateau = with InputContainer\extend
         {dx, dy} = Logique.vers_ecran d[1], d[2], @retourne
         bb\paintRect floor((dx-1)*u + u/4), floor((dy-1)*u + u/4), floor(u/2), floor(u/2), Blitbuffer.COLOR_GREEN
 
-    @status\setText Logique.etat_texte etat
+    texte = Logique.etat_texte etat
     if @message_actuel
-      @status\setText "#{@status\getText!}#{@message_actuel}\n"
+      texte = "#{texte}#{@message_actuel}\n"
+    @status\setText texte
     UIManager\setDirty @, -> "ui", @[1][1].dimen
     true
 

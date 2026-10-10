@@ -788,10 +788,11 @@ do
         bb:paintRect(floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
       end
     end
-    self.status:setText(Logique.etat_texte(etat))
+    local texte = Logique.etat_texte(etat)
     if self.message_actuel then
-      self.status:setText(tostring(self.status:getText()) .. tostring(self.message_actuel) .. "\n")
+      texte = tostring(texte) .. tostring(self.message_actuel) .. "\n"
     end
+    self.status:setText(texte)
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
