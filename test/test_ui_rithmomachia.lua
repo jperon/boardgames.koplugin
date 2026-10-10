@@ -188,6 +188,39 @@ push(helpers.runTest("interface : require avec stubs KOReader résout Plateau", 
   end
   return helpers.assertTrue(type(mod) == "table" and mod.Plateau ~= nil, "Plateau exporté")
 end))
+push(helpers.runTest("rappel : appelé en fonction simple, l'argument est reçu", function()
+  local plateau = {
+    vue = false,
+    dernier = nil
+  }
+  plateau.appliquer_config = function(self, cfg)
+    plateau.vue = true
+    plateau.dernier = cfg
+  end
+  local rappel
+  rappel = function(cfg)
+    return plateau:appliquer_config(cfg)
+  end
+  local cfg = {
+    machine = true,
+    joueur = 2
+  }
+  rappel(cfg)
+  helpers.assertTrue(plateau.vue, "le rappel a été appelé")
+  return helpers.assertEqual(plateau.dernier, cfg, "l'unique argument est transmis")
+end))
+push(helpers.runTest("interface : rappels en ->, méthode demander_victoires définie", function()
+  local f = io.open("board_games_rithmomachia.moon", "r")
+  helpers.assertTrue(f, "fichier d'interface présent dans le worktree")
+  local src = f:read("*a")
+  f:close()
+  helpers.assertTrue(src:find("rappel: (cfg) ->", 1, true), "rappel en fermeture -> attendu")
+  helpers.assertFalse(src:find("rappel: (cfg) =>", 1, true), "rappel: (cfg) => interdit")
+  helpers.assertFalse(src:find("callback: =>", 1, true), "callback: => interdit dans les options")
+  helpers.assertTrue(src:find("reflechir @jeu, (coup) ->", 1, true), "rappel machine -> attendu")
+  helpers.assertFalse(src:find("reflechir @jeu, (coup) =>", 1, true), "rappel machine => interdit")
+  return helpers.assertTrue(src:find("demander_victoires = =>", 1, true), "demander_victoires défini")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
