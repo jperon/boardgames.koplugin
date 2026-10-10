@@ -18,6 +18,9 @@ import sort, insert from table
 MAT = 1000000
 TT_MAX = 200000
 QMAX = 6
+-- Bornes finies des fenêtres : avec math.huge, une fenêtre nulle
+-- (alpha+1) dégénère (huge+1 == huge) et casse le PVS.
+INF = 1e9
 
 NIVEAUX = {
   {profondeur: 1, temps: 100, bruit: 150}
@@ -118,9 +121,9 @@ Recherche._iterer = =>
         break if @stop or coup == nil
         break if code == 0
         if code > 0
-          beta_a = huge
+          beta_a = INF
         else
-          alpha_a = -huge
+          alpha_a = -INF
     else
       coup, score = @racine prof, coups
     break if @stop or coup == nil
@@ -134,14 +137,22 @@ Recherche._iterer = =>
         break
 
 Recherche.racine = (prof, coups, alpha, beta) =>
-  alpha or= -huge
-  beta or= huge
+  alpha or= -INF
+  beta or= INF
   alpha0 = alpha
   haut = false
-  meilleur, meilleur_s = nil, -huge
+  meilleur, meilleur_s = nil, -INF
+  pvs = @bruit == 0
+  premier = true
   for coup in *coups
+    s = nil
     @jeu\jouer coup
-    s = -@negamax prof - 1, -beta, -alpha, 1
+    if pvs and not premier
+      s = -@negamax prof - 1, -alpha - 1, -alpha, 1
+      s = -@negamax prof - 1, -beta, -alpha, 1 if s > alpha and s < beta
+    else
+      s = -@negamax prof - 1, -beta, -alpha, 1
+    premier = false
     @jeu\annuler!
     return nil if @stop
     s += (@rng)(-@bruit, @bruit) if @bruit > 0
@@ -189,10 +200,18 @@ Recherche.negamax = (prof, alpha, beta, ply) =>
   return @jeu\evaluer! if #coups == 0
   @ordonner coups, coup_tt, ply
   alpha0 = alpha
-  meilleur_s, meilleur_c = -huge, nil
+  meilleur_s, meilleur_c = -INF, nil
+  premier = true
   for coup in *coups
+    s = nil
     @jeu\jouer coup
-    s = -@negamax prof - 1, -beta, -alpha, ply + 1
+    if premier
+      s = -@negamax prof - 1, -beta, -alpha, ply + 1
+      premier = false
+    else
+      -- PVS : fenêtre nulle d'abord, relance complète si elle améliore.
+      s = -@negamax prof - 1, -alpha - 1, -alpha, ply + 1
+      s = -@negamax prof - 1, -beta, -alpha, ply + 1 if s > alpha and s < beta
     @jeu\annuler!
     return 0 if @stop
     if s > meilleur_s

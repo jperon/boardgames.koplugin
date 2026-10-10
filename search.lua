@@ -18,6 +18,7 @@ end
 local MAT = 1000000
 local TT_MAX = 200000
 local QMAX = 6
+local INF = 1e9
 local NIVEAUX = {
   {
     profondeur = 1,
@@ -193,9 +194,9 @@ Recherche._iterer = function(self)
           break
         end
         if code > 0 then
-          beta_a = huge
+          beta_a = INF
         else
-          alpha_a = -huge
+          alpha_a = -INF
         end
       end
     else
@@ -218,15 +219,26 @@ Recherche._iterer = function(self)
   end
 end
 Recherche.racine = function(self, prof, coups, alpha, beta)
-  alpha = alpha or -huge
-  beta = beta or huge
+  alpha = alpha or -INF
+  beta = beta or INF
   local alpha0 = alpha
   local haut = false
-  local meilleur, meilleur_s = nil, -huge
+  local meilleur, meilleur_s = nil, -INF
+  local pvs = self.bruit == 0
+  local premier = true
   for _index_0 = 1, #coups do
     local coup = coups[_index_0]
+    local s = nil
     self.jeu:jouer(coup)
-    local s = -self:negamax(prof - 1, -beta, -alpha, 1)
+    if pvs and not premier then
+      s = -self:negamax(prof - 1, -alpha - 1, -alpha, 1)
+      if s > alpha and s < beta then
+        s = -self:negamax(prof - 1, -beta, -alpha, 1)
+      end
+    else
+      s = -self:negamax(prof - 1, -beta, -alpha, 1)
+    end
+    premier = false
     self.jeu:annuler()
     if self.stop then
       return nil
@@ -309,11 +321,21 @@ Recherche.negamax = function(self, prof, alpha, beta, ply)
   end
   self:ordonner(coups, coup_tt, ply)
   local alpha0 = alpha
-  local meilleur_s, meilleur_c = -huge, nil
+  local meilleur_s, meilleur_c = -INF, nil
+  local premier = true
   for _index_0 = 1, #coups do
     local coup = coups[_index_0]
+    local s = nil
     self.jeu:jouer(coup)
-    local s = -self:negamax(prof - 1, -beta, -alpha, ply + 1)
+    if premier then
+      s = -self:negamax(prof - 1, -beta, -alpha, ply + 1)
+      premier = false
+    else
+      s = -self:negamax(prof - 1, -alpha - 1, -alpha, ply + 1)
+      if s > alpha and s < beta then
+        s = -self:negamax(prof - 1, -beta, -alpha, ply + 1)
+      end
+    end
     self.jeu:annuler()
     if self.stop then
       return 0
