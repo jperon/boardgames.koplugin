@@ -27,6 +27,12 @@ AdversaireUci.nouveau = (opts={}) ->
     -- d'abandonner une réflexion sans réponse.
     intervalle: opts.intervalle or 0.05
     max_sondages: opts.max_sondages or 400
+    -- Délai MINIMUM de rendu du coup (ms) : si le moteur a répondu plus vite,
+    -- le rappel est différé d'autant pour un rendu plus « humain ». Un calcul
+    -- plus long que ce délai n'est jamais retardé.
+    delai_min: opts.delai_min or 300
+    horloge: opts.horloge
+    debut: nil
     uci: opts.uci
     transport: opts.transport
     prete: false
@@ -39,6 +45,17 @@ AdversaireUci.nouveau = (opts={}) ->
   a
 
 AdversaireUci.methodes = {
+  -- Horloge murale en ms (`ui/time` de KOReader, sinon repli), injectable.
+  _horloge: =>
+    return @horloge if @horloge
+    @horloge = do
+      ok, time = pcall require, "ui/time"
+      if ok and time and time.now and time.to_ms
+        -> time.to_ms time.now!
+      else
+        -> os.time! * 1000 + (os.clock! % 1) * 1000
+    @horloge
+
   -- Démarre le processus Stockfish et fait la poignée de main UCI, puis
   -- applique le niveau. Renvoie true, ou nil + message. Idempotent.
   demarrer: =>
@@ -74,6 +91,7 @@ AdversaireUci.methodes = {
     @annule = false
     @rappel = rappel
     @sondages = 0
+    @debut = (@_horloge!)!
     coups = (position and position.coups_uci) or {}
     fen = position and position.fen
     @uci\position coups, fen
@@ -118,16 +136,43 @@ AdversaireUci.methodes = {
     @tache = nil
     coup = @uci\sonder!
     if coup
-      r, @rappel = @rappel, nil
-      r coup if r
+      @rendre coup
       return true
     @sondages += 1
     if @sondages >= @max_sondages
-      r, @rappel = @rappel, nil
-      r nil if r
+      @rendre nil
       return true
     @planifier!
     true
+
+  -- Remet le coup au rappel, en le différant jusqu'à `delai_min` si le moteur
+  -- a répondu plus vite (rendu plus « humain »).
+  rendre: (coup) =>
+    r, @rappel = @rappel, nil
+    return unless r
+    duree = math.floor((@_horloge!)! - @debut)
+    if @delai_min > 0 and duree < @delai_min
+      reste = @delai_min - duree
+      action = -> @_rendre r, coup, duree, reste
+      @tache = action
+      if @uimanager
+        @uimanager\scheduleIn reste / 1000, action
+      else
+        @_rendre r, coup, duree, 0
+    else
+      @_rendre r, coup, duree, 0
+
+  -- Appelle le rappel et journalise durée réelle + délai ajouté. Ne fait rien
+  -- après annulation (tâche déplanifiée).
+  _rendre: (r, coup, duree, delai_ajoute) =>
+    @tache = nil
+    return if @annule
+    ok, logger = pcall require, "logger"
+    if ok and logger
+      msg = "adversaire : coup rendu en #{duree} ms"
+      msg ..= " (delai ajoute #{delai_ajoute} ms)" if delai_ajoute > 0
+      logger.dbg msg
+    r coup
 }
 
 AdversaireUci

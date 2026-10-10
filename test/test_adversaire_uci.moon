@@ -19,6 +19,8 @@ nouveau = (opts={}) ->
     uimanager: um
     transport: m
     max_sondages: opts.max_sondages
+    horloge: opts.horloge
+    delai_min: opts.delai_min
   }
   {m, um, adv}
 
@@ -34,7 +36,7 @@ push helpers.runTest "démarrage : poignée de main et niveau appliqué", ->
   helpers.assertEqual derniere(m), "setoption name Skill Level value 8"
 
 push helpers.runTest "reflechir : position + go, rappel une seule fois", ->
-  {m, um, adv} = nouveau!
+  {m, um, adv} = nouveau delai_min: 0
   adv\demarrer!
   coups = {}
   adv\reflechir {coups_uci: {"e2e4", "e7e5"}}, (c) -> coups[#coups + 1] = c
@@ -158,6 +160,70 @@ push helpers.runTest "intégration réelle Stockfish (SF_STOCKFISH)", ->
   helpers.assertEqual #coups, 10, "10 demi-coups joués"
   adv\fermer!
   helpers.assertFalse adv\disponible!
+
+-- ---------------------------------------------------------------------------
+-- delai_min : délai minimum de rendu du coup (rendu plus « humain »).
+-- ---------------------------------------------------------------------------
+
+push helpers.runTest "delai_min : coup rapide rendu après 300 ms, pas avant", ->
+  t = 0
+  {m, um, adv} = nouveau horloge: (-> t), delai_min: 300
+  adv\demarrer!
+  appels = 0
+  adv\reflechir {coups_uci: {}}, (c) -> appels += 1
+  um\avancer_temps 0.05   -- 1er sondage : le moteur répond (0 ms de réflexion)
+  helpers.assertEqual appels, 0, "aucun rappel avant le délai"
+  helpers.assertEqual um\pending!, 1, "le rappel différé est planifié"
+  um\avancer_temps 0.29   -- 0,34 s < 0,35 s (0,05 + 0,30)
+  helpers.assertEqual appels, 0, "toujours rien avant 300 ms"
+  um\avancer_temps 0.02   -- 0,36 s >= 0,35 s
+  helpers.assertEqual appels, 1, "rappel après 300 ms"
+  helpers.assertEqual um\pending!, 0, "plus aucune tâche"
+
+push helpers.runTest "delai_min : coup lent (> delai_min) rendu sans délai", ->
+  t = 0
+  {m, um, adv} = nouveau horloge: (-> t), delai_min: 300
+  adv\demarrer!
+  appels = 0
+  adv\reflechir {coups_uci: {}}, (c) -> appels += 1
+  t = 500                 -- le moteur a mis 500 ms
+  um\avancer_temps 0.05
+  helpers.assertEqual appels, 1, "rappel immédiat (durée >= delai_min)"
+  helpers.assertEqual um\pending!, 0, "aucune tâche différée"
+
+push helpers.runTest "delai_min : annuler pendant le délai -> aucun rappel", ->
+  t = 0
+  {m, um, adv} = nouveau horloge: (-> t), delai_min: 300
+  adv\demarrer!
+  appels = 0
+  adv\reflechir {coups_uci: {}}, (c) -> appels += 1
+  um\avancer_temps 0.05
+  helpers.assertEqual um\pending!, 1, "rappel différé en attente"
+  adv\annuler!
+  helpers.assertEqual um\pending!, 0, "tâche différée déplanifiée"
+  um\avancer_temps 1
+  helpers.assertEqual appels, 0, "aucun rappel après annulation"
+
+push helpers.runTest "delai_min : fermer pendant le délai -> aucun rappel", ->
+  t = 0
+  {m, um, adv} = nouveau horloge: (-> t), delai_min: 300
+  adv\demarrer!
+  appels = 0
+  adv\reflechir {coups_uci: {}}, (c) -> appels += 1
+  um\avancer_temps 0.05
+  adv\fermer!
+  helpers.assertEqual um\pending!, 0, "tâche différée déplanifiée par fermer"
+  um\avancer_temps 1
+  helpers.assertEqual appels, 0, "aucun rappel après fermeture"
+
+push helpers.runTest "delai_min 0 : comportement actuel (rappel immédiat)", ->
+  {m, um, adv} = nouveau delai_min: 0
+  adv\demarrer!
+  appels = 0
+  adv\reflechir {coups_uci: {}}, (c) -> appels += 1
+  um\avancer_temps 0.05
+  helpers.assertEqual appels, 1, "rappel immédiat sans délai"
+  helpers.assertEqual um\pending!, 0, "aucune tâche différée"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

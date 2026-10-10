@@ -10,7 +10,8 @@ do
       queue = file,
       dirty = { },
       fermes = { },
-      taches_executees = 0
+      taches_executees = 0,
+      temps = 0
     }
     setmetatable(u, {
       __index = _with_0.methodes
@@ -22,7 +23,8 @@ do
     scheduleIn = function(self, delai, fn)
       self.planifies[#self.planifies + 1] = {
         delai = delai,
-        fn = fn
+        fn = fn,
+        echeance = self.temps + delai
       }
       return fn
     end,
@@ -66,6 +68,27 @@ do
     end,
     drain = function(self, max)
       return self:avancer(max)
+    end,
+    avancer_temps = function(self, dt_s)
+      self.temps = self.temps + dt_s
+      local n = 0
+      local encore = true
+      while encore do
+        encore = false
+        local i = 1
+        while i <= #self.planifies do
+          if (self.planifies[i].echeance or 0) <= self.temps then
+            local p = table.remove(self.planifies, i)
+            p.fn()
+            n = n + 1
+            encore = true
+          else
+            i = i + 1
+          end
+        end
+      end
+      self.taches_executees = self.taches_executees + n
+      return n
     end
   }
   return _with_0
