@@ -565,6 +565,56 @@ push(helpers.runTest("fichiers de partie/config surchargés (compat. sauvegardes
   def.fichier_partie = nil
   def.fichier_config = nil
 end))
+push(helpers.runTest("config_partie : prime sur <nom>_config.sav en reprise", function()
+  local f = io.open(SAV, "w")
+  f:write("2:100000000")
+  f:close()
+  def.config_partie = function()
+    return {
+      machine = true,
+      joueur = 2,
+      niveau = 9
+    }
+  end
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.def = def
+  o.config = {
+    machine = false,
+    joueur = 1,
+    niveau = 5,
+    delai = 0.3
+  }
+  o.historique = Historique.nouveau()
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = function(self, cfg, reset)
+    self._recu = {
+      cfg = cfg,
+      reset = reset
+    }
+  end
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, false, "reprise sans reset")
+  helpers.assertTrue(o._recu.cfg.machine, "machine reprise du fichier de partie")
+  helpers.assertEqual(o._recu.cfg.joueur, 2, "couleur reprise du fichier de partie")
+  helpers.assertEqual(o._recu.cfg.niveau, 9, "niveau repris du fichier de partie")
+  def.config_partie = nil
+  return os.remove(SAV)
+end))
+push(helpers.runTest("def._base : l'instance courante est exposée au def", function()
+  local o = construire()
+  helpers.assertTrue(def._base == o, "def._base pointe le plateau courant")
+  return helpers.assertTrue((function()
+    local _base_0 = def._base
+    local _fn_0 = _base_0.jouer_humain
+    return function(...)
+      return _fn_0(_base_0, ...)
+    end
+  end)(), "jouer_humain accessible depuis le def")
+end))
 push(helpers.runTest("charger_config : ancien format multi-lignes", function()
   local f = io.open(CSAV, "w")
   f:write("machine 1\njoueur 2\nniveau 6\n")

@@ -39,6 +39,10 @@
 -- Fonctions (toutes appelees par la base) :
 --   def.charger_sauvegarde!  (option) charge <nom>.sav
 --   def.sauver_sauvegarde!   (option) ecrit <nom>.sav
+--   def.config_partie!       (option) -> {machine, joueur, niveau} lu DANS le
+--                            fichier de partie (compatibilite des anciennes
+--                            sauvegardes ou la config y etait stockee) ; prime
+--                            sur <nom>_config.sav en mode « reprendre »
 --   def.nouvelle_partie_humaine!   remet le jeu a neuf
 --   def.exporter!            -> chaine (instantane complet pour l'annulation)
 --   def.importer! chaine     restaure un instantane
@@ -112,6 +116,11 @@ BasePlateau = with InputContainer\extend
 
   -- -- Etat initial commun -------------------------------------------------
   ._etats_initial = =>
+    -- Reference a l'instance courante, exposée au `def` : les fonctions du
+    -- `def` appelées sans self (tap, rappels de dialogues) peuvent y relancer
+    -- une mutation humaine via @def._base\jouer_humain (historique, sauvegarde,
+    -- tour machine). Un seul plateau modal est ouvert à la fois.
+    @def._base = @ if @def
     @machine_reflechit = false
     @adversaire = nil
     @position_ai = nil
@@ -267,7 +276,21 @@ BasePlateau = with InputContainer\extend
       f\close!
     fini = @def.est_finie!
     defauts = Reglages.charger @def.nom
-    choix = Ouverture.choisir {existe: existe, finie: fini, config: @config, defauts: defauts}
+    -- Compatibilite des anciennes sauvegardes : un jeu dont la config
+    -- (adversaire/couleur/niveau) etait stockee DANS le fichier de partie peut
+    -- l'exposer via def.config_partie (lue par def.charger_sauvegarde). Elle
+    -- prime alors sur <nom>_config.sav pour le mode « reprendre ».
+    config = @config
+    if existe and @def.config_partie
+      pc = @def.config_partie!
+      if pc
+        config = {
+          machine: pc.machine and true or false
+          joueur: pc.joueur or config.joueur
+          niveau: pc.niveau or config.niveau
+          delai: config.delai
+        }
+    choix = Ouverture.choisir {existe: existe, finie: fini, config: config, defauts: defauts}
     trace @def.nom, ": ouverture", choix.mode
     if choix.mode == "reprendre"
       @appliquer_config choix.config, false
@@ -351,12 +374,20 @@ BasePlateau = with InputContainer\extend
 
   .jouer_coup_machine = =>
     @machine_reflechit = true
+    @_t0_reflexion = os.clock!
     @position_ai = @def.position_ia!
     @adversaire = @nouvel_adversaire!
     @adversaire\reflechir @position_ai, (coup) -> @appliquer_coup_machine coup
     @redessiner!
 
   .appliquer_coup_machine = (coup) =>
+    if @_t0_reflexion
+      -- Trace au niveau warn (visible dans le journal de l'emulateur, le
+      -- niveau dbg par defaut etant masque) : prouve qu'un coup machine a bien
+      -- ete rendu, avec la duree ecoulee.
+      ms = floor((os.clock! - @_t0_reflexion) * 1000)
+      trace "adversaire : coup rendu en #{ms} ms"
+      @_t0_reflexion = nil
     @machine_reflechit = false
     if @adversaire
       @adversaire\fermer!
