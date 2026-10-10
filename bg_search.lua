@@ -62,12 +62,12 @@ local NIVEAUX = {
   },
   {
     profondeur = 12,
-    temps = 3000,
+    temps = 2000,
     bruit = 0
   },
   {
     profondeur = 64,
-    temps = 5000,
+    temps = 3000,
     bruit = 0
   }
 }

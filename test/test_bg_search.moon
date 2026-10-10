@@ -41,6 +41,12 @@ push helpers.runTest "niveau 1 : coup toujours légal malgré le bruit", ->
     c = Recherche.meilleur_coup j, niveau: 1
     helpers.assertEqual j.c[c], 0, "coup illégal #{c}"
 
+-- Plafond des niveaux 9 et 10 : en temps réel, 2 s / 3 s de réflexion
+-- suffisent sur une liseuse (au lieu de 3 s / 5 s).
+push helpers.runTest "niveaux 9 et 10 plafonnés à 2000/3000 ms", ->
+  helpers.assertEqual Recherche.NIVEAUX[9].temps, 2000, "niveau 9"
+  helpers.assertEqual Recherche.NIVEAUX[10].temps, 3000, "niveau 10"
+
 -- Horloge injectée (factice) : chaque lecture avance de 10 ms. Avec un
 -- budget nul la recherche doit s'arrêter presque tout de suite (l'échéance
 -- est atteinte dès la première lecture qui suit un coup mémorisé), preuve

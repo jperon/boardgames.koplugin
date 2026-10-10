@@ -39,8 +39,10 @@ NIVEAUX = {
   {profondeur: 5, temps: 800, bruit: 0}
   {profondeur: 6, temps: 1200, bruit: 0}
   {profondeur: 8, temps: 2000, bruit: 0}
-  {profondeur: 12, temps: 3000, bruit: 0}
-  {profondeur: 64, temps: 5000, bruit: 0}
+  -- Niveaux 9 et 10 plafonnés : en temps réel sur une liseuse, 3 s / 5 s de
+  -- réflexion sont déjà très longs pour l'utilisateur ; 2 s / 3 s suffisent.
+  {profondeur: 12, temps: 2000, bruit: 0}
+  {profondeur: 64, temps: 3000, bruit: 0}
 }
 
 maintenant = -> clock! * 1000

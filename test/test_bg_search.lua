@@ -63,6 +63,10 @@ push(helpers.runTest("niveau 1 : coup toujours légal malgré le bruit", functio
     helpers.assertEqual(j.c[c], 0, "coup illégal " .. tostring(c))
   end
 end))
+push(helpers.runTest("niveaux 9 et 10 plafonnés à 2000/3000 ms", function()
+  helpers.assertEqual(Recherche.NIVEAUX[9].temps, 2000, "niveau 9")
+  return helpers.assertEqual(Recherche.NIVEAUX[10].temps, 3000, "niveau 10")
+end))
 push(helpers.runTest("horloge factice : un budget nul borne la recherche", function()
   local n = 0
   local horloge
