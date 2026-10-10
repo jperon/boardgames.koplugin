@@ -21,6 +21,10 @@
 # tester l'ouverture « sans partie en cours » ; sans elle, les sauvegardes sont CONSERVÉES d'un
 # lancement à l'autre (utile pour tester la reprise d'une partie en cours).
 #
+# ATTENTION : la fenêtre de l'émulateur est décalée de +34 px en y dans l'écran virtuel (bande noire
+# de 34 px en haut) : un clic sur un élément situé en (x, y) dans le repère KOReader se fait en
+# (x, y+34) ; les captures sont en repère racine (elles montrent déjà ce décalage).
+#
 # Coordonnées utiles (écran 800x1100) : menu = clic (400,50), onglet Outils (250,70), page
 # suivante (500,823), entrée Board Games (200,276) ; jeux dans le sous-menu y = 138 + 69*<jeu>.
 # Dialogue contre la machine : « Contre la machine » (400,590), « Deux joueurs » (400,653) ;
