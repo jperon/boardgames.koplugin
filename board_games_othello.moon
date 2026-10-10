@@ -29,7 +29,17 @@ DataStorage = require"datastorage"
 AiOthello = require"ai_othello"
 Adversaire = require"adversaire"
 dialogue_partie = require"dialogue_partie"
+ConfirmBox = require"ui/widget/confirmbox"
+bg_ouverture = require"bg_ouverture"
+Ouverture = bg_ouverture.Ouverture
+Reglages = bg_ouverture.Reglages
 CONFIG_SAV = "#{DataStorage\getDataDir!}/othello_config.sav"
+PARTIE_SAV = "#{DataStorage\getDataDir!}/othello.sav"
+
+-- Trace de journal, pcall : le module logger est absent en test pur.
+dbg = (msg, ...) ->
+  ok, logger = pcall require, "logger"
+  logger.dbg(msg, ...) if ok and logger and logger.dbg
 
 Screen = Device.screen
 
@@ -70,15 +80,13 @@ Plateau = with InputContainer\extend
         ges: "tap"
         range: zone
     }
-    @ges_events.Hold = {
-      GestureRange\new
-        ges: "hold"
-        range: zone
-    }
     @bb, @padding, @u = bb, padding, u
 
     @plateau = ImageWidget\new image: bb
     @scores = TextBoxWidget\new w: size, :face, text: "scores"
+    @nouvelle_partie_button = Ouverture.bouton_nouvelle_partie {
+      rappel: -> @ouvrir_nouvelle_partie!
+    }
     group = vertical and VerticalGroup or HorizontalGroup
     spacer = WidgetContainer\new dimen: Geom\new(vertical and {h: 3*@padding, w: size} or {w: 3*@padding, h:size})
 
@@ -90,10 +98,11 @@ Plateau = with InputContainer\extend
           @plateau
           spacer
           @scores
+          @nouvelle_partie_button
         }
       }
     }
-    @dessinerPieces!
+    @demarrer_ouverture!
 
   .charger_config = =>
     @config = {machine: false, joueur: 1, niveau: 5}
@@ -115,10 +124,72 @@ Plateau = with InputContainer\extend
       f\close!
 
   .demarrer_partie = (cfg) =>
-    @config = {machine: cfg.machine, joueur: cfg.joueur, niveau: cfg.niveau}
-    @nb_machine = cfg.machine and (3 - cfg.joueur) or nil
+    Reglages.sauver "othello", {niveau: cfg.niveau, joueur: cfg.joueur}
+    @appliquer_config cfg, true
+
+  -- Applique une configuration. `reset` vide le plateau (nouvelle partie) ;
+  -- sinon on garde le plateau chargé depuis la sauvegarde (reprise).
+  .appliquer_config = (cfg, reset=false) =>
+    cfg or= {}
+    @config = {machine: cfg.machine and true or false, joueur: cfg.joueur or 1, niveau: cfg.niveau or 5}
+    @nb_machine = @config.machine and (3 - @config.joueur) or nil
+    jeu\commencer! if reset
     @sauver_config!
     @tour!
+
+  -- Nombre de coups joués : le plateau de départ compte 4 pions.
+  .coups_joues = =>
+    n = 0
+    for ligne in *jeu.plateau
+      for cellule in *ligne
+        n += 1 if cellule ~= 0
+    max 0, n - 4
+
+  -- Décide du mode d'ouverture (reprendre / nouvelle humaine) sans dialogue.
+  .demarrer_ouverture = =>
+    existe = false
+    if f = io.open PARTIE_SAV, "r"
+      existe = true
+      f\close!
+    _, fini = jeu\coup_possible!
+    defauts = Reglages.charger "othello"
+    choix = Ouverture.choisir {
+      existe: existe
+      finie: fini
+      config: @config
+      defauts: defauts
+    }
+    dbg "othello : ouverture", choix.mode
+    if choix.mode == "reprendre"
+      @appliquer_config choix.config, false
+    else
+      @appliquer_config choix.config, true
+
+  -- Ouvre le dialogue de réglages (bouton « Nouvelle partie… »).
+  .ouvrir_dialogue = =>
+    defauts = Reglages.charger "othello"
+    dialogue_partie.ouvrir {
+      titre: "Othello"
+      machine_possible: true
+      niveau: defauts.niveau or 5
+      rappel: (cfg) -> @demarrer_partie cfg
+    }
+
+  -- Bouton « Nouvelle partie… » : confirmation si une partie est en cours.
+  .ouvrir_nouvelle_partie = =>
+    _, fini = jeu\coup_possible!
+    if Ouverture.doit_confirmer {coups_joues: @coups_joues!, finie: fini}
+      dbg "othello : confirmation abandon"
+      UIManager\show ConfirmBox\new {
+        text: "Abandonner la partie en cours ?"
+        ok_text: "Abandonner"
+        cancel_text: "Continuer"
+        modal: true
+        ok_callback: -> @ouvrir_dialogue!
+      }
+    else
+      @ouvrir_dialogue!
+    true
 
   .tour = =>
     @dessinerPieces!
@@ -195,12 +266,6 @@ Plateau = with InputContainer\extend
     @ges_events = {}
     UIManager\setDirty nil, "full"
 
-  .onHold = =>
-    @fermer_adversaire!
-    jeu\commencer!
-    @tour!
-    true
-
   .onTap = (__, g) =>
     return true if @config.machine and (@machine_reflechit or jeu.joueur != @config.joueur)
     :x, :y = g.pos
@@ -216,18 +281,13 @@ Plateau = with InputContainer\extend
 
   .onShow = =>
     UIManager\setDirty @, -> "ui", @[1][1].dimen
-    -- Le dialogue est ouvert ici (et non dans init) : le plateau est déjà
-    -- empilé, le dialogue se place donc au-dessus et le plateau reste visible
-    -- derrière. Une seule ouverture, sinon onHold/les réaffichements le
-    -- rouvriraient à chaque fois.
-    unless @dialogue_ouvert
-      @dialogue_ouvert = true
-      dialogue_partie.ouvrir {
-        titre: "Othello"
-        machine_possible: true
-        niveau: @config.niveau
-        rappel: (cfg) -> @demarrer_partie cfg
-      }
+    -- Trace des coordonnées du bouton « Nouvelle partie… », pour les parcours
+    -- de fumée (aucune capture lisible côté agent) : le bouton n'a ses
+    -- dimensions qu'après le premier rafraîchissement.
+    UIManager\scheduleIn 2, ->
+      b = @nouvelle_partie_button
+      if b and b.dimen
+        dbg "othello : bouton nouvelle partie", b.dimen.x, b.dimen.y, b.dimen.w, b.dimen.h
     true
 
 

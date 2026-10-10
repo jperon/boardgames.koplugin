@@ -24,10 +24,21 @@ end
 local open
 open = io.open
 local Latrunculorum = require("ai_latrunculorum")
+local BGOuverture = require("bg_ouverture")
+local Ouverture = BGOuverture.Ouverture
+local Reglages = BGOuverture.Reglages
+local JEU = "latrunculorum"
 local joueurs = {
   'blancs',
   'noirs'
 }
+local dbg
+dbg = function(msg)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.dbg then
+    return logger.dbg(msg)
+  end
+end
 local CHEMIN_JEU
 do
   local ok, DataStorage = pcall(require, "datastorage")
@@ -377,6 +388,61 @@ do
       y
     }
   end
+  _with_0.largeur_panneau = function(screen_w, padding)
+    return screen_w - 2 * padding
+  end
+  _with_0.grouper_boutons = function(largeurs, dispo, espacement)
+    espacement = espacement or 0
+    local rangees, courante = { }, { }
+    local largeur_courante = 0
+    for i = 1, #largeurs do
+      local w = largeurs[i]
+      local ajout = (#courante == 0) and w or (espacement + w)
+      if #courante > 0 and largeur_courante + ajout > dispo then
+        rangees[#rangees + 1] = courante
+        courante, largeur_courante = {
+          i
+        }, w
+      else
+        courante[#courante + 1] = i
+        largeur_courante = largeur_courante + ajout
+      end
+    end
+    if #courante > 0 then
+      rangees[#rangees + 1] = courante
+    end
+    return rangees
+  end
+  _with_0.plan_zone_basse = function(screen_w, padding, largeurs, espacement)
+    espacement = espacement or padding
+    local dispo = Logique.largeur_panneau(screen_w, padding)
+    local groupes = Logique.grouper_boutons(largeurs, dispo, espacement)
+    local rangees = { }
+    for _index_0 = 1, #groupes do
+      local g = groupes[_index_0]
+      local largeur = 0
+      for k, i in ipairs(g) do
+        largeur = largeur + largeurs[i]
+        if k > 1 then
+          largeur = largeur + espacement
+        end
+      end
+      rangees[#rangees + 1] = largeur
+    end
+    local tient = dispo <= screen_w
+    for _index_0 = 1, #rangees do
+      local w = rangees[_index_0]
+      if w > screen_w then
+        tient = false
+      end
+    end
+    return {
+      dispo = dispo,
+      groupes = groupes,
+      rangees = rangees,
+      tient = tient
+    }
+  end
   Logique = _with_0
 end
 local Screen = Device.screen
@@ -428,19 +494,14 @@ do
         range = zone
       })
     }
-    self.ges_events.Hold = {
-      GestureRange:new({
-        ges = "hold",
-        range = zone
-      })
-    }
+    local panneau_w = Logique.largeur_panneau(screen_w, padding)
     self.bb, self.padding, self.u = bb, padding, u
     self.plateau_x, self.plateau_y = padding, padding
     self.plateau = ImageWidget:new({
       image = bb
     })
     self.status = TextBoxWidget:new({
-      w = size,
+      w = panneau_w,
       face = face,
       text = "Latrunculorum\n"
     })
@@ -451,9 +512,8 @@ do
         return self:apres_coup()
       end
     })
-    local new_btn = Button:new({
-      text = _("Nouveau"),
-      callback = function(self)
+    local nouvelle_btn = Ouverture.bouton_nouvelle_partie({
+      rappel = function()
         return self:nouvelle_partie()
       end
     })
@@ -469,19 +529,50 @@ do
         w = self.padding
       })
     })
-    local controls = HorizontalGroup:new({
+    local liste_boutons = {
       self.terminer_btn,
-      spacer,
-      new_btn,
-      spacer,
+      nouvelle_btn,
       close_btn
-    })
-    local right_content = vertical and HorizontalGroup:new({
+    }
+    local largeurs
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _index_0 = 1, #liste_boutons do
+        local b = liste_boutons[_index_0]
+        _accum_0[_len_0] = (b.dimen and b.dimen.w) or 0
+        _len_0 = _len_0 + 1
+      end
+      largeurs = _accum_0
+    end
+    local plan = Logique.plan_zone_basse(screen_w, padding, largeurs, padding)
+    local rangees_boutons
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = plan.groupes
+      for _index_0 = 1, #_list_0 do
+        local g = _list_0[_index_0]
+        local rang = { }
+        for k, i in ipairs(g) do
+          rang[#rang + 1] = liste_boutons[i]
+          if k < #g then
+            rang[#rang + 1] = spacer
+          end
+        end
+        local _value_0 = HorizontalGroup:new(rang)
+        _accum_0[_len_0] = _value_0
+        _len_0 = _len_0 + 1
+      end
+      rangees_boutons = _accum_0
+    end
+    local zone_boutons = VerticalGroup:new(rangees_boutons)
+    local right_content = vertical and VerticalGroup:new({
       self.status,
       spacer,
-      controls
+      zone_boutons
     } or VerticalGroup:new({
-      controls,
+      zone_boutons,
       self.status
     }))
     local main
@@ -536,69 +627,120 @@ do
         main
       })
     })
-    if not (self:charger_partie()) then
-      self.etat = Logique.nouvelle()
-      self.dialogue_en_attente = true
-    end
-    return self:dessinerPieces()
+    return self:ouvrir()
   end
-  _with_0.nouvelle_partie = function(self)
-    self:fermer_adversaire()
-    self.etat = Logique.nouvelle()
-    self.message_actuel = nil
-    self:ouvrir_dialogue()
-    return true
-  end
-  _with_0.charger_partie = function(self)
-    if not (CHEMIN_JEU) then
-      return false
-    end
-    local f = open(CHEMIN_JEU)
-    if not (f) then
-      return false
-    end
-    local txt = f:read("*a")
-    f:close()
-    local ok = pcall(function()
-      local jeu = Latrunculorum.importer(txt)
+  _with_0.ouvrir = function(self)
+    local defauts = Reglages.charger(JEU)
+    local jeu = self:lire_sauvegarde()
+    local existe = jeu ~= nil and #jeu.pile > 0
+    local config = self:lire_config()
+    local finie = existe and jeu:vainqueur() ~= nil
+    local choix = Ouverture.choisir({
+      existe = existe,
+      finie = finie,
+      config = config,
+      defauts = defauts
+    })
+    dbg("latrunculorum : ouverture " .. tostring(choix.mode))
+    if choix.mode == "reprendre" then
       self.etat = {
         jeu = jeu,
         depart = nil,
         chemin = { }
       }
-    end)
-    if not (ok) then
-      return false
+    else
+      self.etat = Logique.nouvelle()
+      self.message_actuel = nil
     end
-    if #self.etat.jeu.pile == 0 then
-      return false
-    end
-    self:appliquer_config(self:lire_config())
+    self:appliquer_config(choix.config)
     return true
   end
-  _with_0.ouvrir_dialogue = function(self)
+  _with_0.lire_sauvegarde = function(self)
+    if not (CHEMIN_JEU) then
+      return nil
+    end
+    local f = open(CHEMIN_JEU)
+    if not (f) then
+      return nil
+    end
+    local txt = f:read("*a")
+    f:close()
+    local ok, jeu = pcall(function()
+      return Latrunculorum.importer(txt)
+    end)
+    return (ok and jeu) or nil
+  end
+  _with_0.nouvelle_partie = function(self)
+    if self:doit_confirmer() then
+      self:confirmer_abandon(function()
+        return self:lancer_dialogue()
+      end)
+    else
+      self:lancer_dialogue()
+    end
+    return true
+  end
+  _with_0.doit_confirmer = function(self)
+    if not (self.etat and self.etat.jeu) then
+      return false
+    end
+    return Ouverture.doit_confirmer({
+      coups_joues = #self.etat.jeu.pile,
+      finie = self.etat.jeu:vainqueur() ~= nil
+    })
+  end
+  _with_0.confirmer_abandon = function(self, suite)
+    local ok, ConfirmBox = pcall(require, "ui/widget/confirmbox")
+    if not (ok and ConfirmBox) then
+      return suite()
+    end
+    self:fermer_adversaire()
+    UIManager:show(ConfirmBox:new({
+      text = _("Abandonner la partie en cours ?"),
+      ok_text = _("Abandonner"),
+      cancel_text = _("Continuer"),
+      modal = true,
+      ok_callback = function()
+        return suite()
+      end,
+      cancel_callback = function()
+        return self:jouer_machine()
+      end
+    }))
+    return true
+  end
+  _with_0.lancer_dialogue = function(self)
+    self:fermer_adversaire()
+    local defauts = Reglages.charger(JEU)
     local ok, dlg = pcall(require, "dialogue_partie")
     if ok and type(dlg) == "table" and dlg.ouvrir then
       self = self
-      return dlg.ouvrir({
+      dlg.ouvrir({
         titre = _("Latrunculorum"),
-        niveau = self.niveau or 5,
+        niveau = defauts.niveau or 5,
         machine_possible = true,
         rappel = function(cfg)
-          return self:appliquer_config(cfg)
+          self:appliquer_config(cfg)
+          return Reglages.sauver(JEU, {
+            niveau = self.niveau,
+            joueur = self.couleur_humain
+          })
         end
       })
     else
-      return self:appliquer_config({
+      self.etat = Logique.nouvelle()
+      self:appliquer_config({
         machine = false,
         joueur = 1,
-        niveau = self.niveau or 5
+        niveau = defauts.niveau or 5
       })
     end
+    return true
   end
   _with_0.appliquer_config = function(self, cfg)
     cfg = cfg or { }
     self:fermer_adversaire()
+    self.etat = self.etat or Logique.nouvelle()
     self.machine = cfg.machine and true or false
     self.couleur_humain = cfg.joueur or 1
     self.niveau = cfg.niveau or self.niveau or 5
@@ -616,6 +758,7 @@ do
     return self:jouer_machine()
   end
   _with_0.fermer_adversaire = function(self)
+    self.reflexion = false
     if self.adversaire then
       self.adversaire:annuler()
       self.adversaire:fermer()
@@ -803,10 +946,6 @@ do
     self.ges_events = { }
     return UIManager:setDirty(nil, "full")
   end
-  _with_0.onHold = function(self)
-    self:nouvelle_partie()
-    return true
-  end
   _with_0.onTap = function(self, __, g)
     if self.reflexion then
       self.message_actuel = _("La machine réfléchit…")
@@ -845,10 +984,6 @@ do
     if self.plateau.dimen then
       self.plateau_x = self.plateau.dimen.x
       self.plateau_y = self.plateau.dimen.y
-    end
-    if self.dialogue_en_attente then
-      self.dialogue_en_attente = nil
-      self:ouvrir_dialogue()
     end
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen

@@ -8,6 +8,7 @@
 Blitbuffer = require"ffi/blitbuffer"
 CheckButton = require"ui/widget/checkbutton"
 Button = require"ui/widget/button"
+ConfirmBox = require"ui/widget/confirmbox"
 DataStorage = require"datastorage"
 Device = require"device"
 Font = require"ui/font"
@@ -36,8 +37,15 @@ jeu = require"echecs"
 AdversaireUci = require"adversaire_uci"
 CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
+{ :Ouverture, :Reglages } = require"bg_ouverture"
 joueurs = {'blancs', 'noirs'}
 blancs, noirs = 1, 2
+
+-- Trace de journal : sert aux parcours de fumée à vérifier le mode d'ouverture
+-- et l'absence de dialogue. pcall : absent en test pur.
+dbg = (...) ->
+  ok, logger = pcall require, "logger"
+  logger.dbg(...) if ok and logger and logger.dbg
 
 -- Second fichier : config de la partie contre la machine (adversaire, couleur
 -- de l'humain, niveau). Le format de chess.sav (jeu.sauver) n'est pas touché.
@@ -208,6 +216,10 @@ Plateau = with InputContainer\extend
         @message\setText @sans_verification and "Vérifications désactivées" or "Vérifications activées"
         UIManager\setDirty @, -> "ui", @[1][1].dimen
     }
+    @nouvelle = Ouverture.bouton_nouvelle_partie {
+      texte: "Nouvelle partie…"
+      rappel: -> @nouvelle_partie_bouton!
+    }
     @[1] = FrameContainer\new {
       background: Blitbuffer.COLOR_WHITE
       WidgetContainer\new {
@@ -220,6 +232,7 @@ Plateau = with InputContainer\extend
               @scores
               @message
               @check
+              @nouvelle
             }
           }
         }
@@ -289,12 +302,34 @@ Plateau = with InputContainer\extend
     @ges_events = {}
     UIManager\setDirty nil, "full"
 
-  .onHold = =>
+  -- Bouton « Nouvelle partie… » : remplace l'ancien appui long (supprimé).
+  -- Demande confirmation si une partie avec au moins un coup joué et non
+  -- terminée est en cours, puis ouvre le dialogue de réglages.
+  .nouvelle_partie_bouton = =>
+    n = #(jeu.historique or {})
+    finie = n > 0 and @est_finie! or false
+    if Ouverture.doit_confirmer {coups_joues: n, finie: finie}
+      @confirm_abandon = ConfirmBox\new {
+        text: "Abandonner la partie en cours ?"
+        modal: true
+        ok_text: "Abandonner"
+        cancel_text: "Annuler"
+        ok_callback: (-> @nouvelle_partie!)
+        cancel_callback: (-> true)
+      }
+      UIManager\show @confirm_abandon
+    else
+      @nouvelle_partie!
+
+  -- Nouvelle partie : remet le plateau à zéro et ouvre le dialogue de
+  -- réglages (adversaire, couleur, niveau).
+  .nouvelle_partie = =>
     @fermer_adversaire!
     jeu\commencer!
     @joueur = jeu.joueur
     @coups_uci = {}
     @machine = false
+    @couleur_humain = blancs
     @retourne = false
     @promotion_en_attente = nil
     @dessinerPieces!
@@ -302,7 +337,6 @@ Plateau = with InputContainer\extend
       UIManager\unschedule @afficher_chrono
     @init_chrono true
     @ouvrir_dialogue!
-    true
 
   .onTap = (__, g) =>
     -- Bloque les taps humains pendant la réflexion de la machine et hors du
@@ -367,25 +401,48 @@ Plateau = with InputContainer\extend
 
   -- --- Partie contre la machine ---------------------------------------------
 
-  -- Au lancement : reprise d'une sauvegarde (config mémorisée) ou dialogue.
-  -- Le dialogue, lui, n'est pas ouvert pendant init : onShow s'en charge après
-  -- que le plateau a été empilé (sinon le plateau le masquerait).
+  -- Au lancement : l'ouverture décide de reprendre une partie en cours ou
+  -- d'en démarrer une nouvelle, SANS ouvrir de dialogue (le bouton
+  -- « Nouvelle partie… » sert aux réglages). La logique vient de bg_ouverture.
   .initialiser_partie = =>
-    cfg = @lire_config!
-    if cfg and jeu.historique and #jeu.historique > 0
-      @appliquer_config cfg
+    @reglages = Reglages.charger "chess"
+    @dialogue_a_ouvrir = false
+    mode = "nouvelle_humaine"
+    if jeu.historique and #jeu.historique > 0
+      cfg = @lire_config! or {machine: false, joueur: @reglages.joueur, niveau: @reglages.niveau}
+      finie = @est_finie!
+      choix = Ouverture.choisir {existe: true, finie: finie, config: cfg, defauts: @reglages}
+      mode = choix.mode
+      @appliquer_config choix.config or cfg
     else
-      @dialogue_a_ouvrir = true
+      choix = Ouverture.choisir {existe: false, defauts: @reglages}
+      mode = choix.mode
+      @appliquer_config choix.config
+    dbg "echecs : ouverture", mode
+
+  -- Mat ou pat : le joueur au trait n'a plus aucun coup légal.
+  .est_finie = =>
+    return false unless jeu.plateau
+    joueur = jeu.joueur
+    for ligne in *jeu.plateau
+      for p in *ligne
+        if p and p.couleur == joueur
+          for x = 1, #jeu.plateau[1]
+            for y = 1, #jeu.plateau
+              if jeu\verifier_coup {x, y}, p, false, false, jeu.sans_verification
+                return false
+    true
 
   -- Ouvre le dialogue commun (agent U1). Repli sans le module : deux joueurs.
   .ouvrir_dialogue = =>
     binaire = Uci.localiser_binaire!
     @binaire = binaire
     ok, dlg = pcall require, "dialogue_partie"
+    niveau = @reglages and @reglages.niveau or 5
     if ok and type(dlg) == "table" and dlg.ouvrir
       dlg.ouvrir {
         titre: "Échecs"
-        niveau: @niveau or 5
+        niveau: niveau
         machine_possible: binaire != nil
         rappel: (cfg) -> @appliquer_config cfg
       }
@@ -394,7 +451,7 @@ Plateau = with InputContainer\extend
         UIManager\setDirty @, -> "ui", @message.dimen
     else
       @message\setText "Dialogue de partie indisponible : partie à deux joueurs."
-      @appliquer_config {machine: false, joueur: blancs, niveau: @niveau or 5}
+      @appliquer_config {machine: false, joueur: blancs, niveau: niveau}
 
   -- Applique la configuration du dialogue (ou de la sauvegarde).
   .appliquer_config = (cfg) =>
@@ -419,6 +476,10 @@ Plateau = with InputContainer\extend
     @joueur = jeu.joueur
     @dessinerPieces!
     @sauver_config!
+    @reglages or= {}
+    @reglages.niveau = @niveau
+    @reglages.joueur = @couleur_humain
+    Reglages.sauver "chess", {niveau: @niveau, joueur: @couleur_humain}
     @jouer_machine!
 
   .fermer_adversaire = =>

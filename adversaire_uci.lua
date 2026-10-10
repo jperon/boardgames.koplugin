@@ -15,6 +15,9 @@ AdversaireUci.nouveau = function(opts)
     uimanager = opts.uimanager or defaut_uimanager(),
     intervalle = opts.intervalle or 0.05,
     max_sondages = opts.max_sondages or 400,
+    delai_min = opts.delai_min or 300,
+    horloge = opts.horloge,
+    debut = nil,
     uci = opts.uci,
     transport = opts.transport,
     prete = false,
@@ -29,6 +32,24 @@ AdversaireUci.nouveau = function(opts)
   return a
 end
 AdversaireUci.methodes = {
+  _horloge = function(self)
+    if self.horloge then
+      return self.horloge
+    end
+    do
+      local ok, time = pcall(require, "ui/time")
+      if ok and time and time.now and time.to_ms then
+        self.horloge = function()
+          return time.to_ms(time.now())
+        end
+      else
+        self.horloge = function()
+          return os.time() * 1000 + (os.clock() % 1) * 1000
+        end
+      end
+    end
+    return self.horloge
+  end,
   demarrer = function(self)
     if self.prete then
       return true
@@ -71,6 +92,7 @@ AdversaireUci.methodes = {
     self.annule = false
     self.rappel = rappel
     self.sondages = 0
+    self.debut = (self:_horloge())()
     local coups = (position and position.coups_uci) or { }
     local fen = position and position.fen
     self.uci:position(coups, fen)
@@ -115,24 +137,54 @@ AdversaireUci.methodes = {
     self.tache = nil
     local coup = self.uci:sonder()
     if coup then
-      local r
-      r, self.rappel = self.rappel, nil
-      if r then
-        r(coup)
-      end
+      self:rendre(coup)
       return true
     end
     self.sondages = self.sondages + 1
     if self.sondages >= self.max_sondages then
-      local r
-      r, self.rappel = self.rappel, nil
-      if r then
-        r(nil)
-      end
+      self:rendre(nil)
       return true
     end
     self:planifier()
     return true
+  end,
+  rendre = function(self, coup)
+    local r
+    r, self.rappel = self.rappel, nil
+    if not (r) then
+      return 
+    end
+    local duree = math.floor((self:_horloge())() - self.debut)
+    if self.delai_min > 0 and duree < self.delai_min then
+      local reste = self.delai_min - duree
+      local action
+      action = function()
+        return self:_rendre(r, coup, duree, reste)
+      end
+      self.tache = action
+      if self.uimanager then
+        return self.uimanager:scheduleIn(reste / 1000, action)
+      else
+        return self:_rendre(r, coup, duree, 0)
+      end
+    else
+      return self:_rendre(r, coup, duree, 0)
+    end
+  end,
+  _rendre = function(self, r, coup, duree, delai_ajoute)
+    self.tache = nil
+    if self.annule then
+      return 
+    end
+    local ok, logger = pcall(require, "logger")
+    if ok and logger then
+      local msg = "adversaire : coup rendu en " .. tostring(duree) .. " ms"
+      if delai_ajoute > 0 then
+        msg = msg .. " (delai ajoute " .. tostring(delai_ajoute) .. " ms)"
+      end
+      logger.dbg(msg)
+    end
+    return r(coup)
   end
 }
 return AdversaireUci

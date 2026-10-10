@@ -29,7 +29,19 @@ local DataStorage = require("datastorage")
 local AiOthello = require("ai_othello")
 local Adversaire = require("adversaire")
 local dialogue_partie = require("dialogue_partie")
+local ConfirmBox = require("ui/widget/confirmbox")
+local bg_ouverture = require("bg_ouverture")
+local Ouverture = bg_ouverture.Ouverture
+local Reglages = bg_ouverture.Reglages
 local CONFIG_SAV = tostring(DataStorage:getDataDir()) .. "/othello_config.sav"
+local PARTIE_SAV = tostring(DataStorage:getDataDir()) .. "/othello.sav"
+local dbg
+dbg = function(msg, ...)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.dbg then
+    return logger.dbg(msg, ...)
+  end
+end
 local Screen = Device.screen
 local size = 8
 local u = 1 / size
@@ -86,12 +98,6 @@ do
         range = zone
       })
     }
-    self.ges_events.Hold = {
-      GestureRange:new({
-        ges = "hold",
-        range = zone
-      })
-    }
     self.bb, self.padding, self.u = bb, padding, u
     self.plateau = ImageWidget:new({
       image = bb
@@ -100,6 +106,11 @@ do
       w = size,
       face = face,
       text = "scores"
+    })
+    self.nouvelle_partie_button = Ouverture.bouton_nouvelle_partie({
+      rappel = function()
+        return self:ouvrir_nouvelle_partie()
+      end
     })
     local group = vertical and VerticalGroup or HorizontalGroup
     local spacer = WidgetContainer:new({
@@ -121,11 +132,12 @@ do
         group:new({
           self.plateau,
           spacer,
-          self.scores
+          self.scores,
+          self.nouvelle_partie_button
         })
       })
     })
-    return self:dessinerPieces()
+    return self:demarrer_ouverture()
   end
   _with_0.charger_config = function(self)
     self.config = {
@@ -160,14 +172,100 @@ do
     end
   end
   _with_0.demarrer_partie = function(self, cfg)
+    Reglages.sauver("othello", {
+      niveau = cfg.niveau,
+      joueur = cfg.joueur
+    })
+    return self:appliquer_config(cfg, true)
+  end
+  _with_0.appliquer_config = function(self, cfg, reset)
+    if reset == nil then
+      reset = false
+    end
+    cfg = cfg or { }
     self.config = {
-      machine = cfg.machine,
-      joueur = cfg.joueur,
-      niveau = cfg.niveau
+      machine = cfg.machine and true or false,
+      joueur = cfg.joueur or 1,
+      niveau = cfg.niveau or 5
     }
-    self.nb_machine = cfg.machine and (3 - cfg.joueur) or nil
+    self.nb_machine = self.config.machine and (3 - self.config.joueur) or nil
+    if reset then
+      jeu:commencer()
+    end
     self:sauver_config()
     return self:tour()
+  end
+  _with_0.coups_joues = function(self)
+    local n = 0
+    local _list_0 = jeu.plateau
+    for _index_0 = 1, #_list_0 do
+      local ligne = _list_0[_index_0]
+      for _index_1 = 1, #ligne do
+        local cellule = ligne[_index_1]
+        if cellule ~= 0 then
+          n = n + 1
+        end
+      end
+    end
+    return max(0, n - 4)
+  end
+  _with_0.demarrer_ouverture = function(self)
+    local existe = false
+    do
+      local f = io.open(PARTIE_SAV, "r")
+      if f then
+        existe = true
+        f:close()
+      end
+    end
+    local fini
+    _, fini = jeu:coup_possible()
+    local defauts = Reglages.charger("othello")
+    local choix = Ouverture.choisir({
+      existe = existe,
+      finie = fini,
+      config = self.config,
+      defauts = defauts
+    })
+    dbg("othello : ouverture", choix.mode)
+    if choix.mode == "reprendre" then
+      return self:appliquer_config(choix.config, false)
+    else
+      return self:appliquer_config(choix.config, true)
+    end
+  end
+  _with_0.ouvrir_dialogue = function(self)
+    local defauts = Reglages.charger("othello")
+    return dialogue_partie.ouvrir({
+      titre = "Othello",
+      machine_possible = true,
+      niveau = defauts.niveau or 5,
+      rappel = function(cfg)
+        return self:demarrer_partie(cfg)
+      end
+    })
+  end
+  _with_0.ouvrir_nouvelle_partie = function(self)
+    local fini
+    _, fini = jeu:coup_possible()
+    if Ouverture.doit_confirmer({
+      coups_joues = self:coups_joues(),
+      finie = fini
+    }) then
+      dbg("othello : confirmation abandon")
+      UIManager:show(ConfirmBox:new({
+        text = "Abandonner la partie en cours ?",
+        ok_text = "Abandonner",
+        cancel_text = "Continuer",
+        modal = true,
+        ok_callback = function()
+          return self:ouvrir_dialogue()
+        end
+      }))
+    else
+      self:ouvrir_dialogue()
+    end
+    return true
   end
   _with_0.tour = function(self)
     self:dessinerPieces()
@@ -272,12 +370,6 @@ do
     self.ges_events = { }
     return UIManager:setDirty(nil, "full")
   end
-  _with_0.onHold = function(self)
-    self:fermer_adversaire()
-    jeu:commencer()
-    self:tour()
-    return true
-  end
   _with_0.onTap = function(self, __, g)
     if self.config.machine and (self.machine_reflechit or jeu.joueur ~= self.config.joueur) then
       return true
@@ -301,17 +393,12 @@ do
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
-    if not (self.dialogue_ouvert) then
-      self.dialogue_ouvert = true
-      dialogue_partie.ouvrir({
-        titre = "Othello",
-        machine_possible = true,
-        niveau = self.config.niveau,
-        rappel = function(cfg)
-          return self:demarrer_partie(cfg)
-        end
-      })
-    end
+    UIManager:scheduleIn(2, function()
+      local b = self.nouvelle_partie_button
+      if b and b.dimen then
+        return dbg("othello : bouton nouvelle partie", b.dimen.x, b.dimen.y, b.dimen.w, b.dimen.h)
+      end
+    end)
     return true
   end
   Plateau = _with_0

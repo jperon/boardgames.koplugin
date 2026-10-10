@@ -461,6 +461,58 @@ push(helpers.runTest("ui latrunculorum : machine, coup renvoyé appliqué par je
   helpers.assertEqual(jeu.trait, 3 - trait, "trait basculé après le coup machine")
   return adv:fermer()
 end))
+push(helpers.runTest("ui latrunculorum : largeur_panneau (marges symétriques)", function()
+  helpers.assertEqual(Logique.largeur_panneau(800, 15), 770, "800 - 2*15")
+  return helpers.assertEqual(Logique.largeur_panneau(600, 10), 580, "600 - 2*10")
+end))
+push(helpers.runTest("ui latrunculorum : grouper_boutons (une seule rangée)", function()
+  local rangees = Logique.grouper_boutons({
+    200,
+    102,
+    26
+  }, 770, 15)
+  helpers.assertEqual(#rangees, 1, "tout tient sur une rangée")
+  helpers.assertEqual(rangees[1][1], 1)
+  return helpers.assertEqual(rangees[1][3], 3)
+end))
+push(helpers.runTest("ui latrunculorum : grouper_boutons (retours à la ligne)", function()
+  local rangees = Logique.grouper_boutons({
+    500,
+    500,
+    26
+  }, 770, 15)
+  helpers.assertEqual(#rangees, 2, "deux rangées nécessaires")
+  helpers.assertEqual(#rangees[1], 1, "500 trop large : seul")
+  return helpers.assertEqual(#rangees[2], 2, "500 + 26 tient avec 15 d'espacement")
+end))
+push(helpers.runTest("ui latrunculorum : plan_zone_basse, tout tient dans l'écran", function()
+  local plan = Logique.plan_zone_basse(800, 15, {
+    102,
+    200,
+    26
+  }, 15)
+  helpers.assertEqual(plan.dispo, 770, "largeur disponible")
+  helpers.assertTrue(plan.tient, "aucune largeur de rangée ne dépasse l'écran")
+  local _list_0 = plan.rangees
+  for _index_0 = 1, #_list_0 do
+    local w = _list_0[_index_0]
+    helpers.assertTrue(w <= 800, "rangée " .. tostring(w) .. " <= 800")
+  end
+  return helpers.assertEqual(#plan.groupes, 1, "un seul groupe")
+end))
+push(helpers.runTest("ui latrunculorum : plan_zone_basse, pas de débordement même serré", function()
+  for grande = 100, 780, 40 do
+    local plan = Logique.plan_zone_basse(800, 15, {
+      grande,
+      grande
+    }, 15)
+    local _list_0 = plan.rangees
+    for _index_0 = 1, #_list_0 do
+      local w = _list_0[_index_0]
+      helpers.assertTrue(w <= 800, "rangée " .. tostring(w) .. " <= 800 (grande=" .. tostring(grande) .. ")")
+    end
+  end
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

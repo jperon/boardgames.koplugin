@@ -1,6 +1,7 @@
 local Blitbuffer = require("ffi/blitbuffer")
 local CheckButton = require("ui/widget/checkbutton")
 local Button = require("ui/widget/button")
+local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Device = require("device")
 local Font = require("ui/font")
@@ -40,11 +41,23 @@ local jeu = require("echecs")
 local AdversaireUci = require("adversaire_uci")
 local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")
+local Ouverture, Reglages
+do
+  local _obj_0 = require("bg_ouverture")
+  Ouverture, Reglages = _obj_0.Ouverture, _obj_0.Reglages
+end
 local joueurs = {
   'blancs',
   'noirs'
 }
 local blancs, noirs = 1, 2
+local dbg
+dbg = function(...)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.dbg then
+    return logger.dbg(...)
+  end
+end
 local CHEMIN_CONFIG
 do
   local ok
@@ -329,6 +342,12 @@ do
         end)
       end
     })
+    self.nouvelle = Ouverture.bouton_nouvelle_partie({
+      texte = "Nouvelle partie…",
+      rappel = function()
+        return self:nouvelle_partie_bouton()
+      end
+    })
     self[1] = FrameContainer:new({
       background = Blitbuffer.COLOR_WHITE,
       WidgetContainer:new({
@@ -343,7 +362,8 @@ do
             VerticalGroup:new({
               self.scores,
               self.message,
-              self.check
+              self.check,
+              self.nouvelle
             })
           })
         })
@@ -436,12 +456,37 @@ do
     self.ges_events = { }
     return UIManager:setDirty(nil, "full")
   end
-  _with_0.onHold = function(self)
+  _with_0.nouvelle_partie_bouton = function(self)
+    local n = #(jeu.historique or { })
+    local finie = n > 0 and self:est_finie() or false
+    if Ouverture.doit_confirmer({
+      coups_joues = n,
+      finie = finie
+    }) then
+      self.confirm_abandon = ConfirmBox:new({
+        text = "Abandonner la partie en cours ?",
+        modal = true,
+        ok_text = "Abandonner",
+        cancel_text = "Annuler",
+        ok_callback = (function()
+          return self:nouvelle_partie()
+        end),
+        cancel_callback = (function()
+          return true
+        end)
+      })
+      return UIManager:show(self.confirm_abandon)
+    else
+      return self:nouvelle_partie()
+    end
+  end
+  _with_0.nouvelle_partie = function(self)
     self:fermer_adversaire()
     jeu:commencer()
     self.joueur = jeu.joueur
     self.coups_uci = { }
     self.machine = false
+    self.couleur_humain = blancs
     self.retourne = false
     self.promotion_en_attente = nil
     self:dessinerPieces()
@@ -449,8 +494,7 @@ do
       UIManager:unschedule(self.afficher_chrono)
     end
     self:init_chrono(true)
-    self:ouvrir_dialogue()
-    return true
+    return self:ouvrir_dialogue()
   end
   _with_0.onTap = function(self, __, g)
     if self.machine and (self.reflexion or jeu.joueur ~= self.couleur_humain) then
@@ -541,21 +585,69 @@ do
     self.spacer[1] = self.buttons
   end
   _with_0.initialiser_partie = function(self)
-    local cfg = self:lire_config()
-    if cfg and jeu.historique and #jeu.historique > 0 then
-      return self:appliquer_config(cfg)
+    self.reglages = Reglages.charger("chess")
+    self.dialogue_a_ouvrir = false
+    local mode = "nouvelle_humaine"
+    if jeu.historique and #jeu.historique > 0 then
+      local cfg = self:lire_config() or {
+        machine = false,
+        joueur = self.reglages.joueur,
+        niveau = self.reglages.niveau
+      }
+      local finie = self:est_finie()
+      local choix = Ouverture.choisir({
+        existe = true,
+        finie = finie,
+        config = cfg,
+        defauts = self.reglages
+      })
+      mode = choix.mode
+      self:appliquer_config(choix.config or cfg)
     else
-      self.dialogue_a_ouvrir = true
+      local choix = Ouverture.choisir({
+        existe = false,
+        defauts = self.reglages
+      })
+      mode = choix.mode
+      self:appliquer_config(choix.config)
     end
+    return dbg("echecs : ouverture", mode)
+  end
+  _with_0.est_finie = function(self)
+    if not (jeu.plateau) then
+      return false
+    end
+    local joueur = jeu.joueur
+    local _list_0 = jeu.plateau
+    for _index_0 = 1, #_list_0 do
+      local ligne = _list_0[_index_0]
+      for _index_1 = 1, #ligne do
+        local p = ligne[_index_1]
+        if p and p.couleur == joueur then
+          for x = 1, #jeu.plateau[1] do
+            for y = 1, #jeu.plateau do
+              if jeu:verifier_coup({
+                x,
+                y
+              }, p, false, false, jeu.sans_verification) then
+                return false
+              end
+            end
+          end
+        end
+      end
+    end
+    return true
   end
   _with_0.ouvrir_dialogue = function(self)
     local binaire = Uci.localiser_binaire()
     self.binaire = binaire
     local ok, dlg = pcall(require, "dialogue_partie")
+    local niveau = self.reglages and self.reglages.niveau or 5
     if ok and type(dlg) == "table" and dlg.ouvrir then
       dlg.ouvrir({
         titre = "Échecs",
-        niveau = self.niveau or 5,
+        niveau = niveau,
         machine_possible = binaire ~= nil,
         rappel = function(cfg)
           return self:appliquer_config(cfg)
@@ -572,7 +664,7 @@ do
       return self:appliquer_config({
         machine = false,
         joueur = blancs,
-        niveau = self.niveau or 5
+        niveau = niveau
       })
     end
   end
@@ -604,6 +696,13 @@ do
     self.joueur = jeu.joueur
     self:dessinerPieces()
     self:sauver_config()
+    self.reglages = self.reglages or { }
+    self.reglages.niveau = self.niveau
+    self.reglages.joueur = self.couleur_humain
+    Reglages.sauver("chess", {
+      niveau = self.niveau,
+      joueur = self.couleur_humain
+    })
     return self:jouer_machine()
   end
   _with_0.fermer_adversaire = function(self)
