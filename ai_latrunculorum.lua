@@ -7,8 +7,8 @@ do
 end
 local Zobrist = require("zobrist")
 local MAT = 1000000
-local Zb = Zobrist.table(64, 5)
-local Zs = Zobrist.table(2, 1)
+local ZB = Zobrist.table(64, 5)
+local ZS = Zobrist.table(2, 1)
 local DIRS = {
   {
     1,
@@ -27,38 +27,225 @@ local DIRS = {
     -1
   }
 }
+local XI, YI = { }, { }
+for i = 1, 64 do
+  XI[i] = ((i - 1) % 8) + 1
+  YI[i] = floor((i - 1) / 8) + 1
+end
 local idx
 idx = function(x, y)
   return (y - 1) * 8 + x
 end
-local valide
-valide = function(x, y)
+local dans
+dans = function(x, y)
   return x >= 1 and x <= 8 and y >= 1 and y <= 8
 end
-local code_val
-code_val = function(v)
-  return (v == 1 and 1) or (v == 2 and 2) or (v == 11 and 3) or 4
+local bonus_centre
+bonus_centre = function(i)
+  local d = abs(XI[i] - 4.5) + abs(YI[i] - 4.5)
+  return floor(7 - d)
+end
+local encercle_dans
+encercle_dans = function(w, pos, cap)
+  local x, y = XI[pos], YI[pos]
+  if x > 1 and x < 8 and w[idx(x - 1, y)] == cap and w[idx(x + 1, y)] == cap then
+    return true
+  end
+  if y > 1 and y < 8 and w[idx(x, y - 1)] == cap and w[idx(x, y + 1)] == cap then
+    return true
+  end
+  if x == 1 and y == 1 then
+    return w[idx(2, 1)] == cap and w[idx(1, 2)] == cap
+  end
+  if x == 8 and y == 1 then
+    return w[idx(8, 2)] == cap and w[idx(7, 1)] == cap
+  end
+  if x == 1 and y == 8 then
+    return w[idx(1, 7)] == cap and w[idx(2, 8)] == cap
+  end
+  if x == 8 and y == 8 then
+    return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
+  end
+  return false
+end
+local encerclements
+encerclements = function(w, pos, t)
+  local opp = 3 - t
+  local x, y = XI[pos], YI[pos]
+  local cands = {
+    pos
+  }
+  for _index_0 = 1, #DIRS do
+    local d = DIRS[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny) then
+      cands[#cands + 1] = idx(nx, ny)
+    end
+  end
+  local res = { }
+  for _index_0 = 1, #cands do
+    local c = cands[_index_0]
+    if w[c] == opp and encercle_dans(w, c, t) then
+      w[c] = opp + 2
+      res[#res + 1] = c
+    end
+  end
+  return res
+end
+local saut_depuis
+saut_depuis = function(w, i, t)
+  local x, y = XI[i], YI[i]
+  local opp = 3 - t
+  local res = { }
+  for _index_0 = 1, #DIRS do
+    local d = DIRS[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny) then
+      local j = idx(nx, ny)
+      local vj = w[j]
+      if vj == t or vj == opp then
+        local lx, ly = nx + d[1], ny + d[2]
+        if dans(lx, ly) and w[idx(lx, ly)] == 0 then
+          res[#res + 1] = {
+            dest = idx(lx, ly),
+            saute = j,
+            prise = vj == opp
+          }
+        end
+      end
+    end
+  end
+  return res
+end
+local enum_chaines
+enum_chaines = function(w, i, t, depart, chemin, prises, visites, out)
+  local opp = 3 - t
+  local _list_0 = saut_depuis(w, i, t)
+  for _index_0 = 1, #_list_0 do
+    local _continue_0 = false
+    repeat
+      local h = _list_0[_index_0]
+      if visites[h.dest] then
+        _continue_0 = true
+        break
+      end
+      w[i] = 0
+      if h.prise then
+        w[h.saute] = opp + 2
+      end
+      w[h.dest] = t
+      local nouveaux = encerclements(w, h.dest, t)
+      chemin[#chemin + 1] = {
+        XI[h.dest],
+        YI[h.dest]
+      }
+      if h.prise then
+        prises[#prises + 1] = {
+          XI[h.saute],
+          YI[h.saute]
+        }
+      end
+      visites[h.dest] = true
+      out[#out + 1] = {
+        type = "tour",
+        depart = {
+          depart[1],
+          depart[2]
+        },
+        chemin = (function()
+          local _accum_0 = { }
+          local _len_0 = 1
+          for _index_1 = 1, #chemin do
+            local v = chemin[_index_1]
+            _accum_0[_len_0] = v
+            _len_0 = _len_0 + 1
+          end
+          return _accum_0
+        end)(),
+        prises = (function()
+          local _accum_0 = { }
+          local _len_0 = 1
+          for _index_1 = 1, #prises do
+            local v = prises[_index_1]
+            _accum_0[_len_0] = v
+            _len_0 = _len_0 + 1
+          end
+          return _accum_0
+        end)()
+      }
+      enum_chaines(w, h.dest, t, depart, chemin, prises, visites, out)
+      visites[h.dest] = nil
+      if h.prise then
+        prises[#prises] = nil
+      end
+      chemin[#chemin] = nil
+      for _index_1 = 1, #nouveaux do
+        local c = nouveaux[_index_1]
+        w[c] = opp
+      end
+      w[h.dest] = 0
+      if h.prise then
+        w[h.saute] = opp
+      end
+      w[i] = t
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+end
+local enum_simples
+enum_simples = function(w, i, depart, out)
+  local x, y = XI[i], YI[i]
+  for _index_0 = 1, #DIRS do
+    local d = DIRS[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny) and w[idx(nx, ny)] == 0 then
+      out[#out + 1] = {
+        type = "tour",
+        depart = {
+          depart[1],
+          depart[2]
+        },
+        chemin = {
+          {
+            nx,
+            ny
+          }
+        },
+        prises = { }
+      }
+    end
+  end
 end
 do
   local _with_0 = { }
-  _with_0.depuis_jeu = function(latr)
-    local b = { }
-    for y = 1, 8 do
-      for x = 1, 8 do
-        b[idx(x, y)] = latr.plateau[y][x]
-      end
-    end
+  _with_0.MAT = MAT
+  _with_0.nouveau = function(opts)
     local o = {
-      b = b,
-      trait = latr.joueur,
-      phase = latr.phase,
-      pieces_placed = {
-        latr.pieces_placed[1],
-        latr.pieces_placed[2]
+      b = (function()
+        local _accum_0 = { }
+        local _len_0 = 1
+        for _ = 1, 64 do
+          _accum_0[_len_0] = 0
+          _len_0 = _len_0 + 1
+        end
+        return _accum_0
+      end)(),
+      src = { },
+      trait = 1,
+      phase = 1,
+      pp = {
+        0,
+        0
       },
       pile = { },
       h1 = 0,
-      h2 = 0
+      h2 = 0,
+      nul_apres = (opts and opts.nul_apres) or 60,
+      demi_sans_capture = 0,
+      raison = nil
     }
     setmetatable(o, {
       __index = _with_0.methodes
@@ -66,43 +253,114 @@ do
     o:recalculer_hachage()
     return o
   end
-  _with_0.MAT = MAT
+  _with_0.depuis_jeu = function(latr)
+    local o = _with_0.nouveau()
+    for y = 1, 8 do
+      for x = 1, 8 do
+        local v = latr.plateau[y][x]
+        o.b[idx(x, y)] = (v == 11 and 3) or (v == 22 and 4) or v
+      end
+    end
+    o.trait = latr.joueur
+    o.phase = latr.phase
+    o.pp = {
+      latr.pieces_placed[1],
+      latr.pieces_placed[2]
+    }
+    o:recalculer_hachage()
+    return o
+  end
   _with_0.methodes = {
     recalculer_hachage = function(self)
-      self.h1, self.h2 = 0, 0
+      local h1, h2 = 0, 0
       for i = 1, 64 do
         local v = self.b[i]
         if v ~= 0 then
-          self.h1 = bxor(self.h1, Zb[i][code_val(v)][1])
-          self.h2 = bxor(self.h2, Zb[i][code_val(v)][2])
+          h1 = bxor(h1, ZB[i][v][1])
+          h2 = bxor(h2, ZB[i][v][2])
         end
       end
       if self.trait == 2 then
-        self.h1 = bxor(self.h1, Zs[2][1][1])
-        self.h2 = bxor(self.h2, Zs[2][1][2])
+        h1 = bxor(h1, ZS[2][1][1])
+        h2 = bxor(h2, ZS[2][1][2])
       end
+      self.h1, self.h2 = h1, h2
     end,
-    set_case = function(self, i, val)
-      local old = self.b[i]
-      if old == val then
-        return 
-      end
-      self.b[i] = val
-      if old ~= 0 then
-        self.h1 = bxor(self.h1, Zb[i][code_val(old)][1])
-        self.h2 = bxor(self.h2, Zb[i][code_val(old)][2])
-      end
-      if val ~= 0 then
-        self.h1 = bxor(self.h1, Zb[i][code_val(val)][1])
-        self.h2 = bxor(self.h2, Zb[i][code_val(val)][2])
-      end
+    hachage = function(self)
+      return self.h1, self.h2
     end,
-    basculer = function(self)
-      self.h1 = bxor(self.h1, Zs[2][1][1])
-      self.h2 = bxor(self.h2, Zs[2][1][2])
-      self.trait = 3 - self.trait
+    pieces_a_retirer = function(self)
+      local code = self.trait + 2
+      local res = { }
+      for i = 1, 64 do
+        if self.b[i] == code then
+          res[#res + 1] = {
+            XI[i],
+            YI[i]
+          }
+        end
+      end
+      return res
     end,
-    instantane = function(self)
+    coups = function(self)
+      local out = { }
+      if self.phase == 1 then
+        for y = 1, 8 do
+          for x = 1, 8 do
+            if self.b[idx(x, y)] == 0 then
+              out[#out + 1] = {
+                type = "placement",
+                x = x,
+                y = y
+              }
+            end
+          end
+        end
+        return out
+      end
+      local t = self.trait
+      local w = { }
+      for i = 1, 64 do
+        local v = self.b[i]
+        w[i] = (v == t + 2 and 0) or v
+      end
+      local force = false
+      for i = 1, 64 do
+        if w[i] == t then
+          local _list_0 = saut_depuis(w, i, t)
+          for _index_0 = 1, #_list_0 do
+            local h = _list_0[_index_0]
+            if h.prise then
+              force = true
+              break
+            end
+          end
+        end
+        if force then
+          break
+        end
+      end
+      for i = 1, 64 do
+        if w[i] == t then
+          local depart = {
+            XI[i],
+            YI[i]
+          }
+          if force then
+            enum_chaines(w, i, t, depart, { }, { }, { }, out)
+          else
+            enum_simples(w, i, depart, out)
+            enum_chaines(w, i, t, depart, { }, { }, { }, out)
+          end
+        end
+      end
+      return out
+    end,
+    _instantane = function(self)
+      local src2 = { }
+      for i, v in pairs(self.src) do
+        src2[i] = v
+      end
       return {
         b = (function()
           local _accum_0 = { }
@@ -115,457 +373,223 @@ do
           end
           return _accum_0
         end)(),
+        src = src2,
         trait = self.trait,
         phase = self.phase,
         pp = {
-          self.pieces_placed[1],
-          self.pieces_placed[2]
+          self.pp[1],
+          self.pp[2]
         },
         h1 = self.h1,
-        h2 = self.h2
+        h2 = self.h2,
+        demi = self.demi_sans_capture,
+        raison = self.raison
       }
-    end,
-    annuler = function(self)
-      local s = table.remove(self.pile)
-      self.b = s.b
-      self.trait = s.trait
-      self.phase = s.phase
-      self.pieces_placed = s.pp
-      self.h1 = s.h1
-      self.h2 = s.h2
-    end,
-    hachage = function(self)
-      return self.h1, self.h2
-    end,
-    simples = function(self, x, y, t)
-      local res = { }
-      if not (self.b[idx(x, y)] == t) then
-        return res
-      end
-      for _index_0 = 1, #DIRS do
-        local d = DIRS[_index_0]
-        local nx, ny = x + d[1], y + d[2]
-        if valide(nx, ny) and self.b[idx(nx, ny)] == 0 then
-          res[#res + 1] = {
-            nx,
-            ny
-          }
-        end
-      end
-      return res
-    end,
-    sauts = function(self, x, y, t)
-      local res = { }
-      if not (self.b[idx(x, y)] == t) then
-        return res
-      end
-      local opp = 3 - t
-      for _index_0 = 1, #DIRS do
-        local d = DIRS[_index_0]
-        local nx, ny = x + d[1], y + d[2]
-        if valide(nx, ny) and self.b[idx(nx, ny)] ~= 0 then
-          local lx, ly = nx + d[1], ny + d[2]
-          if valide(lx, ly) and self.b[idx(lx, ly)] == 0 then
-            local jumped = self.b[idx(nx, ny)]
-            if jumped == opp then
-              res[#res + 1] = {
-                lx,
-                ly,
-                capture = {
-                  nx,
-                  ny
-                }
-              }
-            elseif jumped == t or jumped == opp + 10 then
-              res[#res + 1] = {
-                lx,
-                ly
-              }
-            end
-          end
-        end
-      end
-      return res
-    end,
-    get_moves = function(self, x, y, t)
-      if not (self.b[idx(x, y)] == t) then
-        return { }
-      end
-      local j = self:sauts(x, y, t)
-      if #j > 0 then
-        return j
-      end
-      return self:simples(x, y, t)
-    end,
-    captures_autour = function(self, x, y, t)
-      local opp = 3 - t
-      local dict = { }
-      local _list_0 = {
-        {
-          x,
-          y
-        },
-        {
-          x - 1,
-          y
-        },
-        {
-          x + 1,
-          y
-        },
-        {
-          x,
-          y - 1
-        },
-        {
-          x,
-          y + 1
-        }
-      }
-      for _index_0 = 1, #_list_0 do
-        local site = _list_0[_index_0]
-        local ax, ay = site[1], site[2]
-        if valide(ax, ay) and self.b[idx(ax, ay)] == opp then
-          if ax > 1 and ax < 8 then
-            if self.b[idx(ax - 1, ay)] == t and self.b[idx(ax + 1, ay)] == t then
-              dict[idx(ax, ay)] = {
-                ax,
-                ay
-              }
-            end
-          end
-          if ay > 1 and ay < 8 then
-            if self.b[idx(ax, ay - 1)] == t and self.b[idx(ax, ay + 1)] == t then
-              dict[idx(ax, ay)] = {
-                ax,
-                ay
-              }
-            end
-          end
-          if ax == 1 and ay == 1 then
-            if self.b[idx(1, 2)] == t and self.b[idx(2, 1)] == t then
-              dict[idx(1, 1)] = {
-                1,
-                1
-              }
-            end
-          elseif ax == 8 and ay == 1 then
-            if self.b[idx(8, 2)] == t and self.b[idx(7, 1)] == t then
-              dict[idx(8, 1)] = {
-                8,
-                1
-              }
-            end
-          elseif ax == 1 and ay == 8 then
-            if self.b[idx(1, 7)] == t and self.b[idx(2, 8)] == t then
-              dict[idx(1, 8)] = {
-                1,
-                8
-              }
-            end
-          elseif ax == 8 and ay == 8 then
-            if self.b[idx(8, 7)] == t and self.b[idx(7, 8)] == t then
-              dict[idx(8, 8)] = {
-                8,
-                8
-              }
-            end
-          end
-        end
-      end
-      return dict
-    end,
-    appliquer = function(self, sx, sy, tx, ty, cap)
-      local t = self.trait
-      local opp = 3 - t
-      self:set_case(idx(sx, sy), 0)
-      self:set_case(idx(tx, ty), t)
-      if cap then
-        self:set_case(idx(cap[1], cap[2]), opp + 10)
-      end
-      local dict = self:captures_autour(tx, ty, t)
-      local liste = { }
-      for i, c in pairs(dict) do
-        liste[#liste + 1] = c
-        self:set_case(i, opp + 10)
-      end
-      return liste
-    end,
-    retablir = function(self, sx, sy, tx, ty, cap, liste)
-      local t = self.trait
-      local opp = 3 - t
-      for _index_0 = 1, #liste do
-        local c = liste[_index_0]
-        self:set_case(idx(c[1], c[2]), opp)
-      end
-      if cap then
-        self:set_case(idx(cap[1], cap[2]), opp)
-      end
-      self:set_case(idx(tx, ty), 0)
-      return self:set_case(idx(sx, sy), t)
-    end,
-    ajoute = function(self, l, v)
-      local r = { }
-      for _index_0 = 1, #l do
-        local e = l[_index_0]
-        r[#r + 1] = e
-      end
-      r[#r + 1] = v
-      return r
-    end,
-    coups = function(self)
-      local out = { }
-      if self.phase == 1 then
-        for y = 1, 8 do
-          for x = 1, 8 do
-            if self.b[idx(x, y)] == 0 then
-              out[#out + 1] = {
-                x,
-                y
-              }
-            end
-          end
-        end
-        return out
-      end
-      for y = 1, 8 do
-        for x = 1, 8 do
-          if self.b[idx(x, y)] == self.trait then
-            self:premier(x, y, out)
-          end
-        end
-      end
-      return out
-    end,
-    premier = function(self, x, y, out)
-      local _list_0 = self:get_moves(x, y, self.trait)
-      for _index_0 = 1, #_list_0 do
-        local m = _list_0[_index_0]
-        if m.capture then
-          local cap = m.capture
-          local liste = self:appliquer(x, y, m[1], m[2], cap)
-          out[#out + 1] = {
-            depart = {
-              x,
-              y
-            },
-            chemin = {
-              {
-                m[1],
-                m[2]
-              }
-            },
-            prises = {
-              {
-                cap[1],
-                cap[2]
-              }
-            }
-          }
-          self:continuation(m[1], m[2], {
-            x,
-            y
-          }, {
-            {
-              m[1],
-              m[2]
-            }
-          }, {
-            {
-              cap[1],
-              cap[2]
-            }
-          }, out)
-          self:retablir(x, y, m[1], m[2], cap, liste)
-        else
-          out[#out + 1] = {
-            depart = {
-              x,
-              y
-            },
-            chemin = {
-              {
-                m[1],
-                m[2]
-              }
-            },
-            prises = { }
-          }
-        end
-      end
-    end,
-    continuation = function(self, x, y, depart, chemin, prises, out)
-      local _list_0 = self:sauts(x, y, self.trait)
-      for _index_0 = 1, #_list_0 do
-        local j = _list_0[_index_0]
-        if j.capture then
-          local cap = j.capture
-          local liste = self:appliquer(x, y, j[1], j[2], cap)
-          local c2 = self:ajoute(chemin, {
-            j[1],
-            j[2]
-          })
-          local p2 = self:ajoute(prises, {
-            cap[1],
-            cap[2]
-          })
-          out[#out + 1] = {
-            depart = depart,
-            chemin = c2,
-            prises = p2
-          }
-          self:continuation(j[1], j[2], depart, c2, p2, out)
-          self:retablir(x, y, j[1], j[2], cap, liste)
-        else
-          local c2 = self:ajoute(chemin, {
-            j[1],
-            j[2]
-          })
-          out[#out + 1] = {
-            depart = depart,
-            chemin = c2,
-            prises = prises
-          }
-        end
-      end
     end,
     jouer = function(self, coup)
-      self.pile[#self.pile + 1] = self:instantane()
+      self.pile[#self.pile + 1] = self:_instantane()
       if self.phase == 1 then
-        self:set_case(idx(coup[1], coup[2]), self.trait)
-        local _update_0 = self.trait
-        self.pieces_placed[_update_0] = self.pieces_placed[_update_0] + 1
-        if self.pieces_placed[1] == 20 and self.pieces_placed[2] == 20 then
-          self.phase = 2
-          if self.trait ~= 1 then
-            self:basculer()
-          end
-        else
-          self:basculer()
+        local i = idx(coup.x, coup.y)
+        if self.b[i] ~= 0 then
+          error("pose occupee")
         end
+        self.b[i] = self.trait
+        local _update_0 = self.trait
+        self.pp[_update_0] = self.pp[_update_0] + 1
+        if self.pp[1] == 20 and self.pp[2] == 20 then
+          self.phase = 2
+          self.trait = 1
+        else
+          self.trait = 3 - self.trait
+        end
+        self:recalculer_hachage()
         return 
       end
       local t = self.trait
       local opp = 3 - t
-      local px, py = coup.depart[1], coup.depart[2]
+      local capture = false
+      local x, y = coup.depart[1], coup.depart[2]
       local _list_0 = coup.chemin
       for _index_0 = 1, #_list_0 do
         local step = _list_0[_index_0]
         local nx, ny = step[1], step[2]
-        local dx, dy = nx - px, ny - py
-        local jumped = nil
+        local dx, dy = nx - x, ny - y
         if abs(dx) + abs(dy) == 2 then
-          if self.b[idx(px + dx / 2, py + dy / 2)] == opp then
-            jumped = {
-              px + dx / 2,
-              py + dy / 2
-            }
+          local mi = idx(x + dx / 2, y + dy / 2)
+          if self.b[mi] == opp then
+            self.b[mi] = opp + 2
+            self.src[mi] = "j"
+            capture = true
           end
         end
-        self:set_case(idx(px, py), 0)
-        self:set_case(idx(nx, ny), t)
-        if jumped then
-          self:set_case(idx(jumped[1], jumped[2]), opp + 10)
+        self.b[idx(x, y)] = 0
+        self.src[idx(x, y)] = nil
+        self.b[idx(nx, ny)] = t
+        self.src[idx(nx, ny)] = nil
+        local _list_1 = encerclements(self.b, idx(nx, ny), t)
+        for _index_1 = 1, #_list_1 do
+          local c = _list_1[_index_1]
+          self.src[c] = "e"
+          capture = true
         end
-        local dict = self:captures_autour(nx, ny, t)
-        for i, c in pairs(dict) do
-          self:set_case(i, opp + 10)
-        end
-        px, py = nx, ny
+        x, y = nx, ny
       end
-      return self:basculer()
+      local code_marque = t + 2
+      for i = 1, 64 do
+        if self.b[i] == code_marque then
+          if self.src[i] == "j" then
+            self.b[i] = 0
+          elseif encercle_dans(self.b, i, opp) then
+            self.b[i] = 0
+          else
+            self.b[i] = t
+          end
+          self.src[i] = nil
+        end
+      end
+      self.demi_sans_capture = capture and 0 or (self.demi_sans_capture + 1)
+      self.trait = opp
+      return self:recalculer_hachage()
     end,
-    coup_possible = function(self, t)
-      for y = 1, 8 do
-        for x = 1, 8 do
-          if self.b[idx(x, y)] == t then
-            if #self:get_moves(x, y, t) > 0 then
-              return true
-            end
-          end
-        end
+    annuler = function(self)
+      local s = table.remove(self.pile)
+      if not s then
+        error("annuler! sans coup")
       end
-      return false
+      self.b = s.b
+      self.src = s.src
+      self.trait = s.trait
+      self.phase = s.phase
+      self.pp = s.pp
+      self.h1 = s.h1
+      self.h2 = s.h2
+      self.demi_sans_capture = s.demi
+      self.raison = s.raison
     end,
     fin = function(self)
+      self.raison = nil
       if self.phase ~= 2 then
         return nil
       end
       local t = self.trait
-      local wc, bc = 0, 0
+      local opp = 3 - t
+      local nt, no = 0, 0
       for i = 1, 64 do
         local v = self.b[i]
-        if v == 1 or v == 11 then
-          wc = wc + 1
-        elseif v == 2 or v == 22 then
-          bc = bc + 1
+        if v == t then
+          nt = nt + 1
+        elseif v == opp then
+          no = no + 1
         end
       end
-      if wc == 1 or bc == 1 then
-        local winner = wc == 1 and 2 or 1
-        return winner == t and MAT or -MAT
+      if nt <= 1 or no <= 1 then
+        self.raison = "une seule piece"
+        return self:_resultat(nt, no)
       end
-      if not (self:coup_possible(t)) then
-        return -MAT
+      if #self:coups() == 0 then
+        self.raison = "aucun coup"
+        return self:_resultat(nt, no)
+      end
+      if self.demi_sans_capture >= self.nul_apres then
+        self.raison = "nul"
+        return 0
       end
       return nil
     end,
-    bonus_centre = function(self, i)
-      local x = (i - 1) % 8 + 1
-      local y = floor((i - 1) / 8) + 1
-      local d = abs(x - 4.5) + abs(y - 4.5)
-      return floor(7 - d)
+    _resultat = function(self, nt, no)
+      if nt > no then
+        return MAT
+      elseif nt < no then
+        return -MAT
+      else
+        return 0
+      end
     end,
-    mobilite = function(self, t)
+    vainqueur = function(self)
+      local f = self:fin()
+      if f == nil then
+        return nil
+      end
+      if f == 0 then
+        return "nul"
+      elseif f > 0 then
+        return self.trait
+      else
+        return 3 - self.trait
+      end
+    end,
+    raison_fin = function(self)
+      self:fin()
+      return self.raison
+    end,
+    evaluer = function(self)
+      local t = self.trait
+      local opp = 3 - t
+      if self.phase == 1 then
+        local s = 0
+        for i = 1, 64 do
+          local v = self.b[i]
+          if v == t then
+            s = s + (10 + bonus_centre(i))
+          elseif v == opp then
+            s = s - (10 + bonus_centre(i))
+          end
+        end
+        return s
+      end
+      local nt, no = 0, 0
+      for i = 1, 64 do
+        local v = self.b[i]
+        if v == t then
+          nt = nt + 1
+        elseif v == opp then
+          no = no + 1
+        end
+      end
+      local s = (nt - no) * 100
+      return s + 3 * (self:mobilite(t) - self:mobilite(opp))
+    end,
+    mobilite = function(self, couleur)
       local n = 0
-      for y = 1, 8 do
-        for x = 1, 8 do
-          if self.b[idx(x, y)] == t then
-            n = n + #self:get_moves(x, y, t)
+      for i = 1, 64 do
+        if self.b[i] == couleur then
+          local x, y = XI[i], YI[i]
+          for _index_0 = 1, #DIRS do
+            local d = DIRS[_index_0]
+            local nx, ny = x + d[1], y + d[2]
+            if dans(nx, ny) then
+              local v = self.b[idx(nx, ny)]
+              if v == 0 or v == couleur + 2 then
+                n = n + 1
+              elseif v == couleur or v == 3 - couleur then
+                local lx, ly = nx + d[1], ny + d[2]
+                if dans(lx, ly) then
+                  local lv = self.b[idx(lx, ly)]
+                  if lv == 0 or lv == couleur + 2 then
+                    n = n + 1
+                  end
+                end
+              end
+            end
           end
         end
       end
       return n
     end,
-    evaluer = function(self)
-      local t = self.trait
-      local opp = 3 - t
-      local s = 0
-      if self.phase == 1 then
-        for i = 1, 64 do
-          local v = self.b[i]
-          if v == t then
-            s = s + (100 + self:bonus_centre(i))
-          elseif v == opp then
-            s = s - (100 + self:bonus_centre(i))
-          end
-        end
-        return s
-      end
-      for i = 1, 64 do
-        local v = self.b[i]
-        if v == t then
-          s = s + 100
-        elseif v == opp then
-          s = s - 100
-        end
-      end
-      return s + 3 * (self:mobilite(t) - self:mobilite(opp))
-    end,
     ordre = function(self, coup)
-      if self.phase == 1 then
-        return self:bonus_centre(idx(coup[1], coup[2]))
+      if coup.type == "placement" then
+        return bonus_centre(idx(coup.x, coup.y))
       end
       local n = 100 * #coup.prises
       local last = coup.chemin[#coup.chemin]
-      return n + self:bonus_centre(idx(last[1], last[2]))
+      return n + bonus_centre(idx(last[1], last[2]))
     end,
     vers_clics = function(self, coup)
-      if self.phase == 1 then
+      if coup.type == "placement" then
         return {
           {
-            coup[1],
-            coup[2]
+            coup.x,
+            coup.y
           }
         }
       end

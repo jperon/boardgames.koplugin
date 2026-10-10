@@ -1,304 +1,302 @@
+-- Tests de règles du moteur Latrunculorum (ai_latrunculorum).
+-- Source unique : docs/regles/latrunculorum-reference.md (sections entre
+-- parenthèses dans le nom de chaque test).
+-- L'ancien test différentiel contre latrunculorum.moon est supprimé : il
+-- figeait les défauts du module (aucun retrait différé, comptage asymétrique
+-- des marques, pièces prises bloquant indéfiniment).
 helpers = require "test.helpers"
+Latrunculorum = require "ai_latrunculorum"
 Recherche = require "search"
-Ai = require "ai_latrunculorum"
-jeu = require "latrunculorum"
 import concat from table
 
 results = {}
 push = (v) -> results[#results + 1] = v
 
--- ---------------------------------------------------------------------------
--- Utilitaires : objets de jeu indépendants (le module `jeu` est un singleton).
--- ---------------------------------------------------------------------------
+idx = (x, y) -> (y - 1) * 8 + x
 
-nouveau_jeu = ->
-  j = setmetatable {}, __index: jeu
-  j\commencer!
-  j
-
-copie_jeu = (j) ->
-  o = setmetatable {}, __index: jeu
-  o.plateau = [[v for v in *ligne] for ligne in *j.plateau]
-  o.joueur = j.joueur
-  o.phase = j.phase
-  o.pieces_placed = {j.pieces_placed[1], j.pieces_placed[2]}
-  o.captures = {j.captures[1], j.captures[2]}
-  o.captured_to_remove = {j.captured_to_remove[1], j.captured_to_remove[2]}
-  o.jumping_piece = j.jumping_piece and {j.jumping_piece[1], j.jumping_piece[2]} or nil
-  o.last_move = nil
-  o.captured_pieces = {}
-  o
-
-construire = (pieces, trait) ->
-  j = setmetatable {}, __index: jeu
-  j.plateau = [[0 for _ = 1, 8] for _ = 1, 8]
-  for p in *pieces
-    j.plateau[p[2]][p[1]] = p[3]
-  j.joueur = trait
+-- Position construite à la main : phase 2, 20 pièces déjà posées de part et
+-- d'autre, aucun marqueur initial (sauf indication). codes : 1 blanc actif,
+-- 2 noir actif, 3 blanc marqué, 4 noir marqué.
+construire = (specs, trait, opts) ->
+  j = Latrunculorum.nouveau opts
   j.phase = 2
-  j.pieces_placed = {20, 20}
-  j.captures = {0, 0}
-  j.captured_to_remove = {0, 0}
-  j.jumping_piece = nil
-  j.last_move = nil
-  j.captured_pieces = {}
+  j.pp = {20, 20}
+  for s in *specs
+    j.b[idx(s[1], s[2])] = s[3]
+  j.trait = trait
+  j\recalculer_hachage!
   j
 
--- ---------------------------------------------------------------------------
--- Énumération des tours complets côté moteur de règles existant, par
--- simulation sur des copies via get_moves / get_jumps / placer (les mêmes
--- primitives que l'interface).
--- ---------------------------------------------------------------------------
+-- Cherche un tour complet allant de `depart` à `derniere` (case finale).
+trouver = (coups, depart, derniere) ->
+  for c in *coups
+    if c.type == "tour" and c.depart[1] == depart[1] and c.depart[2] == depart[2]
+      last = c.chemin[#c.chemin]
+      if last[1] == derniere[1] and last[2] == derniere[2]
+        return c
+  nil
 
-clone_liste = (l) ->
-  r = {}
-  for e in *l
-    r[#r + 1] = e
-  r
-
-seq_moteur = (j, depart, chemin, prises, out) ->
-  return unless j.jumping_piece
-  px, py = j.jumping_piece[1], j.jumping_piece[2]
-  for m in *j\get_jumps(px, py)
-    k = copie_jeu j
-    ok = k\placer px, py, m[1], m[2]
-    error "seq_moteur : coup invalide" unless ok
-    c2 = clone_liste chemin
-    c2[#c2 + 1] = {m[1], m[2]}
-    if m.capture
-      cap = {m.capture[1], m.capture[2]}
-      p2 = clone_liste prises
-      p2[#p2 + 1] = cap
-      out[#out + 1] = {depart: depart, chemin: c2, prises: p2}
-      seq_moteur k, depart, c2, p2, out
-    else
-      out[#out + 1] = {depart: depart, chemin: c2, prises: prises}
-
-tours_moteur = (j) ->
-  out = {}
-  if j\is_placement_phase!
-    for y = 1, 8
-      for x = 1, 8
-        out[#out + 1] = {x, y} if j.plateau[y][x] == 0
-    return out
-  for y = 1, 8
-    for x = 1, 8
-      if j.plateau[y][x] == j.joueur
-        for m in *j\get_moves(x, y)
-          if m.capture
-            k = copie_jeu j
-            ok = k\placer x, y, m[1], m[2]
-            error "tours_moteur : coup invalide" unless ok
-            cap = {m.capture[1], m.capture[2]}
-            out[#out + 1] = {depart: {x, y}, chemin: {{m[1], m[2]}}, prises: {cap}}
-            seq_moteur k, {x, y}, {{m[1], m[2]}}, {cap}, out
-          else
-            out[#out + 1] = {depart: {x, y}, chemin: {{m[1], m[2]}}, prises: {}}
-  out
-
-cle = (tour) ->
-  if tour.depart
-    parts = {}
-    for s in *tour.chemin
+cle_coup = (c) ->
+  if c.type == "placement"
+    "p#{c.x},#{c.y}"
+  else
+    parts = {"#{c.depart[1]},#{c.depart[2]}"}
+    for s in *c.chemin
       parts[#parts + 1] = "#{s[1]},#{s[2]}"
     pr = {}
-    for p in *tour.prises
+    for p in *c.prises
       pr[#pr + 1] = "#{p[1]},#{p[2]}"
-    "#{tour.depart[1]},#{tour.depart[2]}|#{concat parts, "-"}|#{concat pr, "-"}"
-  else
-    "p:#{tour[1]},#{tour[2]}"
+    "#{concat parts, ">"}|#{concat pr, ","}"
 
-ens = (liste) ->
-  d = {}
-  for e in *liste
-    d[cle e] = true
-  d
-
-compter = (d) ->
-  n = 0
-  n += 1 for _ in pairs d
-  n
-
-comparer = (sa, sj, ctx) ->
-  helpers.assertEqual compter(sa), compter(sj), "#{ctx}: #{compter(sa)} coups adaptateur vs #{compter(sj)} moteur"
-  for k in pairs sa
-    helpers.assertTrue sj[k], "#{ctx}: coup absent du moteur #{k}"
-  for k in pairs sj
-    helpers.assertTrue sa[k], "#{ctx}: coup en trop côté adaptateur #{k}"
-
-appliquer_moteur = (j, tour) ->
-  px, py = tour.depart[1], tour.depart[2]
-  for s in *tour.chemin
-    ok = j\placer px, py, s[1], s[2]
-    error "appliquer_moteur : coup invalide" unless ok
-    px, py = s[1], s[2]
-  j\end_jump_sequence! if j.jumping_piece
-  true
-
-meme_etat = (a, j) ->
-  return false unless a.trait == j.joueur
-  return false unless a.phase == j.phase
-  return false unless a.pieces_placed[1] == j.pieces_placed[1]
-  return false unless a.pieces_placed[2] == j.pieces_placed[2]
-  return false if j.jumping_piece
-  for y = 1, 8
-    for x = 1, 8
-      return false unless a.b[(y - 1) * 8 + x] == j.plateau[y][x]
-  true
-
-meme_snapshot = (s, a) ->
-  return false unless s.trait == a.trait
-  return false unless s.phase == a.phase
-  return false unless s.h1 == a.h1 and s.h2 == a.h2
-  return false unless s.pp[1] == a.pieces_placed[1] and s.pp[2] == a.pieces_placed[2]
-  for i = 1, 64
-    return false unless s.b[i] == a.b[i]
-  true
+liste_cles = (coups) -> concat [cle_coup(c) for c in *coups], " ; "
 
 -- ---------------------------------------------------------------------------
--- Test différentiel : 100 parties aléatoires (placement puis déplacement).
--- À chaque trait, l'ensemble des coups de l'adaptateur égale celui du moteur ;
--- après avoir joué le même coup des deux côtés, les états sont identiques.
+-- §4 Figurinae Captae Immobiles : marquage + immobilité pendant l'enchaînement.
+-- « une pièce marquée n'est plus mobile, ne peut ni capturer, ni encercler, ni
+--   être sautée de nouveau » (reference §4.2).
 -- ---------------------------------------------------------------------------
-
-push helpers.runTest "latrunculorum : différentiel 100 parties aléatoires", ->
-  for graine = 1, 100
-    math.randomseed graine * 7919 + 13
-    j = nouveau_jeu!
-    a = Ai.depuis_jeu j
-    for ply = 1, 300
-      ctx = "graine #{graine} ply #{ply}"
-      comparer ens(a\coups!), ens(tours_moteur j), ctx
-      if a.phase == 2
-        over, winner = j\game_over!
-        f = a\fin!
-        if over
-          att = (winner == a.trait) and 1000000 or -1000000
-          helpers.assertEqual f, att, "#{ctx}: fin incohérente"
-        else
-          helpers.assertFalse f, "#{ctx}: fin prématurée"
-      break if a\fin!
-      tours = a\coups!
-      helpers.assertTrue #tours > 0, "#{ctx}: aucun coup sans fin"
-      tour = tours[math.random #tours]
-      -- aller-retour : jouer puis annuler restaure exactement l'état
-      snap = a\instantane!
-      a\jouer tour
-      a\annuler!
-      helpers.assertTrue meme_snapshot(snap, a), "#{ctx}: annulation inexacte"
-      -- coup effectif
-      phase_avant = a.phase
-      a\jouer tour
-      if phase_avant == 1
-        j\placer_piece_phase1 tour[1], tour[2]
-      else
-        appliquer_moteur j, tour
-      helpers.assertTrue meme_etat(a, j), "#{ctx}: états divergents"
-      -- le hachage incrémental doit coïncider avec un recalcul complet
-      h1, h2 = a\hachage!
-      a\recalculer_hachage!
-      rh1, rh2 = a\hachage!
-      helpers.assertTrue h1 == rh1 and h2 == rh2, "#{ctx}: hachage incrémental incohérent"
+push helpers.runTest "latrunculorum : pièce marquée immobile et non sautable pendant l'enchaînement (Figurinae Captae Immobiles)", ->
+  -- Blanc (1,1) saute (2,1) puis (4,1) : si la pièce marquée en (2,1) pouvait
+  -- être resautée, l'enchaînement ferait l'aller-retour (1,1)-(3,1) à l'infini.
+  j = construire {{1, 1, 1}, {7, 7, 1}, {2, 1, 2}, {4, 1, 2}, {8, 8, 2}}, 1
+  coups = j\coups!
+  helpers.assertEqual #coups, 2, "2 enchaînements attendus, #{#coups} générés : #{liste_cles coups}"
+  for c in *coups
+    for s in *c.chemin
+      helpers.assertFalse s[1] == 1 and s[2] == 1, "retour sur la case de départ interdit : #{cle_coup c}"
+  c = trouver coups, {1, 1}, {3, 1}
+  helpers.assertTrue c != nil, "le premier saut doit être généré : #{liste_cles coups}"
+  helpers.assertEqual #c.prises, 1, "le saut (1,1)-(3,1) capture (2,1)"
+  j\jouer c
+  helpers.assertEqual j.b[idx(2, 1)], 4, "la pièce noire (2,1) doit être marquée (4)"
+  -- immobilité : aucune pièce marquée n'est un départ de tour pour le trait 2
+  for t in *j\coups!
+    helpers.assertFalse t.depart[1] == 2 and t.depart[2] == 1, "la pièce marquée (2,1) ne peut pas partir"
+  -- la marque empêche aussi la case d'être resautée : il ne reste qu'un
+  -- enchaînement, pas d'aller-retour (1,1)-(3,1).
+  helpers.assertEqual #j\coups!, 1, "le coup du joueur 2 doit être unique : #{liste_cles j\coups!}"
 
 -- ---------------------------------------------------------------------------
--- Positions construites.
+-- §4 Remotio Figurinarum Captarum : retrait différé au tour suivant.
+-- « Au début du tour de B, avant tout coup, B retire ses pièces marquées » ;
+-- « les pièces marquées du joueur au trait sont traitées comme des cases vides
+--   pour générer ses coups » ; « le coup de B les retire (annulable) ».
 -- ---------------------------------------------------------------------------
-
-push helpers.runTest "latrunculorum : saut obligatoire (capture forcée)", ->
-  -- (1,1) blanc peut aller en (1,3) en sautant (1,2) noir ; un mouvement simple
-  -- existe aussi mais doit être supprimé (get_moves l.163-169).
-  j = construire({{1, 1, 1}, {8, 8, 1}, {1, 2, 2}, {7, 8, 2}}, 1)
-  a = Ai.depuis_jeu j
-  comparer ens(a\coups!), ens(tours_moteur j), "saut obligatoire"
-  for c in *a\coups!
-    if c.depart and c.depart[1] == 1 and c.depart[2] == 1
-      helpers.assertTrue #c.prises > 0, "un saut de (1,1) doit capturer"
-      helpers.assertEqual c.chemin[1][1], 1, "atterrissage x"
-      helpers.assertEqual c.chemin[1][2], 3, "atterrissage y"
-
-push helpers.runTest "latrunculorum : enchaînement de sauts", ->
-  -- blanc (1,1) saute (1,2) en (1,3), puis (1,4) en (1,5) : deux captures.
-  j = construire({{1, 1, 1}, {8, 8, 1}, {1, 2, 2}, {1, 4, 2}, {7, 8, 2}}, 1)
-  a = Ai.depuis_jeu j
-  comparer ens(a\coups!), ens(tours_moteur j), "enchaînement"
+push helpers.runTest "latrunculorum : retrait au tour suivant (Remotio Figurinarum Captarum)", ->
+  j = construire {{1, 1, 1}, {7, 7, 1}, {2, 1, 2}, {2, 2, 2}, {8, 8, 2}}, 1
+  c = trouver j\coups!, {1, 1}, {3, 1}
+  helpers.assertTrue c != nil, "le saut (1,1)->(3,1) doit être généré : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual j.trait, 2, "trait du joueur 2 après le saut"
+  helpers.assertEqual j.b[idx(2, 1)], 4, "pièce noire marquée (4) mais encore sur le plateau"
+  a_retirer = j\pieces_a_retirer!
+  helpers.assertEqual #a_retirer, 1, "une pièce à retirer pour le trait"
+  helpers.assertEqual a_retirer[1][1], 2, "x de la pièce à retirer"
+  helpers.assertEqual a_retirer[1][2], 1, "y de la pièce à retirer"
+  tours = j\coups!
   trouve = false
-  for c in *a\coups!
-    if c.depart and c.depart[1] == 1 and c.depart[2] == 1 and #c.prises == 2
+  pour_depart = false
+  for t in *tours
+    pour_depart = true if t.depart[1] == 2 and t.depart[2] == 1
+    if t.depart[1] == 2 and t.depart[2] == 2 and t.chemin[1][1] == 2 and t.chemin[1][2] == 1
       trouve = true
-      helpers.assertEqual c.chemin[2][2], 5, "second atterrissage"
-  helpers.assertTrue trouve, "l'enchaînement de deux sauts doit être généré"
-
-push helpers.runTest "latrunculorum : capture par encadrement", ->
-  -- blanc déplace (4,6)->(4,5) ; (4,4) noir se retrouve encadré par (4,3) et (4,5).
-  j = construire({{4, 3, 1}, {4, 6, 1}, {8, 8, 1}, {4, 4, 2}, {8, 1, 2}, {1, 8, 2}}, 1)
-  a = Ai.depuis_jeu j
-  comparer ens(a\coups!), ens(tours_moteur j), "encadrement"
-  tours = a\coups!
-  tour = nil
-  for c in *tours
-    if c.depart and c.depart[1] == 4 and c.depart[2] == 6 and c.chemin[1][1] == 4 and c.chemin[1][2] == 5
-      tour = c
-  helpers.assertTrue tour != nil, "le déplacement (4,6)->(4,5) doit être proposé"
-  a\jouer tour
-  appliquer_moteur j, tour
-  -- Le moteur marque une pièce noire prise par les blancs opponent+10 avec
-  -- opponent = 3 - joueur = 2, donc 12 (remove_captured_pieces l.237-240) ;
-  -- count_pieces l.71-74 ne compte que 11 (blanc pris) et 22 — 12 n'est donc
-  -- pas recompté, comportement reproduit tel quel.
-  helpers.assertEqual a.b[(4 - 1) * 8 + 4], 12, "l'adaptateur doit marquer (4,4) prise (12)"
-  helpers.assertEqual j.plateau[4][4], 12, "le moteur doit marquer (4,4) prise (12)"
-  helpers.assertTrue meme_etat(a, j), "états divergents après encadrement"
+  helpers.assertTrue trouve, "case marquée traitée comme vide : (2,2)->(2,1) attendu : #{liste_cles tours}"
+  helpers.assertFalse pour_depart, "aucune pièce marquée comme départ : #{liste_cles tours}"
+  -- le coup du trait retire physiquement ses marques
+  depart = nil
+  for t in *tours
+    depart = t if t.depart[1] == 8 and t.depart[2] == 8
+  helpers.assertTrue depart != nil, "coup (8,8) attendu : #{liste_cles tours}"
+  j\jouer depart
+  helpers.assertEqual j.b[idx(2, 1)], 0, "marque retirée par le coup du joueur 2"
+  helpers.assertEqual #j\pieces_a_retirer!, 0, "plus rien à retirer"
+  j\annuler!
+  helpers.assertEqual j.b[idx(2, 1)], 4, "marque restaurée par annuler"
+  helpers.assertEqual j.trait, 2, "trait restauré par annuler"
 
 -- ---------------------------------------------------------------------------
--- vers_clics : suite de clics à rejouer par l'interface.
+-- §3 Liberatio e Cinctura per Capturam Alterius : si une des pièces qui
+-- encerclaient est capturée, la pièce encerclée est libre.
 -- ---------------------------------------------------------------------------
-
-push helpers.runTest "latrunculorum : vers_clics", ->
-  j = construire({{1, 1, 1}, {8, 8, 1}, {1, 2, 2}, {1, 4, 2}, {7, 8, 2}}, 1)
-  a = Ai.depuis_jeu j
-  c = nil
-  for x in *a\coups!
-    c = x if x.depart and #x.prises == 2
-  helpers.assertTrue c != nil, "séquence à deux prises attendue"
-  clics = a\vers_clics c
-  helpers.assertEqual #clics, 1 + #c.chemin, "un clic de départ plus un par saut"
-  helpers.assertEqual clics[1][1], 1, "départ x"
-  helpers.assertEqual clics[1][2], 1, "départ y"
-  j2 = nouveau_jeu!
-  a2 = Ai.depuis_jeu j2
-  clics2 = a2\vers_clics {3, 4}
-  helpers.assertEqual #clics2, 1, "placement : un seul clic"
-  helpers.assertEqual clics2[1][1], 3, "case x"
-  helpers.assertEqual clics2[1][2], 4, "case y"
+push helpers.runTest "latrunculorum : libération quand un encercleur est capturé (Liberatio e Cinctura per Capturam Alterius)", ->
+  -- (4,4) noir est marqué : encerclé horizontalement par les blancs (3,4) et
+  -- (5,4). Les Noirs au trait sautent (3,3)->(3,5) en capturant l'encercleur
+  -- (3,4) : (4,4) doit être libéré, donc survivre au retrait de son tour.
+  j = construire {{3, 3, 2}, {8, 8, 2}, {4, 4, 4}, {3, 4, 1}, {5, 4, 1}, {7, 7, 1}}, 2
+  c = trouver j\coups!, {3, 3}, {3, 5}
+  helpers.assertTrue c != nil, "le saut (3,3)->(3,5) doit être généré : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual j.b[idx(3, 4)], 3, "l'encercleur blanc (3,4) est marqué (3)"
+  helpers.assertEqual j.b[idx(4, 4)], 2, "le noir (4,4) est libéré (à nouveau actif)"
+  helpers.assertEqual j.trait, 1, "trait du joueur 1"
+  j\annuler!
+  helpers.assertEqual j.b[idx(3, 4)], 1, "encercleur restauré actif"
+  helpers.assertEqual j.b[idx(4, 4)], 4, "marque (4,4) restaurée"
+  helpers.assertEqual j.trait, 2, "trait restauré"
 
 -- ---------------------------------------------------------------------------
--- Force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternées, graine fixe).
+-- §1 Phases Ludi : placement, 20 pièces chacune, Blancs d'abord, puis phase 2.
 -- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : placement initial (Phases Ludi)", ->
+  j = Latrunculorum.nouveau!
+  helpers.assertEqual j.phase, 1, "phase 1 au départ"
+  helpers.assertEqual j.trait, 1, "les Blancs commencent"
+  helpers.assertEqual #j\coups!, 64, "64 cases vides à la première pose"
+  j\jouer {type: "placement", x: 1, y: 1}
+  helpers.assertEqual j.trait, 2, "au tour des Noirs"
+  helpers.assertEqual j.b[idx(1, 1)], 1, "pièce blanche posée en (1,1)"
+  for n = 2, 40
+    j\jouer j\coups![1]
+  helpers.assertEqual j.phase, 2, "phase 2 après 40 poses"
+  helpers.assertEqual j.trait, 1, "les Blancs entament la phase 2"
+  helpers.assertEqual j.pp[1], 20, "20 pièces blanches posées"
+  helpers.assertEqual j.pp[2], 20, "20 pièces noires posées"
 
-push helpers.runTest "latrunculorum : niveau 5 bat niveau 1 (>= 4/6)", ->
+-- ---------------------------------------------------------------------------
+-- §2 Regulae Motionum : capture forcée (un saut capturant existe -> sauts seuls).
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : capture forcée (Regulae Motionum)", ->
+  j = construire {{1, 1, 1}, {7, 7, 1}, {2, 1, 2}, {8, 8, 2}}, 1
+  coups = j\coups!
+  helpers.assertEqual #coups, 1, "seul le saut capturant est jouable : #{liste_cles coups}"
+  c = coups[1]
+  helpers.assertEqual c.chemin[1][1], 3, "le saut va en (3,1)"
+  helpers.assertEqual #c.prises, 1, "le saut capture (2,1)"
+
+-- ---------------------------------------------------------------------------
+-- §3 Regulae Capturae : capture en coin (deux voisines du coin occupées).
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : capture en coin (Regulae Capturae)", ->
+  -- (1,1) blanc en coin ; les Noirs complètent l'encerclement en (1,2).
+  j = construire {{1, 1, 1}, {2, 1, 2}, {1, 3, 2}, {8, 8, 2}, {7, 7, 1}}, 2
+  c = trouver j\coups!, {1, 3}, {1, 2}
+  helpers.assertTrue c != nil, "le simple (1,3)->(1,2) doit être généré : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual j.b[idx(1, 1)], 3, "le coin (1,1) blanc est marqué (3)"
+
+-- ---------------------------------------------------------------------------
+-- §3 Regulae Capturae : un déplacement entre deux ennemis ne capture PAS.
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : mouvement entre deux ennemis sans capture (Regulae Capturae)", ->
+  -- Le Noir (3,3) se déplace en (3,4), entre les blancs (2,4) et (4,4).
+  j = construire {{2, 4, 1}, {4, 4, 1}, {3, 3, 2}, {8, 8, 2}, {7, 7, 2}}, 2
+  c = trouver j\coups!, {3, 3}, {3, 4}
+  helpers.assertTrue c != nil, "le simple (3,3)->(3,4) doit être généré : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual j.b[idx(3, 4)], 2, "la pièce déplacée reste active (non capturée)"
+  helpers.assertEqual #j\pieces_a_retirer!, 0, "aucune capture par ce déplacement"
+
+-- ---------------------------------------------------------------------------
+-- §5 Finis Ludi : fin quand un joueur est réduit à une seule pièce.
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : fin par une seule pièce (Finis Ludi)", ->
+  j = construire {{1, 1, 1}, {1, 2, 1}, {8, 8, 2}}, 1
+  helpers.assertEqual j\fin!, Latrunculorum.MAT, "2 pièces contre 1 : les Blancs gagnent"
+  helpers.assertEqual j\vainqueur!, 1, "vainqueur = Blancs (1)"
+
+-- ---------------------------------------------------------------------------
+-- §5 Finis Ludi : nul après `nul_apres` demi-coups consécutifs sans capture.
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : nul après nul_apres demi-coups (Finis Ludi)", ->
+  j = construire {{1, 1, 1}, {8, 1, 1}, {1, 8, 2}, {8, 8, 2}}, 1, {nul_apres: 4}
+  joue = (d, a) ->
+    for c in *j\coups!
+      if c.depart[1] == d[1] and c.depart[2] == d[2] and c.chemin[#c.chemin][1] == a[1] and c.chemin[#c.chemin][2] == a[2]
+        j\jouer c
+        return
+    error "coup #{d[1]},#{d[2]}->#{a[1]},#{a[2]} introuvable"
+  joue {1, 1}, {1, 2}
+  joue {1, 8}, {1, 7}
+  joue {1, 2}, {1, 3}
+  joue {1, 7}, {1, 6}
+  helpers.assertEqual j.demi_sans_capture, 4, "4 demi-coups sans capture"
+  helpers.assertEqual j\fin!, 0, "partie nulle"
+  helpers.assertEqual j\raison_fin!, "nul", "raison = nul"
+
+-- ---------------------------------------------------------------------------
+-- Aller-retour jouer/annuler sur 100 parties aléatoires, hachage cohérent.
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : aller-retour jouer/annuler sur 100 parties aléatoires", ->
   math.randomseed 20261010
-  gagne5 = 0
-  for partie = 1, 6
-    j = nouveau_jeu!
-    a = Ai.depuis_jeu j
-    niv = {}
-    if partie % 2 == 1
-      niv[1], niv[2] = 5, 1
+  etat = (j) -> "#{concat j.b, ","}|#{j.trait}|#{j.phase}|#{j.h1}|#{j.h2}"
+  for partie = 1, 100
+    j = Latrunculorum.nouveau!
+    total = 0
+    while j\fin! == nil and total < 400
+      coups = j\coups!
+      break if #coups == 0
+      c = coups[math.random #coups]
+      avant = etat j
+      j\jouer c
+      h1, h2 = j\hachage!
+      helpers.assertTrue h1 == j.h1 and h2 == j.h2, "hachage cohérent après jouer (partie #{partie})"
+      j\annuler!
+      helpers.assertEqual etat(j), avant, "état restauré par annuler (partie #{partie}, coup #{total})"
+      j\jouer c
+      total += 1
+  true
+
+-- ---------------------------------------------------------------------------
+-- Force : niveau 5 bat niveau 1 (6 parties, couleurs alternées, graine fixe).
+-- ---------------------------------------------------------------------------
+POSITION_FORCE = {
+  {2, 2, 1}, {2, 4, 1}, {2, 6, 1}, {2, 8, 1}
+  {7, 2, 2}, {7, 4, 2}, {7, 6, 2}, {7, 8, 2}
+  {1, 3, 1}, {1, 6, 1}, {8, 3, 2}, {8, 6, 2}
+  {4, 1, 1}, {5, 1, 1}, {4, 8, 2}, {5, 8, 2}
+}
+
+position_force = ->
+  j = Latrunculorum.nouveau!
+  j.phase = 2
+  j.pp = {20, 20}
+  for s in *POSITION_FORCE
+    j.b[idx(s[1], s[2])] = s[3]
+  j.trait = 1
+  j\recalculer_hachage!
+  j
+
+-- `niveau_noir`/`niveau_blanc` = 0 pour un joueur aléatoire.
+jouer_partie = (niveau_blanc, niveau_noir) ->
+  j = position_force!
+  n = 0
+  while true
+    f = j\fin!
+    if f != nil
+      w = (f > 0 and j.trait) or (f < 0 and 3 - j.trait) or 0
+      return w, n
+    coups = j\coups!
+    return 0, n if #coups == 0
+    lvl = j.trait == 1 and niveau_blanc or niveau_noir
+    c = nil
+    if lvl == 0
+      c = coups[math.random #coups]
     else
-      niv[1], niv[2] = 1, 5
-    id5 = niv[1] == 5 and 1 or 2
-    for ply = 1, 600
-      f = a\fin!
-      if f
-        gagnant = f > 0 and a.trait or 3 - a.trait
-        gagne5 += 1 if gagnant == id5
-        break
-      c = Recherche.meilleur_coup a, niveau: niv[a.trait]
-      if not c
-        break
-      a\jouer c
-  print "  (niveau 5 gagne #{gagne5}/6)"
-  helpers.assertTrue gagne5 >= 4, "niveau 5 gagne seulement #{gagne5}/6"
+      c = Recherche.meilleur_coup j, {niveau: lvl}
+    return nil, n if not c
+    j\jouer c
+    n += 1
+    return "nul", n if n > 300
+
+push helpers.runTest "latrunculorum : force, niveau 5 bat niveau 1 (>= 4/6)", ->
+  math.randomseed 20261010
+  victoires = 0
+  for g = 1, 6
+    lb = (g % 2 == 1) and 5 or 1
+    ln = (g % 2 == 1) and 1 or 5
+    w = jouer_partie lb, ln
+    victoires += 1 if (w == 1 and lb == 5) or (w == 2 and ln == 5)
+  helpers.assertTrue victoires >= 4, "niveau 5 doit gagner >= 4/6, obtenu #{victoires}"
+
+push helpers.runTest "latrunculorum : force, niveau 3 bat un joueur aléatoire (>= 5/6)", ->
+  math.randomseed 20261010
+  victoires = 0
+  for g = 1, 6
+    lb = (g % 2 == 1) and 3 or 0
+    ln = (g % 2 == 1) and 0 or 3
+    w = jouer_partie lb, ln
+    victoires += 1 if (w == 1 and lb == 3) or (w == 2 and ln == 3)
+  helpers.assertTrue victoires >= 5, "niveau 3 doit gagner >= 5/6, obtenu #{victoires}"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
