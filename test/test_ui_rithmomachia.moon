@@ -128,5 +128,42 @@ push helpers.runTest "interface : require avec stubs KOReader résout Plateau", 
     error "require board_games_rithmomachia a échoué : #{mod}"
   helpers.assertTrue type(mod) == "table" and mod.Plateau != nil, "Plateau exporté"
 
+-- ===================== rappels en fermeture (point 3) =====================
+
+-- Un rappel stocké et appelé comme dialogue_partie le fait — `rappel(cfg)`,
+-- fonction simple à un argument — doit recevoir l'argument. La forme
+-- `(cfg) ->` (fermeture capturant @) est sûre ; `(cfg) =>` (flèche épaisse)
+-- deviendrait `function(self, cfg)` et `rappel(cfg)` perdrait l'argument
+-- réel (il serait pris pour self).
+push helpers.runTest "rappel : appelé en fonction simple, l'argument est reçu", ->
+  plateau = {vue: false, dernier: nil}
+  -- Méthode du plateau (théoriquement `.appliquer_config = (cfg) => …` =
+  -- function(self, cfg) …) appelée par un rappel en fermeture.
+  plateau.appliquer_config = (self, cfg) ->
+    plateau.vue = true
+    plateau.dernier = cfg
+  -- Équivalent de ce que l'interface produit : `(cfg) -> @appliquer_config cfg`.
+  rappel = (cfg) -> plateau\appliquer_config cfg
+  cfg = {machine: true, joueur: 2}
+  rappel cfg
+  helpers.assertTrue plateau.vue, "le rappel a été appelé"
+  helpers.assertEqual plateau.dernier, cfg, "l'unique argument est transmis"
+
+-- Garde-fou sur la SOURCE : l'interface ne doit contenir aucune flèche épaisse
+-- dans un rappel / callback d'option (rappel: (cfg) =>, callback: =>), ni dans
+-- le rappel machine (:reflechir …, (coup) =>), et demander_victoires doit être
+-- définie. Recherches LITTÉRALES (true) pour éviter les faux positifs.
+push helpers.runTest "interface : rappels en ->, méthode demander_victoires définie", ->
+  f = io.open "board_games_rithmomachia.moon", "r"
+  helpers.assertTrue f, "fichier d'interface présent dans le worktree"
+  src = f\read "*a"
+  f\close!
+  helpers.assertTrue src\find("rappel: (cfg) ->", 1, true), "rappel en fermeture -> attendu"
+  helpers.assertFalse src\find("rappel: (cfg) =>", 1, true), "rappel: (cfg) => interdit"
+  helpers.assertFalse src\find("callback: =>", 1, true), "callback: => interdit dans les options"
+  helpers.assertTrue src\find("reflechir @jeu, (coup) ->", 1, true), "rappel machine -> attendu"
+  helpers.assertFalse src\find("reflechir @jeu, (coup) =>", 1, true), "rappel machine => interdit"
+  helpers.assertTrue src\find("demander_victoires = =>", 1, true), "demander_victoires défini"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

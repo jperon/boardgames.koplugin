@@ -342,7 +342,7 @@ do
       text_font_size = 26,
       bordersize = 0,
       padding = 4,
-      callback = function(self)
+      callback = function()
         return self:show_menu()
       end
     })
@@ -352,7 +352,7 @@ do
       text_font_size = 26,
       bordersize = 0,
       padding = 4,
-      callback = function(self)
+      callback = function()
         UIManager:close(self)
         return UIManager:setDirty(nil, "full")
       end
@@ -363,7 +363,7 @@ do
       text_font_size = 26,
       bordersize = 0,
       padding = 4,
-      callback = function(self)
+      callback = function()
         return self:mode_reintroduction()
       end
     })
@@ -428,9 +428,8 @@ do
       victoires = self.victoires,
       nul_apres = self.nul_apres
     })
-    if not (self:charger()) then
-      return self:demander_victoires()
-    end
+    self._demande_faite = false
+    self.reprise = self:charger()
   end
   _with_0.charger = function(self)
     if not (SAV) then
@@ -502,6 +501,10 @@ do
     end
     return os.remove(SAV)
   end
+  _with_0.demander_victoires = function(self)
+    self.selection, self.dests, self.reserve_selection = nil, nil, nil
+    return self:afficher_victoires()
+  end
   _with_0.afficher_victoires = function(self)
     if self.dialogue_victoires then
       UIManager:close(self.dialogue_victoires)
@@ -514,7 +517,7 @@ do
       insert(lignes, {
         {
           text = (coche and "☑ " or "☐ ") .. V.LIBELLES[cle],
-          callback = function(self)
+          callback = function()
             if coche then
               self.vsel[cle] = nil
             else
@@ -538,7 +541,7 @@ do
             insert(lignes, {
               {
                 text = "    " .. tostring(meta.libelle) .. " : " .. tostring(conf[p]) .. "  (régler)",
-                callback = function(self)
+                callback = function()
                   return self:regler_param(cle, p)
                 end
               }
@@ -550,7 +553,7 @@ do
     insert(lignes, {
       {
         text = "✔ Valider",
-        callback = function(self)
+        callback = function()
           return self:valider_victoires()
         end
       }
@@ -558,7 +561,7 @@ do
     insert(lignes, {
       {
         text = "Annuler / défaut (bonis 100)",
-        callback = function(self)
+        callback = function()
           self.vsel = V.selection_depuis_config(V.defaut())
           return self:afficher_victoires()
         end
@@ -589,7 +592,7 @@ do
           },
           {
             text = "OK",
-            callback = function(self)
+            callback = function()
               local txt = dlg.getInputText and dlg:getInputText() or dlg.input
               local n = tonumber(txt)
               if n and n == floor(n) and n >= meta.min then
@@ -628,7 +631,7 @@ do
         titre = "Rithmomachie",
         niveau = self.niveau,
         machine_possible = true,
-        rappel = function(self, cfg)
+        rappel = function(cfg)
           return self:appliquer_config(cfg)
         end
       })
@@ -692,7 +695,7 @@ do
     end
     self.reflexion = true
     self:dessiner_etat()
-    return self.adversaire:reflechir(self.jeu, function(self, coup)
+    return self.adversaire:reflechir(self.jeu, function(coup)
       return self:reponse_machine(coup)
     end)
   end
@@ -844,7 +847,7 @@ do
       insert(lignes, {
         {
           text = "Réintroduire " .. tostring(V.etiquette_piece(entry)),
-          callback = function(self)
+          callback = function()
             UIManager:close(self.dialogue_reserve)
             self.reserve_selection = entry
             self.selection, self.dests = nil, nil
@@ -947,7 +950,7 @@ do
       insert(lignes, {
         {
           text = desc,
-          callback = function(self)
+          callback = function()
             UIManager:close(self.dialogue_choix)
             return self:jouer_coup(c)
           end
@@ -1036,6 +1039,10 @@ do
     UIManager:setDirty(self, function()
       return "ui", self[1].dimen
     end)
+    if not (self.reprise or self._demande_faite) then
+      self._demande_faite = true
+      self:demander_victoires()
+    end
     return true
   end
   _with_0.show_menu = function(self)
@@ -1046,7 +1053,7 @@ do
       {
         {
           text = "Nouvelle partie",
-          callback = function(self)
+          callback = function()
             UIManager:close(self.menu_dialog)
             self:effacer_sauvegarde()
             self.selection, self.dests, self.reserve_selection = nil, nil, nil
@@ -1058,7 +1065,7 @@ do
       {
         {
           text = "Rapprocher la dernière sauvegarde",
-          callback = function(self)
+          callback = function()
             UIManager:close(self.menu_dialog)
             return self:charger()
           end
@@ -1067,7 +1074,7 @@ do
       {
         {
           text = "Règles du jeu",
-          callback = function(self)
+          callback = function()
             UIManager:close(self.menu_dialog)
             return self:show_rules()
           end
