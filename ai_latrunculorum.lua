@@ -5,6 +5,8 @@ do
   local _obj_0 = math
   abs, floor = _obj_0.abs, _obj_0.floor
 end
+local concat
+concat = table.concat
 local Zobrist = require("zobrist")
 local MAT = 1000000
 local ZB = Zobrist.table(64, 5)
@@ -219,6 +221,80 @@ enum_simples = function(w, i, depart, out)
     end
   end
 end
+local src_chars
+src_chars = function(src)
+  return concat((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, 64 do
+      _accum_0[_len_0] = (src[i] or "-")
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)())
+end
+local parse_src
+parse_src = function(s)
+  local res = { }
+  for i = 1, #s do
+    local c = s:sub(i, i)
+    if c == "j" or c == "e" then
+      res[i] = c
+    end
+  end
+  return res
+end
+local parse_snapshot
+parse_snapshot = function(ligne)
+  local mots
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for m in ligne:gmatch("%S+") do
+      _accum_0[_len_0] = m
+      _len_0 = _len_0 + 1
+    end
+    mots = _accum_0
+  end
+  if not (mots[1] == "s") then
+    return nil
+  end
+  local b
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, 64 do
+      _accum_0[_len_0] = tonumber(mots[i + 1])
+      _len_0 = _len_0 + 1
+    end
+    b = _accum_0
+  end
+  local j = 66
+  local o = {
+    b = b,
+    trait = tonumber(mots[j]),
+    phase = tonumber(mots[j + 1]),
+    pp = {
+      tonumber(mots[j + 2]),
+      tonumber(mots[j + 3])
+    },
+    demi = tonumber(mots[j + 4]),
+    h1 = tonumber(mots[j + 5]),
+    h2 = tonumber(mots[j + 6]),
+    src = parse_src(mots[j + 7])
+  }
+  local raison = concat((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for k = j + 8, #mots do
+      _accum_0[_len_0] = mots[k]
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), " ")
+  o.raison = (raison ~= "" and raison ~= "-") and raison or nil
+  return o
+end
 do
   local _with_0 = { }
   _with_0.MAT = MAT
@@ -270,6 +346,64 @@ do
     o:recalculer_hachage()
     return o
   end
+  _with_0.importer = function(chaine)
+    local o = _with_0.nouveau()
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _ = 1, 64 do
+        _accum_0[_len_0] = 0
+        _len_0 = _len_0 + 1
+      end
+      o.b = _accum_0
+    end
+    o.src = { }
+    o.pile = { }
+    for ligne in chaine:gmatch("[^\n]+") do
+      local cle = ligne:match("^%S+")
+      if cle == "trait" then
+        o.trait = tonumber(ligne:match("(%d+)"))
+      elseif cle == "phase" then
+        o.phase = tonumber(ligne:match("(%d+)"))
+      elseif cle == "pp" then
+        local a, b = ligne:match("(%d+)%s+(%d+)")
+        o.pp = {
+          tonumber(a),
+          tonumber(b)
+        }
+      elseif cle == "demi" then
+        o.demi_sans_capture = tonumber(ligne:match("(%-?%d+)"))
+      elseif cle == "nul_apres" then
+        o.nul_apres = tonumber(ligne:match("(%d+)"))
+      elseif cle == "raison" then
+        local r = ligne:match("^raison%s+(.*)$")
+        o.raison = (r ~= "-") and r or nil
+      elseif cle == "b" then
+        local mots
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for m in ligne:gmatch("%S+") do
+            _accum_0[_len_0] = m
+            _len_0 = _len_0 + 1
+          end
+          mots = _accum_0
+        end
+        for i = 1, 64 do
+          o.b[i] = tonumber(mots[i + 1])
+        end
+      elseif cle == "src" then
+        o.src = parse_src(ligne:match("src%s+(%S+)"))
+      elseif cle == "s" then
+        local s = parse_snapshot(ligne)
+        if s then
+          o.pile[#o.pile + 1] = s
+        end
+      end
+    end
+    o:recalculer_hachage()
+    return o
+  end
   _with_0.methodes = {
     recalculer_hachage = function(self)
       local h1, h2 = 0, 0
@@ -288,6 +422,26 @@ do
     end,
     hachage = function(self)
       return self.h1, self.h2
+    end,
+    exporter = function(self)
+      local lignes = {
+        "LATRUN 1",
+        "trait " .. tostring(self.trait),
+        "phase " .. tostring(self.phase),
+        "pp " .. tostring(self.pp[1]) .. " " .. tostring(self.pp[2]),
+        "demi " .. tostring(self.demi_sans_capture),
+        "nul_apres " .. tostring(self.nul_apres),
+        "raison " .. tostring(self.raison or '-'),
+        "b " .. tostring(concat(self.b, ' ')),
+        "src " .. tostring(src_chars(self.src)),
+        "pile " .. tostring(#self.pile)
+      }
+      local _list_0 = self.pile
+      for _index_0 = 1, #_list_0 do
+        local s = _list_0[_index_0]
+        lignes[#lignes + 1] = "s " .. tostring(concat(s.b, ' ')) .. " " .. tostring(s.trait) .. " " .. tostring(s.phase) .. " " .. tostring(s.pp[1]) .. " " .. tostring(s.pp[2]) .. " " .. tostring(s.demi) .. " " .. tostring(s.h1) .. " " .. tostring(s.h2) .. " " .. tostring(src_chars(s.src)) .. " " .. tostring(s.raison or '-')
+      end
+      return concat(lignes, "\n")
     end,
     pieces_a_retirer = function(self)
       local code = self.trait + 2

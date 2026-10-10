@@ -656,6 +656,36 @@ push(helpers.runTest("latrunculorum : force, niveau 3 bat un joueur aléatoire (
   end
   return helpers.assertTrue(victoires >= 5, "niveau 3 doit gagner >= 5/6, obtenu " .. tostring(victoires))
 end))
+push(helpers.runTest("latrunculorum : exporter!/importer, aller-retour sur 50 parties aleatoires", function()
+  math.randomseed(20261011)
+  for partie = 1, 50 do
+    local j = Latrunculorum.nouveau()
+    local cible = math.random(1, 20)
+    local n = 0
+    while n < cible and j:fin() == nil do
+      local coups = j:coups()
+      if #coups == 0 then
+        break
+      end
+      j:jouer(coups[math.random(#coups)])
+      n = n + 1
+    end
+    local texte = j:exporter()
+    local j2 = Latrunculorum.importer(texte)
+    helpers.assertEqual(liste_cles(j2:coups()), liste_cles(j:coups()), "memes coups legaux (partie " .. tostring(partie) .. ")")
+    helpers.assertEqual(j2:fin(), j:fin(), "meme fin! (partie " .. tostring(partie) .. ")")
+    helpers.assertEqual(j2:vainqueur(), j:vainqueur(), "meme vainqueur (partie " .. tostring(partie) .. ")")
+    helpers.assertEqual(j2:raison_fin(), j:raison_fin(), "meme raison de fin (partie " .. tostring(partie) .. ")")
+    local h1, h2 = j2:hachage()
+    helpers.assertEqual(tostring(h1) .. "," .. tostring(h2), tostring(j.h1) .. "," .. tostring(j.h2), "meme hachage (partie " .. tostring(partie) .. ")")
+    if #j.pile > 0 then
+      j:annuler()
+      j2:annuler()
+      helpers.assertEqual(tostring(j.h1) .. "," .. tostring(j.h2), tostring(j2.h1) .. "," .. tostring(j2.h2), "annuler (partie " .. tostring(partie) .. ")")
+      helpers.assertEqual(liste_cles(j2:coups()), liste_cles(j:coups()), "coups apres annuler (partie " .. tostring(partie) .. ")")
+    end
+  end
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
