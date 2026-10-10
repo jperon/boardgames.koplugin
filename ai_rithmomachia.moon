@@ -16,8 +16,11 @@
 -- puissance n'utilise PAS log(x, 1) (bug de bord) et la valeur 1 est exclue
 -- comme base de puissance (§2.4).
 --
--- SECTION 5 (victoires configurables) : non implémentée dans cette tâche.
--- fin! ne gère pour l'instant que « aucun coup légal = nul » (§5, DÉCISION).
+-- SECTION 5 (victoires configurables) : implémentée. `nouveau {victoires,
+-- nul_apres}` ; `vainqueur!` -> nil|1|2|"nul", `raison_fin!` -> clé de la
+-- condition ; `fin!` en découle (MAT / -MAT / 0 du point de vue du joueur au
+-- trait). Nul après `nul_apres` demi-coups sans capture ni retour (défaut 100)
+-- ou sans coup légal. Défaut si aucune condition : {bonis: {seuil: 100}}.
 --
 -- ===========================================================================
 -- RÈGLES IMPLÉMENTÉES (chaque paragraphe cite la section de la référence)
@@ -43,8 +46,9 @@
 -- §3 un tour = (a) déplacer une pièce régulièrement (captures) ou
 --    irrégulièrement (sans capture), ou (b) un retour de pièce.
 -- §4 retour de pièce : réserve -> moitié propre, à sa couleur, aucune capture.
--- §5 DÉCISION : aucun coup légal = nul (les victoires configurables viendront
---    dans la tâche suivante).
+-- §5 victoires configurables : bonis, corpore, lite, honore, honore_lite,
+--    proces (alias de lite), pyramide, magna, superieure, excellentissima ;
+--    égalité nulle (compteur `nul_apres`, ou aucun coup légal).
 -- §2.10 livraison innocente : NON implémentée (hors périmètre de la référence,
 --    qui la marque elle-même « non implémentée »).
 --
@@ -63,6 +67,17 @@
 -- * Return d'une pyramide capturée en bloc : la réserve garde la pièce ; le
 --   retour la repose entière, recolorée (§4). Un étage retourné redevient une
 --   pièce simple (§4).
+-- * Victoires (§5) : « la première atteinte gagne » -> ordre canonique
+--   ORDRE_VICTOIRES (celui du tableau de la référence) lorsque plusieurs
+--   conditions activées sont remplies ensemble. La victoire du joueur qui
+--   vient de jouer est la seule évaluée (une condition adverse ne peut être
+--   créée que par le tour de cet adversaire, donc la partie se serait déjà
+--   arrêtée).
+-- * honore_lite (§5, « combinaison de lite et honore ») : DÉCISION — un même
+--   sous-ensemble de pièces capturées respecte à la fois la limite de chiffres
+--   (lite) et la limite de pièces (honore), et atteint le seuil.
+-- * lite/honore/honore_lite : « pièces capturées retenues » = sous-ensemble
+--   choisi par le joueur ; les captures cumulées comptent même après retour.
 --
 -- ===========================================================================
 -- INTERFACE (search.moon) : coups!/coups_complets!/jouer/annuler/fin!/evaluer!/
