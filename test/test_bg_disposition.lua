@@ -1,0 +1,211 @@
+local helpers = require("test.helpers")
+local D = require("bg_disposition").Disposition
+local results = { }
+local push
+push = function(v)
+  results[#results + 1] = v
+end
+local ECRANS = {
+  {
+    w = 800,
+    h = 1100,
+    nom = "portrait 800x1100"
+  },
+  {
+    w = 1918,
+    h = 1165,
+    nom = "paysage 1918x1165"
+  },
+  {
+    w = 1100,
+    h = 800,
+    nom = "paysage 1100x800"
+  },
+  {
+    w = 1000,
+    h = 1000,
+    nom = "presque carré 1000x1000"
+  },
+  {
+    w = 1100,
+    h = 1000,
+    nom = "presque carré 1100x1000"
+  },
+  {
+    w = 480,
+    h = 1000,
+    nom = "très étroit 480x1000"
+  }
+}
+local PLATEAUX = {
+  {
+    c = 8,
+    l = 8,
+    nom = "8x8"
+  },
+  {
+    c = 10,
+    l = 10,
+    nom = "10x10"
+  },
+  {
+    c = 8,
+    l = 16,
+    nom = "8x16 (rithmomachie, rectangulaire)"
+  }
+}
+push(helpers.runTest("invariants : rien ne déborde, rien ne se chevauche, icônes ≥ min", function()
+  local marge = 10
+  for _index_0 = 1, #ECRANS do
+    local ecran = ECRANS[_index_0]
+    for _index_1 = 1, #PLATEAUX do
+      local pl = PLATEAUX[_index_1]
+      for n = 4, 10 do
+        local d = D.calculer({
+          ecran_w = ecran.w,
+          ecran_h = ecran.h,
+          colonnes = pl.c,
+          lignes = pl.l,
+          nb_boutons = n,
+          taille_min_icone = 40,
+          marge = marge
+        })
+        local p, b, t = d.plateau, d.barre, d.texte
+        helpers.assertTrue(p.x >= 0 and p.y >= 0, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " plateau négatif")
+        helpers.assertTrue(p.x + p.w <= ecran.w and p.y + p.h <= ecran.h, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " plateau déborde")
+        helpers.assertTrue(p.w == pl.c * p.u and p.h == pl.l * p.u, tostring(ecran.nom) .. " plateau ≠ colonnes×u")
+        helpers.assertTrue(b.x >= 0 and b.y >= 0 and b.x + b.w <= ecran.w and b.y + b.h <= ecran.h, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " barre déborde")
+        helpers.assertTrue(t.x >= 0 and t.y >= 0 and t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " texte déborde")
+        helpers.assertFalse((p.x < b.x + b.w and b.x < p.x + p.w and p.y < b.y + b.h and b.y < p.y + p.h), tostring(ecran.nom) .. " plateau/barre chevauchent")
+        helpers.assertFalse((p.x < t.x + t.w and t.x < p.x + p.w and p.y < t.y + t.h and t.y < p.y + p.h), tostring(ecran.nom) .. " plateau/texte chevauchent")
+        helpers.assertFalse((b.x < t.x + t.w and t.x < b.x + b.w and b.y < t.y + t.h and t.y < b.y + b.h), tostring(ecran.nom) .. " barre/texte chevauchent")
+        helpers.assertTrue(b.icone >= 40, tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " icône < min")
+        for i = 1, n do
+          local r = D.bouton_rect(d, i)
+          helpers.assertTrue(r.x >= b.x and r.y >= b.y and r.x + r.w <= b.x + b.w and r.y + r.h <= b.y + b.h, tostring(ecran.nom) .. " bouton " .. tostring(i) .. " hors barre")
+        end
+      end
+    end
+  end
+end))
+push(helpers.runTest("orientation : ligne en portrait, colonne en paysage", function()
+  local port = D.calculer({
+    ecran_w = 800,
+    ecran_h = 1100,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  helpers.assertEqual(port.barre.orientation, "ligne")
+  local p = D.calculer({
+    ecran_w = 1918,
+    ecran_h = 1165,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  return helpers.assertEqual(p.barre.orientation, "colonne")
+end))
+push(helpers.runTest("plateau non réduit quand l'espace suffit (u maximal)", function()
+  local d = D.calculer({
+    ecran_w = 800,
+    ecran_h = 1100,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  helpers.assertFalse(d.reduit)
+  local u_ideal = math.floor(math.min((800 - 20) / 8, (1100 - 20) / 8))
+  return helpers.assertEqual(d.plateau.u, u_ideal, "u maximal")
+end))
+push(helpers.runTest("1000x1000 : réduit du strict nécessaire", function()
+  local d = D.calculer({
+    ecran_w = 1000,
+    ecran_h = 1000,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  helpers.assertTrue(d.reduit, "on a dû réduire pour loger la barre")
+  helpers.assertTrue((1000 - (d.plateau.y + d.plateau.h) - 10) >= 40, "barre logeable après réduction")
+  return helpers.assertTrue(d.plateau.u > 0)
+end))
+push(helpers.runTest("1100x1000 : non réduit (bande à droite suffisante)", function()
+  local d = D.calculer({
+    ecran_w = 1100,
+    ecran_h = 1000,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  helpers.assertFalse(d.reduit)
+  local u_ideal = math.floor(math.min((1100 - 20) / 8, (1000 - 20) / 8))
+  return helpers.assertEqual(d.plateau.u, u_ideal)
+end))
+push(helpers.runTest("texte dans le reste de la bande, orienté selon la barre", function()
+  local d = D.calculer({
+    ecran_w = 800,
+    ecran_h = 1100,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 4,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  if d.barre.orientation == "ligne" then
+    helpers.assertEqual(d.texte.y, d.barre.y + d.barre.h, "texte sous la barre")
+    return helpers.assertEqual(d.texte.x, d.barre.x)
+  else
+    helpers.assertEqual(d.texte.x, d.barre.x + d.barre.w, "texte à droite de la barre")
+    return helpers.assertEqual(d.texte.y, d.barre.y)
+  end
+end))
+push(helpers.runTest("boutons : ordre déterministe, cases distinctes", function()
+  for _index_0 = 1, #ECRANS do
+    local ecran = ECRANS[_index_0]
+    local d = D.calculer({
+      ecran_w = ecran.w,
+      ecran_h = ecran.h,
+      colonnes = 8,
+      lignes = 8,
+      nb_boutons = 6,
+      taille_min_icone = 40,
+      marge = 10
+    })
+    local positions = { }
+    for i = 1, 6 do
+      local r = D.bouton_rect(d, i)
+      local cle = tostring(r.x) .. "," .. tostring(r.y)
+      helpers.assertFalse(positions[cle], tostring(ecran.nom) .. " deux boutons au même endroit")
+      positions[cle] = true
+    end
+  end
+end))
+push(helpers.runTest("10 boutons très étroit : invariants tiennent (réduction ok)", function()
+  local d = D.calculer({
+    ecran_w = 480,
+    ecran_h = 1000,
+    colonnes = 8,
+    lignes = 8,
+    nb_boutons = 10,
+    taille_min_icone = 40,
+    marge = 10
+  })
+  helpers.assertTrue(d.plateau.u > 0)
+  helpers.assertTrue(d.barre.icone >= 40)
+  return helpers.assertTrue(d.barre.x + d.barre.w <= 480 and d.barre.y + d.barre.h <= 1000)
+end))
+if not helpers.report(results) then
+  os.exit(1)
+end
+return print("All tests passed")
