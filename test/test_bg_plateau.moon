@@ -356,5 +356,37 @@ push helpers.runTest "appui long : affiche le nom du bouton", ->
   helpers.assertEqual d.text, o.barre.boutons[1].nom
   helpers.assertTrue d.modal
 
+push helpers.runTest "appliquer_config (reset) : la partie est sauvegardée", ->
+  sauv = false
+  save_orig = def.sauver_sauvegarde
+  def.sauver_sauvegarde = -> sauv = true
+  o = construire!
+  helpers.assertTrue sauv, "partie sauvegardée après la (re)configuration"
+  def.sauver_sauvegarde = save_orig
+
+push helpers.runTest "extra : rappel déclenché puis redessin et sauvegarde", ->
+  extra_appele = false
+  redessine = false
+  sauve = false
+  ole = {
+    boutons: {
+      {
+        nom: "Extra"
+        action: "extra"
+        actif: true
+        rappel: -> extra_appele = true
+        rect: {x: 0, y: 0, w: 40, h: 40}
+      }
+    }
+  }
+  o = setmetatable {}, {__index: Plateau}
+  o.barre = ole
+  o.redessiner = -> redessine = true
+  o.sauver = -> sauve = true
+  o\onTap nil, {pos: {x: 5, y: 5}}
+  helpers.assertTrue extra_appele, "rappel déclenché"
+  helpers.assertTrue sauve, "état sauvegardé après l'extra"
+  helpers.assertTrue redessine, "plateau redessiné après l'extra"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

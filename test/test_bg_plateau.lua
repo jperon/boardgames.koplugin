@@ -556,6 +556,58 @@ push(helpers.runTest("appui long : affiche le nom du bouton", function()
   helpers.assertEqual(d.text, o.barre.boutons[1].nom)
   return helpers.assertTrue(d.modal)
 end))
+push(helpers.runTest("appliquer_config (reset) : la partie est sauvegardée", function()
+  local sauv = false
+  local save_orig = def.sauver_sauvegarde
+  def.sauver_sauvegarde = function()
+    sauv = true
+  end
+  local o = construire()
+  helpers.assertTrue(sauv, "partie sauvegardée après la (re)configuration")
+  def.sauver_sauvegarde = save_orig
+end))
+push(helpers.runTest("extra : rappel déclenché puis redessin et sauvegarde", function()
+  local extra_appele = false
+  local redessine = false
+  local sauve = false
+  local ole = {
+    boutons = {
+      {
+        nom = "Extra",
+        action = "extra",
+        actif = true,
+        rappel = function()
+          extra_appele = true
+        end,
+        rect = {
+          x = 0,
+          y = 0,
+          w = 40,
+          h = 40
+        }
+      }
+    }
+  }
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.barre = ole
+  o.redessiner = function()
+    redessine = true
+  end
+  o.sauver = function()
+    sauve = true
+  end
+  o:onTap(nil, {
+    pos = {
+      x = 5,
+      y = 5
+    }
+  })
+  helpers.assertTrue(extra_appele, "rappel déclenché")
+  helpers.assertTrue(sauve, "état sauvegardé après l'extra")
+  return helpers.assertTrue(redessine, "plateau redessiné après l'extra")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
