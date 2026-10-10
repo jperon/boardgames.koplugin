@@ -443,6 +443,33 @@ local signe
 signe = function(n)
   return n > 0 and 1 or (n < 0 and -1 or 0)
 end
+local FORMES3 = {
+  "rond",
+  "triangle",
+  "carre"
+}
+local SOURCES = { }
+for i = 1, NCASES do
+  local x, y = XI[i], YI[i]
+  local t = { }
+  for _index_0 = 1, #FORMES3 do
+    local f = FORMES3[_index_0]
+    local lst = { }
+    local _list_0 = REG[f]
+    for _index_1 = 1, #_list_0 do
+      local o = _list_0[_index_1]
+      local sx, sy = x - o[1], y - o[2]
+      if dans(sx, sy) then
+        lst[#lst + 1] = {
+          sx,
+          sy
+        }
+      end
+    end
+    t[f] = lst
+  end
+  SOURCES[i] = t
+end
 local IDS = { }
 local IDS_N = 0
 local cle_piece
@@ -646,47 +673,80 @@ valide_paire = function(a, b, vval)
   end
   return progression_valide(a, b, vval)
 end
-local attaque_unite
-attaque_unite = function(c, x0, y0, aforme, aval, x1, y1, vval)
-  if aval == vval and atteint_regulier(c, x0, y0, aforme, x1, y1) then
-    return true
-  end
-  local d = distance_alignee(c, x0, y0, x1, y1)
-  if d and d >= 1 then
-    if aval * d == vval or vval * d == aval then
+local capture_possible
+capture_possible = function(us, n_u, reg, dist, av, av_n, vval)
+  for i = 1, n_u do
+    local u = us[i]
+    local aval = u.valeur
+    if reg[i] and aval == vval then
       return true
     end
-    if est_puissance_relation(aval, vval, d) then
-      return true
-    end
-  end
-  return false
-end
-local attaque_paire
-attaque_paire = function(c, u, q, x1, y1, vval)
-  if not (atteint_regulier(c, u.x, u.y, u.forme, x1, y1)) then
-    return false
-  end
-  if not (atteint_regulier(c, q.x, q.y, q.forme, x1, y1)) then
-    return false
-  end
-  return valide_paire(u.valeur, q.valeur, vval)
-end
-local victime_capturable
-victime_capturable = function(c, units_m, allies, vx, vy, vval)
-  for _index_0 = 1, #units_m do
-    local u = units_m[_index_0]
-    if attaque_unite(c, u.x, u.y, u.forme, u.valeur, vx, vy, vval) then
-      return true
-    end
-    for _index_1 = 1, #allies do
-      local q = allies[_index_1]
-      if attaque_paire(c, u, q, vx, vy, vval) then
+    local d = dist[i]
+    if d and d >= 1 then
+      if aval * d == vval or vval * d == aval then
         return true
+      end
+      if est_puissance_relation(aval, vval, d) then
+        return true
+      end
+    end
+    if reg[i] then
+      for k = 1, av_n do
+        if valide_paire(aval, av[k], vval) then
+          return true
+        end
       end
     end
   end
   return false
+end
+local candidats_allies
+candidats_allies = function(c, col, mi, vi, vx, vy, av)
+  local n = 0
+  local src = SOURCES[vi]
+  for _index_0 = 1, #FORMES3 do
+    local f = FORMES3[_index_0]
+    local _list_0 = src[f]
+    for _index_1 = 1, #_list_0 do
+      local _continue_0 = false
+      repeat
+        local s = _list_0[_index_1]
+        local sx, sy = s[1], s[2]
+        local si = idx(sx, sy)
+        if si == mi then
+          _continue_0 = true
+          break
+        end
+        local q = c[si]
+        if not (q and q.couleur == col) then
+          _continue_0 = true
+          break
+        end
+        if q.forme == f then
+          if chemin_libre(c, sx, sy, vx, vy) then
+            n = n + 1
+            av[n] = q.valeur
+          end
+        elseif q.forme == "pyramide" then
+          if chemin_libre(c, sx, sy, vx, vy) then
+            local _list_1 = q.etages
+            for _index_2 = 1, #_list_1 do
+              local e = _list_1[_index_2]
+              if e.forme == f then
+                n = n + 1
+                av[n] = e.valeur
+              end
+            end
+          end
+        end
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
+  end
+  return n
 end
 local combinaisons
 combinaisons = function(choix, k, courant, res)
@@ -712,32 +772,25 @@ combinaisons = function(choix, k, courant, res)
   end
 end
 local resolutions_capture
-resolutions_capture = function(c, mx, my, piece, ennemis, allies)
-  local units_m
-  do
-    local _accum_0 = { }
-    local _len_0 = 1
-    local _list_0 = unites(piece)
-    for _index_0 = 1, #_list_0 do
-      local u = _list_0[_index_0]
-      _accum_0[_len_0] = {
-        forme = u.forme,
-        valeur = u.valeur,
-        x = mx,
-        y = my
-      }
-      _len_0 = _len_0 + 1
-    end
-    units_m = _accum_0
-  end
+resolutions_capture = function(c, mx, my, us, n_u, piece, ennemis, av)
   local choix = { }
+  local mi = idx(mx, my)
+  local col = piece.couleur
+  local reg = { }
+  local dist = { }
   for _index_0 = 1, #ennemis do
     local en = ennemis[_index_0]
-    local v = en.p
     local vx, vy = en.x, en.y
+    local v = en.p
+    for i = 1, n_u do
+      local u = us[i]
+      reg[i] = atteint_regulier(c, mx, my, u.forme, vx, vy)
+      dist[i] = distance_alignee(c, mx, my, vx, vy)
+    end
+    local av_n = candidats_allies(c, col, mi, en.i, vx, vy, av)
     local opts = { }
     if v.forme == "pyramide" then
-      if victime_capturable(c, units_m, allies, vx, vy, valeur_piece(v)) then
+      if capture_possible(us, n_u, reg, dist, av, av_n, valeur_piece(v)) then
         opts[#opts + 1] = {
           pos = {
             vx,
@@ -747,7 +800,7 @@ resolutions_capture = function(c, mx, my, piece, ennemis, allies)
         }
       end
       for k, e in ipairs(v.etages) do
-        if victime_capturable(c, units_m, allies, vx, vy, e.valeur) then
+        if capture_possible(us, n_u, reg, dist, av, av_n, e.valeur) then
           opts[#opts + 1] = {
             pos = {
               vx,
@@ -758,7 +811,7 @@ resolutions_capture = function(c, mx, my, piece, ennemis, allies)
         end
       end
     else
-      if victime_capturable(c, units_m, allies, vx, vy, v.valeur) then
+      if capture_possible(us, n_u, reg, dist, av, av_n, v.valeur) then
         opts[#opts + 1] = {
           pos = {
             vx,
@@ -777,15 +830,14 @@ resolutions_capture = function(c, mx, my, piece, ennemis, allies)
   return combos
 end
 local destinations_piece
-destinations_piece = function(c, x, y, piece)
+destinations_piece = function(c, x, y, us)
   local res = { }
   local vus = { }
-  local _list_0 = unites(piece)
-  for _index_0 = 1, #_list_0 do
-    local u = _list_0[_index_0]
-    local _list_1 = REG[u.forme]
-    for _index_1 = 1, #_list_1 do
-      local o = _list_1[_index_1]
+  for _index_0 = 1, #us do
+    local u = us[_index_0]
+    local _list_0 = REG[u.forme]
+    for _index_1 = 1, #_list_0 do
+      local o = _list_0[_index_1]
       local nx = x + o[1]
       local ny = y + o[2]
       local i = idx(nx, ny)
@@ -799,12 +851,11 @@ destinations_piece = function(c, x, y, piece)
       end
     end
   end
-  local _list_1 = unites(piece)
-  for _index_0 = 1, #_list_1 do
-    local u = _list_1[_index_0]
-    local _list_2 = IRR[u.forme]
-    for _index_1 = 1, #_list_2 do
-      local o = _list_2[_index_1]
+  for _index_0 = 1, #us do
+    local u = us[_index_0]
+    local _list_0 = IRR[u.forme]
+    for _index_1 = 1, #_list_0 do
+      local o = _list_0[_index_1]
       local nx = x + o[1]
       local ny = y + o[2]
       local i = idx(nx, ny)
@@ -821,17 +872,17 @@ destinations_piece = function(c, x, y, piece)
   return res
 end
 local mouvements_piece
-mouvements_piece = function(c, x, y, piece, ennemis, allies)
+mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av)
   local res = { }
   local i0 = idx(x, y)
-  local _list_0 = destinations_piece(c, x, y, piece)
+  local _list_0 = destinations_piece(c, x, y, us)
   for _index_0 = 1, #_list_0 do
     local d = _list_0[_index_0]
     if d.regulier then
       local i1 = idx(d[1], d[2])
       c[i0] = nil
       c[i1] = piece
-      local combos = resolutions_capture(c, d[1], d[2], piece, ennemis, allies)
+      local combos = resolutions_capture(c, d[1], d[2], us, n_u, piece, ennemis, av)
       c[i1] = nil
       c[i0] = piece
       for _index_1 = 1, #combos do
@@ -1449,27 +1500,12 @@ do
           }
         end
       end
+      local av = { }
       for i = 1, NCASES do
         local p = self.c[i]
         if p and p.couleur == self.trait then
-          local ox, oy = XI[i], YI[i]
-          local allies = { }
-          for k = 1, NCASES do
-            local q = self.c[k]
-            if q and q.couleur == self.trait and k ~= i then
-              local _list_0 = unites(q)
-              for _index_0 = 1, #_list_0 do
-                local u = _list_0[_index_0]
-                allies[#allies + 1] = {
-                  forme = u.forme,
-                  valeur = u.valeur,
-                  x = XI[k],
-                  y = YI[k]
-                }
-              end
-            end
-          end
-          local _list_0 = mouvements_piece(self.c, ox, oy, p, ennemis_all, allies)
+          local us = unites(p)
+          local _list_0 = mouvements_piece(self.c, XI[i], YI[i], p, us, #us, ennemis_all, av)
           for _index_0 = 1, #_list_0 do
             local m = _list_0[_index_0]
             res[#res + 1] = m

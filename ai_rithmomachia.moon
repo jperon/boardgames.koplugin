@@ -177,6 +177,24 @@ idx = (x, y) -> (y - 1) * COLS + x
 dans = (x, y) -> x >= 1 and x <= COLS and y >= 1 and y <= ROWS
 signe = (n) -> n > 0 and 1 or (n < 0 and -1 or 0)
 
+-- Formes simples (ordre fixe) et, pour chaque case, les cases sources depuis
+-- lesquelles la cible est à la portée régulière EXACTE d'une forme (chemin non
+-- testé ici). Évite de balayer toutes les alliées pour chaque capture : pour
+-- chaque forme, il n'y a que 4 sources possibles par cible.
+FORMES3 = {"rond", "triangle", "carre"}
+
+SOURCES = {}
+for i = 1, NCASES
+  x, y = XI[i], YI[i]
+  t = {}
+  for f in *FORMES3
+    lst = {}
+    for o in *REG[f]
+      sx, sy = x - o[1], y - o[2]
+      lst[#lst + 1] = {sx, sy} if dans(sx, sy)
+    t[f] = lst
+  SOURCES[i] = t
+
 IDS = {}
 IDS_N = 0
 
@@ -289,29 +307,48 @@ valide_paire = (a, b, vval) ->
   return true if a != 0 and b % a == 0 and b / a == vval
   progression_valide a, b, vval
 
--- Capture d'une unité simple attaquante sur une valeur de victime.
-attaque_unite = (c, x0, y0, aforme, aval, x1, y1, vval) ->
-  if aval == vval and atteint_regulier(c, x0, y0, aforme, x1, y1)
-    return true
-  d = distance_alignee c, x0, y0, x1, y1
-  if d and d >= 1
-    return true if aval * d == vval or vval * d == aval
-    return true if est_puissance_relation aval, vval, d
+-- Teste si l'une des unités déplacées `us` (positions = arrivée) capture une
+-- victime de valeur `vval` : reg[i] = portée régulière, dist[i] = cases vides
+-- alignées, av[1..av_n] = valeurs alliées à portée régulière de la victime.
+capture_possible = (us, n_u, reg, dist, av, av_n, vval) ->
+  for i = 1, n_u
+    u = us[i]
+    aval = u.valeur
+    return true if reg[i] and aval == vval
+    d = dist[i]
+    if d and d >= 1
+      return true if aval * d == vval or vval * d == aval
+      return true if est_puissance_relation aval, vval, d
+    if reg[i]
+      for k = 1, av_n
+        return true if valide_paire aval, av[k], vval
   false
 
--- Embûche / progression : u (unité) et q (unité alliée) chacune à portée
--- régulière de la victime de valeur vval.
-attaque_paire = (c, u, q, x1, y1, vval) ->
-  return false unless atteint_regulier c, u.x, u.y, u.forme, x1, y1
-  return false unless atteint_regulier c, q.x, q.y, q.forme, x1, y1
-  valide_paire u.valeur, q.valeur, vval
-
-victime_capturable = (c, units_m, allies, vx, vy, vval) ->
-  for u in *units_m
-    return true if attaque_unite c, u.x, u.y, u.forme, u.valeur, vx, vy, vval
-    for q in *allies
-      return true if attaque_paire c, u, q, vx, vy, vval
-  false
+-- Valeurs des unités alliées attaquant la case (vx,vy) par portée régulière
+-- (remplit le tampon réutilisé `av`, retourne le nombre d'entrées). `mi` est la
+-- case de l'attaquant déplacé, exclue ; seules les 4 sources possibles par
+-- forme sont examinées au lieu de toutes les alliées.
+candidats_allies = (c, col, mi, vi, vx, vy, av) ->
+  n = 0
+  src = SOURCES[vi]
+  for f in *FORMES3
+    for s in *src[f]
+      sx, sy = s[1], s[2]
+      si = idx(sx, sy)
+      continue if si == mi
+      q = c[si]
+      continue unless q and q.couleur == col
+      if q.forme == f
+        if chemin_libre c, sx, sy, vx, vy
+          n += 1
+          av[n] = q.valeur
+      elseif q.forme == "pyramide"
+        if chemin_libre c, sx, sy, vx, vy
+          for e in *q.etages
+            if e.forme == f
+              n += 1
+              av[n] = e.valeur
+  n
 
 combinaisons = (choix, k, courant, res) ->
   if k > #choix
@@ -323,21 +360,29 @@ combinaisons = (choix, k, courant, res) ->
     courant[#courant] = nil
 
 -- Liste des combinaisons de victimes (chaque combinaison = un coup distinct).
-resolutions_capture = (c, mx, my, piece, ennemis, allies) ->
-  units_m = [{forme: u.forme, valeur: u.valeur, x: mx, y: my} for u in *unites(piece)]
+resolutions_capture = (c, mx, my, us, n_u, piece, ennemis, av) ->
   choix = {}
+  mi = idx(mx, my)
+  col = piece.couleur
+  reg = {}
+  dist = {}
   for en in *ennemis
-    v = en.p
     vx, vy = en.x, en.y
+    v = en.p
+    for i = 1, n_u
+      u = us[i]
+      reg[i] = atteint_regulier c, mx, my, u.forme, vx, vy
+      dist[i] = distance_alignee c, mx, my, vx, vy
+    av_n = candidats_allies c, col, mi, en.i, vx, vy, av
     opts = {}
     if v.forme == "pyramide"
-      if victime_capturable c, units_m, allies, vx, vy, valeur_piece(v)
+      if capture_possible us, n_u, reg, dist, av, av_n, valeur_piece(v)
         opts[#opts + 1] = {pos: {vx, vy}, etage: nil}
       for k, e in ipairs v.etages
-        if victime_capturable c, units_m, allies, vx, vy, e.valeur
+        if capture_possible us, n_u, reg, dist, av, av_n, e.valeur
           opts[#opts + 1] = {pos: {vx, vy}, etage: k}
     else
-      if victime_capturable c, units_m, allies, vx, vy, v.valeur
+      if capture_possible us, n_u, reg, dist, av, av_n, v.valeur
         opts[#opts + 1] = {pos: {vx, vy}, etage: nil}
     if #opts > 0
       choix[#choix + 1] = opts
@@ -345,10 +390,10 @@ resolutions_capture = (c, mx, my, piece, ennemis, allies) ->
   combinaisons choix, 1, {}, combos
   combos
 
-destinations_piece = (c, x, y, piece) ->
+destinations_piece = (c, x, y, us) ->
   res = {}
   vus = {}
-  for u in *unites(piece)
+  for u in *us
     for o in *REG[u.forme]
       nx = x + o[1]
       ny = y + o[2]
@@ -356,7 +401,7 @@ destinations_piece = (c, x, y, piece) ->
       if dans(nx, ny) and not c[i] and not vus[i] and chemin_libre(c, x, y, nx, ny)
         vus[i] = true
         res[#res + 1] = {nx, ny, regulier: true}
-  for u in *unites(piece)
+  for u in *us
     for o in *IRR[u.forme]
       nx = x + o[1]
       ny = y + o[2]
@@ -366,15 +411,15 @@ destinations_piece = (c, x, y, piece) ->
         res[#res + 1] = {nx, ny, regulier: false}
   res
 
-mouvements_piece = (c, x, y, piece, ennemis, allies) ->
+mouvements_piece = (c, x, y, piece, us, n_u, ennemis, av) ->
   res = {}
   i0 = idx(x, y)
-  for d in *destinations_piece c, x, y, piece
+  for d in *destinations_piece c, x, y, us
     if d.regulier
       i1 = idx(d[1], d[2])
       c[i0] = nil
       c[i1] = piece
-      combos = resolutions_capture c, d[1], d[2], piece, ennemis, allies
+      combos = resolutions_capture c, d[1], d[2], us, n_u, piece, ennemis, av
       c[i1] = nil
       c[i0] = piece
       for combo in *combos
@@ -717,17 +762,12 @@ with {}
         p = @c[i]
         if p and p.couleur == 3 - @trait
           ennemis_all[#ennemis_all + 1] = {i: i, x: XI[i], y: YI[i], p: p}
+      av = {}
       for i = 1, NCASES
         p = @c[i]
         if p and p.couleur == @trait
-          ox, oy = XI[i], YI[i]
-          allies = {}
-          for k = 1, NCASES
-            q = @c[k]
-            if q and q.couleur == @trait and k != i
-              for u in *unites(q)
-                allies[#allies + 1] = {forme: u.forme, valeur: u.valeur, x: XI[k], y: YI[k]}
-          for m in *mouvements_piece(@c, ox, oy, p, ennemis_all, allies)
+          us = unites p
+          for m in *mouvements_piece(@c, XI[i], YI[i], p, us, #us, ennemis_all, av)
             res[#res + 1] = m
       resv = @reserve[@trait]
       if #resv > 0
