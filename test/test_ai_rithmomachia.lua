@@ -680,9 +680,65 @@ push(helpers.runTest("hachage : identique pour deux constructions identiques", f
   local hc1, hc2 = c:hachage()
   return helpers.assertNotEqual(tostring(ha1) .. "," .. tostring(ha2), tostring(hc1) .. "," .. tostring(hc2), "hachages identiques")
 end))
+local position_symetrique
+position_symetrique = function()
+  local ai = Ai.vide()
+  local specs = {
+    {
+      2,
+      4,
+      "rond",
+      4
+    },
+    {
+      4,
+      4,
+      "rond",
+      16
+    },
+    {
+      6,
+      4,
+      "rond",
+      36
+    },
+    {
+      3,
+      5,
+      "triangle",
+      9
+    },
+    {
+      5,
+      5,
+      "triangle",
+      25
+    },
+    {
+      4,
+      6,
+      "carre",
+      49
+    },
+    {
+      6,
+      6,
+      "carre",
+      81
+    }
+  }
+  for _index_0 = 1, #specs do
+    local s = specs[_index_0]
+    ai:placer(s[3], B, s[4], s[1], s[2])
+    ai:placer(s[3], N, s[4], s[1], 17 - s[2])
+  end
+  return ai
+end
 local joue_partie
-joue_partie = function(choisir, ply_max)
-  local ai = Ai.nouveau()
+joue_partie = function(position, choisir, ply_max)
+  local ai = position()
+  ai.trait = B
+  ai:recalculer_hachage()
   for ply = 1, ply_max do
     local f = ai:fin()
     if f then
@@ -730,7 +786,7 @@ push(helpers.runTest("force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternée
         niveau = 5
       })
     end
-    local issue, ai = joue_partie(choisir, 30)
+    local issue, ai = joue_partie(position_symetrique, choisir, 30)
     local gagnant
     if issue == "nul" then
       local m = materiel(ai)
@@ -760,7 +816,7 @@ push(helpers.runTest("force : niveau 3 bat un joueur aléatoire (≥ 5/6)", func
         niveau = 3
       })
     end
-    local issue, ai = joue_partie(choisir, 30)
+    local issue, ai = joue_partie(position_symetrique, choisir, 30)
     local gagnant
     if issue == "nul" then
       local m = materiel(ai)

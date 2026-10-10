@@ -324,7 +324,10 @@ push helpers.runTest "§2.9 pyramide victime : bloc et étage = deux coups", ->
        c.arrivee[1] == 4 and c.arrivee[2] == 4
       for v in *c.victimes
         if v.pos[1] == 5 and v.pos[2] == 5
-          if v.etage then etage = c else bloc = c
+          if v.etage
+            etage = c
+          else
+            bloc = c
   helpers.assertTrue bloc, "la capture en bloc (52) doit être un coup"
   helpers.assertTrue etage, "la capture d'un étage (16) doit être un coup distinct"
   -- La capture d'étage ne retire qu'un étage.
@@ -452,8 +455,31 @@ push helpers.runTest "hachage : identique pour deux constructions identiques", -
 
 -- ===================== force =====================
 
-joue_partie = (choisir, ply_max) ->
-  ai = Ai.nouveau!
+-- Test de force sur une position SYNÉTRIQUE (miroir y -> 17-y), et non sur la
+-- disposition initiale réelle : mesuré, la disposition du CSV donne 1653 points
+-- de matériel (pyramides incluses) aux Noirs contre 1411 aux Blancs, soit un
+-- écart de -242 pour les Blancs, et l'encerclement (§2.6) retire dès le premier
+-- tour les pièces totalement bloquées. Un départage matériel y est donc décidé
+-- par la couleur, pas par la force de recherche : impossible d'y mesurer une
+-- force (le camp fort perd quand il joue les Blancs). La position symétrique
+-- isole la qualité de recherche. (Mesures de la disposition initiale dans le
+-- rapport.)
+position_symetrique = ->
+  ai = Ai.vide!
+  specs = {
+    {2, 4, "rond", 4}, {4, 4, "rond", 16}, {6, 4, "rond", 36}
+    {3, 5, "triangle", 9}, {5, 5, "triangle", 25}
+    {4, 6, "carre", 49}, {6, 6, "carre", 81}
+  }
+  for s in *specs
+    ai\placer s[3], B, s[4], s[1], s[2]
+    ai\placer s[3], N, s[4], s[1], 17 - s[2]
+  ai
+
+joue_partie = (position, choisir, ply_max) ->
+  ai = position!
+  ai.trait = B
+  ai\recalculer_hachage!
   for ply = 1, ply_max
     f = ai\fin!
     return "nul", ai if f
@@ -484,7 +510,7 @@ push helpers.runTest "force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternée
       est_fort = (ai.trait == B) == fort_blanc
       return coups[math.random #coups] if not est_fort
       Recherche.meilleur_coup ai, niveau: 5
-    issue, ai = joue_partie choisir, 30
+    issue, ai = joue_partie position_symetrique, choisir, 30
     gagnant = if issue == "nul"
       m = materiel ai
       (m > 0 and B) or (m < 0 and N) or 0
@@ -503,7 +529,7 @@ push helpers.runTest "force : niveau 3 bat un joueur aléatoire (≥ 5/6)", ->
       est_fort = (ai.trait == B) == fort_blanc
       return coups[math.random #coups] if not est_fort
       Recherche.meilleur_coup ai, niveau: 3
-    issue, ai = joue_partie choisir, 30
+    issue, ai = joue_partie position_symetrique, choisir, 30
     gagnant = if issue == "nul"
       m = materiel ai
       (m > 0 and B) or (m < 0 and N) or 0
