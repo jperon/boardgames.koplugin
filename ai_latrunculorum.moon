@@ -60,6 +60,41 @@ for i = 1, 64
 idx = (x, y) -> (y - 1) * 8 + x
 dans = (x, y) -> x >= 1 and x <= 8 and y >= 1 and y <= 8
 
+-- §3 : la piece en pos (couleur `cap` adverse) est-elle encerclee par deux
+-- pieces ACTIVES de couleur cap, sur deux cotes opposes (ou deux voisines du
+-- coin) ? Les pieces marquees n'encerclent pas.
+encercle_dans = (w, pos, cap) ->
+  x, y = XI[pos], YI[pos]
+  if x > 1 and x < 8 and w[idx(x - 1, y)] == cap and w[idx(x + 1, y)] == cap
+    return true
+  if y > 1 and y < 8 and w[idx(x, y - 1)] == cap and w[idx(x, y + 1)] == cap
+    return true
+  if x == 1 and y == 1
+    return w[idx(2, 1)] == cap and w[idx(1, 2)] == cap
+  if x == 8 and y == 1
+    return w[idx(8, 2)] == cap and w[idx(7, 1)] == cap
+  if x == 1 and y == 8
+    return w[idx(1, 7)] == cap and w[idx(2, 8)] == cap
+  if x == 8 and y == 8
+    return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
+  false
+
+-- Marque (opp+2) les pieces adverses actives encerclees dans le voisinage de
+-- la case pos ; renvoie la liste des cases nouvellement marquees.
+encerclements = (w, pos, t) ->
+  opp = 3 - t
+  x, y = XI[pos], YI[pos]
+  cands = {pos}
+  for d in *DIRS
+    nx, ny = x + d[1], y + d[2]
+    cands[#cands + 1] = idx(nx, ny) if dans(nx, ny)
+  res = {}
+  for c in *cands
+    if w[c] == opp and encercle_dans(w, c, t)
+      w[c] = opp + 2
+      res[#res + 1] = c
+  res
+
 -- Sauts disponibles depuis la case i sur le plateau de travail w (les marques
 -- du joueur au trait y sont deja des cases vides). Saut par-dessus un pion
 -- allie actif (sans prise) ou adverse actif (prise) vers une case vide.
@@ -87,6 +122,7 @@ enum_chaines = (w, i, t, depart, chemin, prises, visites, out) ->
     if h.prise
       w[h.saute] = opp + 2
     w[h.dest] = t
+    nouveaux = encerclements w, h.dest, t
     chemin[#chemin + 1] = {XI[h.dest], YI[h.dest]}
     prises[#prises + 1] = {XI[h.saute], YI[h.saute]} if h.prise
     visites[h.dest] = true
@@ -100,6 +136,8 @@ enum_chaines = (w, i, t, depart, chemin, prises, visites, out) ->
     visites[h.dest] = nil
     prises[#prises] = nil if h.prise
     chemin[#chemin] = nil
+    for c in *nouveaux
+      w[c] = opp
     w[h.dest] = 0
     w[h.saute] = opp if h.prise
     w[i] = t
@@ -241,6 +279,7 @@ with {}
         return
       t = @trait
       opp = 3 - t
+      capture = false
       x, y = coup.depart[1], coup.depart[2]
       for step in *coup.chemin
         nx, ny = step[1], step[2]
@@ -250,11 +289,28 @@ with {}
           if @b[mi] == opp
             @b[mi] = opp + 2
             @src[mi] = "j"
+            capture = true
         @b[idx(x, y)] = 0
         @src[idx(x, y)] = nil
         @b[idx(nx, ny)] = t
         @src[idx(nx, ny)] = nil
+        for c in *encerclements(@b, idx(nx, ny), t)
+          @src[c] = "e"
+          capture = true
         x, y = nx, ny
+      -- §4.3 : le coup du trait retire ses propres marques ; §3 : une piece
+      -- marquee par encerclement dont les encercleurs ont disparu est liberee.
+      code_marque = t + 2
+      for i = 1, 64
+        if @b[i] == code_marque
+          if @src[i] == "j"
+            @b[i] = 0
+          elseif encercle_dans(@b, i, opp)
+            @b[i] = 0
+          else
+            @b[i] = t
+          @src[i] = nil
+      @demi_sans_capture = capture and 0 or (@demi_sans_capture + 1)
       @trait = opp
       @recalculer_hachage!
 

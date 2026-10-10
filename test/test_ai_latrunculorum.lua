@@ -249,7 +249,7 @@ push(helpers.runTest("latrunculorum : libération quand un encercleur est captur
   helpers.assertEqual(j.b[idx(4, 4)], 2, "le noir (4,4) est libéré (à nouveau actif)")
   helpers.assertEqual(j.trait, 1, "trait du joueur 1")
   j:annuler()
-  helpers.assertEqual(j.b[idx(3, 4)], 2, "encercleur restauré actif")
+  helpers.assertEqual(j.b[idx(3, 4)], 1, "encercleur restauré actif")
   helpers.assertEqual(j.b[idx(4, 4)], 4, "marque (4,4) restaurée")
   return helpers.assertEqual(j.trait, 2, "trait restauré")
 end))

@@ -40,6 +40,53 @@ local dans
 dans = function(x, y)
   return x >= 1 and x <= 8 and y >= 1 and y <= 8
 end
+local encercle_dans
+encercle_dans = function(w, pos, cap)
+  local x, y = XI[pos], YI[pos]
+  if x > 1 and x < 8 and w[idx(x - 1, y)] == cap and w[idx(x + 1, y)] == cap then
+    return true
+  end
+  if y > 1 and y < 8 and w[idx(x, y - 1)] == cap and w[idx(x, y + 1)] == cap then
+    return true
+  end
+  if x == 1 and y == 1 then
+    return w[idx(2, 1)] == cap and w[idx(1, 2)] == cap
+  end
+  if x == 8 and y == 1 then
+    return w[idx(8, 2)] == cap and w[idx(7, 1)] == cap
+  end
+  if x == 1 and y == 8 then
+    return w[idx(1, 7)] == cap and w[idx(2, 8)] == cap
+  end
+  if x == 8 and y == 8 then
+    return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
+  end
+  return false
+end
+local encerclements
+encerclements = function(w, pos, t)
+  local opp = 3 - t
+  local x, y = XI[pos], YI[pos]
+  local cands = {
+    pos
+  }
+  for _index_0 = 1, #DIRS do
+    local d = DIRS[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny) then
+      cands[#cands + 1] = idx(nx, ny)
+    end
+  end
+  local res = { }
+  for _index_0 = 1, #cands do
+    local c = cands[_index_0]
+    if w[c] == opp and encercle_dans(w, c, t) then
+      w[c] = opp + 2
+      res[#res + 1] = c
+    end
+  end
+  return res
+end
 local saut_depuis
 saut_depuis = function(w, i, t)
   local x, y = XI[i], YI[i]
@@ -82,6 +129,7 @@ enum_chaines = function(w, i, t, depart, chemin, prises, visites, out)
         w[h.saute] = opp + 2
       end
       w[h.dest] = t
+      local nouveaux = encerclements(w, h.dest, t)
       chemin[#chemin + 1] = {
         XI[h.dest],
         YI[h.dest]
@@ -126,6 +174,10 @@ enum_chaines = function(w, i, t, depart, chemin, prises, visites, out)
         prises[#prises] = nil
       end
       chemin[#chemin] = nil
+      for _index_1 = 1, #nouveaux do
+        local c = nouveaux[_index_1]
+        w[c] = opp
+      end
       w[h.dest] = 0
       if h.prise then
         w[h.saute] = opp
@@ -350,6 +402,7 @@ do
       end
       local t = self.trait
       local opp = 3 - t
+      local capture = false
       local x, y = coup.depart[1], coup.depart[2]
       local _list_0 = coup.chemin
       for _index_0 = 1, #_list_0 do
@@ -361,14 +414,35 @@ do
           if self.b[mi] == opp then
             self.b[mi] = opp + 2
             self.src[mi] = "j"
+            capture = true
           end
         end
         self.b[idx(x, y)] = 0
         self.src[idx(x, y)] = nil
         self.b[idx(nx, ny)] = t
         self.src[idx(nx, ny)] = nil
+        local _list_1 = encerclements(self.b, idx(nx, ny), t)
+        for _index_1 = 1, #_list_1 do
+          local c = _list_1[_index_1]
+          self.src[c] = "e"
+          capture = true
+        end
         x, y = nx, ny
       end
+      local code_marque = t + 2
+      for i = 1, 64 do
+        if self.b[i] == code_marque then
+          if self.src[i] == "j" then
+            self.b[i] = 0
+          elseif encercle_dans(self.b, i, opp) then
+            self.b[i] = 0
+          else
+            self.b[i] = t
+          end
+          self.src[i] = nil
+        end
+      end
+      self.demi_sans_capture = capture and 0 or (self.demi_sans_capture + 1)
       self.trait = opp
       return self:recalculer_hachage()
     end,
