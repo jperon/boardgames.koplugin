@@ -34,7 +34,7 @@ texte_othello = table.concat {
   ""
   "Comment on gagne"
   ""
-  "La partie s'arrête quand le plateau est plein, ou quand plus personne ne peut jouer."
+  "La partie s'arrête quand le plateau est plein, ou quand un joueur n'a plus de pions du tout."
   ""
   "Celui qui a le plus de pions sur le plateau gagne. Si les deux joueurs ont le même nombre de pions, c'est un match nul."
   ""
@@ -163,7 +163,7 @@ texte_latrunculorum = table.concat {
   ""
   "Comment on gagne"
   ""
-  "Tu gagnes si tu as le plus de pièces à la fin. La partie s'arrête aussi quand un joueur n'a presque plus de pièces ou ne peut plus jouer. Elle peut être nulle."
+  "Tu gagnes si tu as le plus de pièces à la fin. La partie s'arrête aussi quand il ne reste presque plus de pièces à un joueur, ou qu'il ne peut plus jouer. Elle peut être nulle."
 }, "\n"
 
 -- Source : docs/regles/rithmomachia-reference.md (pièces et mouvements §1,
