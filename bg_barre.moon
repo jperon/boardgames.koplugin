@@ -44,6 +44,17 @@ Barre.standard = {
 Barre.new_icon = (nom, taille) ->
   (require "ui/widget/iconwidget")\new icon: nom, width: taille, height: taille
 
+-- Taille maximale par defaut d'une icone, en pixels : Screen:scaleBySize(64),
+-- soit environ 64 dp (unite independante de la densite ; a 160 dpi, ~64 px).
+-- La base (bg_plateau) l'utilise sauf si le jeu fournit def.taille_max_icone ;
+-- le reglage utilisateur « Taille des icones » peut la remplacer.
+Barre.taille_max_icone = ->
+  Device = require "device"
+  if Device.screen.scaleBySize
+    Device.screen\scaleBySize 64
+  else
+    64
+
 -- Construit la description de la barre. Pur (seul bg_disposition est requis).
 --   opts.disposition : résultat de Disposition.calculer
 --   opts.peut_annuler : Annuler actif ? (défaut vrai)

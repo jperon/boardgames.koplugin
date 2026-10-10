@@ -29,6 +29,14 @@ Barre.new_icon = function(nom, taille)
     height = taille
   })
 end
+Barre.taille_max_icone = function()
+  local Device = require("device")
+  if Device.screen.scaleBySize then
+    return Device.screen:scaleBySize(64)
+  else
+    return 64
+  end
+end
 Barre.construire = function(opts)
   if opts == nil then
     opts = { }

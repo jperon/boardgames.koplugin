@@ -105,5 +105,14 @@ push helpers.runTest "appui long : InfoMessage modale avec le nom", ->
   helpers.assertEqual d.text, "Quitter"
   helpers.assertTrue d.modal, "au-dessus du plateau"
 
+push helpers.runTest "taille_max_icone : defaut Screen:scaleBySize(64)", ->
+  Device = require "device"
+  scale = Device.screen.scaleBySize
+  Device.screen.scaleBySize = nil
+  helpers.assertEqual Barre.taille_max_icone!, 64, "sans scaleBySize -> 64 px"
+  Device.screen.scaleBySize = (_, dp) -> dp * 2
+  helpers.assertEqual Barre.taille_max_icone!, 128, "scaleBySize appliqué (64 dp -> 128 px)"
+  Device.screen.scaleBySize = scale
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
