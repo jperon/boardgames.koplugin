@@ -40,6 +40,128 @@ local dans
 dans = function(x, y)
   return x >= 1 and x <= 8 and y >= 1 and y <= 8
 end
+local saut_depuis
+saut_depuis = function(w, i, t)
+  local x, y = XI[i], YI[i]
+  local opp = 3 - t
+  local res = { }
+  for _index_0 = 1, #DIRS do
+    local d = DIRS[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny) then
+      local j = idx(nx, ny)
+      local vj = w[j]
+      if vj == t or vj == opp then
+        local lx, ly = nx + d[1], ny + d[2]
+        if dans(lx, ly) and w[idx(lx, ly)] == 0 then
+          res[#res + 1] = {
+            dest = idx(lx, ly),
+            saute = j,
+            prise = vj == opp
+          }
+        end
+      end
+    end
+  end
+  return res
+end
+local enum_chaines
+enum_chaines = function(w, i, t, depart, chemin, prises, visites, out)
+  local opp = 3 - t
+  local _list_0 = saut_depuis(w, i, t)
+  for _index_0 = 1, #_list_0 do
+    local _continue_0 = false
+    repeat
+      local h = _list_0[_index_0]
+      if visites[h.dest] then
+        _continue_0 = true
+        break
+      end
+      w[i] = 0
+      if h.prise then
+        w[h.saute] = opp + 2
+      end
+      w[h.dest] = t
+      chemin[#chemin + 1] = {
+        XI[h.dest],
+        YI[h.dest]
+      }
+      if h.prise then
+        prises[#prises + 1] = {
+          XI[h.saute],
+          YI[h.saute]
+        }
+      end
+      visites[h.dest] = true
+      out[#out + 1] = {
+        type = "tour",
+        depart = {
+          depart[1],
+          depart[2]
+        },
+        chemin = (function()
+          local _accum_0 = { }
+          local _len_0 = 1
+          for _index_1 = 1, #chemin do
+            local v = chemin[_index_1]
+            _accum_0[_len_0] = v
+            _len_0 = _len_0 + 1
+          end
+          return _accum_0
+        end)(),
+        prises = (function()
+          local _accum_0 = { }
+          local _len_0 = 1
+          for _index_1 = 1, #prises do
+            local v = prises[_index_1]
+            _accum_0[_len_0] = v
+            _len_0 = _len_0 + 1
+          end
+          return _accum_0
+        end)()
+      }
+      enum_chaines(w, h.dest, t, depart, chemin, prises, visites, out)
+      visites[h.dest] = nil
+      if h.prise then
+        prises[#prises] = nil
+      end
+      chemin[#chemin] = nil
+      w[h.dest] = 0
+      if h.prise then
+        w[h.saute] = opp
+      end
+      w[i] = t
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+end
+local enum_simples
+enum_simples = function(w, i, depart, out)
+  local x, y = XI[i], YI[i]
+  for _index_0 = 1, #DIRS do
+    local d = DIRS[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny) and w[idx(nx, ny)] == 0 then
+      out[#out + 1] = {
+        type = "tour",
+        depart = {
+          depart[1],
+          depart[2]
+        },
+        chemin = {
+          {
+            nx,
+            ny
+          }
+        },
+        prises = { }
+      }
+    end
+  end
+end
 do
   local _with_0 = { }
   _with_0.MAT = MAT
@@ -139,7 +261,43 @@ do
         end
         return out
       end
-      return error("coups phase 2 non implemente")
+      local t = self.trait
+      local w = { }
+      for i = 1, 64 do
+        local v = self.b[i]
+        w[i] = (v == t + 2 and 0) or v
+      end
+      local force = false
+      for i = 1, 64 do
+        if w[i] == t then
+          local _list_0 = saut_depuis(w, i, t)
+          for _index_0 = 1, #_list_0 do
+            local h = _list_0[_index_0]
+            if h.prise then
+              force = true
+              break
+            end
+          end
+        end
+        if force then
+          break
+        end
+      end
+      for i = 1, 64 do
+        if w[i] == t then
+          local depart = {
+            XI[i],
+            YI[i]
+          }
+          if force then
+            enum_chaines(w, i, t, depart, { }, { }, { }, out)
+          else
+            enum_simples(w, i, depart, out)
+            enum_chaines(w, i, t, depart, { }, { }, { }, out)
+          end
+        end
+      end
+      return out
     end,
     _instantane = function(self)
       local src2 = { }
@@ -190,7 +348,29 @@ do
         self:recalculer_hachage()
         return 
       end
-      return error("jouer phase 2 non implemente")
+      local t = self.trait
+      local opp = 3 - t
+      local x, y = coup.depart[1], coup.depart[2]
+      local _list_0 = coup.chemin
+      for _index_0 = 1, #_list_0 do
+        local step = _list_0[_index_0]
+        local nx, ny = step[1], step[2]
+        local dx, dy = nx - x, ny - y
+        if abs(dx) + abs(dy) == 2 then
+          local mi = idx(x + dx / 2, y + dy / 2)
+          if self.b[mi] == opp then
+            self.b[mi] = opp + 2
+            self.src[mi] = "j"
+          end
+        end
+        self.b[idx(x, y)] = 0
+        self.src[idx(x, y)] = nil
+        self.b[idx(nx, ny)] = t
+        self.src[idx(nx, ny)] = nil
+        x, y = nx, ny
+      end
+      self.trait = opp
+      return self:recalculer_hachage()
     end,
     annuler = function(self)
       local s = table.remove(self.pile)

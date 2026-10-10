@@ -60,6 +60,63 @@ for i = 1, 64
 idx = (x, y) -> (y - 1) * 8 + x
 dans = (x, y) -> x >= 1 and x <= 8 and y >= 1 and y <= 8
 
+-- Sauts disponibles depuis la case i sur le plateau de travail w (les marques
+-- du joueur au trait y sont deja des cases vides). Saut par-dessus un pion
+-- allie actif (sans prise) ou adverse actif (prise) vers une case vide.
+saut_depuis = (w, i, t) ->
+  x, y = XI[i], YI[i]
+  opp = 3 - t
+  res = {}
+  for d in *DIRS
+    nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny)
+      j = idx(nx, ny)
+      vj = w[j]
+      if vj == t or vj == opp
+        lx, ly = nx + d[1], ny + d[2]
+        if dans(lx, ly) and w[idx(lx, ly)] == 0
+          res[#res + 1] = {dest: idx(lx, ly), saute: j, prise: vj == opp}
+  res
+
+-- Enchaine les sauts depuis i ; chaque prefixe est un tour legal (§2).
+enum_chaines = (w, i, t, depart, chemin, prises, visites, out) ->
+  opp = 3 - t
+  for h in *saut_depuis(w, i, t)
+    continue if visites[h.dest]
+    w[i] = 0
+    if h.prise
+      w[h.saute] = opp + 2
+    w[h.dest] = t
+    chemin[#chemin + 1] = {XI[h.dest], YI[h.dest]}
+    prises[#prises + 1] = {XI[h.saute], YI[h.saute]} if h.prise
+    visites[h.dest] = true
+    out[#out + 1] = {
+      type: "tour"
+      depart: {depart[1], depart[2]}
+      chemin: [v for v in *chemin]
+      prises: [v for v in *prises]
+    }
+    enum_chaines w, h.dest, t, depart, chemin, prises, visites, out
+    visites[h.dest] = nil
+    prises[#prises] = nil if h.prise
+    chemin[#chemin] = nil
+    w[h.dest] = 0
+    w[h.saute] = opp if h.prise
+    w[i] = t
+
+-- Deplacements simples depuis i (case orthogonale vide).
+enum_simples = (w, i, depart, out) ->
+  x, y = XI[i], YI[i]
+  for d in *DIRS
+    nx, ny = x + d[1], y + d[2]
+    if dans(nx, ny) and w[idx(nx, ny)] == 0
+      out[#out + 1] = {
+        type: "tour"
+        depart: {depart[1], depart[2]}
+        chemin: {{nx, ny}}
+        prises: {}
+      }
+
 with {}
   .MAT = MAT
 
@@ -127,7 +184,30 @@ with {}
             if @b[idx(x, y)] == 0
               out[#out + 1] = {type: "placement", x: x, y: y}
         return out
-      error "coups phase 2 non implemente"
+      t = @trait
+      -- Plateau de travail : les marques du joueur au trait sont des cases vides.
+      w = {}
+      for i = 1, 64
+        v = @b[i]
+        w[i] = (v == t + 2 and 0) or v
+      -- §2 : capture forcee des qu'un saut capturant existe.
+      force = false
+      for i = 1, 64
+        if w[i] == t
+          for h in *saut_depuis(w, i, t)
+            if h.prise
+              force = true
+              break
+        break if force
+      for i = 1, 64
+        if w[i] == t
+          depart = {XI[i], YI[i]}
+          if force
+            enum_chaines w, i, t, depart, {}, {}, {}, out
+          else
+            enum_simples w, i, depart, out
+            enum_chaines w, i, t, depart, {}, {}, {}, out
+      out
 
     _instantane: =>
       src2 = {}
@@ -159,7 +239,24 @@ with {}
           @trait = 3 - @trait
         @recalculer_hachage!
         return
-      error "jouer phase 2 non implemente"
+      t = @trait
+      opp = 3 - t
+      x, y = coup.depart[1], coup.depart[2]
+      for step in *coup.chemin
+        nx, ny = step[1], step[2]
+        dx, dy = nx - x, ny - y
+        if abs(dx) + abs(dy) == 2
+          mi = idx(x + dx / 2, y + dy / 2)
+          if @b[mi] == opp
+            @b[mi] = opp + 2
+            @src[mi] = "j"
+        @b[idx(x, y)] = 0
+        @src[idx(x, y)] = nil
+        @b[idx(nx, ny)] = t
+        @src[idx(nx, ny)] = nil
+        x, y = nx, ny
+      @trait = opp
+      @recalculer_hachage!
 
     annuler: =>
       s = table.remove @pile
