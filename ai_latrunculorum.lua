@@ -524,15 +524,25 @@ do
           w[d] = self.trait
           local marques = false
           local x, y = XI[d], YI[d]
+          local opp = 3 - self.trait
           for _index_1 = 1, #DIRS do
-            local e = DIRS[_index_1]
-            local nx, ny = x + e[1], y + e[2]
-            if dans(nx, ny) and encercle_dans(w, idx(nx, ny), self.trait) then
-              marques = true
+            local _continue_1 = false
+            repeat
+              local e = DIRS[_index_1]
+              local nx, ny = x + e[1], y + e[2]
+              if not (dans(nx, ny)) then
+                _continue_1 = true
+                break
+              end
+              local v = idx(nx, ny)
+              if w[v] == opp and encercle_dans(w, v, self.trait) then
+                marques = true
+              end
+              _continue_1 = true
+            until true
+            if not _continue_1 then
+              break
             end
-          end
-          if encercle_dans(w, d, self.trait) then
-            marques = true
           end
           if marques then
             res[#res + 1] = c

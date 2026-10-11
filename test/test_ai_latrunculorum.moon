@@ -5,6 +5,8 @@
 helpers = require "test.helpers"
 Latrunculorum = require "ai_latrunculorum"
 Recherche = require "bg_search"
+Adversaire = require "adversaire"
+FauxUIManager = require "test.faux_uimanager"
 import concat from table
 
 results = {}
@@ -494,6 +496,52 @@ push helpers.runTest "latrunculorum : rechargement de la partie réelle de l'uti
   helpers.assertEqual j.b[idx(7, 4)], 1, "la pièce blanche avance en (7,4)"
   j\annuler!
   helpers.assertEqual concat(j.b, ","), avant, "annulation de ce coup"
+
+-- ---------------------------------------------------------------------------
+-- Défaut 1 : `coups_tactiques` comptait comme « tactique » tout coup dont un
+-- voisin quelconque de la case d'arrivéesatisfaitsait `encercle_dans`, SANS
+-- vérifier que ce voisin est une pièce ADVERSE ACTIVE. Presque tout coup
+-- devenait donc tactique, la quiescence (QMAX=6) explosait et la profondeur 1
+-- n'était atteinte qu'après ~83 000 nœuds (~10 s) : `Adversaire` (arrêt forcé à
+-- l'échéance de 100 ms tant que `meilleur` est nil) rendait alors un coup nil.
+-- Mesuré sur la sauvegarde réelle de l'utilisateur, au tour des Noirs.
+-- ---------------------------------------------------------------------------
+SAV_NOIRS = ->
+  j = Latrunculorum.importer SAV_UTILISATEUR
+  c = trouver j\coups!, {8, 4}, {7, 4}
+  j\jouer c
+  j
+
+push helpers.runTest "latrunculorum : la machine trouve un coup au niveau 1 (position réelle)", ->
+  j = SAV_NOIRS!
+  helpers.assertEqual j.trait, 2, "après le coup blanc, les Noirs au trait"
+  r = Recherche.nouveau j, {niveau: 1}
+  while not r.fini
+    r\avancer 50
+  helpers.assertTrue r.meilleur != nil, "la recherche rend un coup"
+  helpers.assertTrue r.noeuds < 5000,
+    "recherche terminée en moins de 5000 nœuds (mesuré #{r.noeuds})"
+
+push helpers.runTest "latrunculorum : Adversaire rend un coup au niveau 1 (position réelle)", ->
+  j = SAV_NOIRS!
+  adv = Adversaire.nouveau {niveau: 1, uim: FauxUIManager.new!}
+  coup = nil
+  appels = 0
+  adv\reflechir j, (c) ->
+    appels += 1
+    coup = c
+  adv.uim\avancer!
+  helpers.assertEqual appels, 1, "rappel appelé une seule fois"
+  helpers.assertTrue coup != nil, "l'Adversaire rend un coup non nil"
+  -- Le coup rendu doit être légal dans la position.
+  -- `coups!` reconstruit des tables neuves a chaque appel : on compare les
+  -- cles du coup rendu, pas l'identite des tables.
+  rendered = cle_coup coup
+  legal = false
+  for c in *j\coups!
+    if cle_coup(c) == rendered
+      legal = true
+  helpers.assertTrue legal, "le coup rendu « #{rendered} » est légal"
 
 -- ---------------------------------------------------------------------------
 -- Aller-retour jouer/annuler sur 100 parties aléatoires, hachage cohérent.

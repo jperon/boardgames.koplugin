@@ -385,10 +385,21 @@ with {}
         w[d] = @trait
         marques = false
         x, y = XI[d], YI[d]
+        opp = 3 - @trait
         for e in *DIRS
           nx, ny = x + e[1], y + e[2]
-          marques = true if dans(nx, ny) and encercle_dans(w, idx(nx, ny), @trait)
-        marques = true if encercle_dans(w, d, @trait)
+          continue unless dans(nx, ny)
+          -- Seules les pieces ADVERSES ACTIVES peuvent etre capturees par le
+          -- coup : sans ce test, une case vide ou une piece amie entre deux
+          -- pieces de @trait comptait « marquee », presque tout coup devenait
+          -- tactique et la quiescence (QMAX=6) explosait.
+          v = idx(nx, ny)
+          marques = true if w[v] == opp and encercle_dans(w, v, @trait)
+        -- Pas de test sur la case d'arrivee d : elle vient d'etre occupee par
+        -- @trait, `encercle_dans(w, d, @trait)` y chercherait deux pieces de
+        -- @trait, ce qui n'est pas une capture (§3 : la capture n'est declenchee
+        -- que pour une piece ADVERSE ; une piece qui arrive entre deux
+        -- ennemis n'est pas capturee).
         res[#res + 1] = c if marques
       res
 

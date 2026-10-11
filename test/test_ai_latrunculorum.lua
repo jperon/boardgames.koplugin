@@ -1,6 +1,8 @@
 local helpers = require("test.helpers")
 local Latrunculorum = require("ai_latrunculorum")
 local Recherche = require("bg_search")
+local Adversaire = require("adversaire")
+local FauxUIManager = require("test.faux_uimanager")
 local concat
 concat = table.concat
 local results = { }
@@ -1478,6 +1480,57 @@ push(helpers.runTest("latrunculorum : rechargement de la partie réelle de l'uti
   helpers.assertEqual(j.b[idx(7, 4)], 1, "la pièce blanche avance en (7,4)")
   j:annuler()
   return helpers.assertEqual(concat(j.b, ","), avant, "annulation de ce coup")
+end))
+local SAV_NOIRS
+SAV_NOIRS = function()
+  local j = Latrunculorum.importer(SAV_UTILISATEUR)
+  local c = trouver(j:coups(), {
+    8,
+    4
+  }, {
+    7,
+    4
+  })
+  j:jouer(c)
+  return j
+end
+push(helpers.runTest("latrunculorum : la machine trouve un coup au niveau 1 (position réelle)", function()
+  local j = SAV_NOIRS()
+  helpers.assertEqual(j.trait, 2, "après le coup blanc, les Noirs au trait")
+  local r = Recherche.nouveau(j, {
+    niveau = 1
+  })
+  while not r.fini do
+    r:avancer(50)
+  end
+  helpers.assertTrue(r.meilleur ~= nil, "la recherche rend un coup")
+  return helpers.assertTrue(r.noeuds < 5000, "recherche terminée en moins de 5000 nœuds (mesuré " .. tostring(r.noeuds) .. ")")
+end))
+push(helpers.runTest("latrunculorum : Adversaire rend un coup au niveau 1 (position réelle)", function()
+  local j = SAV_NOIRS()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = FauxUIManager.new()
+  })
+  local coup = nil
+  local appels = 0
+  adv:reflechir(j, function(c)
+    appels = appels + 1
+    coup = c
+  end)
+  adv.uim:avancer()
+  helpers.assertEqual(appels, 1, "rappel appelé une seule fois")
+  helpers.assertTrue(coup ~= nil, "l'Adversaire rend un coup non nil")
+  local rendered = cle_coup(coup)
+  local legal = false
+  local _list_0 = j:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if cle_coup(c) == rendered then
+      legal = true
+    end
+  end
+  return helpers.assertTrue(legal, "le coup rendu « " .. tostring(rendered) .. " » est légal")
 end))
 push(helpers.runTest("latrunculorum : aller-retour jouer/annuler sur 100 parties aléatoires", function()
   math.randomseed(20261010)
