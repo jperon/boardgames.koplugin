@@ -1,10 +1,10 @@
 local Blitbuffer = require("ffi/blitbuffer")
 local DataStorage = require("datastorage")
 local _ = require("gettext")
-local floor, max
+local abs, floor, max
 do
   local _obj_0 = math
-  floor, max = _obj_0.floor, _obj_0.max
+  abs, floor, max = _obj_0.abs, _obj_0.floor, _obj_0.max
 end
 local open
 open = io.open
@@ -23,6 +23,11 @@ trace = function(msg, ...)
   if ok and logger and logger.warn then
     logger.warn("TRACE boardgames : latrunculorum : " .. tostring(msg), ...)
   end
+  return true
+end
+local deselectionner
+deselectionner = function(etat)
+  etat.depart, etat.chemin = nil, { }
   return true
 end
 local Logique
@@ -58,30 +63,18 @@ do
     end
     return _accum_0
   end
-  local prefixe
-  prefixe = function(c, prefixe_)
-    if #c.chemin < #prefixe_ then
-      return false
-    end
-    for k = 1, #prefixe_ do
-      local s = c.chemin[k]
-      if not (s[1] == prefixe_[k][1] and s[2] == prefixe_[k][2]) then
-        return false
+  _with_0.retraits = function(etat)
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = etat.jeu:coups()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.type == "retrait" then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
       end
     end
-    return true
-  end
-  local egal
-  egal = function(a, b)
-    if not (#a == #b) then
-      return false
-    end
-    for k = 1, #a do
-      if not (a[k][1] == b[k][1] and a[k][2] == b[k][2]) then
-        return false
-      end
-    end
-    return true
+    return _accum_0
   end
   _with_0.destinations = function(etat)
     local res, vu = { }, { }
@@ -90,11 +83,7 @@ do
       local _continue_0 = false
       repeat
         local c = _list_0[_index_0]
-        if not (prefixe(c, etat.chemin)) then
-          _continue_0 = true
-          break
-        end
-        local s = c.chemin[#etat.chemin + 1]
+        local s = c.chemin[1]
         if not (s) then
           _continue_0 = true
           break
@@ -115,46 +104,16 @@ do
     end
     return res
   end
-  _with_0.coup_pour = function(etat, chemin)
-    if #chemin == 0 then
-      return nil
-    end
+  _with_0.coup_pour = function(etat, bx, by)
     local _list_0 = Logique.coups_depart(etat)
     for _index_0 = 1, #_list_0 do
       local c = _list_0[_index_0]
-      if egal(c.chemin, chemin) then
+      local s = c.chemin[1]
+      if s and s[1] == bx and s[2] == by then
         return c
       end
     end
     return nil
-  end
-  _with_0.suite = function(etat, chemin)
-    local _list_0 = Logique.coups_depart(etat)
-    for _index_0 = 1, #_list_0 do
-      local c = _list_0[_index_0]
-      if #c.chemin > #chemin and prefixe(c, chemin) then
-        return true
-      end
-    end
-    return false
-  end
-  _with_0.coup_chemin = function(etat)
-    return Logique.coup_pour(etat, etat.chemin)
-  end
-  _with_0.terminer = function(etat)
-    local coup = Logique.coup_chemin(etat)
-    if coup then
-      etat.jeu:jouer(coup)
-      etat.depart, etat.chemin = nil, { }
-      return {
-        message = nil,
-        joue = true
-      }
-    end
-    return {
-      message = nil,
-      joue = false
-    }
   end
   _with_0.selectionner = function(etat, x, y)
     etat.depart = {
@@ -165,10 +124,7 @@ do
     return true
   end
   _with_0.position_courante = function(etat)
-    if not (etat.depart) then
-      return nil
-    end
-    return etat.chemin[#etat.chemin] or etat.depart
+    return etat.depart
   end
   _with_0.tap = function(etat, bx, by)
     local jeu = etat.jeu
@@ -196,15 +152,40 @@ do
         joue = false
       }
     end
+    local v = jeu.b[Logique.idx(bx, by)]
+    local retraits = Logique.retraits(etat)
+    if #retraits > 0 then
+      for _index_0 = 1, #retraits do
+        local c = retraits[_index_0]
+        if c.x == bx and c.y == by then
+          jeu:jouer(c)
+          deselectionner(etat)
+          return {
+            message = nil,
+            joue = true
+          }
+        end
+      end
+      return {
+        message = _("Choisissez la pièce à retirer."),
+        joue = false
+      }
+    end
     if not (etat.depart) then
-      if jeu.b[Logique.idx(bx, by)] == jeu.trait then
+      if v == jeu.trait then
         Logique.selectionner(etat, bx, by)
         return {
           message = nil,
           joue = false
         }
       end
-      if jeu.b[Logique.idx(bx, by)] ~= 0 then
+      if v == jeu.trait + 2 then
+        return {
+          message = _("Cette pièce est capturée : elle ne peut plus bouger."),
+          joue = false
+        }
+      end
+      if v ~= 0 then
         return {
           message = _("Ce n'est pas votre pièce."),
           joue = false
@@ -215,68 +196,46 @@ do
         joue = false
       }
     end
-    local dests = Logique.destinations(etat)
-    for _index_0 = 1, #dests do
-      local d = dests[_index_0]
-      if d[1] == bx and d[2] == by then
-        local nouveau
-        do
-          local _accum_0 = { }
-          local _len_0 = 1
-          local _list_0 = etat.chemin
-          for _index_1 = 1, #_list_0 do
-            local v = _list_0[_index_1]
-            _accum_0[_len_0] = v
-            _len_0 = _len_0 + 1
-          end
-          nouveau = _accum_0
-        end
-        nouveau[#nouveau + 1] = {
-          bx,
-          by
-        }
-        if not Logique.suite(etat, nouveau) then
-          local coup = Logique.coup_pour(etat, nouveau)
-          if coup then
-            jeu:jouer(coup)
-            etat.depart, etat.chemin = nil, { }
-            return {
-              message = nil,
-              joue = true
-            }
-          end
-        end
-        etat.chemin = nouveau
-        local msg = Logique.suite(etat, nouveau) and _("Enchaînez ou terminez.") or nil
-        return {
-          message = msg,
-          joue = false
-        }
-      end
+    local coup = Logique.coup_pour(etat, bx, by)
+    if coup then
+      jeu:jouer(coup)
+      deselectionner(etat)
+      return {
+        message = nil,
+        joue = true
+      }
     end
     if bx == etat.depart[1] and by == etat.depart[2] then
-      etat.depart, etat.chemin = nil, { }
+      deselectionner(etat)
       return {
         message = nil,
         joue = false
       }
     end
-    local cur = etat.chemin[#etat.chemin]
-    if cur and cur[1] == bx and cur[2] == by then
-      local coup = Logique.coup_chemin(etat)
-      if coup then
-        jeu:jouer(coup)
-        etat.depart, etat.chemin = nil, { }
-        return {
-          message = nil,
-          joue = true
-        }
-      end
-    end
-    if jeu.b[Logique.idx(bx, by)] == jeu.trait then
+    if v == jeu.trait then
       Logique.selectionner(etat, bx, by)
       return {
         message = nil,
+        joue = false
+      }
+    end
+    if v == jeu.trait + 2 then
+      return {
+        message = _("Cette pièce est capturée : elle ne peut plus bouger."),
+        joue = false
+      }
+    end
+    if v ~= 0 then
+      return {
+        message = _("Une pièce ne peut aller que sur une case libre voisine."),
+        joue = false
+      }
+    end
+    local d = etat.depart
+    local pas = abs(bx - d[1]) + abs(by - d[2])
+    if pas == 2 then
+      return {
+        message = _("On ne saute que par-dessus UNE de ses propres pièces, vers une case libre."),
         joue = false
       }
     end
@@ -325,20 +284,17 @@ do
         nb_ret = nb_ret + 1
       end
     end
+    if #(Logique.retraits(etat)) > 0 then
+      txt = txt .. "Choisissez la pièce à retirer.\n"
+    end
     if nb_ret > 0 then
       txt = txt .. "Retirez vos pièces capturées.\n"
     end
     if etat.depart then
       local cur = Logique.position_courante(etat)
       txt = txt .. "Pièce " .. tostring(cur[1]) .. "," .. tostring(cur[2]) .. " sélectionnée.\n"
-      if #etat.chemin > 0 then
-        txt = txt .. ((Logique.continuable(etat)) and "Enchaînement en cours. Pour jouer : terminez.\n" or "")
-      end
     end
     return txt
-  end
-  _with_0.continuable = function(etat)
-    return #etat.chemin > 0 and Logique.suite(etat, etat.chemin)
   end
   _with_0.vers_jeu = function(cx, cy, retourne)
     if retourne then
@@ -560,6 +516,16 @@ local def = {
         bb:paintRect(floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
       end
     end
+    local _list_0 = Logique.retraits(etat)
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      local dx, dy
+      do
+        local _obj_0 = Logique.vers_ecran(c.x, c.y, retourne)
+        dx, dy = _obj_0[1], _obj_0[2]
+      end
+      bb:paintRect(floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
+    end
     return true
   end,
   tap = function(x, y)
@@ -591,33 +557,12 @@ local def = {
     if coup then
       jeu:jouer(coup)
       message_actuel = nil
-      trace("coup machine joué")
+      trace("coup machine joué", coup.type)
     else
       message_actuel = _("La machine n'a pas trouvé de coup.")
       trace("machine sans coup")
     end
     return true
-  end,
-  boutons_extra = {
-    {
-      icone = "check",
-      nom = "Terminer",
-      actif = false
-    }
-  },
-  action_extra = function(nom, base)
-    if nom == "Terminer" then
-      trace("terminer")
-      base:jouer_humain(function()
-        local res = Logique.terminer(etat)
-        message_actuel = res.message
-        return res.joue
-      end)
-    end
-    return true
-  end,
-  extra_actif = function(nom)
-    return nom == "Terminer" and etat.depart ~= nil and #etat.chemin > 0
   end
 }
 local Plateau = BasePlateau.etendre(def)

@@ -4,8 +4,8 @@
 --
 -- Ce module ne contient plus QUE ce qui est propre au jeu :
 --   * `Logique` : logique PURE de l'interaction (tap -> coup, selection,
---     enchainement de sauts, capture forcee, texte d'etat) branchee sur le
---     moteur `ai_latrunculorum` (SOURCE DE VERITE) ; testee sous LuaJIT ;
+--     retrait, texte d'etat) branchee sur le moteur `ai_latrunculorum`
+--     (SOURCE DE VERITE) ; testee sous LuaJIT ;
 --   * la table `couleur_pion` (joueur -> couleurs du disque), pure et testee,
 --     pour que la pose d'un pion BLANC s'affiche bien comme un disque blanc a
 --     contour noir (et inversement en mode nuit) ;
@@ -22,7 +22,7 @@
 Blitbuffer = require"ffi/blitbuffer"
 DataStorage = require"datastorage"
 _ = require"gettext"
-import floor, max from math
+import abs, floor, max from math
 import open from io
 Latrunculorum = require"ai_latrunculorum"
 BasePlateau = require("bg_plateau").BasePlateau
@@ -43,11 +43,18 @@ trace = (msg, ...) ->
 
 -- ---------------------------------------------------------------------------
 -- Logique pure (aucune dependance KOReader) : interaction tap->coup,
--- selection, enchainement de sauts, texte d'etat. Testee sous LuaJIT.
--- L'etat d'interaction `etat` = {jeu, depart (case d'origine), chemin (liste de
--- cases d'arrivee successives, vide au depart)}. `jeu` n'est modifie que par
--- `jouer` (les coups legaux viennent de jeu\coups!, moteur source de verite).
+-- selection, retrait, texte d'etat. Testee sous LuaJIT.
+-- L'etat d'interaction `etat` = {jeu, depart (case d'origine), chemin (toujours
+-- vide : plus d'enchainement de sauts, un coup = un pas simple OU un saut
+-- simple)}. `jeu` n'est modifie que par `jouer` (les coups legaux viennent de
+-- jeu\coups!, moteur source de verite).
 -- ---------------------------------------------------------------------------
+-- Efface la selection courante (pas d'enchainement : un coup = un pas simple
+-- OU un saut simple). hors du bloc `with` pour rester une simple locale.
+deselectionner = (etat) ->
+  etat.depart, etat.chemin = nil, {}
+  true
+
 Logique = with {}
   .idx = (x, y) -> (y - 1) * 8 + x
 
@@ -60,26 +67,18 @@ Logique = with {}
     return {} unless d
     [c for c in *etat.jeu\coups! when c.type == "tour" and c.depart[1] == d[1] and c.depart[2] == d[2]]
 
-  -- c.chemin commence-t-il par le prefixe donne (vide => vrai) ?
-  prefixe = (c, prefixe_) ->
-    return false if #c.chemin < #prefixe_
-    for k = 1, #prefixe_
-      s = c.chemin[k]
-      return false unless s[1] == prefixe_[k][1] and s[2] == prefixe_[k][2]
-    true
+  -- Coups « retrait » proposes par le moteur (§4bis : au moins deux pieces
+  -- marquees valides et aucune encore retiree ce tour). Le joueur doit d'abord
+  -- en choisir une.
+  .retraits = (etat) ->
+    [c for c in *etat.jeu\coups! when c.type == "retrait"]
 
-  egal = (a, b) ->
-    return false unless #a == #b
-    for k = 1, #a
-      return false unless a[k][1] == b[k][1] and a[k][2] == b[k][2]
-    true
-
-  -- Cases atteignables au prochain pas depuis la selection courante.
+  -- Cases d'arrivee des coups de tour de la selection (le chemin d'un coup ne
+  -- contient qu'UNE case). Utilise par le dessin.
   .destinations = (etat) ->
     res, vu = {}, {}
     for c in *Logique.coups_depart etat
-      continue unless prefixe c, etat.chemin
-      s = c.chemin[#etat.chemin + 1]
+      s = c.chemin[1]
       continue unless s
       k = s[1] * 100 + s[2]
       unless vu[k]
@@ -87,43 +86,24 @@ Logique = with {}
         res[#res + 1] = {s[1], s[2]}
     res
 
-  -- Le coup complet qui correspond exactement a depart + `chemin`, ou nil.
-  .coup_pour = (etat, chemin) ->
-    return nil if #chemin == 0
+  -- Le coup « tour » de la selection vers (bx, by), ou nil.
+  .coup_pour = (etat, bx, by) ->
     for c in *Logique.coups_depart etat
-      return c if egal c.chemin, chemin
+      s = c.chemin[1]
+      return c if s and s[1] == bx and s[2] == by
     nil
-
-  -- Y a-t-il un coup continuant `chemin` (enchainement plus long possible) ?
-  .suite = (etat, chemin) ->
-    for c in *Logique.coups_depart etat
-      return true if #c.chemin > #chemin and prefixe c, chemin
-    false
-
-  .coup_chemin = (etat) -> Logique.coup_pour etat, etat.chemin
-
-  -- Jouer le coup de la selection courante (terminer un enchainement).
-  .terminer = (etat) ->
-    coup = Logique.coup_chemin etat
-    if coup
-      etat.jeu\jouer coup
-      etat.depart, etat.chemin = nil, {}
-      return {message: nil, joue: true}
-    {message: nil, joue: false}
 
   .selectionner = (etat, x, y) ->
     etat.depart = {x, y}
     etat.chemin = {}
     true
 
-  -- Position courante de la piece selectionnee (arrivee du dernier pas, sinon
-  -- case d'origine) ; nil sans selection.
+  -- Position de la piece selectionnee = case d'origine (pas d'enchainement).
   .position_courante = (etat) ->
-    return nil unless etat.depart
-    etat.chemin[#etat.chemin] or etat.depart
+    etat.depart
 
   -- Tap sur une case (bx, by). Modifie etat (et joue via le moteur le coup
-  -- complet quand l'enchainement est decide). Renvoie {message, joue}.
+  -- complet quand le coup est decide). Renvoie {message, joue}.
   .tap = (etat, bx, by) ->
     jeu = etat.jeu
     if jeu\fin! != nil
@@ -134,41 +114,48 @@ Logique = with {}
           jeu\jouer c
           return {message: nil, joue: true}
       return {message: _("Case occupée ou hors limite."), joue: false}
-    -- Phase 2 : selection de la piece d'origine.
+    -- Phase 2.
+    v = jeu.b[Logique.idx(bx, by)]
+    -- §4bis : un retrait est demande -> SEUL le tap sur une piece eligible est
+    -- accepte ; le trait ne change pas, le joueur jouera ensuite son coup.
+    retraits = Logique.retraits etat
+    if #retraits > 0
+      for c in *retraits
+        if c.x == bx and c.y == by
+          jeu\jouer c
+          deselectionner etat
+          return {message: nil, joue: true}
+      return {message: _("Choisissez la pièce à retirer."), joue: false}
+    -- Pas de selection : on choisit la piece d'origine.
     unless etat.depart
-      if jeu.b[Logique.idx(bx, by)] == jeu.trait
+      if v == jeu.trait
         Logique.selectionner etat, bx, by
         return {message: nil, joue: false}
-      if jeu.b[Logique.idx(bx, by)] ~= 0
+      if v == jeu.trait + 2
+        return {message: _("Cette pièce est capturée : elle ne peut plus bouger."), joue: false}
+      if v ~= 0
         return {message: _("Ce n'est pas votre pièce."), joue: false}
       return {message: _("Sélectionnez une de vos pièces."), joue: false}
-    dests = Logique.destinations etat
-    for d in *dests
-      if d[1] == bx and d[2] == by
-        nouveau = [v for v in *etat.chemin]
-        nouveau[#nouveau + 1] = {bx, by}
-        if not Logique.suite etat, nouveau
-          coup = Logique.coup_pour etat, nouveau
-          if coup
-            jeu\jouer coup
-            etat.depart, etat.chemin = nil, {}
-            return {message: nil, joue: true}
-        etat.chemin = nouveau
-        msg = Logique.suite(etat, nouveau) and _("Enchaînez ou terminez.") or nil
-        return {message: msg, joue: false}
+    -- Selection en cours : destination, deselection, ou autre piece a soi.
+    coup = Logique.coup_pour etat, bx, by
+    if coup
+      jeu\jouer coup
+      deselectionner etat
+      return {message: nil, joue: true}
     if bx == etat.depart[1] and by == etat.depart[2]
-      etat.depart, etat.chemin = nil, {}
+      deselectionner etat
       return {message: nil, joue: false}
-    cur = etat.chemin[#etat.chemin]
-    if cur and cur[1] == bx and cur[2] == by
-      coup = Logique.coup_chemin etat
-      if coup
-        jeu\jouer coup
-        etat.depart, etat.chemin = nil, {}
-        return {message: nil, joue: true}
-    if jeu.b[Logique.idx(bx, by)] == jeu.trait
+    if v == jeu.trait
       Logique.selectionner etat, bx, by
       return {message: nil, joue: false}
+    if v == jeu.trait + 2
+      return {message: _("Cette pièce est capturée : elle ne peut plus bouger."), joue: false}
+    if v ~= 0
+      return {message: _("Une pièce ne peut aller que sur une case libre voisine."), joue: false}
+    d = etat.depart
+    pas = abs(bx - d[1]) + abs(by - d[2])
+    if pas == 2
+      return {message: _("On ne saute que par-dessus UNE de ses propres pièces, vers une case libre."), joue: false}
     {message: _("Destination invalide."), joue: false}
 
   compte = (jeu, c) ->
@@ -201,17 +188,14 @@ Logique = with {}
     nb_ret = 0
     for i = 1, 64
       nb_ret += 1 if jeu.b[i] == code_ret
+    if #(Logique.retraits etat) > 0
+      txt ..= "Choisissez la pièce à retirer.\n"
     if nb_ret > 0
       txt ..= "Retirez vos pièces capturées.\n"
     if etat.depart
       cur = Logique.position_courante etat
       txt ..= "Pièce #{cur[1]},#{cur[2]} sélectionnée.\n"
-      if #etat.chemin > 0
-        txt ..= (Logique.continuable etat) and "Enchaînement en cours. Pour jouer : terminez.\n" or ""
     txt
-
-  .continuable = (etat) ->
-    #etat.chemin > 0 and Logique.suite(etat, etat.chemin)
 
   -- Conversions ecran <-> moteur ; en vue retournee on inverse les LIGNES,
   -- meme convention que bg_plateau.vers_case (l'orientation est geree par la
@@ -370,7 +354,7 @@ def = {
           contour = couleur_litterale coul.contour, nuit
           bb\paintCircle cx, cy, r, remplissage
           bb\paintCircle cx, cy, r, contour, anneau
-    -- Surbrillance : position courante selectionnee, destinations.
+    -- Surbrillance : position selectionnee, destinations.
     if etat.depart
       cur = Logique.position_courante etat
       {sx, sy} = Logique.vers_ecran cur[1], cur[2], retourne
@@ -378,6 +362,10 @@ def = {
       for d in *Logique.destinations etat
         {dx, dy} = Logique.vers_ecran d[1], d[2], retourne
         bb\paintRect floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
+    -- Pieces retirables (§4bis) : meme mise en evidence que les destinations.
+    for c in *Logique.retraits etat
+      {dx, dy} = Logique.vers_ecran c.x, c.y, retourne
+      bb\paintRect floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
     true
 
   -- Interaction humaine : vrai si l'etat du moteur a change (coup joue).
@@ -399,30 +387,16 @@ def = {
 
   position_ia: -> jeu
   appliquer_coup_machine: (coup, position) ->
+    -- Un coup « retrait » ne change pas le trait : la base rappelle alors la
+    -- machine (tour! -> a_la_machine toujours vrai) jusqu'a son coup normal.
     if coup
       jeu\jouer coup
       message_actuel = nil
-      trace "coup machine joué"
+      trace "coup machine joué", coup.type
     else
       message_actuel = _("La machine n'a pas trouvé de coup.")
       trace "machine sans coup"
     true
-
-  -- Extra de la barre : « Terminer » clôt un enchainement de sauts. La base
-  -- l'encadre (historique, sauvegarde, tour machine) via jouer_humain.
-  boutons_extra: {
-    {icone: "check", nom: "Terminer", actif: false}
-  }
-  action_extra: (nom, base) ->
-    if nom == "Terminer"
-      trace "terminer"
-      base\jouer_humain ->
-        res = Logique.terminer etat
-        message_actuel = res.message
-        res.joue
-    true
-  extra_actif: (nom) ->
-    nom == "Terminer" and etat.depart != nil and #etat.chemin > 0
 }
 
 Plateau = BasePlateau.etendre def
