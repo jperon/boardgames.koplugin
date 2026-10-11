@@ -1,50 +1,108 @@
 # Latrunculorum — règles de référence du moteur
 
-Source d'autorité : `Latrunculorum.md` (latin) du plugin, sections citées entre crochets. Le module `latrunculorum.moon` et `board_games_latrunculorum.moon` ne font **pas** autorité : le premier ne déclenche jamais le retrait différé (aucun appel à `remove_captured_piece`), compte les pièces marquées de façon asymétrique (11/12 contre 22) et laisse les pièces prises bloquer indéfiniment. Il sert seulement à connaître la disposition de départ, le nombre de pièces et les conventions de coordonnées (x = colonne, y = ligne, 1-indexées, plateau 8×8, les Blancs commencent).
+> **Décision utilisateur 2026-10-11 : pas de capture par saut ni de capture forcée (le saut simple par-dessus une pièce amie existe) ; `Latrunculorum.md` ne fait plus autorité pour les déplacements et les captures.**
 
-## 1. Phases [Phases Ludi]
+Source d'autorité : la décision de l'utilisateur ci-dessus, et le moteur réel `ai_latrunculorum.moon` (fonctions `coups!`, `jouer`, `marques_valides`, `liberer`, `fin`). `Latrunculorum.md` (latin) du plugin n'est plus suivi que pour la mise en forme ; il ne décrit plus le jeu. `latrunculorum.moon` et `board_games_latrunculorum.moon` ne font pas autorité non plus.
 
-1. **Placement** : les joueurs posent à tour de rôle une pièce, Blancs d'abord, jusqu'à ce que chacun ait posé toutes ses pièces (nombre et zone de pose : ceux de `latrunculorum.moon` `commencer`/`placer_piece_phase1`, l.42-105). Aucune capture en phase 1.
-2. **Déplacements et captures** ensuite.
+Conventions conservées : plateau 8×8, x = colonne et y = ligne, 1-indexées, les Blancs commencent, 20 pièces par joueur.
 
-## 2. Mouvements [Regulae Motionum]
+## 1. Phases
 
-- Simple : une case orthogonale vers une case vide.
-- Saut : par-dessus une pièce (alliée ou adverse) orthogonalement adjacente vers la case vide juste derrière ; sauter une pièce adverse la **capture** ; sauter une alliée ne capture pas. Les sauts s'enchaînent (multi-sauts, avec ou sans capture) depuis la case d'arrivée ; l'enchaînement peut s'arrêter n'importe où (DÉCISION : le md n'impose pas la capture maximale).
-- Une seule pièce est déplacée par tour (« Una sola figura per turnum moveri potest »).
-- **Capture forcée** : si au moins un saut capturant existe pour le joueur, seuls les sauts sont jouables (comportement de `latrunculorum.moon:163-170`, conservé car le md ne le contredit pas).
+1. **Pose** : les joueurs posent à tour de rôle une pièce sur une case vide, Blancs d'abord, jusqu'à ce que chacun ait posé ses 20 pièces. Aucune capture en phase 1. `coups!` renvoie alors uniquement des coups `{type: "placement", x, y}`.
+2. Quand les deux camps ont leurs 20 pièces, la phase 2 démarre **aux Blancs**, et les coups deviennent des déplacements.
 
-## 3. Captures [Regulae Capturae]
+## 2. Mouvements
 
-- **Par encerclement** : une pièce adverse est capturée quand deux pièces du capteur l'encadrent orthogonalement, sur deux côtés opposés.
-- **En coin** : une pièce dans un coin du plateau est capturée par deux pièces orthogonalement adjacentes à elle (les deux cases voisines du coin).
-- **Par saut** : la pièce sautée est capturée même si elle n'est pas encerclée.
-- **Entre deux ennemis** : une pièce qui *se déplace* (sans sauter) entre deux pièces adverses n'est **pas** capturée [Impedimentum].
-- **Libération** : si une des pièces qui encerclaient est elle-même capturée, la pièce encerclée est libre (l'encerclement est réévalué : une pièce marquée capturée n'encercle plus).
-- Un encerclement ne se déclenche que pour le joueur qui vient de jouer (c'est lui qui capture).
+Un coup en phase 2 est **soit un pas simple, soit un saut simple** — jamais les deux, jamais une suite de plusieurs sauts. Une seule pièce bouge par coup.
 
-## 4. Pièces capturées : marquage puis retrait différé [Figurinae Captae Immobiles, Remotio Figurinarum Captarum]
+- **Pas simple** : une seule case orthogonalement (haut, bas, gauche, droite), vers une case **vide**. Le code interne l'exige par la distance : `pas == 1`.
+- **Saut simple** : par-dessus **UNE seule pièce de la même couleur**, orthogonalement adjacente, vers la case **vide** juste derrière (`pas == 2`, la case du milieu doit contenir exactement le code de son camp).
 
-C'est le cœur de la demande : le moteur **représente fidèlement le retrait différé**.
+Ce qui est **interdit** :
 
-1. À la fin du tour de A, les pièces de B capturées sont **marquées** (`capturee = vrai`) mais restent sur le plateau.
-2. Pendant la fin du tour de A (dont les sauts enchaînés) : une pièce marquée **n'est plus mobile**, **ne peut ni capturer, ni encercler, ni être sautée de nouveau** ; elle occupe encore sa case (on ne peut pas y atterrir) jusqu'à son retrait.
-3. Au début du tour de B, **avant tout coup**, B retire ses pièces marquées. Dans le moteur : les pièces marquées du joueur au trait sont traitées comme des cases **vides** pour générer ses coups, évaluer la fin de partie et compter ses pièces ; l'état conserve les marques jusqu'à ce que B joue, puis le coup de B les retire (opération annulable par `annuler!`).
-4. `jeu\pieces_a_retirer!` renvoie les cases marquées du joueur au trait (pour que l'interface les affiche puis les retire).
-5. Les marques font partie du hachage.
+- sauter par-dessus un adversaire ;
+- sauter par-dessus deux pièces à la suite ;
+- sauter une pièce marquée (une marquée occupe sa case et n'est jamais une case d'arrivée) ;
+- enchaîner deux sauts : le coup s'arrête à la case d'arrivée (`@b[depart] = 0`, `@b[arrivee] = t`, pas de continuité).
 
-## 5. Fin de partie [Finis Ludi, Victoria]
+Aucune capture n'est **forcée** : `coups!` renvoie tous les pas et tous les sauts possibles, sans jamais restreindre aux sauts.
 
-Après le retrait différé, au début du tour d'un joueur, la partie est finie si :
-1. il est réduit à **une seule pièce** (ou moins) ;
-2. il n'a **aucun coup légal** (déplacement, saut) — en phase 2 ;
-3. il **abandonne** (action de l'interface, pas du moteur).
+## 3. Captures
 
-Le gagnant est celui qui a **le plus de pièces** (égalité = nul). `fin!` renvoie `MAT`/`-MAT`/`0` du point de vue du joueur au trait ; `jeu\vainqueur!` donne `nil | 1 | 2 | "nul"` et `raison_fin!`.
-DÉCISION (nul) : sans règle dans le md, nul après 60 demi-coups consécutifs sans capture en phase 2 (paramètre `nul_apres`).
+La seule prise possible est le **sandwich (encerclement)**, déclenché par le coup de celui qui capture :
 
-## 6. Interface exigée (`ai_latrunculorum.moon`)
+- **Sur un axe** : une pièce adverse active prise entre deux pièces actives du joueur qui vient de jouer, sur deux côtés opposés (`encercle_dans`, sur x ou sur y).
+- **En coin** : dans un coin du plateau, deux pièces du joueur sur les deux cases voisines du coin suffisent.
 
-Contrat de recherche (voir le plan) plus `Latrunculorum.nouveau {nul_apres: n}`, `jeu\pieces_a_retirer!`, `jeu\vainqueur!`, `jeu\raison_fin!`, `jeu\vers_clics coup`. Coup : placement `{type:"placement", x, y}` ou tour `{type:"tour", depart, chemin, prises}`.
+Précisions importantes :
 
-Chaque règle a un test nommé d'après son titre latin, construit à la main, avec la phrase du md en commentaire (notamment : pièce marquée immobile et non sautable dans l'enchaînement, retrait au tour suivant, libération par capture d'un encercleur, capture en coin, pas de capture entre deux ennemis par simple mouvement).
+- Une pièce qui **se déplace entre deux ennemis** n'est **pas** capturée : seul le coup adverse compte.
+- Les pièces **marquées** n'encerclent pas (`encercle_dans` compare le code exact) : une capture par une pièce déjà marquée n'existe pas.
+- Après le coup, `encerclements` ne regarde que la case d'arrivée et ses quatre voisines ; toutes les pièces qui y sont sandwichnées sont marquées d'un coup.
+- Chaque pièce ne peut être marquée qu'une fois ; un marquage antérieur non levé n'est pas rejoué.
+
+## 4. Pièces marquées et retrait différé
+
+1. Une pièce marquée reste **sur le plateau** : elle n'est pas encore retirée.
+2. Tant qu'elle est marquée : **immobile** (elle ne figure pas parmi les pièces de son camp dans `coups!`), elle **ne capture pas**, elle **n'encercle pas** (§3), elle **ne peut pas être sautée** (`sauts_depuis` exige `w[...] == t`, un code marqué valant `t + 2`) et on **ne peut pas se poser dessus** (une case marquée n'est pas vide).
+3. Elle est retirée **au début du tour de son propriétaire**, avant son coup.
+4. `marques_valides!` renvoie les cases marquées du joueur au trait dont l'encerclement est encore réel ; `pieces_a_retirer!` renvoie les mêmes cases sous forme `{x, y}`, pour l'interface.
+5. **Une seule pièce retirée par tour** : le drapeau interne `retire` le garantit.
+   - S'il y a **une seule** marque valide, le retrait est automatique, appliqué pendant le coup du joueur.
+   - S'il y en a **deux ou plus**, `coups!` ne propose **que** des coups `{type: "retrait", x, y}` — un par pièce éligible. Jouer un tel coup retire la pièce **sans changer le trait** (c'est la suite du tour du joueur) et positionne `retire`. Les marques restantes attendront le tour suivant du joueur.
+   - Dans les deux cas, `jouer` remet `retire` à faux au moment du changement de trait : le joueur joue alors son coup normal, et la pièce suivante ne partira qu'à son prochain tour.
+6. Un retrait est un coup à part entière : il est poussé sur la pile d'annulation et annulable par `annuler!`.
+7. Le compteur de nul `demi_sans_capture` n'est remis à zéro que par le coup de jeu qui déclenche une capture (retrait automatique compris) ; un coup `{type: "retrait", ...}` rend plus tôt et ne touche pas au compteur.
+
+## 5. Libération (« annulation » d'une capture)
+
+`liberer!` est appelé au début de `jouer` (avant tout coup) et après chaque coup : toute pièce encore marquée dont l'encerclement **n'est plus réellement formé** redevient active (code `t + 2` → `t`, `@src[i]` vidé).
+
+Concrètement : si le propriétaire de la pièce marquée arrive, à son tour, à prendre en sandwich l'un des deux encercleurs — avec d'autres pièces que la pièce marquée elle-même, qui n'encercle pas — l'encerclement est brisé et la pièce redevient jouable.
+
+Les marques « héritées » (`@src[i] == "j"`, issues de l'ancien régime de capture par saut dans une sauvegarde `LATRUN 1` antérieure) ne sont **jamais** libérées.
+
+## 6. Fin de partie
+
+`fin!` ne s'applique qu'en phase 2 (renvoie `nil` en phase 1). La partie est finie quand :
+
+1. un joueur est réduit à **une seule pièce ou moins** (`raison_fin` = `"une seule piece"`) ;
+2. le joueur au trait n'a **aucun coup légal** (`raison_fin` = `"aucun coup"`) ;
+3. **60 demi-coups consécutifs sans capture** en phase 2 (`raison_fin` = `"nul"`) ; le seuil est le paramètre `nul_apres` de `Latrunculorum.nouveau {nul_apres: n}`, défaut 60.
+
+Le gagnant est celui qui a **le plus de pièces** ; égalité = nul. `fin!` renvoie `MAT` / `-MAT` / `0` du point de vue du joueur au trait, `vainqueur!` donne `nil | 1 | 2 | "nul"`, et `raison_fin!` donne la raison ci-dessus. L'abandon est une action d'interface, pas du moteur.
+
+## 7. Interface attendue (`ai_latrunculorum.moon`)
+
+Coup :
+
+- `{type: "placement", x, y}` — phase 1 ;
+- `{type: "tour", depart: {x, y}, chemin: {{x, y}}, saute: {x, y}?}` — phase 2 ; `chemin` ne contient qu'une case (pas d'enchaînement) et `saute` n'est présent que pour un saut ;
+- `{type: "retrait", x, y}` — retrait différé d'une pièce marquée de son propriétaire.
+
+API : `Latrunculorum.nouveau {nul_apres: n}`, `jeu\coups!`, `jeu\coups_tactiques!`, `jeu\jouer coup`, `jeu\annuler!`, `jeu\pieces_a_retirer!`, `jeu\marques_valides!`, `jeu\vainqueur!`, `jeu\raison_fin!`, `jeu\vers_clics coup`, `jeu\exporter!` / `Latrunculorum.importer chaine`.
+
+Représentation interne : tableau `b[64]` indexé `(y - 1) * 8 + x`, codes `0` vide, `1` blanc actif, `2` noir actif, `3` blanc marqué, `4` noir marqué ; `@src[i]` vaut `"e"` pour une marque d'encerclement et `"j"` pour une marque héritée d'un ancien saut.
+
+## 8. Format de sauvegarde `LATRUN 1`
+
+Texte produit par `exporter!`, relu par `Latrunculorum.importer`, une ligne par champ :
+
+```
+LATRUN 1
+trait <1|2>
+phase <1|2>
+pp <pièces posées blancs> <pièces posées noirs>
+demi <demi-coups consécutifs sans capture>
+nul_apres <seuil de nul>
+retire <0|1>
+raison <raison de fin, ou ->
+b <64 cases, séparées par des espaces>
+src <64 caractères, un par case>
+pile <nombre d'instantanés d'annulation>
+```
+
+- La ligne **`retire`** est le drapeau « une pièce déjà retirée pendant ce tour » (§4.5) ; elle est aussi présente dans chaque instantané `s …`, juste avant `raison`.
+- `src` code l'origine des marques : `-` vide, `e` encerclement, `j` héritage de l'ancien saut.
+- Les instantanés d'annulation suivent, chacun sur une ligne `s <64 cases> <trait> <phase> <pp1> <pp2> <demi> <h1> <h2> <src64> <retire> <raison>`. Une ligne `s` plus ancienne, sans le champ `retire`, se relit avec `retire` à faux.
+- Une sauvegarde écrite avant l'ajout de `retire` reste lisible : le champ manquant est interprété à `0`, et la raison est décalée d'un mot.
