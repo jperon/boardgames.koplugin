@@ -1532,6 +1532,24 @@ push(helpers.runTest("latrunculorum : Adversaire rend un coup au niveau 1 (posit
   end
   return helpers.assertTrue(legal, "le coup rendu « " .. tostring(rendered) .. " » est légal")
 end))
+push(helpers.runTest("latrunculorum : la marque héritée « j » en (3,2) est retirée", function()
+  local j = Latrunculorum.importer(SAV_UTILISATEUR)
+  helpers.assertEqual(j.b[idx(3, 2)], 3, "pièce blanche marquée en (3,2)")
+  helpers.assertEqual(j.src[idx(3, 2)], "j", "marque héritée « j »")
+  helpers.assertEqual(#j:marques_valides(), 1, "la marque « j » est valide")
+  local a_retirer = j:pieces_a_retirer()[1]
+  helpers.assertEqual(tostring(a_retirer[1]) .. "," .. tostring(a_retirer[2]), "3,2", "à retirer en (3,2)")
+  local c = trouver(j:coups(), {
+    8,
+    4
+  }, {
+    7,
+    4
+  })
+  j:jouer(c)
+  helpers.assertEqual(j.b[idx(3, 2)], 0, "la pièce (3,2) est retirée après le coup")
+  return helpers.assertEqual(j.src[idx(3, 2)], nil, "sa marque est effacée")
+end))
 push(helpers.runTest("latrunculorum : aller-retour jouer/annuler sur 100 parties aléatoires", function()
   math.randomseed(20261010)
   local etat

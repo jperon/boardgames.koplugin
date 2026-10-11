@@ -544,6 +544,28 @@ push helpers.runTest "latrunculorum : Adversaire rend un coup au niveau 1 (posit
   helpers.assertTrue legal, "le coup rendu « #{rendered} » est légal"
 
 -- ---------------------------------------------------------------------------
+-- Défaut 3 : la sauvegarde réelle porte une marque héritée « j » en (3,2)
+-- (ancienne règle de capture par saut). `marques_valides` exigeait
+-- `encercle_dans`, condition jamais vraie pour elle : la marque n'était ni
+-- retirée, ni libérée (une marque « j » n'est jamais libérée) — la pièce
+-- restait immobile et morte pour toute la partie, et l'interface affichait
+-- « Retirez vos pièces capturées. » en vain. Une marque « j » est désormais
+-- TOUJOURS valide : elle est retirée au tour de son propriétaire.
+-- ---------------------------------------------------------------------------
+push helpers.runTest "latrunculorum : la marque héritée « j » en (3,2) est retirée", ->
+  j = Latrunculorum.importer SAV_UTILISATEUR
+  helpers.assertEqual j.b[idx(3, 2)], 3, "pièce blanche marquée en (3,2)"
+  helpers.assertEqual j.src[idx(3, 2)], "j", "marque héritée « j »"
+  helpers.assertEqual #j\marques_valides!, 1, "la marque « j » est valide"
+  a_retirer = j\pieces_a_retirer![1]
+  helpers.assertEqual "#{a_retirer[1]},#{a_retirer[2]}", "3,2", "à retirer en (3,2)"
+  -- Premier coup des Blancs : le retrait est automatique (marque unique).
+  c = trouver j\coups!, {8, 4}, {7, 4}
+  j\jouer c
+  helpers.assertEqual j.b[idx(3, 2)], 0, "la pièce (3,2) est retirée après le coup"
+  helpers.assertEqual j.src[idx(3, 2)], nil, "sa marque est effacée"
+
+-- ---------------------------------------------------------------------------
 -- Aller-retour jouer/annuler sur 100 parties aléatoires, hachage cohérent.
 -- ---------------------------------------------------------------------------
 push helpers.runTest "latrunculorum : aller-retour jouer/annuler sur 100 parties aléatoires", ->

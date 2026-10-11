@@ -12,7 +12,9 @@
 -- actif, 2 noir actif, 3 blanc marque, 4 noir marque. `@src[i]` vaut "e" pour
 -- une marque d'encerclement (seule origine des marques depuis la nouvelle
 -- regle) et "j" pour une marque heritee d'une ancienne sauvegarde (saut
--- d'avant) : une marque "j" n'est jamais liberee.
+-- d'avant). Une marque "j" n'est jamais LIBEREE (§5 ne s'y applique pas, la
+-- regle du saut n'existe plus), mais elle reste un marquage VALIDE : elle est
+-- retiree au tour de son proprietaire comme les autres.
 --
 -- Regles implantees :
 --   * §1 Phases : pose a tour de role, Blancs d'abord, 20 pieces chacun ;
@@ -319,7 +321,15 @@ with {}
       opp = 3 - @trait
       res = {}
       for i = 1, 64
-        if @b[i] == code and encercle_dans(@b, i, opp)
+        continue unless @b[i] == code
+        -- Une marque "j" vient d'une sauvegarde anterieure (marquage par saut).
+        -- L'encerclement qui la justifiait n'existe plus dans les regles
+        -- actuelles : exiger `encercle_dans` la rendait a jamais invalide, donc
+        -- ni retiree ni liberee — la piece restait immobile et morte pour toute
+        -- la partie, et l'interface affichait « Retirez vos pieces capturees. »
+        -- en vain. Une telle marque est donc TOUJOURS valide : elle est retiree
+        -- normalement, au tour de son proprietaire.
+        if @src[i] == "j" or encercle_dans(@b, i, opp)
           res[#res + 1] = i
       res
 

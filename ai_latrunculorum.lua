@@ -398,8 +398,19 @@ do
       local opp = 3 - self.trait
       local res = { }
       for i = 1, 64 do
-        if self.b[i] == code and encercle_dans(self.b, i, opp) then
-          res[#res + 1] = i
+        local _continue_0 = false
+        repeat
+          if not (self.b[i] == code) then
+            _continue_0 = true
+            break
+          end
+          if self.src[i] == "j" or encercle_dans(self.b, i, opp) then
+            res[#res + 1] = i
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
         end
       end
       return res
