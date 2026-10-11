@@ -462,6 +462,16 @@ do
       self.adversaire:fermer()
       self.adversaire = nil
     end
+    if coup == nil then
+      if self.def.a_la_machine(self.config) then
+        self.def.appliquer_coup_machine(coup, self.position_ai)
+      end
+      self.position_ai = nil
+      self:sauver()
+      self:_maj_barre()
+      self:redessiner()
+      return true
+    end
     if self.def.a_la_machine(self.config) then
       self.historique:pousser(self.def.exporter())
       self.def.appliquer_coup_machine(coup, self.position_ai)
