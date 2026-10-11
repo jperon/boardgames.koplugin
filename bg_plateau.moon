@@ -442,6 +442,21 @@ BasePlateau = with InputContainer\extend
     if @adversaire
       @adversaire\fermer!
       @adversaire = nil
+    if coup == nil
+      -- Machine sans coup : la position n'a pas change. On appelle quand meme
+      -- `def.appliquer_coup_machine` (c'est lui qui pose le message « La
+      -- machine n'a pas trouve de coup. », qui doit rester affiche), mais on
+      -- n'empile RIEN dans l'historique (aucun coup joue) et surtout on ne
+      -- rappelle PAS `tour` : la machine etant toujours au trait, elle serait
+      -- relancee indefiniment toutes les 150 ms, en faisant grossir
+      -- l'historique d'annulation.
+      if @def.a_la_machine @config
+        @def.appliquer_coup_machine coup, @position_ai
+      @position_ai = nil
+      @sauver!
+      @_maj_barre!
+      @redessiner!
+      return true
     if @def.a_la_machine @config
       @historique\pousser @def.exporter!
       @def.appliquer_coup_machine coup, @position_ai
@@ -449,6 +464,8 @@ BasePlateau = with InputContainer\extend
     @sauver!
     @_maj_barre!
     @redessiner!
+    -- Rappel systematique, y compris pour un coup « retrait » qui ne change
+    -- pas le trait : la machine doit alors rejouer jusqu'a son coup normal.
     @tour!
     true
 

@@ -81,6 +81,7 @@ local grille = { }
 local joueur = 1
 local dessine_appels = 0
 local dernier_adv = nil
+local adv_crees = 0
 local reset
 reset = function()
   grille = {
@@ -112,6 +113,7 @@ creer_adv = function()
     self.annule = true
   end
   dernier_adv = adv
+  adv_crees = adv_crees + 1
   return adv
 end
 local def = {
@@ -366,6 +368,40 @@ push(helpers.runTest("tour machine : contrôleur créé, position_ia, puis répo
   helpers.assertEqual(o.adversaire, nil, "contrôleur fermé")
   helpers.assertEqual(grille[1], 2, "coup appliqué")
   return helpers.assertEqual(#o.historique.t, 1, "instantané machine empilé")
+end))
+push(helpers.runTest("machine sans coup : ni historique empilé, ni tour relancé", function()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  joueur = 2
+  local vrai_appliquer = def.appliquer_coup_machine
+  local vrai_tour = o.tour
+  local appele = false
+  def.appliquer_coup_machine = function(coup, pos)
+    appele = true
+    if coup then
+      grille[1] = 2
+      joueur = 3 - joueur
+    end
+    return true
+  end
+  local tours = 0
+  o.tour = function(self)
+    tours = tours + 1
+    return vrai_tour(self)
+  end
+  o:jouer_coup_machine()
+  helpers.assertTrue(o.machine_reflechit, "réflexion en cours")
+  dernier_adv.rappel(nil)
+  def.appliquer_coup_machine = vrai_appliquer
+  o.tour = vrai_tour
+  helpers.assertTrue(appele, "def.appliquer_coup_machine appelé (message posé)")
+  helpers.assertFalse(o.machine_reflechit, "réflexion terminée")
+  helpers.assertEqual(o.adversaire, nil, "contrôleur fermé")
+  helpers.assertEqual(#o.historique.t, 0, "rien n'est empilé dans l'historique")
+  return helpers.assertEqual(tours, 0, "`tour` n'est pas relancé (pas de boucle)")
 end))
 push(helpers.runTest("annuler contre la machine : retire la paire", function()
   local o = construire({

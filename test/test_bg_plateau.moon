@@ -70,6 +70,9 @@ grille = {}
 joueur = 1
 dessine_appels = 0
 dernier_adv = nil
+-- Nombre de controleurs crees : sert a prouver qu'un `tour` relance (donc un
+-- nouveau controleur) n'a PAS eu lieu quand la machine rend nil.
+adv_crees = 0
 
 reset = ->
   grille = {0,0,0,0,0,0,0,0,0}
@@ -88,6 +91,7 @@ creer_adv = ->
   adv.annuler = (self) ->
     self.annule = true
   dernier_adv = adv
+  adv_crees += 1
   adv
 
 def = {
@@ -244,6 +248,41 @@ push helpers.runTest "tour machine : contrôleur créé, position_ia, puis répo
   helpers.assertEqual o.adversaire, nil, "contrôleur fermé"
   helpers.assertEqual grille[1], 2, "coup appliqué"
   helpers.assertEqual #o.historique.t, 1, "instantané machine empilé"
+
+-- La machine rend nil (« aucun coup »). Avant correction, la base empilait
+-- quand meme l'historique et rappelait `tour` : la machine, toujours au
+-- trait, etait relancee toutes les 150 ms sans fin (journal : des dizaines de
+-- « machine sans coup »), avec un historique d'annulation qui grossissait.
+push helpers.runTest "machine sans coup : ni historique empilé, ni tour relancé", ->
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  joueur = 2
+  -- Le def du test applique toujours un coup : on le remplace le temps du
+  -- test par une version qui, comme un vrai jeu, pose un message et n'a rien
+  -- joue quand le coup est nil.
+  vrai_appliquer = def.appliquer_coup_machine
+  vrai_tour = o.tour
+  appele = false
+  def.appliquer_coup_machine = (coup, pos) ->
+    appele = true
+    if coup
+      grille[1] = 2
+      joueur = 3 - joueur
+    true
+  tours = 0
+  o.tour = (self) ->
+    tours += 1
+    vrai_tour self
+  o\jouer_coup_machine!
+  helpers.assertTrue o.machine_reflechit, "réflexion en cours"
+  -- La machine ne trouve rien.
+  dernier_adv.rappel nil
+  def.appliquer_coup_machine = vrai_appliquer
+  o.tour = vrai_tour
+  helpers.assertTrue appele, "def.appliquer_coup_machine appelé (message posé)"
+  helpers.assertFalse o.machine_reflechit, "réflexion terminée"
+  helpers.assertEqual o.adversaire, nil, "contrôleur fermé"
+  helpers.assertEqual #o.historique.t, 0, "rien n'est empilé dans l'historique"
+  helpers.assertEqual tours, 0, "`tour` n'est pas relancé (pas de boucle)"
 
 push helpers.runTest "annuler contre la machine : retire la paire", ->
   o = construire {machine: true, joueur: 1, niveau: 5}
