@@ -40,6 +40,25 @@ for _index_0 = 1, #cles do
     return helpers.assertEqual(t:find("#", 1, true), nil, "pas de # (markdown)")
   end))
 end
+local lat = Regles.texte("latrunculorum")
+push(helpers.runTest("latrunculorum : parle du sandwich et de la piece marquee", function()
+  helpers.assertTrue(lat:find("sandwich", 1, true) ~= nil, "mentionne le sandwich")
+  helpers.assertTrue(lat:find("coincée", 1, true) ~= nil, "mentionne la piece coincée")
+  helpers.assertTrue(lat:find("marquée", 1, true) ~= nil, "mentionne la piece marquée")
+  helpers.assertTrue(lat:find("retirée au tour suivant", 1, true) ~= nil, "mentionne le retrait au tour suivant")
+  helpers.assertTrue(lat:find("jamais obligé", 1, true) ~= nil, "mentionne l'absence de capture forcee")
+  return helpers.assertTrue(lat:find("redevient active", 1, true) ~= nil, "mentionne la liberation")
+end))
+push(helpers.runTest("latrunculorum : plus de regles abrogees", function()
+  local interdits = {
+    "Terminer",
+    "enchaîn",
+    "obligatoire"
+  }
+  for i = 1, #interdits do
+    helpers.assertEqual(lat:find(interdits[i], 1, true), nil, "ne doit pas contenir " .. tostring(interdits[i]))
+  end
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

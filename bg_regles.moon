@@ -135,35 +135,52 @@ texte_chess = table.concat {
   "Tu gagnes par échec et mat. La partie peut aussi se terminer par un match nul."
 }, "\n"
 
--- Source : docs/regles/latrunculorum-reference.md (phases §1, mouvements et
--- sauts §2, capture forcee §2, captures par encerclement et en coin §3, retrait
--- differe §4, fin de partie §5) et board_games_latrunculorum.moon (phase 1 de
--- pose, selection, enchainement, bouton "Terminer", retrait des pieces
--- capturees, texte d'etat). Les blancs commencent.
+-- Source : la decision de l'utilisateur (2026-10-11) et le moteur reel
+-- ai_latrunculorum.moon (phases §1, pas ou saut simple §2, capture par
+-- sandwich et en coin §3, marquage puis retrait differe §4 avec choix de la
+-- piece a retirer, liberation §5, fin §6), decrits dans
+-- docs/regles/latrunculorum-reference.md. Latrunculorum.md du plugin ne fait
+-- plus autorite pour les deplacements et les captures. Les blancs commencent.
 texte_latrunculorum = table.concat {
   "But du jeu"
   ""
-  "Le Latrunculorum est un ancien jeu de stratégie, sur un plateau de huit cases sur huit. Les blancs et les noirs ont chacun vingt pièces."
+  "Le Latrunculorum est un ancien jeu de guerre, sur un grand plateau de huit cases sur huit. Chaque joueur a vingt petites pièces : les blanches et les noires. Les blancs commencent."
   ""
-  "Le but est de capturer le plus de pièces adverses possible. Les blancs commencent."
+  "Le but est d'enfermer les pièces de l'adversaire pour les prendre une à une. À la fin, celui qui a le plus de pièces gagne."
   ""
   "Comment on joue"
   ""
-  "La partie commence par une pose : chacun pose ses pièces à tour de rôle. Aucune capture pendant cette première phase."
+  "D'abord, on pose. Chacun pose une pièce à tour de rôle, sur une case vide, jusqu'à en avoir vingt. Pendant la pose, on ne prend rien."
   ""
-  "Ensuite, une pièce se déplace d'une case, tout droit, sur une case vide. Elle peut aussi sauter par-dessus une pièce voisine et se poser juste derrière."
+  "Ensuite, on bouge. À chaque tour, tu choisis UNE de tes pièces et tu la déplaces d'une seule case, tout droit (haut, bas, gauche ou droite), vers une case vide."
   ""
-  "Sauter une pièce adverse la capture, et les sauts peuvent s'enchaîner. Si un saut qui capture est possible, seuls les sauts sont permis."
+  "Tu peux aussi faire sauter ta pièce par-dessus UNE seule de tes propres pièces, si la case juste derrière est vide."
   ""
-  "Une pièce est aussi capturée quand elle est coincée entre deux pièces adverses, sur deux côtés opposés. Dans un coin, deux pièces voisines suffisent."
+  "Ce saut ne prend jamais personne, et un coup ne contient qu'un seul saut. On ne saute jamais un adversaire, ni deux pièces à la suite, ni une pièce déjà marquée."
   ""
-  "Les pièces prises sont d'abord marquées sur le plateau, puis retirées au début du tour suivant."
+  "La prise, c'est le sandwich : une pièce adverse coincée entre deux de tes pièces, sur une même ligne ou une même colonne, est prise."
   ""
-  "Touche une de tes pièces, puis la case d'arrivée. Le bouton Terminer clôt un enchaînement de sauts."
+  "Dans un coin, tes deux pièces sur les deux cases voisines suffisent."
+  ""
+  "Attention : c'est ton coup qui prend, pas la pièce qui se glisse entre deux ennemis. Et tu n'es jamais obligé de prendre."
+  ""
+  "Une pièce prise reste sur le plateau, mais elle est marquée : elle ne bouge plus, elle ne prend rien, et on ne peut pas la sauter."
+  ""
+  "Elle est retirée au tour suivant de son maître."
+  ""
+  "Si tu as plusieurs pièces marquées, tu les retires une par une, à ton rythme : à chaque tour, le jeu te demande laquelle enlever, tu touches celle-là."
+  ""
+  "Dernier truc : si, à ton tour, tu arrives à enfermer l'une des deux pièces qui bloquent une pièce marquée, cette pièce est sauvée et redevient active."
+  ""
+  "Au toucher : touche une de tes pièces, puis la case d'arrivée. Quand on te le demande, touche la pièce marquée à retirer."
   ""
   "Comment on gagne"
   ""
-  "Tu gagnes si tu as le plus de pièces à la fin. La partie s'arrête aussi quand il ne reste presque plus de pièces à un joueur, ou qu'il ne peut plus jouer. Elle peut être nulle."
+  "Tu gagnes si tu as le plus de pièces à la fin."
+  ""
+  "La partie s'arrête aussi quand un joueur n'a presque plus de pièces, ou quand il ne peut plus bouger."
+  ""
+  "Si rien n'est pris pendant soixante demi-coups, la partie est nulle."
 }, "\n"
 
 -- Source : docs/regles/rithmomachia-reference.md (pièces et mouvements §1,
