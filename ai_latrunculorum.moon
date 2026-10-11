@@ -35,14 +35,17 @@
 --     peuvent pas etre sautees) et retirees plus tard, au debut du tour de A,
 --     une par tour, AVANT son prochain coup.
 --   * §4bis Captures simultanees : si A capture plusieurs pieces de B d'un
---     meme coup, UNE SEULE est retiree au retrait suivant, AU CHOIX de A (qui
---     choisit PARMI SES pieces marquees encore valides, donc celles qu'il a
---     lui-meme capturees) ; les autres restent marquees et partiront aux
---     retraits suivants. Modelisation : quand A a au moins deux pieces
---     marquees encore valides, `coups!` ne propose QUE des coups
---     {type:"retrait", x, y}, un par piece eligible ; jouer un tel coup retire
---     la piece et NE change pas le trait (c'est la suite du tour de A). S'il n'y
---     a qu'une seule marque valide, le retrait est automatique au coup suivant.
+--     meme coup, UNE SEULE est retiree au retrait suivant, AU CHOIX de B, le
+--     proprietaire des pieces marquees (donc celui dont les pieces ont ete
+--     encerclees) ; les autres restent marquees et partiront aux retraits
+--     suivants. Modelisation : quand B a au moins deux pieces marquees encore
+--     valides, `coups!` ne propose QUE des coups {type:"retrait", x, y}, un
+--     par piece eligible ; jouer un tel coup retire la piece et NE change pas
+--     le trait (c'est la suite du tour de B). S'il n'y a qu'une seule marque
+--     valide, le retrait est automatique au coup suivant. LE DRAPEAU `retire`
+--     garantit UNE SEULE piece retiree par tour : apres un retrait explicite,
+--     B joue son coup normalement et les marques restantes attendent le tour
+--     suivant de B.
 --   * §5 Liberatio : une piece de B encore marquee dont l'encerclement n'est
 --     plus reellement forme (l'un des deux encercleurs de A a lui-meme ete
 --     capture par d'autres pieces de B) redevient active.
@@ -165,6 +168,10 @@ parse_snapshot = (ligne) ->
   return nil unless mots[1] == "s"
   b = [tonumber(mots[i + 1]) for i = 1, 64]
   j = 66
+  -- champ `retire` insere avant `raison` ; une sauvegarde anterieure, qui ne
+  -- l'a pas, se lit comme `retire` faux (mots[j + 8] vaut la raison).
+  r = tonumber mots[j + 8] or 0
+  r = 0 unless r == 1
   o = {
     b: b
     trait: tonumber mots[j]
@@ -174,8 +181,9 @@ parse_snapshot = (ligne) ->
     h1: tonumber mots[j + 5]
     h2: tonumber mots[j + 6]
     src: parse_src mots[j + 7]
+    retire: r == 1
   }
-  raison = concat [mots[k] for k = j + 8, #mots], " "
+  raison = concat [mots[k] for k = j + 9, #mots], " "
   o.raison = (raison != "" and raison != "-") and raison or nil
   o
 
@@ -194,6 +202,7 @@ with {}
       h2: 0
       nul_apres: (opts and opts.nul_apres) or 60
       demi_sans_capture: 0
+      retire: false
       raison: nil
     }
     setmetatable o, __index: .methodes
@@ -234,6 +243,8 @@ with {}
         o.demi_sans_capture = tonumber ligne\match "(%-?%d+)"
       elseif cle == "nul_apres"
         o.nul_apres = tonumber ligne\match "(%d+)"
+      elseif cle == "retire"
+        o.retire = (tonumber ligne\match "(%d+)") == 1
       elseif cle == "raison"
         r = ligne\match "^raison%s+(.*)$"
         o.raison = (r != "-") and r or nil
@@ -273,13 +284,14 @@ with {}
         "pp #{@pp[1]} #{@pp[2]}"
         "demi #{@demi_sans_capture}"
         "nul_apres #{@nul_apres}"
+        "retire #{@retire and 1 or 0}"
         "raison #{@raison or '-'}"
         "b #{concat @b, ' '}"
         "src #{src_chars @src}"
         "pile #{#@pile}"
       }
       for s in *@pile
-        lignes[#lignes + 1] = "s #{concat s.b, ' '} #{s.trait} #{s.phase} #{s.pp[1]} #{s.pp[2]} #{s.demi} #{s.h1} #{s.h2} #{src_chars s.src} #{s.raison or '-'}"
+        lignes[#lignes + 1] = "s #{concat s.b, ' '} #{s.trait} #{s.phase} #{s.pp[1]} #{s.pp[2]} #{s.demi} #{s.h1} #{s.h2} #{src_chars s.src} #{s.retire and 1 or 0} #{s.raison or '-'}"
       concat lignes, "\n"
 
     -- §5 : un marquage d'encerclement dont l'encerclement n'est plus reel est
@@ -319,9 +331,10 @@ with {}
       res
 
     -- §1 : en phase 1, toute case vide est une pose possible.
-    -- §4bis : au tour du joueur, s'il a >= 2 marques valides, il doit d'abord
-    -- en retirer une (un coup par marque eligible) ; sinon ses coups de jeu
-    -- sont les deplacements simples et les sauts simples.
+    -- §4bis : au tour du joueur, s'il a >= 2 marques valides ET qu'il n'a pas
+    -- deja retire une piece pendant ce tour, il doit d'abord en retirer une
+    -- (un coup par marque eligible) ; sinon ses coups de jeu sont les
+    -- deplacements simples et les sauts simples.
     coups: =>
       out = {}
       if @phase == 1
@@ -332,7 +345,7 @@ with {}
         return out
       t = @trait
       marques = @marques_valides!
-      if #marques >= 2
+      if #marques >= 2 and not @retire
         for i in *marques
           out[#out + 1] = {type: "retrait", x: XI[i], y: YI[i]}
         return out
@@ -392,6 +405,7 @@ with {}
         h1: @h1
         h2: @h2
         demi: @demi_sans_capture
+        retire: @retire
         raison: @raison
       }
 
@@ -418,6 +432,7 @@ with {}
           error "retrait impossible en #{coup.x},#{coup.y}"
         @b[i] = 0
         @src[i] = nil
+        @retire = true
         @recalculer_hachage!
         return
       t = @trait
@@ -449,17 +464,19 @@ with {}
       for c in *encerclements(@b, d, t)
         @src[c] = "e"
         capture = true
-      -- §4.3 : s'il ne reste qu'une seule marque valide, elle est retiree
-      -- automatiquement ; sinon le joueur avait obligation de la retirer lui-
-      -- meme (coups! ne proposait que des retraits).
+      -- §4.3 / §4bis : une marque valide unique est retiree automatiquement au
+      -- coup du joueur, SAUF s'il a deja retire une piece pendant ce tour
+      -- (drapeau `retire`) : une seule piece retiree par tour. Avec deux
+      -- marques ou plus, coups! n'autorisait que des retraits.
       marques = @marques_valides!
-      if #marques == 1
+      if #marques == 1 and not @retire
         c = marques[1]
         @b[c] = 0
         @src[c] = nil
         capture = true
       @liberer!
       @demi_sans_capture = capture and 0 or (@demi_sans_capture + 1)
+      @retire = false
       @trait = opp
       @recalculer_hachage!
 
@@ -474,6 +491,7 @@ with {}
       @h1 = s.h1
       @h2 = s.h2
       @demi_sans_capture = s.demi
+      @retire = s.retire or false
       @raison = s.raison
 
     fin: =>
@@ -568,8 +586,7 @@ with {}
       if coup.type == "retrait"
         return 50 + bonus_centre idx(coup.x, coup.y)
       n = coup.prises and #coup.prises or 0
-      if not n and (c.saute or coup.saute)
-        n = 1
+      n = 1 if n == 0 and coup.saute
       100 * n + bonus_centre idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
 
     ordre: (coup) =>

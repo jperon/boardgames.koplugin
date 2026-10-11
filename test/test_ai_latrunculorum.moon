@@ -239,66 +239,123 @@ push helpers.runTest "latrunculorum : retrait différé au tour suivant (Remotio
 -- §4bis : captures simultanées — une seule pièce retirée par tour, au choix du
 -- joueur qui a fait les captures ; les autres restent marquées.
 -- ---------------------------------------------------------------------------
-push helpers.runTest "latrunculorum : captures simultanées, retrait au choix (Capturae Simultaneae)", ->
+-- Compte les pièces marquées de code `code` sur le plateau.
+compte = (j, code) ->
+  n = 0
+  for i = 1, 64
+    n += 1 if j.b[i] == code
+  n
+
+-- Joue le tour de jeu `c` et renvoie vrai s'il a été trouvé.
+jouer_coup = (j, c) ->
+  return false if c == nil
+  j\jouer c
+  true
+
+push helpers.runTest "latrunculorum : captures simultanées, une seule pièce retirée par tour (Capturae Simultaneae)", ->
   -- Le blanc (4,5) se pose en (4,4) : les Noirs (3,4) et (5,4) sont capturés
-  -- EN MÊME TEMPS (entre (4,4) et (2,4) / (6,4)). Les Noirs n'en retirent
-  -- qu'UNE, au choix ; l'autre reste marquée jusqu'au tour suivant.
+  -- EN MÊME TEMPS (entre (4,4) et (2,4) / (6,4)).
+  specs = {
+    {4, 5, 1}, {3, 4, 2}, {2, 4, 1}, {5, 4, 2}, {6, 4, 1}
+    {7, 8, 2}, {8, 8, 2}, {1, 1, 1}, {1, 2, 1}
+  }
+  j = construire specs, 1
+  j\jouer trouver(j\coups!, {4, 5}, {4, 4})
+  helpers.assertEqual j.b[idx(3, 4)], 4, "le noir (3,4) est marqué"
+  helpers.assertEqual j.b[idx(5, 4)], 4, "le noir (5,4) est marqué au même coup"
+  helpers.assertEqual j.trait, 2, "trait du joueur 2"
+  helpers.assertEqual #j\pieces_a_retirer!, 2, "deux pièces marquées à retirer"
+  -- deux marques valides : le joueur 2 NE PEUT que choisir laquelle retirer
+  retraits = {}
+  for c in *j\coups!
+    helpers.assertEqual c.type, "retrait", "seuls des retraits quand deux marques sont valides : #{liste_cles j\coups!}"
+    retraits[#retraits + 1] = c
+  helpers.assertEqual #retraits, 2, "un coup de retrait par pièce marquée valide"
+  j\jouer retraits[1]
+  helpers.assertEqual compte(j, 4), 1, "UNE seule pièce retirée par le retrait"
+  helpers.assertEqual j.trait, 2, "le retrait ne change pas le trait"
+  helpers.assertTrue j.retire, "le drapeau `retire` est levé"
+  -- le coup de jeu qui suit ne retire PAS la seconde marque : une seule
+  -- retraitée par tour
+  c = trouver j\coups!, {8, 8}, {8, 7}
+  helpers.assertTrue c != nil, "après le retrait, les coups de jeu reviennent : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual compte(j, 4), 1, "la seconde marque reste en place après le coup de jeu"
+  helpers.assertEqual j.trait, 1, "trait du joueur 1"
+  helpers.assertFalse j.retire, "le drapeau retombe au changement de trait"
+  helpers.assertTrue jouer_coup(j, trouver(j\coups!, {2, 4}, {2, 3})), "coup des Blancs"
+  helpers.assertEqual j.trait, 2, "retour au joueur 2"
+  -- au tour suivant du joueur 2, la marque restante part avec son coup
+  helpers.assertEqual #j\pieces_a_retirer!, 1, "une seule pièce à retirer au prochain tour"
+  for c in *j\coups!
+    helpers.assertEqual c.type, "tour", "une seule marque : des coups de jeu normaux"
+  helpers.assertTrue jouer_coup(j, trouver(j\coups!, {7, 8}, {7, 7})), "coup des Noirs"
+  helpers.assertEqual compte(j, 4), 0, "la dernière marque est retirée automatiquement au tour suivant"
+  -- le coup de retrait est annulable comme un coup de jeu
+  j2 = construire specs, 1
+  j2\jouer trouver(j2\coups!, {4, 5}, {4, 4})
+  j2\jouer j2\coups![1]
+  helpers.assertEqual compte(j2, 4), 1, "une marque retirée"
+  j2\annuler!
+  helpers.assertEqual compte(j2, 4), 2, "annuler restaure la pièce retirée"
+  helpers.assertEqual j2.trait, 2, "trait restauré par annuler"
+  helpers.assertFalse j2.retire, "le drapeau `retire` est restauré par annuler"
+
+push helpers.runTest "latrunculorum : trois captures simultanées, une par tour sur trois tours (Capturae Simultaneae)", ->
+  -- Le blanc (4,5) se pose en (4,4) et capture trois Noirs d'un coup :
+  -- (3,4) entre (2,4) et (4,4), (5,4) entre (4,4) et (6,4), (4,3) entre
+  -- (4,2) et (4,4).
+  j = construire {
+    {4, 5, 1}, {3, 4, 2}, {2, 4, 1}, {5, 4, 2}, {6, 4, 1}, {4, 3, 2}, {4, 2, 1}
+    {5, 1, 1}, {6, 1, 1}, {7, 1, 1}
+    {7, 8, 2}, {8, 8, 2}, {1, 8, 2}
+  }, 1
+  j\jouer trouver(j\coups!, {4, 5}, {4, 4})
+  helpers.assertEqual compte(j, 4), 3, "trois pièces marquées d'un coup"
+  -- tour 1 du joueur 2 : un retrait au choix, puis son coup de jeu
+  retraits = j\coups!
+  helpers.assertEqual #retraits, 3, "trois coups de retrait"
+  for c in *retraits
+    helpers.assertEqual c.type, "retrait", "seuls des retraits"
+  j\jouer retraits[2]
+  helpers.assertEqual compte(j, 4), 2, "une seule pièce retirée au tour 1"
+  helpers.assertTrue jouer_coup(j, trouver(j\coups!, {8, 8}, {8, 7})), "coup de jeu du joueur 2"
+  helpers.assertEqual compte(j, 4), 2, "toujours deux marques après le coup de jeu"
+  -- tour 1 du joueur 1
+  helpers.assertTrue jouer_coup(j, trouver(j\coups!, {5, 1}, {4, 1})), "coup des Blancs"
+  -- tour 2 du joueur 2 : second retrait
+  retraits = j\coups!
+  helpers.assertEqual #retraits, 2, "deux coups de retrait au tour 2"
+  j\jouer retraits[1]
+  helpers.assertEqual compte(j, 4), 1, "une seule pièce retirée au tour 2"
+  helpers.assertTrue jouer_coup(j, trouver(j\coups!, {7, 8}, {7, 7})), "coup de jeu du joueur 2"
+  helpers.assertEqual compte(j, 4), 1, "la dernière marque reste en place"
+  -- tour 2 du joueur 1
+  helpers.assertTrue jouer_coup(j, trouver(j\coups!, {6, 1}, {5, 1})), "coup des Blancs"
+  -- tour 3 du joueur 2 : un seul coup de retrait, automatique avec son coup
+  for c in *j\coups!
+    helpers.assertEqual c.type, "tour", "une seule marque : plus de retrait obligatoire"
+  helpers.assertTrue jouer_coup(j, trouver(j\coups!, {1, 8}, {1, 7})), "coup de jeu du joueur 2"
+  helpers.assertEqual compte(j, 4), 0, "la dernière marque retirée au troisième tour"
+  helpers.assertEqual #j\pieces_a_retirer!, 0, "plus rien à retirer"
+
+push helpers.runTest "latrunculorum : le drapeau `retire` survit à l'export/import", ->
   j = construire {
     {4, 5, 1}, {3, 4, 2}, {2, 4, 1}, {5, 4, 2}, {6, 4, 1}
     {7, 8, 2}, {8, 8, 2}, {1, 1, 1}, {1, 2, 1}
   }, 1
-  c = trouver j\coups!, {4, 5}, {4, 4}
-  helpers.assertTrue c != nil, "le pas simple (4,5)->(4,4) doit exister : #{liste_cles j\coups!}"
-  j\jouer c
-  helpers.assertEqual j.b[idx(3, 4)], 4, "le noir (3,4) est marqué"
-  helpers.assertEqual j.b[idx(5, 4)], 4, "le noir (5,4) est marqué au même coup"
-  helpers.assertEqual j.trait, 2, "trait du joueur 2"
-  a_retirer = j\pieces_a_retirer!
-  helpers.assertEqual #a_retirer, 2, "deux pièces marquées à retirer"
-  -- deux marques valides : le joueur 2 NE PEUT que choisir laquelle retirer
-  coups = j\coups!
-  retraits = {}
-  for t in *coups
-    helpers.assertEqual t.type, "retrait", "seuls des retraits quand deux marques sont valides : #{liste_cles coups}"
-    retraits[#retraits + 1] = t
-  helpers.assertEqual #retraits, 2, "un coup de retrait par pièce marquée valide"
-  j\jouer retraits[1]
-  retires = 0
-  for r in *retraits
-    retires += 1 if j.b[idx(r.x, r.y)] == 0
-  helpers.assertEqual retires, 1, "UNE seule pièce retirée"
-  reste = 0
-  for r in *retraits
-    reste += 1 if j.b[idx(r.x, r.y)] == 4
-  helpers.assertEqual reste, 1, "l'autre reste marquée"
-  helpers.assertEqual j.trait, 2, "le retrait ne change pas le trait"
-  helpers.assertEqual #j\pieces_a_retirer!, 1, "il reste une marque à retirer"
-  -- au coup suivant du joueur 2, la dernière marque part automatiquement
-  c2 = trouver j\coups!, {8, 8}, {8, 7}
-  helpers.assertTrue c2 != nil, "le joueur 2 rejoue : #{liste_cles j\coups!}"
-  j\jouer c2
-  n = 0
-  for i = 1, 64
-    n += 1 if j.b[i] == 4
-  helpers.assertEqual n, 0, "plus aucune marque sur le plateau"
-  helpers.assertEqual j.trait, 1, "trait du joueur 1"
-  -- le coup de retrait est annulable comme un coup de jeu
-  j2 = construire {
-    {4, 5, 1}, {3, 4, 2}, {2, 4, 1}, {5, 4, 2}, {6, 4, 1}
-    {7, 8, 2}, {8, 8, 2}, {1, 1, 1}, {1, 2, 1}
-  }, 1
-  j2\jouer trouver(j2\coups!, {4, 5}, {4, 4})
-  j2\jouer j2\coups![1]
-  restant = 0
-  for i = 1, 64
-    restant += 1 if j2.b[i] == 4
-  helpers.assertEqual restant, 1, "une marque retirée"
-  j2\annuler!
-  restant = 0
-  for i = 1, 64
-    restant += 1 if j2.b[i] == 4
-  helpers.assertEqual restant, 2, "annuler restaure la pièce retirée"
-  helpers.assertEqual j2.trait, 2, "trait restauré par annuler"
+  j\jouer trouver(j\coups!, {4, 5}, {4, 4})
+  j\jouer j\coups![1]
+  texte_complet = j\exporter!
+  j2 = Latrunculorum.importer texte_complet
+  helpers.assertTrue j2.retire, "le drapeau est relu depuis la sauvegarde"
+  helpers.assertEqual compte(j2, 4), compte(j, 4), "mêmes pièces marquées"
+  helpers.assertEqual liste_cles(j2\coups!), liste_cles(j\coups!), "mêmes coups légaux"
+  -- une sauvegarde ancienne (sans la ligne `retire`) se lit sans drapeau levé
+  texte = texte_complet\gsub "\n?retire 1\n", "\n"
+  j3 = Latrunculorum.importer texte
+  helpers.assertFalse j3.retire, "une sauvegarde sans `retire` se lit comme faux"
+  helpers.assertTrue texte_complet\match("\nretire 1\n") ~= nil, "la ligne `retire` est bien exportée"
 
 -- ---------------------------------------------------------------------------
 -- §5 : annulation de la capture par contre-sandwich (libération).

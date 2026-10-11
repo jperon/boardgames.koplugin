@@ -900,7 +900,279 @@ push(helpers.runTest("latrunculorum : retrait différé au tour suivant (Remotio
   helpers.assertEqual(j.b[idx(4, 3)], 4, "marque restaurée par annuler")
   return helpers.assertEqual(j.trait, 2, "trait restauré par annuler")
 end))
-push(helpers.runTest("latrunculorum : captures simultanées, retrait au choix (Capturae Simultaneae)", function()
+local compte
+compte = function(j, code)
+  local n = 0
+  for i = 1, 64 do
+    if j.b[i] == code then
+      n = n + 1
+    end
+  end
+  return n
+end
+local jouer_coup
+jouer_coup = function(j, c)
+  if c == nil then
+    return false
+  end
+  j:jouer(c)
+  return true
+end
+push(helpers.runTest("latrunculorum : captures simultanées, une seule pièce retirée par tour (Capturae Simultaneae)", function()
+  local specs = {
+    {
+      4,
+      5,
+      1
+    },
+    {
+      3,
+      4,
+      2
+    },
+    {
+      2,
+      4,
+      1
+    },
+    {
+      5,
+      4,
+      2
+    },
+    {
+      6,
+      4,
+      1
+    },
+    {
+      7,
+      8,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      1,
+      1,
+      1
+    },
+    {
+      1,
+      2,
+      1
+    }
+  }
+  local j = construire(specs, 1)
+  j:jouer(trouver(j:coups(), {
+    4,
+    5
+  }, {
+    4,
+    4
+  }))
+  helpers.assertEqual(j.b[idx(3, 4)], 4, "le noir (3,4) est marqué")
+  helpers.assertEqual(j.b[idx(5, 4)], 4, "le noir (5,4) est marqué au même coup")
+  helpers.assertEqual(j.trait, 2, "trait du joueur 2")
+  helpers.assertEqual(#j:pieces_a_retirer(), 2, "deux pièces marquées à retirer")
+  local retraits = { }
+  local _list_0 = j:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    helpers.assertEqual(c.type, "retrait", "seuls des retraits quand deux marques sont valides : " .. tostring(liste_cles(j:coups())))
+    retraits[#retraits + 1] = c
+  end
+  helpers.assertEqual(#retraits, 2, "un coup de retrait par pièce marquée valide")
+  j:jouer(retraits[1])
+  helpers.assertEqual(compte(j, 4), 1, "UNE seule pièce retirée par le retrait")
+  helpers.assertEqual(j.trait, 2, "le retrait ne change pas le trait")
+  helpers.assertTrue(j.retire, "le drapeau `retire` est levé")
+  local c = trouver(j:coups(), {
+    8,
+    8
+  }, {
+    8,
+    7
+  })
+  helpers.assertTrue(c ~= nil, "après le retrait, les coups de jeu reviennent : " .. tostring(liste_cles(j:coups())))
+  j:jouer(c)
+  helpers.assertEqual(compte(j, 4), 1, "la seconde marque reste en place après le coup de jeu")
+  helpers.assertEqual(j.trait, 1, "trait du joueur 1")
+  helpers.assertFalse(j.retire, "le drapeau retombe au changement de trait")
+  helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
+    2,
+    4
+  }, {
+    2,
+    3
+  })), "coup des Blancs")
+  helpers.assertEqual(j.trait, 2, "retour au joueur 2")
+  helpers.assertEqual(#j:pieces_a_retirer(), 1, "une seule pièce à retirer au prochain tour")
+  local _list_1 = j:coups()
+  for _index_0 = 1, #_list_1 do
+    local c = _list_1[_index_0]
+    helpers.assertEqual(c.type, "tour", "une seule marque : des coups de jeu normaux")
+  end
+  helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
+    7,
+    8
+  }, {
+    7,
+    7
+  })), "coup des Noirs")
+  helpers.assertEqual(compte(j, 4), 0, "la dernière marque est retirée automatiquement au tour suivant")
+  local j2 = construire(specs, 1)
+  j2:jouer(trouver(j2:coups(), {
+    4,
+    5
+  }, {
+    4,
+    4
+  }))
+  j2:jouer(j2:coups()[1])
+  helpers.assertEqual(compte(j2, 4), 1, "une marque retirée")
+  j2:annuler()
+  helpers.assertEqual(compte(j2, 4), 2, "annuler restaure la pièce retirée")
+  helpers.assertEqual(j2.trait, 2, "trait restauré par annuler")
+  return helpers.assertFalse(j2.retire, "le drapeau `retire` est restauré par annuler")
+end))
+push(helpers.runTest("latrunculorum : trois captures simultanées, une par tour sur trois tours (Capturae Simultaneae)", function()
+  local j = construire({
+    {
+      4,
+      5,
+      1
+    },
+    {
+      3,
+      4,
+      2
+    },
+    {
+      2,
+      4,
+      1
+    },
+    {
+      5,
+      4,
+      2
+    },
+    {
+      6,
+      4,
+      1
+    },
+    {
+      4,
+      3,
+      2
+    },
+    {
+      4,
+      2,
+      1
+    },
+    {
+      5,
+      1,
+      1
+    },
+    {
+      6,
+      1,
+      1
+    },
+    {
+      7,
+      1,
+      1
+    },
+    {
+      7,
+      8,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      1,
+      8,
+      2
+    }
+  }, 1)
+  j:jouer(trouver(j:coups(), {
+    4,
+    5
+  }, {
+    4,
+    4
+  }))
+  helpers.assertEqual(compte(j, 4), 3, "trois pièces marquées d'un coup")
+  local retraits = j:coups()
+  helpers.assertEqual(#retraits, 3, "trois coups de retrait")
+  for _index_0 = 1, #retraits do
+    local c = retraits[_index_0]
+    helpers.assertEqual(c.type, "retrait", "seuls des retraits")
+  end
+  j:jouer(retraits[2])
+  helpers.assertEqual(compte(j, 4), 2, "une seule pièce retirée au tour 1")
+  helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
+    8,
+    8
+  }, {
+    8,
+    7
+  })), "coup de jeu du joueur 2")
+  helpers.assertEqual(compte(j, 4), 2, "toujours deux marques après le coup de jeu")
+  helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
+    5,
+    1
+  }, {
+    4,
+    1
+  })), "coup des Blancs")
+  retraits = j:coups()
+  helpers.assertEqual(#retraits, 2, "deux coups de retrait au tour 2")
+  j:jouer(retraits[1])
+  helpers.assertEqual(compte(j, 4), 1, "une seule pièce retirée au tour 2")
+  helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
+    7,
+    8
+  }, {
+    7,
+    7
+  })), "coup de jeu du joueur 2")
+  helpers.assertEqual(compte(j, 4), 1, "la dernière marque reste en place")
+  helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
+    6,
+    1
+  }, {
+    5,
+    1
+  })), "coup des Blancs")
+  local _list_0 = j:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    helpers.assertEqual(c.type, "tour", "une seule marque : plus de retrait obligatoire")
+  end
+  helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
+    1,
+    8
+  }, {
+    1,
+    7
+  })), "coup de jeu du joueur 2")
+  helpers.assertEqual(compte(j, 4), 0, "la dernière marque retirée au troisième tour")
+  return helpers.assertEqual(#j:pieces_a_retirer(), 0, "plus rien à retirer")
+end))
+push(helpers.runTest("latrunculorum : le drapeau `retire` survit à l'export/import", function()
   local j = construire({
     {
       4,
@@ -948,135 +1220,23 @@ push(helpers.runTest("latrunculorum : captures simultanées, retrait au choix (C
       1
     }
   }, 1)
-  local c = trouver(j:coups(), {
-    4,
-    5
-  }, {
-    4,
-    4
-  })
-  helpers.assertTrue(c ~= nil, "le pas simple (4,5)->(4,4) doit exister : " .. tostring(liste_cles(j:coups())))
-  j:jouer(c)
-  helpers.assertEqual(j.b[idx(3, 4)], 4, "le noir (3,4) est marqué")
-  helpers.assertEqual(j.b[idx(5, 4)], 4, "le noir (5,4) est marqué au même coup")
-  helpers.assertEqual(j.trait, 2, "trait du joueur 2")
-  local a_retirer = j:pieces_a_retirer()
-  helpers.assertEqual(#a_retirer, 2, "deux pièces marquées à retirer")
-  local coups = j:coups()
-  local retraits = { }
-  for _index_0 = 1, #coups do
-    local t = coups[_index_0]
-    helpers.assertEqual(t.type, "retrait", "seuls des retraits quand deux marques sont valides : " .. tostring(liste_cles(coups)))
-    retraits[#retraits + 1] = t
-  end
-  helpers.assertEqual(#retraits, 2, "un coup de retrait par pièce marquée valide")
-  j:jouer(retraits[1])
-  local retires = 0
-  for _index_0 = 1, #retraits do
-    local r = retraits[_index_0]
-    if j.b[idx(r.x, r.y)] == 0 then
-      retires = retires + 1
-    end
-  end
-  helpers.assertEqual(retires, 1, "UNE seule pièce retirée")
-  local reste = 0
-  for _index_0 = 1, #retraits do
-    local r = retraits[_index_0]
-    if j.b[idx(r.x, r.y)] == 4 then
-      reste = reste + 1
-    end
-  end
-  helpers.assertEqual(reste, 1, "l'autre reste marquée")
-  helpers.assertEqual(j.trait, 2, "le retrait ne change pas le trait")
-  helpers.assertEqual(#j:pieces_a_retirer(), 1, "il reste une marque à retirer")
-  local c2 = trouver(j:coups(), {
-    8,
-    8
-  }, {
-    8,
-    7
-  })
-  helpers.assertTrue(c2 ~= nil, "le joueur 2 rejoue : " .. tostring(liste_cles(j:coups())))
-  j:jouer(c2)
-  local n = 0
-  for i = 1, 64 do
-    if j.b[i] == 4 then
-      n = n + 1
-    end
-  end
-  helpers.assertEqual(n, 0, "plus aucune marque sur le plateau")
-  helpers.assertEqual(j.trait, 1, "trait du joueur 1")
-  local j2 = construire({
-    {
-      4,
-      5,
-      1
-    },
-    {
-      3,
-      4,
-      2
-    },
-    {
-      2,
-      4,
-      1
-    },
-    {
-      5,
-      4,
-      2
-    },
-    {
-      6,
-      4,
-      1
-    },
-    {
-      7,
-      8,
-      2
-    },
-    {
-      8,
-      8,
-      2
-    },
-    {
-      1,
-      1,
-      1
-    },
-    {
-      1,
-      2,
-      1
-    }
-  }, 1)
-  j2:jouer(trouver(j2:coups(), {
+  j:jouer(trouver(j:coups(), {
     4,
     5
   }, {
     4,
     4
   }))
-  j2:jouer(j2:coups()[1])
-  local restant = 0
-  for i = 1, 64 do
-    if j2.b[i] == 4 then
-      restant = restant + 1
-    end
-  end
-  helpers.assertEqual(restant, 1, "une marque retirée")
-  j2:annuler()
-  restant = 0
-  for i = 1, 64 do
-    if j2.b[i] == 4 then
-      restant = restant + 1
-    end
-  end
-  helpers.assertEqual(restant, 2, "annuler restaure la pièce retirée")
-  return helpers.assertEqual(j2.trait, 2, "trait restauré par annuler")
+  j:jouer(j:coups()[1])
+  local texte_complet = j:exporter()
+  local j2 = Latrunculorum.importer(texte_complet)
+  helpers.assertTrue(j2.retire, "le drapeau est relu depuis la sauvegarde")
+  helpers.assertEqual(compte(j2, 4), compte(j, 4), "mêmes pièces marquées")
+  helpers.assertEqual(liste_cles(j2:coups()), liste_cles(j:coups()), "mêmes coups légaux")
+  local texte = texte_complet:gsub("\n?retire 1\n", "\n")
+  local j3 = Latrunculorum.importer(texte)
+  helpers.assertFalse(j3.retire, "une sauvegarde sans `retire` se lit comme faux")
+  return helpers.assertTrue(texte_complet:match("\nretire 1\n") ~= nil, "la ligne `retire` est bien exportée")
 end))
 push(helpers.runTest("latrunculorum : annulation par contre-sandwich (Liberatio e Cinctura per Capturam Alterius)", function()
   local j = construire({

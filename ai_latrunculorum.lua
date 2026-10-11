@@ -183,6 +183,10 @@ parse_snapshot = function(ligne)
     b = _accum_0
   end
   local j = 66
+  local r = tonumber(mots[j + 8] or 0)
+  if not (r == 1) then
+    r = 0
+  end
   local o = {
     b = b,
     trait = tonumber(mots[j]),
@@ -194,12 +198,13 @@ parse_snapshot = function(ligne)
     demi = tonumber(mots[j + 4]),
     h1 = tonumber(mots[j + 5]),
     h2 = tonumber(mots[j + 6]),
-    src = parse_src(mots[j + 7])
+    src = parse_src(mots[j + 7]),
+    retire = r == 1
   }
   local raison = concat((function()
     local _accum_0 = { }
     local _len_0 = 1
-    for k = j + 8, #mots do
+    for k = j + 9, #mots do
       _accum_0[_len_0] = mots[k]
       _len_0 = _len_0 + 1
     end
@@ -234,6 +239,7 @@ do
       h2 = 0,
       nul_apres = (opts and opts.nul_apres) or 60,
       demi_sans_capture = 0,
+      retire = false,
       raison = nil
     }
     setmetatable(o, {
@@ -288,6 +294,8 @@ do
         o.demi_sans_capture = tonumber(ligne:match("(%-?%d+)"))
       elseif cle == "nul_apres" then
         o.nul_apres = tonumber(ligne:match("(%d+)"))
+      elseif cle == "retire" then
+        o.retire = (tonumber(ligne:match("(%d+)"))) == 1
       elseif cle == "raison" then
         local r = ligne:match("^raison%s+(.*)$")
         o.raison = (r ~= "-") and r or nil
@@ -344,6 +352,7 @@ do
         "pp " .. tostring(self.pp[1]) .. " " .. tostring(self.pp[2]),
         "demi " .. tostring(self.demi_sans_capture),
         "nul_apres " .. tostring(self.nul_apres),
+        "retire " .. tostring(self.retire and 1 or 0),
         "raison " .. tostring(self.raison or '-'),
         "b " .. tostring(concat(self.b, ' ')),
         "src " .. tostring(src_chars(self.src)),
@@ -352,7 +361,7 @@ do
       local _list_0 = self.pile
       for _index_0 = 1, #_list_0 do
         local s = _list_0[_index_0]
-        lignes[#lignes + 1] = "s " .. tostring(concat(s.b, ' ')) .. " " .. tostring(s.trait) .. " " .. tostring(s.phase) .. " " .. tostring(s.pp[1]) .. " " .. tostring(s.pp[2]) .. " " .. tostring(s.demi) .. " " .. tostring(s.h1) .. " " .. tostring(s.h2) .. " " .. tostring(src_chars(s.src)) .. " " .. tostring(s.raison or '-')
+        lignes[#lignes + 1] = "s " .. tostring(concat(s.b, ' ')) .. " " .. tostring(s.trait) .. " " .. tostring(s.phase) .. " " .. tostring(s.pp[1]) .. " " .. tostring(s.pp[2]) .. " " .. tostring(s.demi) .. " " .. tostring(s.h1) .. " " .. tostring(s.h2) .. " " .. tostring(src_chars(s.src)) .. " " .. tostring(s.retire and 1 or 0) .. " " .. tostring(s.raison or '-')
       end
       return concat(lignes, "\n")
     end,
@@ -425,7 +434,7 @@ do
       end
       local t = self.trait
       local marques = self:marques_valides()
-      if #marques >= 2 then
+      if #marques >= 2 and not self.retire then
         for _index_0 = 1, #marques do
           local i = marques[_index_0]
           out[#out + 1] = {
@@ -563,6 +572,7 @@ do
         h1 = self.h1,
         h2 = self.h2,
         demi = self.demi_sans_capture,
+        retire = self.retire,
         raison = self.raison
       }
     end,
@@ -593,6 +603,7 @@ do
         end
         self.b[i] = 0
         self.src[i] = nil
+        self.retire = true
         self:recalculer_hachage()
         return 
       end
@@ -636,7 +647,7 @@ do
         capture = true
       end
       local marques = self:marques_valides()
-      if #marques == 1 then
+      if #marques == 1 and not self.retire then
         local c = marques[1]
         self.b[c] = 0
         self.src[c] = nil
@@ -644,6 +655,7 @@ do
       end
       self:liberer()
       self.demi_sans_capture = capture and 0 or (self.demi_sans_capture + 1)
+      self.retire = false
       self.trait = opp
       return self:recalculer_hachage()
     end,
@@ -660,6 +672,7 @@ do
       self.h1 = s.h1
       self.h2 = s.h2
       self.demi_sans_capture = s.demi
+      self.retire = s.retire or false
       self.raison = s.raison
     end,
     fin = function(self)
@@ -775,7 +788,7 @@ do
         return 50 + bonus_centre(idx(coup.x, coup.y))
       end
       local n = coup.prises and #coup.prises or 0
-      if not n and (c.saute or coup.saute) then
+      if n == 0 and coup.saute then
         n = 1
       end
       return 100 * n + bonus_centre(idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2]))
