@@ -1,48 +1,61 @@
 -- ai_latrunculorum.moon
--- Adaptateur Latrunculorum (Ludus Latrunculorum) pour le moteur commun search.moon.
+-- Adaptateur Latrunculorum (Ludus Latrunculorum) pour le moteur commun
+-- bg_search.moon.
 --
--- Source d'autorite : docs/regles/latrunculorum-reference.md (seul document
--- faisant foi ; latrunculorum.moon ne sert qu'a la disposition de depart, au
--- nombre de pieces et aux coordonnees). Sections reprises :
---   * §1 Phases : placement a tour de role, Blancs d'abord, 20 pieces chacun ;
---     aucune capture en phase 1 ; phase 2 = deplacements et captures.
---   * §2 Regulae Motionum : simple = case orthogonale vide ; saut = par-dessus
---     une piece (alliee ou adverse) vers la case vide juste derriere ; sauter
---     un adversaire capture, sauter un allie ne capture pas ; les sauts
---     s'enchainent depuis la case d'arrivee et l'enchainement peut s'arreter
---     n'importe ou. Capture forcee : si au moins un saut capturant existe,
---     seuls les sauts sont jouables (reference §2, dernier point).
---   * §3 Regulae Capturae : encerclement (deux pieces opposees sur un axe) ;
---     coin (deux cases voisines du coin) ; par saut ; un simple deplacement
---     entre deux ennemis ne capture PAS ; liberation si un encercleur est
---     capture ; l'encerclement ne se declenche que pour le joueur venant de
---     jouer.
+-- Source d'autorite : la decision de l'utilisateur (regle reelle du jeu), plus
+-- docs/regles/latrunculorum-reference.md pour ce qui n'est pas touche (phase de
+-- pose, retrait differe, fin de partie). Le fichier Latrunculorum.md du plugin
+-- (section « Saltationes et Capturae ») NE DECRIT PAS le jeu et n'est pas
+-- suivi pour les deplacements et les captures.
+--
+-- Representation : b[64], index (y - 1) * 8 + x. codes : 0 vide, 1 blanc
+-- actif, 2 noir actif, 3 blanc marque, 4 noir marque. `@src[i]` vaut "e" pour
+-- une marque d'encerclement (seule origine des marques depuis la nouvelle
+-- regle) et "j" pour une marque heritee d'une ancienne sauvegarde (saut
+-- d'avant) : une marque "j" n'est jamais liberee.
+--
+-- Regles implantees :
+--   * §1 Phases : pose a tour de role, Blancs d'abord, 20 pieces chacun ;
+--     aucune capture en phase 1 ; la phase 2 demarre quand les 40 pieces sont
+--     posees, aux Blancs.
+--   * §2 Regulae Motionum (REECRITE) : une piece se deplace en ligne droite
+--     orthogonale d'UNE SEULE case vers une case VIDE. Exception unique, le
+--     SAUT : sauter par-dessus UNE SEULE piece de la MEME COULEUR active,
+--     orthogonale, vers la case libre de l'autre cote ; ce saut ne capture
+--     JAMAIS, il est unique (un coup = un pas simple OU un saut simple, pas
+--     d'enchainement), on ne saute jamais un adversaire, ni deux pieces a la
+--     suite, ni une piece marquee. Aucune capture forcee.
+--   * §3 Regulae Capturae : capture par SANDWICH uniquement. Apres le coup de
+--     A, toute piece adverse ACTIVE prise entre deux pieces actives de A, sur
+--     un meme axe, est capturee ; en COIN, deux pieces de A sur les deux
+--     cases voisines suffisent. La capture n'est declenchee que par le coup de
+--     A : une piece qui se deplace entre deux ennemis n'est pas capturee.
 --   * §4 Figurinae Captae Immobiles / Remotio : les pieces capturees sont
---     marquees (1 -> 3 blanc marque, 2 -> 4 noir marque) et restent sur le
---     plateau ; une piece marquee n'est plus mobile, ne peut ni capturer, ni
---     encercler, ni etre sautee de nouveau ; au debut du tour du joueur au
---     trait, ses propres marques sont retirees (le coup du trait les retire,
---     annulable). Les marques du joueur au trait sont traitees comme des
---     cases vides pour generer ses coups, evaluer la fin et compter.
---   * §5 Finis Ludi : fin quand le joueur au trait a <= 1 piece, ou aucun coup
+--     MARQUEES (immobiles, elles ne capturent pas, n'encerclent pas et ne
+--     peuvent pas etre sautees) et retirees plus tard, au debut du tour de A,
+--     une par tour, AVANT son prochain coup.
+--   * §4bis Captures simultanees : si A capture plusieurs pieces de B d'un
+--     meme coup, UNE SEULE est retiree au retrait suivant, AU CHOIX de A (qui
+--     choisit PARMI SES pieces marquees encore valides, donc celles qu'il a
+--     lui-meme capturees) ; les autres restent marquees et partiront aux
+--     retraits suivants. Modelisation : quand A a au moins deux pieces
+--     marquees encore valides, `coups!` ne propose QUE des coups
+--     {type:"retrait", x, y}, un par piece eligible ; jouer un tel coup retire
+--     la piece et NE change pas le trait (c'est la suite du tour de A). S'il n'y
+--     a qu'une seule marque valide, le retrait est automatique au coup suivant.
+--   * §5 Liberatio : une piece de B encore marquee dont l'encerclement n'est
+--     plus reellement forme (l'un des deux encercleurs de A a lui-meme ete
+--     capture par d'autres pieces de B) redevient active.
+--   * §6 Finis Ludi : fin quand le joueur au trait a <= 1 piece, ou aucun coup
 --     legal, ou abandon ; gagnant = le plus de pieces (egalite = nul) ; nul
 --     apres `nul_apres` demi-coups sans capture (parametre, defaut 60).
---   * §6 Interface : coup placement {type:"placement", x, y} ou tour
---     {type:"tour", depart, chemin, prises} ; `pieces_a_retirer`, `vainqueur`,
---     `raison_fin`, `vers_clics`.
+--   * §7 Interface : coup {type:"placement", x, y}, {type:"tour", depart,
+--     chemin, prises} ou {type:"retrait", x, y} ; `pieces_a_retirer`,
+--     `vainqueur`, `raison_fin`, `vers_clics`.
 --
--- Decisions (ambiguites de la reference) :
---   * Liberation (§3) : a la retraite de ses marques, un joueur libere une
---     piece capturee par ENCERCLEMENT dont les encercleurs actifs ont disparu
---     (re-evaluation de l'encerclement). Une piece capturee par SAUT reste
---     capturee (raison "j" conservee dans @src). Les marques injectees sans
---     raison connue (tests) sont traitees comme encerclement.
---   * Capture forcee : « seuls les sauts sont jouables » est pris au sens
---     litteral (tous les sauts, capturants ou non) des qu'un saut capturant
---     existe pour le joueur.
---   * Encerclement : seule la case d'arrivee de chaque saut et ses quatre
---     voisines sont examinees (comportement conserve de latrunculorum.moon,
---     non contredit par la reference).
+-- Le format de sauvegarde texte (`LATRUN 1 …`) est inchange : une sauvegarde
+-- ecrite par une version anterieure reste lisible (les marques "j" sont
+-- conservees telles quelles).
 import bxor from require "bit"
 import abs, floor from math
 import concat from table
@@ -66,9 +79,9 @@ bonus_centre = (i) ->
   d = abs(XI[i] - 4.5) + abs(YI[i] - 4.5)
   floor 7 - d
 
--- §3 : la piece en pos (couleur `cap` adverse) est-elle encerclee par deux
+-- §3 : la piece en pos (couleur `cap` adverse) est-elle encercelee par deux
 -- pieces ACTIVES de couleur cap, sur deux cotes opposes (ou deux voisines du
--- coin) ? Les pieces marquees n'encerclent pas.
+-- coin) ? Les pieces marquees n'encerclent pas (`== cap` exact).
 encercle_dans = (w, pos, cap) ->
   x, y = XI[pos], YI[pos]
   if x > 1 and x < 8 and w[idx(x - 1, y)] == cap and w[idx(x + 1, y)] == cap
@@ -85,7 +98,7 @@ encercle_dans = (w, pos, cap) ->
     return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
   false
 
--- Marque (opp+2) les pieces adverses actives encerclees dans le voisinage de
+-- Marque (opp+2) les pieces adverses actives encercelees dans le voisinage de
 -- la case pos ; renvoie la liste des cases nouvellement marquees.
 encerclements = (w, pos, t) ->
   opp = 3 - t
@@ -101,68 +114,39 @@ encerclements = (w, pos, t) ->
       res[#res + 1] = c
   res
 
--- Sauts disponibles depuis la case i sur le plateau de travail w (les marques
--- du joueur au trait y sont deja des cases vides). Saut par-dessus un pion
--- allie actif (sans prise) ou adverse actif (prise) vers une case vide.
-saut_depuis = (w, i, t) ->
+-- §2 : cases d'arrivee d'un SAUT simple depuis i : par-dessus UNE SEULE piece
+-- de la meme couleur ACTIVE, vers une case libre. Jamais au-dessus d'un
+-- adversaire, ni de deux pieces a la suite, ni d'une piece marquee ; la case
+-- d'arrivee doit etre vide (les marques ne sont pas des cases libres).
+sauts_depuis = (w, i, t) ->
   x, y = XI[i], YI[i]
-  opp = 3 - t
   res = {}
   for d in *DIRS
     nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny)
-      j = idx(nx, ny)
-      vj = w[j]
-      if vj == t or vj == opp
-        lx, ly = nx + d[1], ny + d[2]
-        if dans(lx, ly) and w[idx(lx, ly)] == 0
-          res[#res + 1] = {dest: idx(lx, ly), saute: j, prise: vj == opp}
+    if dans(nx, ny) and w[idx(nx, ny)] == t
+      lx, ly = nx + d[1], ny + d[2]
+      if dans(lx, ly) and w[idx(lx, ly)] == 0
+        res[#res + 1] = {dest: idx(lx, ly), saute: idx(nx, ny)}
   res
 
--- Enchaine les sauts depuis i ; chaque prefixe est un tour legal (§2).
-enum_chaines = (w, i, t, depart, chemin, prises, visites, out) ->
-  opp = 3 - t
-  for h in *saut_depuis(w, i, t)
-    continue if visites[h.dest]
-    w[i] = 0
-    if h.prise
-      w[h.saute] = opp + 2
-    w[h.dest] = t
-    nouveaux = encerclements w, h.dest, t
-    chemin[#chemin + 1] = {XI[h.dest], YI[h.dest]}
-    prises[#prises + 1] = {XI[h.saute], YI[h.saute]} if h.prise
-    visites[h.dest] = true
-    out[#out + 1] = {
-      type: "tour"
-      depart: {depart[1], depart[2]}
-      chemin: [v for v in *chemin]
-      prises: [v for v in *prises]
-    }
-    enum_chaines w, h.dest, t, depart, chemin, prises, visites, out
-    visites[h.dest] = nil
-    prises[#prises] = nil if h.prise
-    chemin[#chemin] = nil
-    for c in *nouveaux
-      w[c] = opp
-    w[h.dest] = 0
-    w[h.saute] = opp if h.prise
-    w[i] = t
-
--- Deplacements simples depuis i (case orthogonale vide).
-enum_simples = (w, i, depart, out) ->
+-- §2 : deplacements d'une SEULE case depuis i vers une case vide.
+simples_depuis = (w, i, t) ->
   x, y = XI[i], YI[i]
+  res = {}
   for d in *DIRS
     nx, ny = x + d[1], y + d[2]
     if dans(nx, ny) and w[idx(nx, ny)] == 0
-      out[#out + 1] = {
-        type: "tour"
-        depart: {depart[1], depart[2]}
-        chemin: {{nx, ny}}
-        prises: {}
-      }
+      res[#res + 1] = idx(nx, ny)
+  res
+
+copier = (w) ->
+  c = {}
+  for i = 1, 64
+    c[i] = w[i]
+  c
 
 -- Serialisation texte (exporter!/importer) : src encode sur 64 caracteres
--- ("-" vide, "j" capture par saut, "e" capture par encerclement).
+-- ("-" vide, "j" capture par saut [heritage], "e" capture par encerclement).
 src_chars = (src) ->
   concat [(src[i] or "-") for i = 1, 64]
 
@@ -298,16 +282,46 @@ with {}
         lignes[#lignes + 1] = "s #{concat s.b, ' '} #{s.trait} #{s.phase} #{s.pp[1]} #{s.pp[2]} #{s.demi} #{s.h1} #{s.h2} #{src_chars s.src} #{s.raison or '-'}"
       concat lignes, "\n"
 
-    -- Cases marquees du joueur au trait (§4.4), a retirer par son prochain coup.
-    pieces_a_retirer: =>
+    -- §5 : un marquage d'encerclement dont l'encerclement n'est plus reel est
+    -- annule : la piece redevient active. Appele apres chaque coup (le coup
+    -- adverse peut avoir capture l'un des deux encercleurs) et avant tout
+    -- choix de retrait. Les marques "j" (heritage) ne sont jamais liberees.
+    liberer: =>
+      n = 0
+      for i = 1, 64
+        v = @b[i]
+        continue unless v == 3 or v == 4
+        continue if @src[i] == "j"
+        couleur = v - 2
+        if not encercle_dans(@b, i, 3 - couleur)
+          @b[i] = couleur
+          @src[i] = nil
+          n += 1
+      n
+
+    -- §4.4 / §4bis : cases des pieces de CE joueur capturees par l'adversaire
+    -- et encore valides (marquees), a retirer par son prochain tour. Liste
+    -- ordonnee par position pour rester deterministe.
+    marques_valides: =>
       code = @trait + 2
+      opp = 3 - @trait
       res = {}
       for i = 1, 64
-        if @b[i] == code
-          res[#res + 1] = {XI[i], YI[i]}
+        if @b[i] == code and encercle_dans(@b, i, opp)
+          res[#res + 1] = i
       res
 
-    -- §1 : en phase 1, tout case vide est une pose possible.
+    -- Cases a retirer au debut du tour du joueur au trait (§4).
+    pieces_a_retirer: =>
+      res = {}
+      for i in *@marques_valides!
+        res[#res + 1] = {XI[i], YI[i]}
+      res
+
+    -- §1 : en phase 1, toute case vide est une pose possible.
+    -- §4bis : au tour du joueur, s'il a >= 2 marques valides, il doit d'abord
+    -- en retirer une (un coup par marque eligible) ; sinon ses coups de jeu
+    -- sont les deplacements simples et les sauts simples.
     coups: =>
       out = {}
       if @phase == 1
@@ -317,29 +331,53 @@ with {}
               out[#out + 1] = {type: "placement", x: x, y: y}
         return out
       t = @trait
-      -- Plateau de travail : les marques du joueur au trait sont des cases vides.
-      w = {}
+      marques = @marques_valides!
+      if #marques >= 2
+        for i in *marques
+          out[#out + 1] = {type: "retrait", x: XI[i], y: YI[i]}
+        return out
       for i = 1, 64
-        v = @b[i]
-        w[i] = (v == t + 2 and 0) or v
-      -- §2 : capture forcee des qu'un saut capturant existe.
-      force = false
-      for i = 1, 64
-        if w[i] == t
-          for h in *saut_depuis(w, i, t)
-            if h.prise
-              force = true
-              break
-        break if force
-      for i = 1, 64
-        if w[i] == t
-          depart = {XI[i], YI[i]}
-          if force
-            enum_chaines w, i, t, depart, {}, {}, {}, out
-          else
-            enum_simples w, i, depart, out
-            enum_chaines w, i, t, depart, {}, {}, {}, out
+        continue unless @b[i] == t
+        depart = {XI[i], YI[i]}
+        for d in *simples_depuis(@b, i, t)
+          out[#out + 1] = {
+            type: "tour"
+            depart: {depart[1], depart[2]}
+            chemin: {{XI[d], YI[d]}}
+          }
+        for h in *sauts_depuis(@b, i, t)
+          out[#out + 1] = {
+            type: "tour"
+            depart: {depart[1], depart[2]}
+            chemin: {{XI[h.dest], YI[h.dest]}}
+            saute: {XI[h.saute], YI[h.saute]}
+          }
       out
+
+    -- Coups qui creent au moins une nouvelle marque (sandwich) : ils font
+    -- vibrer la position, la recherche doit les prolonger au-dela de la
+    -- profondeur nominale. Les retraits y figurent aussi (ils changent le
+    -- materiel).
+    coups_tactiques: =>
+      res = {}
+      return res if @phase == 1
+      for c in *@coups!
+        if c.type == "retrait"
+          res[#res + 1] = c
+          continue
+        i = idx(c.depart[1], c.depart[2])
+        d = idx(c.chemin[#c.chemin][1], c.chemin[#c.chemin][2])
+        w = copier @b
+        w[i] = 0
+        w[d] = @trait
+        marques = false
+        x, y = XI[d], YI[d]
+        for e in *DIRS
+          nx, ny = x + e[1], y + e[2]
+          marques = true if dans(nx, ny) and encercle_dans(w, idx(nx, ny), @trait)
+        marques = true if encercle_dans(w, d, @trait)
+        res[#res + 1] = c if marques
+      res
 
     _instantane: =>
       src2 = {}
@@ -371,39 +409,56 @@ with {}
           @trait = 3 - @trait
         @recalculer_hachage!
         return
+      -- §5 : le coup adverse vient peut-etre de briser un encerclement.
+      @liberer!
+      if coup.type == "retrait"
+        -- §4bis : une seule piece, choix du joueur au trait ; le tour continue.
+        i = idx(coup.x, coup.y)
+        if @b[i] ~= @trait + 2
+          error "retrait impossible en #{coup.x},#{coup.y}"
+        @b[i] = 0
+        @src[i] = nil
+        @recalculer_hachage!
+        return
       t = @trait
       opp = 3 - t
       capture = false
-      x, y = coup.depart[1], coup.depart[2]
-      for step in *coup.chemin
-        nx, ny = step[1], step[2]
-        dx, dy = nx - x, ny - y
-        if abs(dx) + abs(dy) == 2
-          mi = idx(x + dx / 2, y + dy / 2)
-          if @b[mi] == opp
-            @b[mi] = opp + 2
-            @src[mi] = "j"
-            capture = true
-        @b[idx(x, y)] = 0
-        @src[idx(x, y)] = nil
-        @b[idx(nx, ny)] = t
-        @src[idx(nx, ny)] = nil
-        for c in *encerclements(@b, idx(nx, ny), t)
-          @src[c] = "e"
-          capture = true
-        x, y = nx, ny
-      -- §4.3 : le coup du trait retire ses propres marques ; §3 : une piece
-      -- marquee par encerclement dont les encercleurs ont disparu est liberee.
-      code_marque = t + 2
-      for i = 1, 64
-        if @b[i] == code_marque
-          if @src[i] == "j"
-            @b[i] = 0
-          elseif encercle_dans(@b, i, opp)
-            @b[i] = 0
-          else
-            @b[i] = t
-          @src[i] = nil
+      i = idx(coup.depart[1], coup.depart[2])
+      d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
+      if @b[i] ~= t
+        error "depart #{coup.depart[1]},#{coup.depart[2]} invalide"
+      -- un coup = un pas simple OU un saut simple (jamais les deux enchaines)
+      if d == i
+        error "coup nul"
+      x, y = XI[i], YI[i]
+      nx, ny = XI[d], YI[d]
+      pas = abs(nx - x) + abs(ny - y)
+      if pas == 1
+        error "case d'arrivee occupee" unless @b[d] == 0
+      elseif pas == 2
+        mi = idx((x + nx) / 2, (y + ny) / 2)
+        error "saut par-dessus #{@b[mi]} illegal" unless @b[mi] == t
+        error "case d'arrivee occupee" unless @b[d] == 0
+      else
+        error "deplacement de #{pas} cases illegal"
+      @b[i] = 0
+      @src[i] = nil
+      @b[d] = t
+      @src[d] = nil
+      -- §3 : captures par sandwich autour de la case d'arrivee.
+      for c in *encerclements(@b, d, t)
+        @src[c] = "e"
+        capture = true
+      -- §4.3 : s'il ne reste qu'une seule marque valide, elle est retiree
+      -- automatiquement ; sinon le joueur avait obligation de la retirer lui-
+      -- meme (coups! ne proposait que des retraits).
+      marques = @marques_valides!
+      if #marques == 1
+        c = marques[1]
+        @b[c] = 0
+        @src[c] = nil
+        capture = true
+      @liberer!
       @demi_sans_capture = capture and 0 or (@demi_sans_capture + 1)
       @trait = opp
       @recalculer_hachage!
@@ -478,43 +533,50 @@ with {}
           elseif v == opp
             s -= 10 + bonus_centre i
         return s
-      nt, no = 0, 0
+      -- materiel : une piece de plus vaut 100 ; une piece adverse encore
+      -- encercee mais pas retiree vaut 30 de plus (elle est perdue) ; une
+      -- marque adverse encercant une de nos pieces vaut 30 de moins.
+      s = 0
       for i = 1, 64
         v = @b[i]
         if v == t
-          nt += 1
+          s += 100
         elseif v == opp
-          no += 1
-      s = (nt - no) * 100
+          s -= 100
+        elseif v == t + 2
+          s += encercle_dans(@b, i, opp) and 130 or 30
+        elseif v == opp + 2
+          s -= encercle_dans(@b, i, t) and 130 or 30
+      -- un peu de mobilite (simples + sauts)
       s + 3 * (@mobilite(t) - @mobilite(opp))
 
+    -- Nombre de deplacements elementaires (pas simples + sauts simples) du
+    -- joueur `couleur`.
     mobilite: (couleur) =>
       n = 0
       for i = 1, 64
-        if @b[i] == couleur
-          x, y = XI[i], YI[i]
-          for d in *DIRS
-            nx, ny = x + d[1], y + d[2]
-            if dans(nx, ny)
-              v = @b[idx(nx, ny)]
-              if v == 0 or v == couleur + 2
-                n += 1
-              elseif v == couleur or v == 3 - couleur
-                lx, ly = nx + d[1], ny + d[2]
-                if dans(lx, ly)
-                  lv = @b[idx(lx, ly)]
-                  n += 1 if lv == 0 or lv == couleur + 2
+        continue unless @b[i] == couleur
+        n += #simples_depuis(@b, i, couleur)
+        n += #sauts_depuis(@b, i, couleur)
       n
 
-    ordre: (coup) =>
+    -- Valeurs de tri des coups tueurs pour bg_search (les deux vues sont
+    -- coherentes : nombre de captures + centralite de la case d'arrivee).
+    valeur: (coup) =>
       if coup.type == "placement"
         return bonus_centre idx(coup.x, coup.y)
-      n = 100 * #coup.prises
-      last = coup.chemin[#coup.chemin]
-      n + bonus_centre idx(last[1], last[2])
+      if coup.type == "retrait"
+        return 50 + bonus_centre idx(coup.x, coup.y)
+      n = coup.prises and #coup.prises or 0
+      if not n and (c.saute or coup.saute)
+        n = 1
+      100 * n + bonus_centre idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
+
+    ordre: (coup) =>
+      @valeur coup
 
     vers_clics: (coup) =>
-      if coup.type == "placement"
+      if coup.type == "placement" or coup.type == "retrait"
         return {{coup.x, coup.y}}
       r = {{coup.depart[1], coup.depart[2]}}
       for s in *coup.chemin

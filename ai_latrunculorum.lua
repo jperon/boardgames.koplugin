@@ -94,132 +94,45 @@ encerclements = function(w, pos, t)
   end
   return res
 end
-local saut_depuis
-saut_depuis = function(w, i, t)
+local sauts_depuis
+sauts_depuis = function(w, i, t)
   local x, y = XI[i], YI[i]
-  local opp = 3 - t
   local res = { }
   for _index_0 = 1, #DIRS do
     local d = DIRS[_index_0]
     local nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) then
-      local j = idx(nx, ny)
-      local vj = w[j]
-      if vj == t or vj == opp then
-        local lx, ly = nx + d[1], ny + d[2]
-        if dans(lx, ly) and w[idx(lx, ly)] == 0 then
-          res[#res + 1] = {
-            dest = idx(lx, ly),
-            saute = j,
-            prise = vj == opp
-          }
-        end
+    if dans(nx, ny) and w[idx(nx, ny)] == t then
+      local lx, ly = nx + d[1], ny + d[2]
+      if dans(lx, ly) and w[idx(lx, ly)] == 0 then
+        res[#res + 1] = {
+          dest = idx(lx, ly),
+          saute = idx(nx, ny)
+        }
       end
     end
   end
   return res
 end
-local enum_chaines
-enum_chaines = function(w, i, t, depart, chemin, prises, visites, out)
-  local opp = 3 - t
-  local _list_0 = saut_depuis(w, i, t)
-  for _index_0 = 1, #_list_0 do
-    local _continue_0 = false
-    repeat
-      local h = _list_0[_index_0]
-      if visites[h.dest] then
-        _continue_0 = true
-        break
-      end
-      w[i] = 0
-      if h.prise then
-        w[h.saute] = opp + 2
-      end
-      w[h.dest] = t
-      local nouveaux = encerclements(w, h.dest, t)
-      chemin[#chemin + 1] = {
-        XI[h.dest],
-        YI[h.dest]
-      }
-      if h.prise then
-        prises[#prises + 1] = {
-          XI[h.saute],
-          YI[h.saute]
-        }
-      end
-      visites[h.dest] = true
-      out[#out + 1] = {
-        type = "tour",
-        depart = {
-          depart[1],
-          depart[2]
-        },
-        chemin = (function()
-          local _accum_0 = { }
-          local _len_0 = 1
-          for _index_1 = 1, #chemin do
-            local v = chemin[_index_1]
-            _accum_0[_len_0] = v
-            _len_0 = _len_0 + 1
-          end
-          return _accum_0
-        end)(),
-        prises = (function()
-          local _accum_0 = { }
-          local _len_0 = 1
-          for _index_1 = 1, #prises do
-            local v = prises[_index_1]
-            _accum_0[_len_0] = v
-            _len_0 = _len_0 + 1
-          end
-          return _accum_0
-        end)()
-      }
-      enum_chaines(w, h.dest, t, depart, chemin, prises, visites, out)
-      visites[h.dest] = nil
-      if h.prise then
-        prises[#prises] = nil
-      end
-      chemin[#chemin] = nil
-      for _index_1 = 1, #nouveaux do
-        local c = nouveaux[_index_1]
-        w[c] = opp
-      end
-      w[h.dest] = 0
-      if h.prise then
-        w[h.saute] = opp
-      end
-      w[i] = t
-      _continue_0 = true
-    until true
-    if not _continue_0 then
-      break
-    end
-  end
-end
-local enum_simples
-enum_simples = function(w, i, depart, out)
+local simples_depuis
+simples_depuis = function(w, i, t)
   local x, y = XI[i], YI[i]
+  local res = { }
   for _index_0 = 1, #DIRS do
     local d = DIRS[_index_0]
     local nx, ny = x + d[1], y + d[2]
     if dans(nx, ny) and w[idx(nx, ny)] == 0 then
-      out[#out + 1] = {
-        type = "tour",
-        depart = {
-          depart[1],
-          depart[2]
-        },
-        chemin = {
-          {
-            nx,
-            ny
-          }
-        },
-        prises = { }
-      }
+      res[#res + 1] = idx(nx, ny)
     end
   end
+  return res
+end
+local copier
+copier = function(w)
+  local c = { }
+  for i = 1, 64 do
+    c[i] = w[i]
+  end
+  return c
 end
 local src_chars
 src_chars = function(src)
@@ -443,16 +356,54 @@ do
       end
       return concat(lignes, "\n")
     end,
-    pieces_a_retirer = function(self)
+    liberer = function(self)
+      local n = 0
+      for i = 1, 64 do
+        local _continue_0 = false
+        repeat
+          local v = self.b[i]
+          if not (v == 3 or v == 4) then
+            _continue_0 = true
+            break
+          end
+          if self.src[i] == "j" then
+            _continue_0 = true
+            break
+          end
+          local couleur = v - 2
+          if not encercle_dans(self.b, i, 3 - couleur) then
+            self.b[i] = couleur
+            self.src[i] = nil
+            n = n + 1
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
+      end
+      return n
+    end,
+    marques_valides = function(self)
       local code = self.trait + 2
+      local opp = 3 - self.trait
       local res = { }
       for i = 1, 64 do
-        if self.b[i] == code then
-          res[#res + 1] = {
-            XI[i],
-            YI[i]
-          }
+        if self.b[i] == code and encercle_dans(self.b, i, opp) then
+          res[#res + 1] = i
         end
+      end
+      return res
+    end,
+    pieces_a_retirer = function(self)
+      local res = { }
+      local _list_0 = self:marques_valides()
+      for _index_0 = 1, #_list_0 do
+        local i = _list_0[_index_0]
+        res[#res + 1] = {
+          XI[i],
+          YI[i]
+        }
       end
       return res
     end,
@@ -473,42 +424,117 @@ do
         return out
       end
       local t = self.trait
-      local w = { }
-      for i = 1, 64 do
-        local v = self.b[i]
-        w[i] = (v == t + 2 and 0) or v
+      local marques = self:marques_valides()
+      if #marques >= 2 then
+        for _index_0 = 1, #marques do
+          local i = marques[_index_0]
+          out[#out + 1] = {
+            type = "retrait",
+            x = XI[i],
+            y = YI[i]
+          }
+        end
+        return out
       end
-      local force = false
       for i = 1, 64 do
-        if w[i] == t then
-          local _list_0 = saut_depuis(w, i, t)
-          for _index_0 = 1, #_list_0 do
-            local h = _list_0[_index_0]
-            if h.prise then
-              force = true
-              break
-            end
+        local _continue_0 = false
+        repeat
+          if not (self.b[i] == t) then
+            _continue_0 = true
+            break
           end
-        end
-        if force then
-          break
-        end
-      end
-      for i = 1, 64 do
-        if w[i] == t then
           local depart = {
             XI[i],
             YI[i]
           }
-          if force then
-            enum_chaines(w, i, t, depart, { }, { }, { }, out)
-          else
-            enum_simples(w, i, depart, out)
-            enum_chaines(w, i, t, depart, { }, { }, { }, out)
+          local _list_0 = simples_depuis(self.b, i, t)
+          for _index_0 = 1, #_list_0 do
+            local d = _list_0[_index_0]
+            out[#out + 1] = {
+              type = "tour",
+              depart = {
+                depart[1],
+                depart[2]
+              },
+              chemin = {
+                {
+                  XI[d],
+                  YI[d]
+                }
+              }
+            }
           end
+          local _list_1 = sauts_depuis(self.b, i, t)
+          for _index_0 = 1, #_list_1 do
+            local h = _list_1[_index_0]
+            out[#out + 1] = {
+              type = "tour",
+              depart = {
+                depart[1],
+                depart[2]
+              },
+              chemin = {
+                {
+                  XI[h.dest],
+                  YI[h.dest]
+                }
+              },
+              saute = {
+                XI[h.saute],
+                YI[h.saute]
+              }
+            }
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
         end
       end
       return out
+    end,
+    coups_tactiques = function(self)
+      local res = { }
+      if self.phase == 1 then
+        return res
+      end
+      local _list_0 = self:coups()
+      for _index_0 = 1, #_list_0 do
+        local _continue_0 = false
+        repeat
+          local c = _list_0[_index_0]
+          if c.type == "retrait" then
+            res[#res + 1] = c
+            _continue_0 = true
+            break
+          end
+          local i = idx(c.depart[1], c.depart[2])
+          local d = idx(c.chemin[#c.chemin][1], c.chemin[#c.chemin][2])
+          local w = copier(self.b)
+          w[i] = 0
+          w[d] = self.trait
+          local marques = false
+          local x, y = XI[d], YI[d]
+          for _index_1 = 1, #DIRS do
+            local e = DIRS[_index_1]
+            local nx, ny = x + e[1], y + e[2]
+            if dans(nx, ny) and encercle_dans(w, idx(nx, ny), self.trait) then
+              marques = true
+            end
+          end
+          if encercle_dans(w, d, self.trait) then
+            marques = true
+          end
+          if marques then
+            res[#res + 1] = c
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
+      end
+      return res
     end,
     _instantane = function(self)
       local src2 = { }
@@ -559,48 +585,64 @@ do
         self:recalculer_hachage()
         return 
       end
+      self:liberer()
+      if coup.type == "retrait" then
+        local i = idx(coup.x, coup.y)
+        if self.b[i] ~= self.trait + 2 then
+          error("retrait impossible en " .. tostring(coup.x) .. "," .. tostring(coup.y))
+        end
+        self.b[i] = 0
+        self.src[i] = nil
+        self:recalculer_hachage()
+        return 
+      end
       local t = self.trait
       local opp = 3 - t
       local capture = false
-      local x, y = coup.depart[1], coup.depart[2]
-      local _list_0 = coup.chemin
+      local i = idx(coup.depart[1], coup.depart[2])
+      local d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
+      if self.b[i] ~= t then
+        error("depart " .. tostring(coup.depart[1]) .. "," .. tostring(coup.depart[2]) .. " invalide")
+      end
+      if d == i then
+        error("coup nul")
+      end
+      local x, y = XI[i], YI[i]
+      local nx, ny = XI[d], YI[d]
+      local pas = abs(nx - x) + abs(ny - y)
+      if pas == 1 then
+        if not (self.b[d] == 0) then
+          error("case d'arrivee occupee")
+        end
+      elseif pas == 2 then
+        local mi = idx((x + nx) / 2, (y + ny) / 2)
+        if not (self.b[mi] == t) then
+          error("saut par-dessus " .. tostring(self.b[mi]) .. " illegal")
+        end
+        if not (self.b[d] == 0) then
+          error("case d'arrivee occupee")
+        end
+      else
+        error("deplacement de " .. tostring(pas) .. " cases illegal")
+      end
+      self.b[i] = 0
+      self.src[i] = nil
+      self.b[d] = t
+      self.src[d] = nil
+      local _list_0 = encerclements(self.b, d, t)
       for _index_0 = 1, #_list_0 do
-        local step = _list_0[_index_0]
-        local nx, ny = step[1], step[2]
-        local dx, dy = nx - x, ny - y
-        if abs(dx) + abs(dy) == 2 then
-          local mi = idx(x + dx / 2, y + dy / 2)
-          if self.b[mi] == opp then
-            self.b[mi] = opp + 2
-            self.src[mi] = "j"
-            capture = true
-          end
-        end
-        self.b[idx(x, y)] = 0
-        self.src[idx(x, y)] = nil
-        self.b[idx(nx, ny)] = t
-        self.src[idx(nx, ny)] = nil
-        local _list_1 = encerclements(self.b, idx(nx, ny), t)
-        for _index_1 = 1, #_list_1 do
-          local c = _list_1[_index_1]
-          self.src[c] = "e"
-          capture = true
-        end
-        x, y = nx, ny
+        local c = _list_0[_index_0]
+        self.src[c] = "e"
+        capture = true
       end
-      local code_marque = t + 2
-      for i = 1, 64 do
-        if self.b[i] == code_marque then
-          if self.src[i] == "j" then
-            self.b[i] = 0
-          elseif encercle_dans(self.b, i, opp) then
-            self.b[i] = 0
-          else
-            self.b[i] = t
-          end
-          self.src[i] = nil
-        end
+      local marques = self:marques_valides()
+      if #marques == 1 then
+        local c = marques[1]
+        self.b[c] = 0
+        self.src[c] = nil
+        capture = true
       end
+      self:liberer()
       self.demi_sans_capture = capture and 0 or (self.demi_sans_capture + 1)
       self.trait = opp
       return self:recalculer_hachage()
@@ -691,55 +733,58 @@ do
         end
         return s
       end
-      local nt, no = 0, 0
+      local s = 0
       for i = 1, 64 do
         local v = self.b[i]
         if v == t then
-          nt = nt + 1
+          s = s + 100
         elseif v == opp then
-          no = no + 1
+          s = s - 100
+        elseif v == t + 2 then
+          s = s + (encercle_dans(self.b, i, opp) and 130 or 30)
+        elseif v == opp + 2 then
+          s = s - (encercle_dans(self.b, i, t) and 130 or 30)
         end
       end
-      local s = (nt - no) * 100
       return s + 3 * (self:mobilite(t) - self:mobilite(opp))
     end,
     mobilite = function(self, couleur)
       local n = 0
       for i = 1, 64 do
-        if self.b[i] == couleur then
-          local x, y = XI[i], YI[i]
-          for _index_0 = 1, #DIRS do
-            local d = DIRS[_index_0]
-            local nx, ny = x + d[1], y + d[2]
-            if dans(nx, ny) then
-              local v = self.b[idx(nx, ny)]
-              if v == 0 or v == couleur + 2 then
-                n = n + 1
-              elseif v == couleur or v == 3 - couleur then
-                local lx, ly = nx + d[1], ny + d[2]
-                if dans(lx, ly) then
-                  local lv = self.b[idx(lx, ly)]
-                  if lv == 0 or lv == couleur + 2 then
-                    n = n + 1
-                  end
-                end
-              end
-            end
+        local _continue_0 = false
+        repeat
+          if not (self.b[i] == couleur) then
+            _continue_0 = true
+            break
           end
+          n = n + #simples_depuis(self.b, i, couleur)
+          n = n + #sauts_depuis(self.b, i, couleur)
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
         end
       end
       return n
     end,
-    ordre = function(self, coup)
+    valeur = function(self, coup)
       if coup.type == "placement" then
         return bonus_centre(idx(coup.x, coup.y))
       end
-      local n = 100 * #coup.prises
-      local last = coup.chemin[#coup.chemin]
-      return n + bonus_centre(idx(last[1], last[2]))
+      if coup.type == "retrait" then
+        return 50 + bonus_centre(idx(coup.x, coup.y))
+      end
+      local n = coup.prises and #coup.prises or 0
+      if not n and (c.saute or coup.saute) then
+        n = 1
+      end
+      return 100 * n + bonus_centre(idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2]))
+    end,
+    ordre = function(self, coup)
+      return self:valeur(coup)
     end,
     vers_clics = function(self, coup)
-      if coup.type == "placement" then
+      if coup.type == "placement" or coup.type == "retrait" then
         return {
           {
             coup.x,
