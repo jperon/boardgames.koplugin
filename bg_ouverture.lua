@@ -44,8 +44,17 @@ Reglages.defauts = {
   aide = {
     j1 = false,
     j2 = false
-  }
+  },
+  un_joueur = false,
+  couleur = "blancs"
 }
+Reglages.couleur_propre = function(c)
+  if c == "noirs" or c == "hasard" then
+    return c
+  else
+    return "blancs"
+  end
+end
 Reglages.data_dir = nil
 Reglages.new_settings = nil
 Reglages.nom_fichier = function(nom_jeu)
@@ -73,7 +82,9 @@ Reglages.charger = function(nom_jeu)
     "joueur",
     "victoires",
     "delai",
-    "aide"
+    "aide",
+    "un_joueur",
+    "couleur"
   }
   for _index_0 = 1, #_list_0 do
     local cle = _list_0[_index_0]
@@ -89,6 +100,10 @@ Reglages.charger = function(nom_jeu)
     r.joueur = Reglages.defauts.joueur
   end
   r.aide = Reglages.aide_propre(r.aide)
+  if not (r.un_joueur == true) then
+    r.un_joueur = false
+  end
+  r.couleur = Reglages.couleur_propre(r.couleur)
   return r
 end
 Reglages.aide_propre = function(a)

@@ -66,7 +66,20 @@ Reglages = {}
 -- `aide` : option commune a tous les jeux, « afficher les mouvements
 -- possibles », desactivee par defaut et definissable PAR JOUEUR
 -- ({j1, j2} : joueur 1 = blancs/premier, joueur 2 = noirs/second).
-Reglages.defauts = {niveau: 5, joueur: 1, aide: {j1: false, j2: false}}
+-- `un_joueur` : vrai si l'humain joue contre la machine (par defaut NON :
+-- ces jeux sont sociaux, on joue a deux). `couleur` : camp de l'humain
+-- ("blancs" | "noirs" | "hasard", tire au debut de chaque nouvelle partie).
+Reglages.defauts = {
+  niveau: 5
+  joueur: 1
+  aide: {j1: false, j2: false}
+  un_joueur: false
+  couleur: "blancs"
+}
+
+-- Normalise la couleur memorisee : "noirs" | "hasard" | sinon "blancs".
+Reglages.couleur_propre = (c) ->
+  if c == "noirs" or c == "hasard" then c else "blancs"
 
 -- Injection de test : répertoire de données et fabrique de LuaSettings.
 Reglages.data_dir = nil
@@ -92,12 +105,14 @@ Reglages.ouvrir = (nom_jeu) ->
 Reglages.charger = (nom_jeu) ->
   s = Reglages.ouvrir nom_jeu
   r = {}
-  for cle in *{"niveau", "joueur", "victoires", "delai", "aide"}
+  for cle in *{"niveau", "joueur", "victoires", "delai", "aide", "un_joueur", "couleur"}
     v = s\readSetting cle
     r[cle] = v if v != nil
   r.niveau = Reglages.defauts.niveau if r.niveau == nil
   r.joueur = Reglages.defauts.joueur if r.joueur == nil
   r.aide = Reglages.aide_propre r.aide
+  r.un_joueur = false unless r.un_joueur == true
+  r.couleur = Reglages.couleur_propre r.couleur
   r
 
 -- Normalise l'option « mouvements possibles » en {j1, j2} booleens : copie
