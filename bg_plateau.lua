@@ -809,25 +809,31 @@ do
         local moi = self.config.joueur or 1
         lignes = {
           {
-            text = "Afficher mes mouvements possibles : " .. tostring(etat(aide["j" .. tostring(moi)])),
-            callback = function()
-              return basculer_aide(moi)
-            end
+            {
+              text = "Afficher mes mouvements possibles : " .. tostring(etat(aide["j" .. tostring(moi)])),
+              callback = function()
+                return basculer_aide(moi)
+              end
+            }
           }
         }
       else
         lignes = {
           {
-            text = "Blancs : " .. tostring(etat(aide.j1)),
-            callback = function()
-              return basculer_aide(1)
-            end
+            {
+              text = "Blancs : " .. tostring(etat(aide.j1)),
+              callback = function()
+                return basculer_aide(1)
+              end
+            }
           },
           {
-            text = "Noirs : " .. tostring(etat(aide.j2)),
-            callback = function()
-              return basculer_aide(2)
-            end
+            {
+              text = "Noirs : " .. tostring(etat(aide.j2)),
+              callback = function()
+                return basculer_aide(2)
+              end
+            }
           }
         }
       end

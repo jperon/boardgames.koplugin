@@ -48,6 +48,41 @@ for _index_0 = 1, #pour_widget do
 end
 installer("ui/widget/container/inputcontainer", widget())
 installer("ui/widget/container/widgetcontainer", widget())
+local valider_boutons
+valider_boutons = function(buttons)
+  if buttons == nil then
+    return true
+  end
+  if not (type(buttons) == "table") then
+    error("ButtonDialog : buttons doit etre une table de lignes")
+  end
+  for i, ligne in ipairs(buttons) do
+    if not (type(ligne) == "table") then
+      error("ButtonDialog : ligne invalide " .. tostring(i) .. " (" .. tostring(type(ligne)) .. "), une ligne est une table de boutons")
+    end
+    if not (#ligne > 0) then
+      error("ButtonDialog : ligne invalide " .. tostring(i) .. " (vide), une ligne contient au moins un bouton")
+    end
+    for j, bouton in ipairs(ligne) do
+      if not (type(bouton) == "table") then
+        error("ButtonDialog : ligne invalide " .. tostring(i) .. ", bouton " .. tostring(j) .. " : " .. tostring(type(bouton)) .. ", un bouton est une table")
+      end
+      if not (type(bouton.text) == "string") then
+        error("ButtonDialog : ligne invalide " .. tostring(i) .. ", bouton " .. tostring(j) .. " : text manquant ou non chaine")
+      end
+      if not (type(bouton.callback) == "function") then
+        error("ButtonDialog : ligne invalide " .. tostring(i) .. ", bouton " .. tostring(j) .. " : callback manquant ou non fonction")
+      end
+    end
+  end
+  return true
+end
+local ButtonDialog = setmetatable({
+  init = function(o)
+    return valider_boutons(o.buttons)
+  end
+}, base)
+installer("ui/widget/buttondialog", ButtonDialog)
 local UIManager = {
   affichages = { },
   fermetures = { },

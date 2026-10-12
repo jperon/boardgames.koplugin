@@ -56,6 +56,34 @@ for nom in *pour_widget
 installer "ui/widget/container/inputcontainer", widget!
 installer "ui/widget/container/widgetcontainer", widget!
 
+-- ButtonDialog : valide la STRUCTURE de `buttons` a la construction.
+-- KOReader attend une table de LIGNES, chaque ligne etant une table de
+-- boutons {text = chaine, callback = fonction}. Un bouton nu place au premier
+-- niveau (donc pris pour une ligne vide) fait echouer la construction : c'est
+-- exactement le defaut que ce faux doit attraper.
+valider_boutons = (buttons) ->
+  return true if buttons == nil
+  unless type(buttons) == "table"
+    error "ButtonDialog : buttons doit etre une table de lignes"
+  for i, ligne in ipairs buttons
+    unless type(ligne) == "table"
+      error "ButtonDialog : ligne invalide #{i} (#{type ligne}), une ligne est une table de boutons"
+    unless #ligne > 0
+      error "ButtonDialog : ligne invalide #{i} (vide), une ligne contient au moins un bouton"
+    for j, bouton in ipairs ligne
+      unless type(bouton) == "table"
+        error "ButtonDialog : ligne invalide #{i}, bouton #{j} : #{type bouton}, un bouton est une table"
+      unless type(bouton.text) == "string"
+        error "ButtonDialog : ligne invalide #{i}, bouton #{j} : text manquant ou non chaine"
+      unless type(bouton.callback) == "function"
+        error "ButtonDialog : ligne invalide #{i}, bouton #{j} : callback manquant ou non fonction"
+  true
+
+ButtonDialog = setmetatable {
+  init: (o) -> valider_boutons o.buttons
+}, base
+installer "ui/widget/buttondialog", ButtonDialog
+
 -- UIManager : journalise affichages / fermetures pour les assertions.
 UIManager = {
   affichages: {}

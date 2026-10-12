@@ -694,15 +694,12 @@ BasePlateau = with InputContainer\extend
       if @config.machine
         moi = @config.joueur or 1
         lignes = {
-          {
-            text: "Afficher mes mouvements possibles : #{etat aide["j#{moi}"]}"
-            callback: -> basculer_aide moi
-          }
+          {{text: "Afficher mes mouvements possibles : #{etat aide["j#{moi}"]}", callback: -> basculer_aide moi}}
         }
       else
         lignes = {
-          {text: "Blancs : #{etat aide.j1}", callback: -> basculer_aide 1}
-          {text: "Noirs : #{etat aide.j2}", callback: -> basculer_aide 2}
+          {{text: "Blancs : #{etat aide.j1}", callback: -> basculer_aide 1}}
+          {{text: "Noirs : #{etat aide.j2}", callback: -> basculer_aide 2}}
         }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
