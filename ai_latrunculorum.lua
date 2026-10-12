@@ -151,7 +151,7 @@ parse_src = function(s)
   local res = { }
   for i = 1, #s do
     local c = s:sub(i, i)
-    if c == "j" or c == "e" then
+    if c == "j" or c == "e" or c == "m" then
       res[i] = c
     end
   end
@@ -333,6 +333,11 @@ do
         if v ~= 0 then
           h1 = bxor(h1, ZB[i][v][1])
           h2 = bxor(h2, ZB[i][v][2])
+          local a = self.src[i]
+          if (v == 3 or v == 4) and (a == "m" or a == "j") then
+            h1 = bxor(h1, ZB[i][5][1])
+            h2 = bxor(h2, ZB[i][5][2])
+          end
         end
       end
       if self.trait == 2 then
@@ -404,7 +409,12 @@ do
             _continue_0 = true
             break
           end
-          if self.src[i] == "j" or encercle_dans(self.b, i, opp) then
+          local s = self.src[i]
+          if s == "e" then
+            _continue_0 = true
+            break
+          end
+          if s == "j" or encercle_dans(self.b, i, opp) then
             res[#res + 1] = i
           end
           _continue_0 = true
@@ -630,6 +640,11 @@ do
       end
       local t = self.trait
       local opp = 3 - t
+      for i = 1, 64 do
+        if self.b[i] == opp + 2 and self.src[i] == "e" then
+          self.src[i] = "m"
+        end
+      end
       local capture = false
       local i = idx(coup.depart[1], coup.depart[2])
       local d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])

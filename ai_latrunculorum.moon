@@ -9,12 +9,22 @@
 -- suivi pour les deplacements et les captures.
 --
 -- Representation : b[64], index (y - 1) * 8 + x. codes : 0 vide, 1 blanc
--- actif, 2 noir actif, 3 blanc marque, 4 noir marque. `@src[i]` vaut "e" pour
--- une marque d'encerclement (seule origine des marques depuis la nouvelle
--- regle) et "j" pour une marque heritee d'une ancienne sauvegarde (saut
--- d'avant). Une marque "j" n'est jamais LIBEREE (§5 ne s'y applique pas, la
--- regle du saut n'existe plus), mais elle reste un marquage VALIDE : elle est
--- retiree au tour de son proprietaire comme les autres.
+-- actif, 2 noir actif, 3 blanc marque, 4 noir marque. `@src[i]` porte l'AGE de
+-- la marque : "e" = marque FRAICHE,ployee par le dernier coup de l'adversaire,
+-- pas encore retirable ; "m" = marque MURE, que son proprietaire peut retirer
+-- a son prochain tour ; "j" = heritage ancien (saut d'avant), toujours
+-- mature et toujours valide. Une marque "j" n'est jamais LIBEREE (§5 ne s'y
+-- applique pas, la regle du saut n'existe plus).
+--
+-- AGE DES MARQUES (retrait au tour SUIVANT du proprietaire, decision de
+-- l'utilisateur) : la capture de Blanc marque le noir, mais le noir n'enleve
+-- sa piece qu'a SON tour suivant. Il dispose donc d'un tour entier pour
+-- reagir (annulation par contre-sandwich, §5). Concretement, avant les
+-- captures d'un coup de jeu, toute marque ADVERSE encore fraiche ("e") passe
+-- a "m" ; les marques creees par ce meme coup restent "e". Une marque fraiche
+-- est immobile, n'encercle pas et ne se saute pas comme les autres, mais elle
+-- n'est ni retirable ni proposee dans `coups!`. Le drapeau `retire` et la
+-- regle « une seule piece retiree par tour » sont inchanges.
 --
 -- Regles implantees :
 --   * §1 Phases : pose a tour de role, Blancs d'abord, 20 pieces chacun ;
@@ -34,8 +44,11 @@
 --     A : une piece qui se deplace entre deux ennemis n'est pas capturee.
 --   * §4 Figurinae Captae Immobiles / Remotio : les pieces capturees sont
 --     MARQUEES (immobiles, elles ne capturent pas, n'encerclent pas et ne
---     peuvent pas etre sautees) et retirees plus tard, au debut du tour de A,
---     une par tour, AVANT son prochain coup.
+--     peuvent pas etre sautees) et retirees plus tard, au debut du tour de A
+--     SUIVANT celui qui les a capturees, une par tour, AVANT son prochain
+--     coup. Une marque fraiche ("e") n'est donc pas retirable ; seule une
+--     marque mature ("m") l'est, et elle le devient au coup de l'adversaire
+--     qui suit la prise (voir « AGE DES MARQUES » plus haut).
 --   * §4bis Captures simultanees : si A capture plusieurs pieces de B d'un
 --     meme coup, UNE SEULE est retiree au retrait suivant, AU CHOIX de B, le
 --     proprietaire des pieces marquees (donc celui dont les pieces ont ete
@@ -151,7 +164,7 @@ copier = (w) ->
   c
 
 -- Serialisation texte (exporter!/importer) : src encode sur 64 caracteres
--- ("-" vide, "j" capture par saut [heritage], "e" capture par encerclement).
+-- ("-" vide, "j" heritage ancien, "e" marque fraiche, "m" marque mature).
 src_chars = (src) ->
   concat [(src[i] or "-") for i = 1, 64]
 
@@ -159,7 +172,7 @@ parse_src = (s) ->
   res = {}
   for i = 1, #s
     c = s\sub i, i
-    res[i] = c if c == "j" or c == "e"
+    res[i] = c if c == "j" or c == "e" or c == "m"
   res
 
 -- Un instantane de pile (`_instantane`) : b (64), trait, phase, pp,
@@ -270,6 +283,14 @@ with {}
         if v ~= 0
           h1 = bxor h1, ZB[i][v][1]
           h2 = bxor h2, ZB[i][v][2]
+          -- Une marque MATURE ("m" ou "j") se retire a son prochain tour, une
+          -- marque FRAICHE ("e") non : meme plateau, regle de retrait differente.
+          -- Sans cette cle, les deux positions hacheraient pareil et la
+          -- recherche croirait a une repetition. 5e valeur de ZB[i], libre.
+          a = @src[i]
+          if (v == 3 or v == 4) and (a == "m" or a == "j")
+            h1 = bxor h1, ZB[i][5][1]
+            h2 = bxor h2, ZB[i][5][2]
       if @trait == 2
         h1 = bxor h1, ZS[2][1][1]
         h2 = bxor h2, ZS[2][1][2]
@@ -314,22 +335,28 @@ with {}
       n
 
     -- §4.4 / §4bis : cases des pieces de CE joueur capturees par l'adversaire
-    -- et encore valides (marquees), a retirer par son prochain tour. Liste
-    -- ordonnee par position pour rester deterministe.
+    -- et RETIRABLES a ce tour, c'est-a-dire les marques MURES ("m") encore
+    -- reellement encerclees. Une marque fraiche ("e", creee par le dernier
+    -- coup de l'adversaire) n'est PAS retirable : son proprietaire doit encore
+    -- jouer un tour avant de l'enlever (il peut au passage annuler la capture).
+    -- Liste ordonnee par position pour rester deterministe.
     marques_valides: =>
       code = @trait + 2
       opp = 3 - @trait
       res = {}
       for i = 1, 64
         continue unless @b[i] == code
+        s = @src[i]
         -- Une marque "j" vient d'une sauvegarde anterieure (marquage par saut).
         -- L'encerclement qui la justifiait n'existe plus dans les regles
         -- actuelles : exiger `encercle_dans` la rendait a jamais invalide, donc
         -- ni retiree ni liberee — la piece restait immobile et morte pour toute
         -- la partie, et l'interface affichait « Retirez vos pieces capturees. »
         -- en vain. Une telle marque est donc TOUJOURS valide : elle est retiree
-        -- normalement, au tour de son proprietaire.
-        if @src[i] == "j" or encercle_dans(@b, i, opp)
+        -- normalement, au tour de son proprietaire. Elle est aussi toujours
+        -- mature (jamais fraiche).
+        continue if s == "e"
+        if s == "j" or encercle_dans(@b, i, opp)
           res[#res + 1] = i
       res
 
@@ -458,6 +485,13 @@ with {}
         return
       t = @trait
       opp = 3 - t
+      -- AGE : les marques ADVERSES encore fraiches deviennent MURES. Elles ne
+      -- le sont donc qu'a partir du prochain tour de leur proprietaire, qui
+      -- dispose entre-temps d'un tour entier pour reagir (contre-sandwich).
+      -- Les marques creees par ce coup (plus bas) restent fraiches.
+      for i = 1, 64
+        if @b[i] == opp + 2 and @src[i] == "e"
+          @src[i] = "m"
       capture = false
       i = idx(coup.depart[1], coup.depart[2])
       d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
