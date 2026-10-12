@@ -420,8 +420,26 @@ def = {
             ox = rect.x + floor(u*.07)
             obase = rect.y + u*.85
           RenderText\renderUtf8Text bb, ox, obase, face, symbole, true
+    -- Cases d'arrivee legales de la piece selectionnee : un point au centre de
+    -- chaque case, SEULEMENT si l'option « afficher les mouvements possibles »
+    -- est activee pour le joueur qui interagit. On interroge le verificateur du
+    -- moteur pour chaque case SANS jouer ni modifier l'etat (verifier_coup est
+    -- une lecture : il n'ecrit ni le plateau ni la piece).
+    if ctx.aide and jeu.plateau and jeu.piece
+      for cy = 1, 8
+        for cx = 1, 8
+          {x, y} = CoupsUci.ecran_vers_jeu cx, cy, retourne
+          if jeu\verifier_coup {x, y}, jeu.piece, false, false, jeu.sans_verification
+            rect = rect_case cx, cy, u, 0, 0, retourne
+            -- Couleur inversee de celle de la case, donc toujours visible.
+            couleur = (x + y) % 2 == 0 and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+            bb\paintCircle rect.x + floor(rect.w / 2), rect.y + floor(rect.h / 2), floor(u / 8), couleur, 1
     dessiner_coordonnees bb, u
     true
+
+  -- Joueur au trait (blancs/noirs) : c'est lui que concernent les cases
+  -- d'arrivee marquees quand l'option d'aide est activee.
+  joueur_au_trait: -> jeu.joueur
 
   -- Selection, deplacement, promotion. Renvoie vrai si un coup a ete joue.
   tap: (x, y) ->

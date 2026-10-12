@@ -517,8 +517,10 @@ def = {
       bb\paintRect (sx - 1) * u, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A
       bb\paintRect (sx - 1) * u + u - 3, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A
       bb\paintRect (sx - 1) * u, (sy - 1) * u + u - 3, u, 3, Blitbuffer.COLOR_GRAY_A
-    -- Destinations (capture distinguee).
-    for d in *(S.dests or {})
+    -- Destinations (capture distinguee) : uniquement si l'option « afficher les
+    -- mouvements possibles » est activee pour le joueur qui interagit. La
+    -- surbrillance de la selection reste, elle, toujours dessinee.
+    for d in *(ctx.aide and S.dests or {})
       cx = floor (d.x - 1) * u + u / 2
       cy = floor (d.y - 1) * u + u / 2
       if d.capture
@@ -541,6 +543,10 @@ def = {
   texte_statut: ->
     txt = V.texte_etat S.jeu, victoires: S.victoires, message: S.message
     [l for l in txt\gmatch "[^\n]+"]
+
+  -- Joueur au trait (les pieces destinations appartiennent au trait) : sert a
+  -- choisir quelle option « afficher les mouvements possibles » appliquer.
+  joueur_au_trait: -> S.jeu.trait
 
   cote_humain: (cfg) -> S.jeu\vainqueur! == nil and S.jeu.trait == cfg.joueur
   a_la_machine: (cfg) -> cfg.machine and S.jeu\vainqueur! == nil and S.jeu.trait == (3 - cfg.joueur)

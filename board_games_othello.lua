@@ -95,6 +95,15 @@ local def = {
       end
     end
     local bw, bh = bb:getWidth(), bb:getHeight()
+    if ctx.aide then
+      for y = 1, #jeu.plateau do
+        for x = 1, #jeu.plateau[y] do
+          if jeu.plateau[y][x] == 0 and jeu:verifier_coup(x, y) then
+            bb:paintCircle(floor((x - .5) * u), floor((y - .5) * u), floor(u / 8), pion, 1)
+          end
+        end
+      end
+    end
     for i = 0, 8 do
       bb:paintRect(min(floor(i * u), bw - 1), 0, 1, bh, pion)
       bb:paintRect(0, min(floor(i * u), bh - 1), bw, 1, pion)
@@ -142,6 +151,9 @@ local def = {
       lignes[#lignes + 1] = l
     end
     return lignes
+  end,
+  joueur_au_trait = function()
+    return jeu.joueur
   end,
   cote_humain = function(cfg)
     return jeu.joueur == cfg.joueur
@@ -202,5 +214,6 @@ do
   Othello = _with_0
 end
 return {
-  Plateau = Plateau
+  Plateau = Plateau,
+  def = def
 }
