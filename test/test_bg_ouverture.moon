@@ -106,6 +106,29 @@ push helpers.runTest "Reglages.sauver puis charger : victoires optionnelles mém
   helpers.assertEqual r.joueur, 1
   helpers.assertEqual r.victoires, 3
 
+-- -- Mode de jeu : un joueur (contre la machine) et couleur de l'humain ---
+
+push helpers.runTest "un_joueur : défaut à deux joueurs", ->
+  r = Reglages.charger "jeu_sans_unjoueur"
+  helpers.assertEqual r.un_joueur, false
+  helpers.assertEqual Reglages.defauts.un_joueur, false
+
+push helpers.runTest "couleur : défaut « blancs », valeursmallocées", ->
+  r = Reglages.charger "jeu_sans_couleur"
+  helpers.assertEqual r.couleur, "blancs"
+  helpers.assertEqual Reglages.defauts.couleur, "blancs"
+  faux_stores[Reglages.chemin "jeu_couleur_bidon"] = {couleur: "violet"}
+  helpers.assertEqual Reglages.charger("jeu_couleur_bidon").couleur, "blancs", "valeur inconnue -> blancs"
+
+push helpers.runTest "un_joueur / couleur : sauver puis recharger", ->
+  Reglages.sauver "dames_uj", {un_joueur: true, couleur: "hasard"}
+  r = Reglages.charger "dames_uj"
+  helpers.assertEqual r.un_joueur, true
+  helpers.assertEqual r.couleur, "hasard"
+  Reglages.sauver "dames_uj", {un_joueur: false}
+  helpers.assertEqual Reglages.charger("dames_uj").un_joueur, false, "décoché mémorisé"
+  helpers.assertEqual Reglages.charger("dames_uj").couleur, "hasard", "la couleur est préservée"
+
 -- -- Option commune « afficher les mouvements possibles » (clé `aide`) -------
 
 push helpers.runTest "aide : défaut désactivé pour les deux joueurs", ->

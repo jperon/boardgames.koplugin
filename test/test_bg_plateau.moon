@@ -29,6 +29,11 @@ package.loaded["ffi/blitbuffer"] = {
   }
 }
 
+-- SpinWidget : double générique (conserve les options passées au
+-- constructeur : title_text, value, value_min/max, callback…). Sert au test
+-- de la saisie du niveau de difficulté.
+package.loaded["ui/widget/spinwidget"] = faux.widget!
+
 -- TextViewer : double générique (conserve les options passées au constructeur,
 -- dont title/text/modal). Sert au test de l'action « regles ».
 package.loaded["ui/widget/textviewer"] = faux.widget!
@@ -351,32 +356,156 @@ push helpers.runTest "dialogue : rappel -> nouvelle partie, réglages mémorisé
   r = Reglages.charger "fauxjeu"
   helpers.assertEqual r.niveau, 7
 
-push helpers.runTest "réglages : dialogue modal, niveau + délai mémorisés", ->
-  o = construire!
+-- Cherche un bouton par son libellé exact dans un ButtonDialog.
+bouton = (dialogue, texte) ->
+  for ligne in *dialogue.buttons
+    for b in *ligne
+      return b if b.text == texte
+  nil
+
+dernier_dialogue = -> faux.UIManager.affichages[#faux.UIManager.affichages]
+
+-- Ouvre les réglages et rend le dialogue principal (modal) ouvert.
+ouvrir_reglages = (o) ->
   faux.UIManager.affichages = {}
   o\action_bouton "reglages"
-  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
-  helpers.assertTrue d1.modal, "dialogue niveau modal"
-  -- choisir le niveau 6 (rangée 2, 1re case)
-  b6 = nil
-  for ligne in *d1.buttons
-    for b in *ligne
-      b6 = b if b.text == "6"
-  helpers.assertTrue b6, "bouton niveau 6"
-  b6.callback!
-  d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
-  helpers.assertTrue d2.modal, "dialogue délai modal"
-  -- choisir « réponse après 1 s »
-  b1 = nil
-  for ligne in *d2.buttons
-    for b in *ligne
-      b1 = b if b.text == "Reponse apres 1 s"
-  b1.callback!
-  helpers.assertEqual o.config.niveau, 6
-  helpers.assertEqual o.config.delai, 1
+  d = dernier_dialogue!
+  helpers.assertTrue d.modal, "dialogue Réglages modal"
+  d
+
+-- Vide les réglages « un joueur » / couleur du faux jeu.
+vider_unjoueur = ->
+  store[Reglages.chemin "fauxjeu"].un_joueur = nil
+  store[Reglages.chemin "fauxjeu"].couleur = nil
+
+push helpers.runTest "réglages : « Un joueur » décoché par défaut, lignes conditionnelles", ->
+  vider_unjoueur!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  d = ouvrir_reglages o
+  helpers.assertEqual d.buttons[1][1].text, "[ ] Un joueur", "case décochée en tête de liste"
+  helpers.assertEqual bouton(d, "[x] Un joueur"), nil
+  helpers.assertEqual bouton(d, "Couleur : blancs"), nil, "pas de ligne couleur à deux joueurs"
+  helpers.assertEqual bouton(d, "Niveau : 5"), nil, "pas de ligne niveau à deux joueurs"
+  helpers.assertTrue bouton(d, "Délai de la machine : 0,3 s"), "ligne délai présente"
+  -- Les lignes conditionnelles apparaissent une fois cochées.
+  bouton(d, "[ ] Un joueur").callback!
+  d2 = dernier_dialogue!
+  helpers.assertEqual d2.buttons[1][1].text, "[x] Un joueur", "état affiché après bascule"
+  helpers.assertTrue bouton(d2, "Couleur : blancs"), "ligne couleur contre la machine"
+  helpers.assertTrue bouton(d2, "Niveau : 5"), "ligne niveau contre la machine"
+  vider_unjoueur!
+
+push helpers.runTest "réglages : « Un joueur » absente quand machine_possible est faux", ->
+  vider_unjoueur!
+  def.machine_possible = false
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  d = ouvrir_reglages o
+  helpers.assertEqual bouton(d, "[ ] Un joueur"), nil, "aucune ligne « Un joueur »"
+  helpers.assertTrue bouton(d, "Mouvements possibles…"), "les autres réglages restent"
+  def.machine_possible = true
+  vider_unjoueur!
+
+push helpers.runTest "réglages : cocher « Un joueur » -> machine, camp du réglage, relance", ->
+  vider_unjoueur!
+  Reglages.sauver "fauxjeu", {couleur: "noirs"}
+  reset!
+  adv_crees = 0
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  d = ouvrir_reglages o
+  bouton(d, "[ ] Un joueur").callback!
+  helpers.assertEqual o.config.machine, true, "config.machine positionné"
+  helpers.assertEqual o.config.joueur, 2, "l'humain prend les noirs"
+  helpers.assertTrue o.machine_reflechit, "la machine a été lancée (coup au trait adverse)"
+  helpers.assertTrue adv_crees > 0, "un contrôleur a été créé"
   r = Reglages.charger "fauxjeu"
-  helpers.assertEqual r.niveau, 6
-  helpers.assertEqual r.delai, 1
+  helpers.assertEqual r.un_joueur, true, "un_joueur persisté"
+  -- Le fichier de config de la partie porte aussi machine = 1.
+  f = io.open CSAV, "r"
+  ligne = f\read!
+  f\close!
+  helpers.assertTrue ligne\match("^1 2"), "config de partie écrite avec la machine"
+  vider_unjoueur!
+
+push helpers.runTest "réglages : décocher « Un joueur » -> machine coupée, réflexion annulée", ->
+  vider_unjoueur!
+  reset!
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  adv = creer_adv!
+  o.adversaire = adv
+  o.machine_reflechit = true
+  d = ouvrir_reglages o
+  helpers.assertEqual d.buttons[1][1].text, "[x] Un joueur", "case cochée"
+  bouton(d, "[x] Un joueur").callback!
+  helpers.assertEqual o.config.machine, false, "config.machine(positionné à faux)"
+  helpers.assertEqual o.machine_reflechit, false, "réflexion annulée"
+  helpers.assertEqual adv.annule, true, "l'adversaire a été annulé"
+  r = Reglages.charger "fauxjeu"
+  helpers.assertEqual r.un_joueur, false, "un_joueur persisté (false)"
+  vider_unjoueur!
+
+push helpers.runTest "réglages : couleur — choix persisté, camps d'une partie inchangés", ->
+  vider_unjoueur!
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  d = ouvrir_reglages o
+  helpers.assertEqual bouton(d, "Couleur : blancs").text, "Couleur : blancs"
+  bouton(d, "Couleur : blancs").callback!
+  d2 = dernier_dialogue!
+  helpers.assertTrue d2.modal, "étape couleur modal"
+  helpers.assertEqual #d2.buttons, 3, "trois choix"
+  helpers.assertEqual d2.buttons[1][1].text, "Blancs"
+  helpers.assertEqual d2.buttons[2][1].text, "Noirs"
+  helpers.assertEqual d2.buttons[3][1].text, "Hasard"
+  d2.buttons[2][1].callback!
+  d3 = dernier_dialogue!
+  helpers.assertEqual bouton(d3, "Couleur : noirs").text, "Couleur : noirs", "libellé à jour"
+  helpers.assertEqual o.config.joueur, 2, "les camps de la partie en cours ne bougent pas"
+  helpers.assertEqual Reglages.charger("fauxjeu").couleur, "noirs", "couleur persistée"
+  vider_unjoueur!
+
+push helpers.runTest "réglages : niveau saisi au SpinWidget (1..10), persisté", ->
+  vider_unjoueur!
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  d = ouvrir_reglages o
+  bouton(d, "Niveau : 5").callback!
+  sw = dernier_dialogue!
+  helpers.assertEqual sw.title_text, "Niveau de difficulté"
+  helpers.assertEqual sw.value, 5, "valeur courante proposée"
+  helpers.assertEqual sw.value_min, 1
+  helpers.assertEqual sw.value_max, 10
+  helpers.assertTrue sw.modal, "SpinWidget modal"
+  sw.value = 7
+  sw.callback sw
+  d2 = dernier_dialogue!
+  helpers.assertEqual o.config.niveau, 7, "niveau appliqué"
+  helpers.assertTrue bouton(d2, "Niveau : 7"), "libellé à jour"
+  helpers.assertEqual Reglages.charger("fauxjeu").niveau, 7, "niveau persisté"
+  -- Valeur hors plage bornée.
+  bouton(d2, "Niveau : 7").callback!
+  sw = dernier_dialogue!
+  sw.value = 42
+  sw.callback sw
+  helpers.assertEqual o.config.niveau, 10, "borne à 10"
+  vider_unjoueur!
+
+push helpers.runTest "réglages : délai de la machine, bouton dédié (3 choix)", ->
+  vider_unjoueur!
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  o.config.delai = 0.3
+  d = ouvrir_reglages o
+  helpers.assertTrue bouton(d, "Délai de la machine : 0,3 s"), "libellé du délai"
+  bouton(d, "Délai de la machine : 0,3 s").callback!
+  d2 = dernier_dialogue!
+  helpers.assertTrue d2.modal
+  helpers.assertEqual #d2.buttons, 3, "les trois choix historiques"
+  helpers.assertEqual d2.buttons[1][1].text, "Reponse immediate"
+  helpers.assertEqual d2.buttons[2][1].text, "Reponse apres 0,3 s"
+  helpers.assertEqual d2.buttons[3][1].text, "Reponse apres 1 s"
+  d2.buttons[3][1].callback!
+  d3 = dernier_dialogue!
+  helpers.assertEqual o.config.delai, 1, "délai appliqué"
+  helpers.assertTrue bouton(d3, "Délai de la machine : 1 s"), "libellé à jour"
+  helpers.assertEqual Reglages.charger("fauxjeu").delai, 1, "délai persisté"
+  vider_unjoueur!
 
 -- Dialogue Réglages : nouvelle entrée « Mouvements possibles… » (boutons par
 -- joueur, bascule persistee, redessin et reouverture de l'etape).
@@ -390,8 +519,9 @@ push helpers.runTest "réglages : « Mouvements possibles… » contre la machin
   for ligne in *d1.buttons
     for b in *ligne
       entree = b if b.text == "Mouvements possibles…"
-  helpers.assertTrue entree, "entrée « Mouvements possibles… » en tête de liste"
-  helpers.assertEqual d1.buttons[1][1].text, "Mouvements possibles…", "en haut de la liste"
+  helpers.assertTrue entree, "entrée « Mouvements possibles… » présente"
+  helpers.assertEqual d1.buttons[1][1].text, "[x] Un joueur", "« Un joueur » en tête de liste"
+  vider_unjoueur!
   entree.callback!
   d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue d2.modal, "étape modal"
