@@ -166,6 +166,23 @@ push helpers.runTest "ui latrunculorum : choix du retrait par tap", ->
   helpers.assertTrue r4.joue, "coup normal joué après le retrait"
   helpers.assertEqual etat.jeu.trait, 2, "là le tour passe à l'adversaire"
 
+-- 6bis. Le message « Retirez vos pièces capturées. » ne doit apparaître que
+--       s'il y a une pièce RÉELLEMENT retirable (marque mûre) : une marque
+--       fraîche attend encore un tour.
+push helpers.runTest "ui latrunculorum : message de retrait seulement s'il y a une pièce à retirer", ->
+  etat = construire {{2, 3, 2}, {4, 3, 2}, {1, 1, 1}, {7, 7, 1}, {8, 1, 2}, {8, 8, 2}, {3, 3, 3}}, 1
+  etat.jeu.src[idx(3, 3)] = "e"
+  helpers.assertEqual #etat.jeu\pieces_a_retirer!, 0, "marque fraîche : rien à retirer"
+  txt = Logique.etat_texte etat
+  helpers.assertTrue (txt\find "Retirez vos pièces capturées") == nil,
+    "PAS de message de retrait pour une marque fraîche : #{txt}"
+  -- la marque mûre, elle, est retirée et le message revient
+  etat.jeu.src[idx(3, 3)] = "m"
+  helpers.assertEqual #etat.jeu\pieces_a_retirer!, 1, "marque mûre : une pièce à retirer"
+  txt2 = Logique.etat_texte etat
+  helpers.assertTrue (txt2\find "Retirez vos pièces capturées") != nil,
+    "message présent quand la pièce est retirable : #{txt2}"
+
 -- 7. Fin de partie : texte de fin avec vainqueur et raison.
 push helpers.runTest "ui latrunculorum : message de fin (vainqueur + raison)", ->
   etat = construire {{1, 1, 1}, {1, 2, 1}, {8, 8, 2}}, 1

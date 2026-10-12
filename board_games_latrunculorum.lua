@@ -277,17 +277,10 @@ do
     end
     txt = txt .. "Phase 2 — C'est aux " .. tostring(joueurs[jeu.trait]) .. ".\n"
     txt = txt .. "Blancs " .. tostring(compte(jeu, 1)) .. ", Noirs " .. tostring(compte(jeu, 2)) .. "\n"
-    local code_ret = jeu.trait + 2
-    local nb_ret = 0
-    for i = 1, 64 do
-      if jeu.b[i] == code_ret then
-        nb_ret = nb_ret + 1
-      end
-    end
     if #(Logique.retraits(etat)) > 0 then
       txt = txt .. "Choisissez la pièce à retirer.\n"
     end
-    if nb_ret > 0 then
+    if #(jeu:pieces_a_retirer()) > 0 then
       txt = txt .. "Retirez vos pièces capturées.\n"
     end
     if etat.depart then

@@ -43,16 +43,31 @@ Précisions importantes :
 
 ## 4. Pièces marquées et retrait différé
 
+**Séquence exacte** (décision de l'utilisateur) : Blanc capture → le noir est marqué → **Noir joue** (c'est son unique occasion d'annuler la prise par contre-sandwich, §5) → **Blanc joue** → au début de son **deuxième** tour, **Noir enlève** la pièce (retrait automatique s'il n'y en a qu'une, choix par `retrait` s'il y en a deux) **puis** joue normalement.
+
+Autrement dit, le retrait a lieu au tour **suivant** du propriétaire de la pièce, pas à son tour actuel : la marque fraîche attend un tour entier, pendant lequel le joueur peut encore la sauver.
+
+### Les trois âges de `@src[i]`
+
+| valeur | sens | encerclement exigé | retirable |
+|---|---|---|---|
+| `"e"` | marque **fraîche**, créée par le dernier coup de l'adversaire | oui | **non** |
+| `"m"` | marque **mûre** | oui | oui |
+| `"j"` | héritage ancien (ancien régime de capture par saut) | non (toujours valide) | oui |
+
+Dans `jouer`, pour un coup `{type: "tour"}` du joueur `t`, **avant** de calculer `encerclements`, toutes les marques **adverses** (code `opp + 2`) qui étaient présentes avant ce coup et dont `src` vaut `"e"` passent à `"m"`. Les marques créées par ce même coup restent `"e"`. Le drapeau `retire` et la règle « une seule pièce retirée par tour » sont inchangés.
+
 1. Une pièce marquée reste **sur le plateau** : elle n'est pas encore retirée.
-2. Tant qu'elle est marquée : **immobile** (elle ne figure pas parmi les pièces de son camp dans `coups!`), elle **ne capture pas**, elle **n'encercle pas** (§3), elle **ne peut pas être sautée** (`sauts_depuis` exige `w[...] == t`, un code marqué valant `t + 2`) et on **ne peut pas se poser dessus** (une case marquée n'est pas vide).
-3. Elle est retirée **au début du tour de son propriétaire**, avant son coup.
-4. `marques_valides!` renvoie les cases marquées du joueur au trait dont l'encerclement est encore réel ; `pieces_a_retirer!` renvoie les mêmes cases sous forme `{x, y}`, pour l'interface.
-5. **Une seule pièce retirée par tour** : le drapeau interne `retire` le garantit.
+2. Tant qu'elle est marquée : **immobile** (elle ne figure pas parmi les pièces de son camp dans `coups!`), elle **ne capture pas**, elle **n'encercle pas** (§3), elle **ne peut pas être sautée** (`sauts_depuis` exige `w[...] == t`, un code marqué valant `t + 2`) et on **ne peut pas se poser dessus** (une case marquée n'est pas vide). Une marque fraîche est en outre **ni retirable ni proposée dans `coups!`**.
+3. Elle est retirée **au début du tour suivant de son propriétaire**, avant son coup ; la pièce est d'abord mûre (`"m"` ou `"j"`), une marque fraîche (`"e"`) est ignorée.
+4. `marques_valides!` renvoie les cases du joueur au trait dont la marque est **mûre** (`"m"` encore réellement encerclée, ou `"j"`) ; `pieces_a_retirer!` renvoie les mêmes cases sous forme `{x, y}`, pour l'interface. Une marque fraîche n'y figure pas.
+5. `liberer!` (§5) s'applique aux marques fraîches **et** mûres : la libération par contre-sandwich reste possible dès le tour suivant la prise.
+6. **Une seule pièce retirée par tour** : le drapeau interne `retire` le garantit.
    - S'il y a **une seule** marque valide, le retrait est automatique, appliqué pendant le coup du joueur.
    - S'il y en a **deux ou plus**, `coups!` ne propose **que** des coups `{type: "retrait", x, y}` — un par pièce éligible. Jouer un tel coup retire la pièce **sans changer le trait** (c'est la suite du tour du joueur) et positionne `retire`. Les marques restantes attendront le tour suivant du joueur.
    - Dans les deux cas, `jouer` remet `retire` à faux au moment du changement de trait : le joueur joue alors son coup normal, et la pièce suivante ne partira qu'à son prochain tour.
-6. Un retrait est un coup à part entière : il est poussé sur la pile d'annulation et annulable par `annuler!`.
-7. Le compteur de nul `demi_sans_capture` n'est remis à zéro que par le coup de jeu qui déclenche une capture (retrait automatique compris) ; un coup `{type: "retrait", ...}` rend plus tôt et ne touche pas au compteur.
+7. Un retrait est un coup à part entière : il est poussé sur la pile d'annulation et annulable par `annuler!`.
+8. Le compteur de nul `demi_sans_capture` n'est remis à zéro que par le coup de jeu qui déclenche une capture (retrait automatique compris) ; un coup `{type: "retrait", ...}` rend plus tôt et ne touche pas au compteur.
 
 ## 5. Libération (« annulation » d'une capture)
 
@@ -82,7 +97,7 @@ Coup :
 
 API : `Latrunculorum.nouveau {nul_apres: n}`, `jeu\coups!`, `jeu\coups_tactiques!`, `jeu\jouer coup`, `jeu\annuler!`, `jeu\pieces_a_retirer!`, `jeu\marques_valides!`, `jeu\vainqueur!`, `jeu\raison_fin!`, `jeu\vers_clics coup`, `jeu\exporter!` / `Latrunculorum.importer chaine`.
 
-Représentation interne : tableau `b[64]` indexé `(y - 1) * 8 + x`, codes `0` vide, `1` blanc actif, `2` noir actif, `3` blanc marqué, `4` noir marqué ; `@src[i]` vaut `"e"` pour une marque d'encerclement et `"j"` pour une marque héritée d'un ancien saut.
+Représentation interne : tableau `b[64]` indexé `(y - 1) * 8 + x`, codes `0` vide, `1` blanc actif, `2` noir actif, `3` blanc marqué, `4` noir marqué ; `@src[i]` vaut `"e"` (marque fraîche), `"m"` (marque mûre) ou `"j"` (héritage d'un ancien saut).
 
 ## 8. Format de sauvegarde `LATRUN 1`
 
@@ -103,6 +118,10 @@ pile <nombre d'instantanés d'annulation>
 ```
 
 - La ligne **`retire`** est le drapeau « une pièce déjà retirée pendant ce tour » (§4.5) ; elle est aussi présente dans chaque instantané `s …`, juste avant `raison`.
-- `src` code l'origine des marques : `-` vide, `e` encerclement, `j` héritage de l'ancien saut.
+- `src` code l'origine et l'âge des marques : `-` vide, `e` marque fraîche, `m` marque mûre, `j` héritage de l'ancien saut. Une sauvegarde antérieure ne contient que `-`, `e` et `j` ; son `e` se relit comme une marque fraîche (retrait repoussé d'un tour), ce qui est acceptable.
 - Les instantanés d'annulation suivent, chacun sur une ligne `s <64 cases> <trait> <phase> <pp1> <pp2> <demi> <h1> <h2> <src64> <retire> <raison>`. Une ligne `s` plus ancienne, sans le champ `retire`, se relit avec `retire` à faux.
 - Une sauvegarde écrite avant l'ajout de `retire` reste lisible : le champ manquant est interprété à `0`, et la raison est décalée d'un mot.
+
+### Hachage
+
+`recalculer_hachage!` fait le XOR de `ZB[i][v]` (les deux premières valeurs) pour chaque case non vide, plus `ZS[2][1]` quand les Noirs sont au trait. Il **XOR en plus `ZB[i][5]`** (la 5ᵉ valeur de la case, libre) pour toute marque **mûre** (`"m"` ou `"j"`) : deux positions au même plateau mais dont une marque est fraîche et l'autre mûre — donc avec des règles de retrait différentes — doivent avoir des hachages différents, sinon la recherche (`bg_search`) les confondrait et prendrait la immature pour une répétition. L'aller-retour `jouer` / `annuler` restitue les deux : l'instantané mémorise `h1`, `h2`, `src` et `retire`.

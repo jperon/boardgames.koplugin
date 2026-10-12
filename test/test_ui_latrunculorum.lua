@@ -420,6 +420,53 @@ push(helpers.runTest("ui latrunculorum : choix du retrait par tap", function()
   helpers.assertTrue(r4.joue, "coup normal joué après le retrait")
   return helpers.assertEqual(etat.jeu.trait, 2, "là le tour passe à l'adversaire")
 end))
+push(helpers.runTest("ui latrunculorum : message de retrait seulement s'il y a une pièce à retirer", function()
+  local etat = construire({
+    {
+      2,
+      3,
+      2
+    },
+    {
+      4,
+      3,
+      2
+    },
+    {
+      1,
+      1,
+      1
+    },
+    {
+      7,
+      7,
+      1
+    },
+    {
+      8,
+      1,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      3,
+      3,
+      3
+    }
+  }, 1)
+  etat.jeu.src[idx(3, 3)] = "e"
+  helpers.assertEqual(#etat.jeu:pieces_a_retirer(), 0, "marque fraîche : rien à retirer")
+  local txt = Logique.etat_texte(etat)
+  helpers.assertTrue((txt:find("Retirez vos pièces capturées")) == nil, "PAS de message de retrait pour une marque fraîche : " .. tostring(txt))
+  etat.jeu.src[idx(3, 3)] = "m"
+  helpers.assertEqual(#etat.jeu:pieces_a_retirer(), 1, "marque mûre : une pièce à retirer")
+  local txt2 = Logique.etat_texte(etat)
+  return helpers.assertTrue((txt2:find("Retirez vos pièces capturées")) ~= nil, "message présent quand la pièce est retirable : " .. tostring(txt2))
+end))
 push(helpers.runTest("ui latrunculorum : message de fin (vainqueur + raison)", function()
   local etat = construire({
     {

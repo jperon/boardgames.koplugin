@@ -42,7 +42,10 @@ push helpers.runTest "latrunculorum : parle du sandwich et de la piece marquee",
   helpers.assertTrue lat\find("sandwich", 1, true) != nil, "mentionne le sandwich"
   helpers.assertTrue lat\find("coincée", 1, true) != nil, "mentionne la piece coincée"
   helpers.assertTrue lat\find("marquée", 1, true) != nil, "mentionne la piece marquée"
-  helpers.assertTrue lat\find("retirée au tour suivant", 1, true) != nil, "mentionne le retrait au tour suivant"
+  helpers.assertTrue lat\find("au tour suivant que son maître enlève", 1, true) != nil,
+    "décrit le retrait au tour suivant du propriétaire"
+  helpers.assertTrue lat\find("tout un tour pour tenter de la sauver", 1, true) != nil,
+    "explique que le propriétaire a un tour pour réagir"
   helpers.assertTrue lat\find("jamais obligé", 1, true) != nil, "mentionne l'absence de capture forcee"
   helpers.assertTrue lat\find("redevient active", 1, true) != nil, "mentionne la liberation"
 

@@ -184,13 +184,12 @@ Logique = with {}
       return txt .. "#{joueurs[jeu.trait]} posent.\n"
     txt ..= "Phase 2 — C'est aux #{joueurs[jeu.trait]}.\n"
     txt ..= "Blancs #{compte(jeu, 1)}, Noirs #{compte(jeu, 2)}\n"
-    code_ret = jeu.trait + 2
-    nb_ret = 0
-    for i = 1, 64
-      nb_ret += 1 if jeu.b[i] == code_ret
+    -- §4 : le message de retrait ne concerne que les pièces RÉELLEMENT
+    -- retirables à ce tour (marques mûres) ; une marque fraîche attend encore
+    -- un tour, le rappel serait trompeur.
     if #(Logique.retraits etat) > 0
       txt ..= "Choisissez la pièce à retirer.\n"
-    if nb_ret > 0
+    if #(jeu\pieces_a_retirer!) > 0
       txt ..= "Retirez vos pièces capturées.\n"
     if etat.depart
       cur = Logique.position_courante etat
