@@ -31,8 +31,10 @@
 --                            Remplace alors le rappel du bouton.
 --   def.extra_actif          (option) (nom) -> bouton extra actif ? (mis a jour
 --                            apres chaque coup)
---   def.avant_dialogue       (option) fonction (ouvrir) -> écran préalable
---                            (ex. victoires) avant le dialogue de partie
+--   def.avant_dialogue       (option) fonction (demarrer) -> écran préalable
+--                            (ex. victoires) execute AVANT le démarrage direct
+--                            de la nouvelle partie ; le jeu appelle `demarrer`
+--                            quand son écran est validé. Contrat inchangé.
 --
 -- Configuration : trois modes de lecture/ecriture, par ordre de specificite
 -- (le plus specifique d'abord) :
@@ -112,7 +114,6 @@ WidgetContainer = require"ui/widget/container/widgetcontainer"
 ConfirmBox = require"ui/widget/confirmbox"
 DataStorage = require"datastorage"
 Adversaire = require"adversaire"
-dialogue_partie = require"dialogue_partie"
 bg_ouverture = require"bg_ouverture"
 Disposition = require("bg_disposition").Disposition
 Barre = require("bg_barre").Barre
@@ -348,8 +349,22 @@ BasePlateau = with InputContainer\extend
     choix = Ouverture.choisir {existe: existe, finie: fini, config: config, defauts: defauts}
     trace @def.nom, ": ouverture", choix.mode
     if choix.mode == "reprendre"
+      -- Une partie EN COURS fait foi : les réglages « Un joueur » et
+      -- « Couleur » sont synchronisés sur elle, pour que les cases du menu
+      -- Réglages reflètent la partie reprise.
+      Reglages.sauver @def.nom, {
+        un_joueur: choix.config.machine and true or false
+        couleur: (choix.config.joueur == 2) and "noirs" or "blancs"
+      }
       @appliquer_config choix.config, false
     else
+      -- Pas de partie sauvegardée (ou partie finie) : on démarre à deux
+      -- joueurs. L'option « Un joueur » est décochée SILENCIEUSEMENT (aucun
+      -- message, aucun dialogue) et persistée, faute de partie contre la
+      -- machine à laquelle elle pourrait se rapporter.
+      if defauts.un_joueur
+        Reglages.sauver @def.nom, {un_joueur: false}
+        trace @def.nom, ": un joueur décoché (aucune partie en cours)"
       @appliquer_config choix.config, true
 
   .appliquer_config = (cfg, reset=false) =>
@@ -381,6 +396,10 @@ BasePlateau = with InputContainer\extend
     trace @def.nom, ": nouvelle partie"
 
   -- -- Nouvelle partie -----------------------------------------------------
+  -- Le bouton « Nouvelle partie » ne demande RIEN : la partie démarre
+  -- immédiatement avec les options mémorisées (Réglages). Seule la
+  -- confirmation d'ABANDON d'une partie en cours subsiste (garde-fou contre
+  -- les appuis involontaires).
   .ouvrir_nouvelle_partie = =>
     unless @def.est_finie!
       if Ouverture.doit_confirmer {coups_joues: @coups_joues!, finie: false}
@@ -390,10 +409,10 @@ BasePlateau = with InputContainer\extend
           ok_text: "Abandonner"
           cancel_text: "Continuer"
           modal: true
-          ok_callback: -> @ouvrir_dialogue!
+          ok_callback: -> @demarrer_nouvelle_partie!
         }
         return true
-    @ouvrir_dialogue!
+    @demarrer_nouvelle_partie!
     true
 
   .machine_possible = =>
@@ -402,18 +421,30 @@ BasePlateau = with InputContainer\extend
     mp = true if mp == nil
     mp
 
-  .ouvrir_dialogue = =>
+  -- Config d'une nouvelle partie, entièrement dérivée des réglages
+  -- mémorisés : « Un joueur » (si le jeu accepte la machine), camp de
+  -- l'humain (« hasard » est tiré à CHAQUE nouvelle partie) et niveau.
+  .config_nouvelle_partie = =>
     defauts = Reglages.charger @def.nom
-    ouvrir = -> dialogue_partie.ouvrir {
-      titre: @def.titre
-      machine_possible: @machine_possible!
+    machine = defauts.un_joueur and @machine_possible! or false
+    machine = false unless machine
+    {
+      machine: machine
+      joueur: Ouverture.camp_depuis_couleur defauts.couleur
       niveau: defauts.niveau or 5
-      rappel: (cfg) -> @demarrer_partie cfg
     }
+
+  -- Démarre la nouvelle partie avec les options configurées. Le hook
+  -- optionnel def.avant_dialogue (utilisé par la rithmomachie pour l'écran des
+  -- conditions de victoire) précède le démarrage : il reçoit la fonction de
+  -- démarrage et ne lance rien lui-même. Son contrat est inchangé.
+  .demarrer_nouvelle_partie = =>
+    cfg = @config_nouvelle_partie!
+    trace @def.nom, ": nouvelle partie", (cfg.machine and "machine") or "deux joueurs", cfg.joueur, cfg.niveau
     if @def.avant_dialogue
-      @def.avant_dialogue ouvrir
+      @def.avant_dialogue -> @demarrer_partie cfg
     else
-      ouvrir!
+      @demarrer_partie cfg
     true
 
   -- -- Tour de la machine --------------------------------------------------

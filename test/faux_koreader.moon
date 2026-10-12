@@ -134,21 +134,8 @@ installer "ffi/util", {realpath: (p) -> p}
 installer "apps/reader/readerui", {}
 installer "dispatcher", {registerAction: (->)}
 
--- Faux dialogue_partie : `ouvrir` enregistre ses options dans
--- `DialoguePartieCaptures.dernier` et `DialoguePartieCaptures.tous`, sans
--- afficher de widget. Les tests inspectent ensuite `opts.rappel`.
-DialoguePartieCaptures = {dernier: nil, tous: {}}
-DialoguePartieFaux = {}
-DialoguePartieFaux.ouvrir = (opts) ->
-  DialoguePartieCaptures.dernier = opts
-  DialoguePartieCaptures.tous[#DialoguePartieCaptures.tous + 1] = opts
-  opts
-installer "dialogue_partie", DialoguePartieFaux
-
 {
   :base
   :widget
   :UIManager
-  :DialoguePartieCaptures
-  :DialoguePartieFaux
 }

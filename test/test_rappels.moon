@@ -27,7 +27,6 @@ FICHIERS = {
   "board_games_latrunculorum.moon"
   "board_games_chess.moon"
   "board_games_rithmomachia.moon"
-  "dialogue_partie.moon"
   "adversaire.moon"
   "adversaire_uci.moon"
   "victoires_ui.moon"

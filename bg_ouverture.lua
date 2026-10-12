@@ -16,11 +16,20 @@ Ouverture.choisir = function(opts)
       mode = "nouvelle_humaine",
       config = {
         machine = false,
-        joueur = 1,
+        joueur = Ouverture.camp_depuis_couleur(defauts.couleur),
         niveau = defauts.niveau or 5
       }
     }
   end
+end
+Ouverture.camp_depuis_couleur = function(couleur, tirage)
+  if couleur == "noirs" then
+    return 2
+  end
+  if couleur == "hasard" then
+    return (tirage or math.random)(1, 2)
+  end
+  return 1
 end
 Ouverture.doit_confirmer = function(opts)
   opts = opts or { }
@@ -31,7 +40,7 @@ Ouverture.bouton_nouvelle_partie = function(opts)
   opts = opts or { }
   local Button = require("ui/widget/button")
   return Button:new({
-    text = opts.texte or "Nouvelle partie…",
+    text = opts.texte or "Nouvelle partie",
     callback = opts.rappel,
     bordersize = opts.bordersize or 1,
     padding = opts.padding or 5

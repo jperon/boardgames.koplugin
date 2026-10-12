@@ -14,7 +14,6 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Adversaire = require("adversaire")
-local dialogue_partie = require("dialogue_partie")
 local bg_ouverture = require("bg_ouverture")
 local Disposition = require("bg_disposition").Disposition
 local Barre = require("bg_barre").Barre
@@ -328,8 +327,18 @@ do
     })
     trace(self.def.nom, ": ouverture", choix.mode)
     if choix.mode == "reprendre" then
+      Reglages.sauver(self.def.nom, {
+        un_joueur = choix.config.machine and true or false,
+        couleur = (choix.config.joueur == 2) and "noirs" or "blancs"
+      })
       return self:appliquer_config(choix.config, false)
     else
+      if defauts.un_joueur then
+        Reglages.sauver(self.def.nom, {
+          un_joueur = false
+        })
+        trace(self.def.nom, ": un joueur décoché (aucune partie en cours)")
+      end
       return self:appliquer_config(choix.config, true)
     end
   end
@@ -384,13 +393,13 @@ do
           cancel_text = "Continuer",
           modal = true,
           ok_callback = function()
-            return self:ouvrir_dialogue()
+            return self:demarrer_nouvelle_partie()
           end
         }))
         return true
       end
     end
-    self:ouvrir_dialogue()
+    self:demarrer_nouvelle_partie()
     return true
   end
   _with_0.machine_possible = function(self)
@@ -403,23 +412,27 @@ do
     end
     return mp
   end
-  _with_0.ouvrir_dialogue = function(self)
+  _with_0.config_nouvelle_partie = function(self)
     local defauts = Reglages.charger(self.def.nom)
-    local ouvrir
-    ouvrir = function()
-      return dialogue_partie.ouvrir({
-        titre = self.def.titre,
-        machine_possible = self:machine_possible(),
-        niveau = defauts.niveau or 5,
-        rappel = function(cfg)
-          return self:demarrer_partie(cfg)
-        end
-      })
+    local machine = defauts.un_joueur and self:machine_possible() or false
+    if not (machine) then
+      machine = false
     end
+    return {
+      machine = machine,
+      joueur = Ouverture.camp_depuis_couleur(defauts.couleur),
+      niveau = defauts.niveau or 5
+    }
+  end
+  _with_0.demarrer_nouvelle_partie = function(self)
+    local cfg = self:config_nouvelle_partie()
+    trace(self.def.nom, ": nouvelle partie", (cfg.machine and "machine") or "deux joueurs", cfg.joueur, cfg.niveau)
     if self.def.avant_dialogue then
-      self.def.avant_dialogue(ouvrir)
+      self.def.avant_dialogue(function()
+        return self:demarrer_partie(cfg)
+      end)
     else
-      ouvrir()
+      self:demarrer_partie(cfg)
     end
     return true
   end

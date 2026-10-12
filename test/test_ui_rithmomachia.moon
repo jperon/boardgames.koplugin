@@ -73,7 +73,7 @@ push helpers.runTest "interface pure : état sérialisé après coup", ->
 -- ===================== 2) chargement de l'interface (faux KOReader) =====================
 
 -- Adaptation post-migration : le module est un `def` fourni a bg_plateau, qui
--- charge beaucoup de modules KOReader (widgets, datastorage, dialogue_partie…).
+-- charge beaucoup de modules KOReader (widgets, datastorage…).
 -- Le jeu de stubs minimal d'avant ne suffit plus ; on utilise le faux KOReader
 -- partage (test.faux_koreader), deja employe par test_bg_plateau et
 -- test_ouverture_latrunculorum.

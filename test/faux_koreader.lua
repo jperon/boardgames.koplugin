@@ -208,21 +208,8 @@ installer("apps/reader/readerui", { })
 installer("dispatcher", {
   registerAction = (function() end)
 })
-local DialoguePartieCaptures = {
-  dernier = nil,
-  tous = { }
-}
-local DialoguePartieFaux = { }
-DialoguePartieFaux.ouvrir = function(opts)
-  DialoguePartieCaptures.dernier = opts
-  DialoguePartieCaptures.tous[#DialoguePartieCaptures.tous + 1] = opts
-  return opts
-end
-installer("dialogue_partie", DialoguePartieFaux)
 return {
   base = base,
   widget = widget,
-  UIManager = UIManager,
-  DialoguePartieCaptures = DialoguePartieCaptures,
-  DialoguePartieFaux = DialoguePartieFaux
+  UIManager = UIManager
 }

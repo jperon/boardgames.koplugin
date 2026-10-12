@@ -17,7 +17,7 @@
 --   Barre.afficher_nom nom          -- appui long : bulle non bloquante
 --
 -- ICONES STOCK choisies (resources/icons/mdlight, aucune ressource creee) :
---   * Nouvelle partie… : "cre.render.reload" — deux fleches circulaires, le
+--   * Nouvelle partie : "cre.render.reload" — deux fleches circulaires, le
 --     sens « recommencer » le plus proche d'une nouvelle partie ;
 --   * Annuler           : "chevron.left"     — fleche vers la gauche = retour
 --     en arriere (undo) ;
@@ -36,7 +36,7 @@ Barre = {}
 
 -- Icônes stock : nom, libellé et action symbolique des boutons standard.
 Barre.standard = {
-  {icone: "cre.render.reload", nom: "Nouvelle partie…", action: "nouvelle_partie"}
+  {icone: "cre.render.reload", nom: "Nouvelle partie", action: "nouvelle_partie"}
   {icone: "chevron.left", nom: "Annuler", action: "annuler"}
   {icone: "appbar.settings", nom: "Réglages", action: "reglages"}
   {icone: "notice-question", nom: "Règles", action: "regles"}

@@ -11,6 +11,7 @@
 --   Ouverture.choisir {existe, finie, config, defauts}
 --     -> {mode: "reprendre", config: cfg}
 --     -> {mode: "nouvelle_humaine", config: {machine: false, joueur: 1, niveau: …}}
+--   Ouverture.camp_depuis_couleur couleur [, tirage] -> 1|2
 --   Ouverture.doit_confirmer {coups_joues, finie} -> vrai si >0 coups et non finie
 --   Reglages.charger nom_jeu -> {niveau, joueur, victoires?}
 --   Reglages.sauver nom_jeu, table
@@ -27,14 +28,25 @@ Ouverture.defauts = {niveau: 5, joueur: 1}
 --   finie  : cette sauvegarde est-elle terminée ?
 --   config : configuration de la partie sauvegardée (adversaire, couleur,
 --            niveau) ; rendue telle quelle en mode « reprendre ».
---   defauts: réglages mémorisés servant de valeur par défaut au niveau.
+--   defauts: réglages mémorisés (niveau, couleur) servant de valeurs par
+--            défaut au lancement d'une partie à deux joueurs.
 Ouverture.choisir = (opts) ->
   opts or= {}
   defauts = opts.defauts or {}
   if opts.existe and not opts.finie
     {mode: "reprendre", config: opts.config}
   else
-    {mode: "nouvelle_humaine", config: {machine: false, joueur: 1, niveau: defauts.niveau or 5}}
+    {mode: "nouvelle_humaine", config: {machine: false, joueur: Ouverture.camp_depuis_couleur(defauts.couleur), niveau: defauts.niveau or 5}}
+
+-- Camp de l'humain (1 = blancs, 2 = noirs) pour une couleur mémorisée :
+-- "noirs" -> 2, sinon 1. « hasard » est TIRÉ à chaque nouvelle partie ;
+-- `tirage` est injectable (un simple tirage -> 1|2) pour les tests.
+Ouverture.camp_depuis_couleur = (couleur, tirage) ->
+  if couleur == "noirs"
+    return 2
+  if couleur == "hasard"
+    return (tirage or math.random) 1, 2
+  1
 
 -- Faut-il demander confirmation avant d'abandonner la partie en cours ?
 -- (au moins un coup joué et partie non terminée)
@@ -43,13 +55,13 @@ Ouverture.doit_confirmer = (opts) ->
   n = opts.coups_joues or 0
   n > 0 and not opts.finie
 
--- Construit le bouton KOReader « Nouvelle partie… ». Le rappel est appelé par
+-- Construit le bouton KOReader « Nouvelle partie ». Le rappel est appelé par
 -- KOReader comme une fonction simple, sans argument : le fournir en `->`.
 Ouverture.bouton_nouvelle_partie = (opts) ->
   opts or= {}
   Button = require "ui/widget/button"
   Button\new {
-    text: opts.texte or "Nouvelle partie…"
+    text: opts.texte or "Nouvelle partie"
     callback: opts.rappel
     bordersize: opts.bordersize or 1
     padding: opts.padding or 5

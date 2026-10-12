@@ -3,7 +3,7 @@ local Barre = { }
 Barre.standard = {
   {
     icone = "cre.render.reload",
-    nom = "Nouvelle partie…",
+    nom = "Nouvelle partie",
     action = "nouvelle_partie"
   },
   {
