@@ -554,6 +554,7 @@ do
     return true
   end
   _with_0.ouvrir_reglages = function(self)
+    local basculer_aide, choisir_aide
     local ButtonDialog = require("ui/widget/buttondialog")
     local etape = nil
     local fermer
@@ -646,6 +647,68 @@ do
       })
       return UIManager:show(etape)
     end
+    basculer_aide = function(num)
+      local aide = self.config.aide or {
+        j1 = false,
+        j2 = false
+      }
+      aide = {
+        j1 = aide.j1 and true or false,
+        j2 = aide.j2 and true or false
+      }
+      aide["j" .. tostring(num)] = not aide["j" .. tostring(num)]
+      self.config.aide = aide
+      Reglages.sauver(self.def.nom, {
+        aide = aide
+      })
+      trace(self.def.nom, ": mouvements possibles joueur " .. tostring(num), (aide["j" .. tostring(num)] and "oui") or "non")
+      self:redessiner()
+      return choisir_aide()
+    end
+    choisir_aide = function()
+      fermer()
+      local aide = self.config.aide or {
+        j1 = false,
+        j2 = false
+      }
+      local etat
+      etat = function(v)
+        return v and "oui" or "non"
+      end
+      local lignes = nil
+      if self.config.machine then
+        local moi = self.config.joueur or 1
+        lignes = {
+          {
+            text = "Afficher mes mouvements possibles : " .. tostring(etat(aide["j" .. tostring(moi)])),
+            callback = function()
+              return basculer_aide(moi)
+            end
+          }
+        }
+      else
+        lignes = {
+          {
+            text = "Blancs : " .. tostring(etat(aide.j1)),
+            callback = function()
+              return basculer_aide(1)
+            end
+          },
+          {
+            text = "Noirs : " .. tostring(etat(aide.j2)),
+            callback = function()
+              return basculer_aide(2)
+            end
+          }
+        }
+      end
+      etape = ButtonDialog:new({
+        title = self.def.titre,
+        modal = true,
+        buttons = lignes
+      })
+      return UIManager:show(etape)
+    end
     local boutons_niveau
     boutons_niveau = function()
       local lignes = { }
@@ -669,10 +732,27 @@ do
       }
       return lignes
     end
+    local boutons_principal
+    boutons_principal = function()
+      local lignes = {
+        {
+          {
+            text = "Mouvements possibles…",
+            callback = choisir_aide
+          }
+        }
+      }
+      local _list_0 = boutons_niveau()
+      for _index_0 = 1, #_list_0 do
+        local ligne = _list_0[_index_0]
+        lignes[#lignes + 1] = ligne
+      end
+      return lignes
+    end
     etape = ButtonDialog:new({
       title = self.def.titre,
       modal = true,
-      buttons = boutons_niveau()
+      buttons = boutons_principal()
     })
     UIManager:show(etape)
     return true

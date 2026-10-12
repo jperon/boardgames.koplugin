@@ -557,6 +557,89 @@ push(helpers.runTest("réglages : dialogue modal, niveau + délai mémorisés", 
   helpers.assertEqual(r.niveau, 6)
   return helpers.assertEqual(r.delai, 1)
 end))
+push(helpers.runTest("réglages : « Mouvements possibles… » contre la machine (un bouton)", function()
+  store[Reglages.chemin("fauxjeu")].aide = nil
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  faux.UIManager.affichages = { }
+  o:action_bouton("reglages")
+  local d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  local entree = nil
+  local _list_0 = d1.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == "Mouvements possibles…" then
+        entree = b
+      end
+    end
+  end
+  helpers.assertTrue(entree, "entrée « Mouvements possibles… » en tête de liste")
+  helpers.assertEqual(d1.buttons[1][1].text, "Mouvements possibles…", "en haut de la liste")
+  entree.callback()
+  local d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d2.modal, "étape modal")
+  helpers.assertEqual(#d2.buttons, 1, "un seul bouton contre la machine")
+  helpers.assertEqual(d2.buttons[1].text, "Afficher mes mouvements possibles : non", "état initial")
+  d2.buttons[1].callback()
+  local d3 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual(d3.buttons[1].text, "Afficher mes mouvements possibles : oui", "étape rouverte, état bascule")
+  helpers.assertEqual(o.config.aide.j2, true, "config mise à jour côté joueur humain")
+  local r = Reglages.charger("fauxjeu")
+  helpers.assertEqual(r.aide.j2, true, "réglage persisté")
+  local o2 = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  helpers.assertEqual(o2:ctx().aide, true, "repris au démarrage")
+  o2.config.aide = {
+    j1 = false,
+    j2 = false
+  }
+  if store[Reglages.chemin("fauxjeu")] then
+    store[Reglages.chemin("fauxjeu")].aide = nil
+  end
+end))
+push(helpers.runTest("réglages : « Mouvements possibles… » à deux joueurs (deux boutons)", function()
+  store[Reglages.chemin("fauxjeu")].aide = nil
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  faux.UIManager.affichages = { }
+  o:action_bouton("reglages")
+  local d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  local entree = nil
+  local _list_0 = d1.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == "Mouvements possibles…" then
+        entree = b
+      end
+    end
+  end
+  helpers.assertTrue(entree, "entrée présente")
+  entree.callback()
+  local d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual(#d2.buttons, 2, "un bouton par camp")
+  helpers.assertEqual(d2.buttons[1].text, "Blancs : non")
+  helpers.assertEqual(d2.buttons[2].text, "Noirs : non")
+  d2.buttons[2].callback()
+  local d3 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual(d3.buttons[1].text, "Blancs : non", "les blancs inchangés")
+  helpers.assertEqual(d3.buttons[2].text, "Noirs : oui", "les noirs activés")
+  local r = Reglages.charger("fauxjeu")
+  helpers.assertEqual(r.aide.j2, true)
+  store[Reglages.chemin("fauxjeu")].aide = nil
+end))
 push(helpers.runTest("sauvegarde config : format compatible (machine joueur niveau delai)", function()
   local o = construire({
     machine = true,

@@ -533,6 +533,7 @@ BasePlateau = with InputContainer\extend
 
   -- -- Reglages ------------------------------------------------------------
   .ouvrir_reglages = =>
+    local basculer_aide, choisir_aide
     ButtonDialog = require "ui/widget/buttondialog"
     etape = nil
     fermer = -> UIManager\close etape if etape
@@ -560,6 +561,39 @@ BasePlateau = with InputContainer\extend
       }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
+    -- Option commune « afficher les mouvements possibles », definie PAR
+    -- JOUEUR : contre la machine un seul bouton (l'humain), a deux joueurs un
+    -- bouton par camp. Le clic bascule la valeur, la persiste, met a jour
+    -- @config.aide, redessine et rouvre l'etape (etat affiche).
+    basculer_aide = (num) ->
+      aide = @config.aide or {j1: false, j2: false}
+      aide = {j1: aide.j1 and true or false, j2: aide.j2 and true or false}
+      aide["j#{num}"] = not aide["j#{num}"]
+      @config.aide = aide
+      Reglages.sauver @def.nom, {aide: aide}
+      trace @def.nom, ": mouvements possibles joueur #{num}", (aide["j#{num}"] and "oui") or "non"
+      @redessiner!
+      choisir_aide!
+    choisir_aide = ->
+      fermer!
+      aide = @config.aide or {j1: false, j2: false}
+      etat = (v) -> v and "oui" or "non"
+      lignes = nil
+      if @config.machine
+        moi = @config.joueur or 1
+        lignes = {
+          {
+            text: "Afficher mes mouvements possibles : #{etat aide["j#{moi}"]}"
+            callback: -> basculer_aide moi
+          }
+        }
+      else
+        lignes = {
+          {text: "Blancs : #{etat aide.j1}", callback: -> basculer_aide 1}
+          {text: "Noirs : #{etat aide.j2}", callback: -> basculer_aide 2}
+        }
+      etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
+      UIManager\show etape
     boutons_niveau = ->
       lignes = {}
       for base = 1, 10, 5
@@ -569,7 +603,14 @@ BasePlateau = with InputContainer\extend
         lignes[#lignes + 1] = ligne
       lignes[#lignes + 1] = {{text: "Taille des icônes", callback: choisir_taille}}
       lignes
-    etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: boutons_niveau!}
+    boutons_principal = ->
+      lignes = {
+        {{text: "Mouvements possibles…", callback: choisir_aide}}
+      }
+      for ligne in *boutons_niveau!
+        lignes[#lignes + 1] = ligne
+      lignes
+    etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: boutons_principal!}
     UIManager\show etape
     true
 

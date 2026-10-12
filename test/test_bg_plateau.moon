@@ -378,6 +378,61 @@ push helpers.runTest "réglages : dialogue modal, niveau + délai mémorisés", 
   helpers.assertEqual r.niveau, 6
   helpers.assertEqual r.delai, 1
 
+-- Dialogue Réglages : nouvelle entrée « Mouvements possibles… » (boutons par
+-- joueur, bascule persistee, redessin et reouverture de l'etape).
+push helpers.runTest "réglages : « Mouvements possibles… » contre la machine (un bouton)", ->
+  store[Reglages.chemin "fauxjeu"].aide = nil
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  faux.UIManager.affichages = {}
+  o\action_bouton "reglages"
+  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  entree = nil
+  for ligne in *d1.buttons
+    for b in *ligne
+      entree = b if b.text == "Mouvements possibles…"
+  helpers.assertTrue entree, "entrée « Mouvements possibles… » en tête de liste"
+  helpers.assertEqual d1.buttons[1][1].text, "Mouvements possibles…", "en haut de la liste"
+  entree.callback!
+  d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d2.modal, "étape modal"
+  helpers.assertEqual #d2.buttons, 1, "un seul bouton contre la machine"
+  helpers.assertEqual d2.buttons[1].text, "Afficher mes mouvements possibles : non", "état initial"
+  d2.buttons[1].callback!
+  d3 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual d3.buttons[1].text, "Afficher mes mouvements possibles : oui", "étape rouverte, état bascule"
+  helpers.assertEqual o.config.aide.j2, true, "config mise à jour côté joueur humain"
+  r = Reglages.charger "fauxjeu"
+  helpers.assertEqual r.aide.j2, true, "réglage persisté"
+  -- Un second plateau lit la valeur persistée.
+  o2 = construire {machine: true, joueur: 2, niveau: 5}
+  helpers.assertEqual o2\ctx!.aide, true, "repris au démarrage"
+  o2.config.aide = {j1: false, j2: false}
+  store[Reglages.chemin "fauxjeu"].aide = nil if store[Reglages.chemin "fauxjeu"]
+
+push helpers.runTest "réglages : « Mouvements possibles… » à deux joueurs (deux boutons)", ->
+  store[Reglages.chemin "fauxjeu"].aide = nil
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  faux.UIManager.affichages = {}
+  o\action_bouton "reglages"
+  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  entree = nil
+  for ligne in *d1.buttons
+    for b in *ligne
+      entree = b if b.text == "Mouvements possibles…"
+  helpers.assertTrue entree, "entrée présente"
+  entree.callback!
+  d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual #d2.buttons, 2, "un bouton par camp"
+  helpers.assertEqual d2.buttons[1].text, "Blancs : non"
+  helpers.assertEqual d2.buttons[2].text, "Noirs : non"
+  d2.buttons[2].callback!
+  d3 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual d3.buttons[1].text, "Blancs : non", "les blancs inchangés"
+  helpers.assertEqual d3.buttons[2].text, "Noirs : oui", "les noirs activés"
+  r = Reglages.charger "fauxjeu"
+  helpers.assertEqual r.aide.j2, true
+  store[Reglages.chemin "fauxjeu"].aide = nil
+
 push helpers.runTest "sauvegarde config : format compatible (machine joueur niveau delai)", ->
   o = construire {machine: true, joueur: 2, niveau: 8}
   o\sauver_config!
