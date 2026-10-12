@@ -106,6 +106,49 @@ push helpers.runTest "Reglages.sauver puis charger : victoires optionnelles mém
   helpers.assertEqual r.joueur, 1
   helpers.assertEqual r.victoires, 3
 
+-- -- Option commune « afficher les mouvements possibles » (clé `aide`) -------
+
+push helpers.runTest "aide : défaut désactivé pour les deux joueurs", ->
+  r = Reglages.charger "jeu_sans_aide"
+  helpers.assertEqual r.aide.j1, false
+  helpers.assertEqual r.aide.j2, false
+
+push helpers.runTest "aide : défaut de Reglages.defauts documented", ->
+  helpers.assertEqual Reglages.defauts.aide.j1, false
+  helpers.assertEqual Reglages.defauts.aide.j2, false
+
+push helpers.runTest "aide : valeur non-table mémorisée -> faux/faux", ->
+  faux_stores[Reglages.chemin "jeu_aide_bidon"] = {aide: 7}
+  r = Reglages.charger "jeu_aide_bidon"
+  helpers.assertEqual r.aide.j1, false
+  helpers.assertEqual r.aide.j2, false
+
+push helpers.runTest "aide : sauver puis recharger -> valeurs conservées par joueur", ->
+  Reglages.sauver "dames", {aide: {j1: true, j2: false}}
+  r = Reglages.charger "dames"
+  helpers.assertEqual r.aide.j1, true
+  helpers.assertEqual r.aide.j2, false
+  Reglages.sauver "dames", {aide: {j1: false, j2: true}}
+  r = Reglages.charger "dames"
+  helpers.assertEqual r.aide.j1, false
+  helpers.assertEqual r.aide.j2, true
+
+push helpers.runTest "aide : sauver le niveau seul ne perd pas l'option", ->
+  Reglages.sauver "echecs", {aide: {j1: true, j2: true}}
+  Reglages.sauver "echecs", {niveau: 7, joueur: 2}
+  r = Reglages.charger "echecs"
+  helpers.assertEqual r.niveau, 7
+  helpers.assertEqual r.joueur, 2
+  helpers.assertEqual r.aide.j1, true
+  helpers.assertEqual r.aide.j2, true
+
+push helpers.runTest "aide : la table retournée est neuve (pas de partage)", ->
+  Reglages.sauver "latrunculorum", {aide: {j1: false, j2: false}}
+  a = Reglages.charger "latrunculorum"
+  a.aide.j1 = true
+  b = Reglages.charger "latrunculorum"
+  helpers.assertEqual b.aide.j1, false, "la modification ne s'écrit pas dans le défaut"
+
 -- --------------------------------------------------------------------------
 -- Bouton KOReader (faux KOReader chargé seulement ici)
 -- --------------------------------------------------------------------------

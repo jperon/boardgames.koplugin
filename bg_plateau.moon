@@ -78,6 +78,9 @@
 --   def.controleur           (option) (niveau, delai_ms) -> controleur ;
 --                            par defaut Adversaire.nouveau
 --   def.orientation          (option) config -> vrai si plateau retourne
+--   def.joueur_au_trait      (option) -> 1|2 : joueur dont on affiche l'aide
+--                            « mouvements possibles » a deux joueurs ; la
+--                            base retombe sur config.joueur si absent
 --
 -- La base ecrit tout le reste : disposition, tampon, zones tactiles, barre
 -- d'icones (bg_barre), ouverture (bg_ouverture), tour de machine, annulation
@@ -280,6 +283,8 @@ BasePlateau = with InputContainer\extend
   -- unique "machine joueur niveau delai" ET l'ancien format multi-lignes
   -- "machine 1\njoueur 2\nniveau 5\n" (sauvegardes d'avant la base).
   .charger_config = =>
+    -- `aide` n'est PAS pose ici : elle est chargee depuis les reglages par
+    -- `appliquer_config` (qui la preserve ensuite d'un appel a l'autre).
     @config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
     if @def.config_lire
       @def.config_lire @
@@ -350,11 +355,16 @@ BasePlateau = with InputContainer\extend
   .appliquer_config = (cfg, reset=false) =>
     cfg or= {}
     reglages = Reglages.charger @def.nom
+    -- Option commune « afficher les mouvements possibles », definie par joueur :
+    -- on PRESERVE la valeur courante si elle existe deja (nouvelle partie ou
+    -- reprise : le reglage est memorize par jeu, il ne depend pas de la partie).
+    aide = if @config and @config.aide then @config.aide else Reglages.aide_propre(reglages.aide)
     @config = {
       machine: cfg.machine and true or false
       joueur: cfg.joueur or 1
       niveau: cfg.niveau or reglages.niveau or 5
       delai: reglages.delai or 0.3
+      aide: aide
     }
     @orien = @def.orientation and @def.orientation(@config) or false
     if reset
@@ -564,7 +574,19 @@ BasePlateau = with InputContainer\extend
     true
 
   -- -- Affichage -----------------------------------------------------------
-  .ctx = => {nuit: Device.screen.night_mode, orientation: @orien, u: @u}
+  -- Joueur dont on affiche l'aide : contre la machine, le joueur humain
+  -- (config.joueur) ; a deux joueurs, celui AU TRAIT, fourni par la fonction
+  -- optionnelle def.joueur_au_trait (defaut : config.joueur).
+  .joueur_aide = =>
+    jaf = @def.joueur_au_trait
+    j = if @config.machine then @config.joueur else (jaf and jaf() or @config.joueur)
+    j = @config.joueur or 1 unless j == 1 or j == 2
+    j
+
+  .ctx = =>
+    aide = @config.aide or {j1: false, j2: false}
+    j = @joueur_aide!
+    {nuit: Device.screen.night_mode, orientation: @orien, u: @u, aide: aide["j#{j}"] and true or false}
 
   .statut = =>
     lignes = @def.texte_statut! or {}

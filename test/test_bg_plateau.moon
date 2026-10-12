@@ -690,5 +690,61 @@ push helpers.runTest "réglage : entrée « Taille des icônes », applique et m
   -- Remise en place pour ne pas polluer d'éventuels tests suivants.
   vider_icones!
 
+-- Option commune « afficher les mouvements possibles » : ctx.aide vaut
+-- l'option du joueur qui interagit (humain contre la machine, joueur au
+-- trait a deux joueurs), desactivee par defaut.
+vider_aide = ->
+  store[Reglages.chemin "fauxjeu"].aide = nil
+
+push helpers.runTest "ctx.aide : défaut désactivé (contre machine et à deux joueurs)", ->
+  vider_aide!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  helpers.assertEqual o\ctx!.aide, false, "deux joueurs, sans réglage"
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  helpers.assertEqual o\ctx!.aide, false, "contre machine, sans réglage"
+
+push helpers.runTest "ctx.aide : contre la machine, l'option du joueur humain", ->
+  vider_aide!
+  Reglages.sauver "fauxjeu", {aide: {j1: true, j2: false}}
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  helpers.assertEqual o\ctx!.aide, true, "humain joueur 1, aide activée"
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  helpers.assertEqual o\ctx!.aide, false, "humain joueur 2, aide désactivée"
+  Reglages.sauver "fauxjeu", {aide: {j1: false, j2: true}}
+  o = construire {machine: true, joueur: 2, niveau: 5}
+  helpers.assertEqual o\ctx!.aide, true, "humain joueur 2, aide activée"
+  vider_aide!
+
+push helpers.runTest "ctx.aide : à deux joueurs, l'option du joueur AU TRAIT", ->
+  vider_aide!
+  Reglages.sauver "fauxjeu", {aide: {j1: true, j2: false}}
+  def.joueur_au_trait = -> joueur
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  reset!
+  helpers.assertEqual o\ctx!.aide, true, "aux blancs (trait 1), aide activée"
+  joueur = 2
+  helpers.assertEqual o\ctx!.aide, false, "aux noirs (trait 2), aide désactivée"
+  def.joueur_au_trait = nil
+  reset!
+  vider_aide!
+
+push helpers.runTest "ctx.aide : défaut du joueur au trait quand le jeu ne le fournit pas", ->
+  vider_aide!
+  Reglages.sauver "fauxjeu", {aide: {j1: false, j2: true}}
+  o = construire {machine: false, joueur: 2, niveau: 5}
+  helpers.assertEqual o\ctx!.aide, true, "sans def.joueur_au_trait, config.joueur"
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  helpers.assertEqual o\ctx!.aide, false, "idem pour le joueur 1"
+  vider_aide!
+
+push helpers.runTest "ctx.aide : préservée par appliquer_config (nouvelle partie)", ->
+  vider_aide!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  o.config.aide = {j1: false, j2: true}
+  o\appliquer_config {machine: true, joueur: 2, niveau: 5}, true
+  helpers.assertEqual o\ctx!.aide, true, "l'option du joueur 2 est conservée"
+  o.config.aide = {j1: false, j2: false}
+  vider_aide!
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

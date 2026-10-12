@@ -339,11 +339,18 @@ do
     end
     cfg = cfg or { }
     local reglages = Reglages.charger(self.def.nom)
+    local aide
+    if self.config and self.config.aide then
+      aide = self.config.aide
+    else
+      aide = Reglages.aide_propre(reglages.aide)
+    end
     self.config = {
       machine = cfg.machine and true or false,
       joueur = cfg.joueur or 1,
       niveau = cfg.niveau or reglages.niveau or 5,
-      delai = reglages.delai or 0.3
+      delai = reglages.delai or 0.3,
+      aide = aide
     }
     self.orien = self.def.orientation and self.def.orientation(self.config) or false
     if reset then
@@ -670,11 +677,30 @@ do
     UIManager:show(etape)
     return true
   end
+  _with_0.joueur_aide = function(self)
+    local jaf = self.def.joueur_au_trait
+    local j
+    if self.config.machine then
+      j = self.config.joueur
+    else
+      j = (jaf and jaf() or self.config.joueur)
+    end
+    if not (j == 1 or j == 2) then
+      j = self.config.joueur or 1
+    end
+    return j
+  end
   _with_0.ctx = function(self)
+    local aide = self.config.aide or {
+      j1 = false,
+      j2 = false
+    }
+    local j = self:joueur_aide()
     return {
       nuit = Device.screen.night_mode,
       orientation = self.orien,
-      u = self.u
+      u = self.u,
+      aide = aide["j" .. tostring(j)] and true or false
     }
   end
   _with_0.statut = function(self)

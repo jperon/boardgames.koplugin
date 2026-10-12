@@ -63,7 +63,10 @@ Ouverture.bouton_nouvelle_partie = (opts) ->
 -- =========================================================================
 
 Reglages = {}
-Reglages.defauts = {niveau: 5, joueur: 1}
+-- `aide` : option commune a tous les jeux, « afficher les mouvements
+-- possibles », desactivee par defaut et definissable PAR JOUEUR
+-- ({j1, j2} : joueur 1 = blancs/premier, joueur 2 = noirs/second).
+Reglages.defauts = {niveau: 5, joueur: 1, aide: {j1: false, j2: false}}
 
 -- Injection de test : répertoire de données et fabrique de LuaSettings.
 Reglages.data_dir = nil
@@ -89,12 +92,22 @@ Reglages.ouvrir = (nom_jeu) ->
 Reglages.charger = (nom_jeu) ->
   s = Reglages.ouvrir nom_jeu
   r = {}
-  for cle in *{"niveau", "joueur", "victoires", "delai"}
+  for cle in *{"niveau", "joueur", "victoires", "delai", "aide"}
     v = s\readSetting cle
     r[cle] = v if v != nil
   r.niveau = Reglages.defauts.niveau if r.niveau == nil
   r.joueur = Reglages.defauts.joueur if r.joueur == nil
+  r.aide = Reglages.aide_propre r.aide
   r
+
+-- Normalise l'option « mouvements possibles » en {j1, j2} booleens : copie
+-- neuve a chaque appel (jamais de partage avec Reglages.defauts), faux/faux
+-- si rien de memorise ou si la valeur n'est pas une table.
+Reglages.aide_propre = (a) ->
+  if a and type(a) == "table"
+    {j1: a.j1 and true or false, j2: a.j2 and true or false}
+  else
+    {j1: false, j2: false}
 
 Reglages.sauver = (nom_jeu, valeurs) ->
   s = Reglages.ouvrir nom_jeu

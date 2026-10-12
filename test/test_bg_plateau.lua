@@ -1037,6 +1037,128 @@ push(helpers.runTest("réglage : entrée « Taille des icônes », applique et m
   helpers.assertEqual(o2.taille_max_icone, 48, "réglage relu à la construction")
   return vider_icones()
 end))
+local vider_aide
+vider_aide = function()
+  store[Reglages.chemin("fauxjeu")].aide = nil
+end
+push(helpers.runTest("ctx.aide : défaut désactivé (contre machine et à deux joueurs)", function()
+  vider_aide()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertEqual(o:ctx().aide, false, "deux joueurs, sans réglage")
+  o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  return helpers.assertEqual(o:ctx().aide, false, "contre machine, sans réglage")
+end))
+push(helpers.runTest("ctx.aide : contre la machine, l'option du joueur humain", function()
+  vider_aide()
+  Reglages.sauver("fauxjeu", {
+    aide = {
+      j1 = true,
+      j2 = false
+    }
+  })
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertEqual(o:ctx().aide, true, "humain joueur 1, aide activée")
+  o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  helpers.assertEqual(o:ctx().aide, false, "humain joueur 2, aide désactivée")
+  Reglages.sauver("fauxjeu", {
+    aide = {
+      j1 = false,
+      j2 = true
+    }
+  })
+  o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  helpers.assertEqual(o:ctx().aide, true, "humain joueur 2, aide activée")
+  return vider_aide()
+end))
+push(helpers.runTest("ctx.aide : à deux joueurs, l'option du joueur AU TRAIT", function()
+  vider_aide()
+  Reglages.sauver("fauxjeu", {
+    aide = {
+      j1 = true,
+      j2 = false
+    }
+  })
+  def.joueur_au_trait = function()
+    return joueur
+  end
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  reset()
+  helpers.assertEqual(o:ctx().aide, true, "aux blancs (trait 1), aide activée")
+  joueur = 2
+  helpers.assertEqual(o:ctx().aide, false, "aux noirs (trait 2), aide désactivée")
+  def.joueur_au_trait = nil
+  reset()
+  return vider_aide()
+end))
+push(helpers.runTest("ctx.aide : défaut du joueur au trait quand le jeu ne le fournit pas", function()
+  vider_aide()
+  Reglages.sauver("fauxjeu", {
+    aide = {
+      j1 = false,
+      j2 = true
+    }
+  })
+  local o = construire({
+    machine = false,
+    joueur = 2,
+    niveau = 5
+  })
+  helpers.assertEqual(o:ctx().aide, true, "sans def.joueur_au_trait, config.joueur")
+  o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertEqual(o:ctx().aide, false, "idem pour le joueur 1")
+  return vider_aide()
+end))
+push(helpers.runTest("ctx.aide : préservée par appliquer_config (nouvelle partie)", function()
+  vider_aide()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  o.config.aide = {
+    j1 = false,
+    j2 = true
+  }
+  o:appliquer_config({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  }, true)
+  helpers.assertEqual(o:ctx().aide, true, "l'option du joueur 2 est conservée")
+  o.config.aide = {
+    j1 = false,
+    j2 = false
+  }
+  return vider_aide()
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

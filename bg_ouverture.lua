@@ -40,7 +40,11 @@ end
 local Reglages = { }
 Reglages.defauts = {
   niveau = 5,
-  joueur = 1
+  joueur = 1,
+  aide = {
+    j1 = false,
+    j2 = false
+  }
 }
 Reglages.data_dir = nil
 Reglages.new_settings = nil
@@ -68,7 +72,8 @@ Reglages.charger = function(nom_jeu)
     "niveau",
     "joueur",
     "victoires",
-    "delai"
+    "delai",
+    "aide"
   }
   for _index_0 = 1, #_list_0 do
     local cle = _list_0[_index_0]
@@ -83,7 +88,21 @@ Reglages.charger = function(nom_jeu)
   if r.joueur == nil then
     r.joueur = Reglages.defauts.joueur
   end
+  r.aide = Reglages.aide_propre(r.aide)
   return r
+end
+Reglages.aide_propre = function(a)
+  if a and type(a) == "table" then
+    return {
+      j1 = a.j1 and true or false,
+      j2 = a.j2 and true or false
+    }
+  else
+    return {
+      j1 = false,
+      j2 = false
+    }
+  end
 end
 Reglages.sauver = function(nom_jeu, valeurs)
   local s = Reglages.ouvrir(nom_jeu)
