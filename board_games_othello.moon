@@ -68,6 +68,14 @@ def = {
           plein = (ctx.nuit and cellule == 2) or (not ctx.nuit and cellule == 1)
           bb\paintCircle floor((x - .5) * u), floor((y - .5) * u), floor(.3 * u), pion, plein and 1 or nil
     bw, bh = bb\getWidth!, bb\getHeight!
+    -- Cases ou le joueur au trait peut poser : un petit point plein, couleur
+    -- inversee du fond (comme les pions), SEULEMENT si l'option « afficher les
+    -- mouvements possibles » est activee pour ce joueur.
+    if ctx.aide
+      for y = 1, #jeu.plateau
+        for x = 1, #jeu.plateau[y]
+          if jeu.plateau[y][x] == 0 and jeu\verifier_coup x, y
+            bb\paintCircle floor((x - .5) * u), floor((y - .5) * u), floor(u / 8), pion, 1
     for i = 0, 8
       bb\paintRect min(floor(i * u), bw - 1), 0, 1, bh, pion
       bb\paintRect 0, min(floor(i * u), bh - 1), bw, 1, pion
@@ -102,6 +110,9 @@ def = {
     for l in *texte
       lignes[#lignes + 1] = l
     lignes
+
+  -- Joueur au trait : c'est lui que concernent les marques de coups possibles.
+  joueur_au_trait: -> jeu.joueur
 
   cote_humain: (cfg) -> jeu.joueur == cfg.joueur
   a_la_machine: (cfg) -> cfg.machine and jeu.joueur == (3 - cfg.joueur)
@@ -139,7 +150,9 @@ Othello = with WidgetContainer\extend
 
   .onOthelloShow = => @newOthello!
 
--- Export Plateau class for Board Games plugin
+-- Export Plateau class for Board Games plugin, plus le `def` lui-meme (tests :
+-- dessin des coups possibles, joueur au trait).
 {
   :Plateau
+  :def
 }
