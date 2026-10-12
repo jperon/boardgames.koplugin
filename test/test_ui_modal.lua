@@ -27,7 +27,7 @@ push(helpers.runTest("dames : les deux variantes sont distinctes (nom/titre/tail
 end))
 push(helpers.runTest("dames : le bouton « Capture » (extra) ouvre une InfoMessage modale", function()
   reinitialiser()
-  local extra_capture = Ck.PlateauDames.def.boutons_extra[2]
+  local extra_capture = Ck.PlateauDames.def.boutons_extra[1]
   helpers.assertEqual(extra_capture.nom, "Capture")
   extra_capture.rappel()
   return helpers.assertTrue(dernieraffiche().modal, "InfoMessage de capture modale")

@@ -307,7 +307,8 @@ def = {
   coups_joues: -> #jeu.pile
 
   -- ------------------------------------------------------------------
-  -- Dessin (plateau, pieces, marques, surbrillance de selection).
+  -- Dessin (plateau, pieces, marques, surbrillance de selection et retraits ;
+  -- les DESTINATIONS ne sont montrees que si l'option commune ctx.aide).
   -- ------------------------------------------------------------------
   dessiner: (bb, u, ctx) ->
     nuit = ctx.nuit
@@ -358,10 +359,15 @@ def = {
       cur = Logique.position_courante etat
       {sx, sy} = Logique.vers_ecran cur[1], cur[2], retourne
       bb\paintRect floor((sx - 1) * u + 2), floor((sy - 1) * u + 2), floor(u - 4), floor(u - 4), Blitbuffer.COLOR_GREEN
-      for d in *Logique.destinations etat
-        {dx, dy} = Logique.vers_ecran d[1], d[2], retourne
-        bb\paintRect floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
-    -- Pieces retirables (§4bis) : meme mise en evidence que les destinations.
+      -- Destinations : option commune « afficher les mouvements possibles »
+      -- (ctx.aide, definie par joueur), desactivee par defaut. La
+      -- surbrillance du pion selectionne reste, elle, toujours visible.
+      if ctx.aide
+        for d in *Logique.destinations etat
+          {dx, dy} = Logique.vers_ecran d[1], d[2], retourne
+          bb\paintRect floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
+    -- Pieces retirables (§4bis) : toujours mises en evidence (le choix du
+    -- retrait est obligatoire, il faut savoir quoi toucher).
     for c in *Logique.retraits etat
       {dx, dy} = Logique.vers_ecran c.x, c.y, retourne
       bb\paintRect floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
@@ -383,6 +389,8 @@ def = {
 
   cote_humain: (cfg) -> jeu.trait == cfg.joueur
   a_la_machine: (cfg) -> cfg.machine and jeu.trait == (3 - cfg.joueur)
+  -- Option « mouvements possibles » : a deux joueurs, c'est celui au trait.
+  joueur_au_trait: -> jeu.trait
 
   position_ia: -> jeu
   appliquer_coup_machine: (coup, position) ->

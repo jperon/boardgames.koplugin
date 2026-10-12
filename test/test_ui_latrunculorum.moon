@@ -359,6 +359,54 @@ push helpers.runTest "def.latrunculorum : les pièces retirables sont surlignée
     attendu[cx * 100 + cy] = nil
   helpers.assertEqual #surlignees, 2, "exactement les deux pièces retirables sont surlignées"
 
+-- 13 bis. Dessin : les DESTINATIONS ne sont montrees que si l'option commune
+--     « afficher les mouvements possibles » est activee (ctx.aide). La
+--     surbrillance du pion selectionne reste toujours presente.
+push helpers.runTest "def.latrunculorum : destinations dessinees seulement si ctx.aide", ->
+  def = Ui.def
+  Blitbuffer = require "ffi/blitbuffer"
+  rects = {}
+  bb_faux = {
+    fill: (->)
+    paintRect: (_, x, y, w, h, color) -> rects[#rects + 1] = {x: x, y: y, w: w, h: h, color: color}
+    paintCircle: (->)
+  }
+  j = Latrunculorum.nouveau!
+  j.phase = 2
+  j.pp = {20, 20}
+  for s in *{{2, 3, 2}, {4, 3, 2}, {2, 5, 2}, {4, 5, 2}, {1, 1, 1}, {7, 7, 1}, {8, 1, 2}, {8, 8, 2}}
+    j.b[idx(s[1], s[2])] = s[3]
+  j.trait = 1
+  j\recalculer_hachage!
+  helpers.assertTrue def.importer(j\exporter!), "position importée"
+  helpers.assertFalse def.est_finie(), "partie en cours"
+  def.tap 1, 1
+  u = 100
+  vertes = (aide) ->
+    rects = {}
+    def.dessiner bb_faux, u, {nuit: false, orientation: false, u: u, aide: aide}
+    n = 0
+    for r in *rects
+      n += 1 if r.color == Blitbuffer.COLOR_GREEN
+    n
+  -- La case (x,y) occupe l'écran (x-1)*u, (y-1)*u ; les DESTINATIONS sont
+  -- centrees (u/4, u/2, u/2), la selection (2, 2, u-4, u-4).
+  contient = (liste, x, y, w, h) ->
+    for r in *liste
+      return true if r.color == Blitbuffer.COLOR_GREEN and r.x == x and r.y == y and r.w == w and r.h == h
+    false
+  rects = {}
+  def.dessiner bb_faux, u, {nuit: false, orientation: false, u: u, aide: false}
+  sans = [r for r in *rects]
+  helpers.assertTrue contient(sans, 2, 2, u - 4, u - 4), "pion sélectionné toujours surligné sans aide"
+  helpers.assertFalse contient(sans, 25, 125, u / 2, u / 2), "pas de destination (1,2) sans aide"
+  rects = {}
+  def.dessiner bb_faux, u, {nuit: false, orientation: false, u: u, aide: true}
+  avec = [r for r in *rects]
+  helpers.assertTrue contient(avec, 2, 2, u - 4, u - 4), "sélection toujours surlignée avec aide"
+  helpers.assertTrue contient(avec, 25, 125, u / 2, u / 2), "destination (1,2) présente avec aide"
+  helpers.assertTrue vertes(true) > vertes(false), "l'aide ajoute des destinations"
+
 -- 14. La vraie sauvegarde de l'utilisateur (même chaîne que le test moteur
 --     « rechargement de la partie réelle de l'utilisateur ») se recharge par
 --     `def.importer` et le coup (8,4)->(7,4) est jouable AU TAP.

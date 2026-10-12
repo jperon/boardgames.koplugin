@@ -1,6 +1,55 @@
 local helpers = require("test.helpers")
 require("test.faux_koreader")
+local BB = { }
+BB.__index = BB
+BB.Color8A = function(...)
+  return {
+    c = table.concat({
+      ...,
+      ","
+    })
+  }
+end
+BB.COLOR_BLACK = 0x000000
+BB.COLOR_WHITE = 0xFFFFFF
+BB.COLOR_GRAY_5 = 0x202020
+BB.COLOR_GRAY_9 = 0xE0E0E0
+BB.new = function(w, h)
+  return setmetatable({
+    w = w,
+    h = h,
+    blits = { }
+  }, BB)
+end
+BB.fill = function()
+  return nil
+end
+BB.paintCircle = function()
+  return nil
+end
+BB.paintRect = function()
+  return nil
+end
+BB.alphablitFrom = function(so, s, x, y)
+  so.blits[#so.blits + 1] = {
+    sprite = s,
+    x = x,
+    y = y
+  }
+end
+package.loaded["ffi/blitbuffer"] = BB
 local CheckersModule = require("board_games_checkers")
+local dessiner_blits
+dessiner_blits = function(d, aide)
+  local bb = BB.new(800, 800)
+  d.dessiner(bb, 100, {
+    nuit = false,
+    orientation = false,
+    u = 100,
+    aide = aide
+  })
+  return #bb.blits
+end
 local results = { }
 local push
 push = function(v)
@@ -66,6 +115,72 @@ push(helpers.runTest("aller-retour avec une piece selectionnee (8x8)", function(
   helpers.assertEqual(lignes[11], "1,6", "selection exportée")
   helpers.assertEqual(d.importer(s1), true, "import")
   return helpers.assertEqual(d.exporter(), s1, "export stable")
+end))
+push(helpers.runTest("export : le champ affiche_coups reste ecrit (toujours 0)", function()
+  local d = CheckersModule.def_dames(8)
+  local lignes = decouper(d.exporter())
+  return helpers.assertEqual(lignes[13], "0", "champ affiche_coups ecrit (taille + 5)")
+end))
+push(helpers.runTest("import : un ancien affiche_coups a 1 est ignore", function()
+  local d = CheckersModule.def_dames(8)
+  local lignes = decouper(d.exporter())
+  lignes[13] = "1"
+  helpers.assertEqual(d.importer(table.concat(lignes, "\n")), true, "import accepte")
+  local exporte = decouper(d.exporter())
+  return helpers.assertEqual(exporte[13], "0", "re-exporte a 0 (option desormais geree par la base)")
+end))
+push(helpers.runTest("joueur_au_trait : expose le trait du moteur", function()
+  local d = CheckersModule.def_dames(8)
+  helpers.assertEqual(d.joueur_au_trait(), 1, "les blancs au trait au depart")
+  local d2 = CheckersModule.def_dames(10)
+  helpers.assertEqual(d2.importer(SAUV_10), true, "import")
+  return helpers.assertEqual(d2.joueur_au_trait(), 2, "les noirs au trait")
+end))
+push(helpers.runTest("aucun bouton extra « Coups » (option commune a la place)", function()
+  local _list_0 = {
+    8,
+    10
+  }
+  for _index_0 = 1, #_list_0 do
+    local taille = _list_0[_index_0]
+    local d = CheckersModule.def_dames(taille)
+    local noms
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_1 = d.boutons_extra
+      for _index_1 = 1, #_list_1 do
+        local b = _list_1[_index_1]
+        _accum_0[_len_0] = b.nom
+        _len_0 = _len_0 + 1
+      end
+      noms = _accum_0
+    end
+    local pas_de_coups = true
+    for _index_1 = 1, #noms do
+      local n = noms[_index_1]
+      if n == "Coups" then
+        pas_de_coups = false
+      end
+    end
+    helpers.assertTrue(pas_de_coups, "pas d'extra « Coups » en " .. tostring(taille) .. "x" .. tostring(taille))
+    local capture = false
+    for _index_1 = 1, #noms do
+      local n = noms[_index_1]
+      if n == "Capture" then
+        capture = true
+      end
+    end
+    helpers.assertTrue(capture, "l'extra « Capture » reste en " .. tostring(taille) .. "x" .. tostring(taille))
+  end
+end))
+push(helpers.runTest("dessin : les points de coup n'apparaissent que si ctx.aide", function()
+  local d = CheckersModule.def_dames(8)
+  d.tap(3, 6)
+  local sans = dessiner_blits(d, false)
+  local avec = dessiner_blits(d, true)
+  helpers.assertTrue(sans > 0, "les pieces sont bien dessinees sans l'aide")
+  return helpers.assertTrue(avec > sans, "les destinations s'ajoutent quand l'aide est activee")
 end))
 if not helpers.report(results) then
   os.exit(1)

@@ -831,6 +831,151 @@ push(helpers.runTest("def.latrunculorum : les pièces retirables sont surlignée
   end
   return helpers.assertEqual(#surlignees, 2, "exactement les deux pièces retirables sont surlignées")
 end))
+push(helpers.runTest("def.latrunculorum : destinations dessinees seulement si ctx.aide", function()
+  local def = Ui.def
+  local Blitbuffer = require("ffi/blitbuffer")
+  local rects = { }
+  local bb_faux = {
+    fill = (function() end),
+    paintRect = function(_, x, y, w, h, color)
+      rects[#rects + 1] = {
+        x = x,
+        y = y,
+        w = w,
+        h = h,
+        color = color
+      }
+    end,
+    paintCircle = (function() end)
+  }
+  local j = Latrunculorum.nouveau()
+  j.phase = 2
+  j.pp = {
+    20,
+    20
+  }
+  local _list_0 = {
+    {
+      2,
+      3,
+      2
+    },
+    {
+      4,
+      3,
+      2
+    },
+    {
+      2,
+      5,
+      2
+    },
+    {
+      4,
+      5,
+      2
+    },
+    {
+      1,
+      1,
+      1
+    },
+    {
+      7,
+      7,
+      1
+    },
+    {
+      8,
+      1,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local s = _list_0[_index_0]
+    j.b[idx(s[1], s[2])] = s[3]
+  end
+  j.trait = 1
+  j:recalculer_hachage()
+  helpers.assertTrue(def.importer(j:exporter()), "position importée")
+  helpers.assertFalse(def.est_finie(), "partie en cours")
+  def.tap(1, 1)
+  local u = 100
+  local vertes
+  vertes = function(aide)
+    rects = { }
+    def.dessiner(bb_faux, u, {
+      nuit = false,
+      orientation = false,
+      u = u,
+      aide = aide
+    })
+    local n = 0
+    for _index_0 = 1, #rects do
+      local r = rects[_index_0]
+      if r.color == Blitbuffer.COLOR_GREEN then
+        n = n + 1
+      end
+    end
+    return n
+  end
+  local contient
+  contient = function(liste, x, y, w, h)
+    for _index_0 = 1, #liste do
+      local r = liste[_index_0]
+      if r.color == Blitbuffer.COLOR_GREEN and r.x == x and r.y == y and r.w == w and r.h == h then
+        return true
+      end
+    end
+    return false
+  end
+  rects = { }
+  def.dessiner(bb_faux, u, {
+    nuit = false,
+    orientation = false,
+    u = u,
+    aide = false
+  })
+  local sans
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #rects do
+      local r = rects[_index_0]
+      _accum_0[_len_0] = r
+      _len_0 = _len_0 + 1
+    end
+    sans = _accum_0
+  end
+  helpers.assertTrue(contient(sans, 2, 2, u - 4, u - 4), "pion sélectionné toujours surligné sans aide")
+  helpers.assertFalse(contient(sans, 25, 125, u / 2, u / 2), "pas de destination (1,2) sans aide")
+  rects = { }
+  def.dessiner(bb_faux, u, {
+    nuit = false,
+    orientation = false,
+    u = u,
+    aide = true
+  })
+  local avec
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #rects do
+      local r = rects[_index_0]
+      _accum_0[_len_0] = r
+      _len_0 = _len_0 + 1
+    end
+    avec = _accum_0
+  end
+  helpers.assertTrue(contient(avec, 2, 2, u - 4, u - 4), "sélection toujours surlignée avec aide")
+  helpers.assertTrue(contient(avec, 25, 125, u / 2, u / 2), "destination (1,2) présente avec aide")
+  return helpers.assertTrue(vertes(true) > vertes(false), "l'aide ajoute des destinations")
+end))
 local SAV_UTILISATEUR = [==[LATRUN 1
 trait 1
 phase 2

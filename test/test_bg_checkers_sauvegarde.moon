@@ -5,7 +5,31 @@
 -- l'ouverture d'une partie finie (get_piece avec y = nil).
 helpers = require "test.helpers"
 require "test.faux_koreader"
+
+-- Double de tampon complet (le double generique de faux_koreader ne permet
+-- pas de construire les sprites) : il compte les blits alpha, donee des points
+-- de coup dessines par `dessiner` quand ctx.aide est actif.
+BB = {}
+BB.__index = BB
+BB.Color8A = (...) -> {c: table.concat {..., ","}}
+BB.COLOR_BLACK = 0x000000
+BB.COLOR_WHITE = 0xFFFFFF
+BB.COLOR_GRAY_5 = 0x202020
+BB.COLOR_GRAY_9 = 0xE0E0E0
+BB.new = (w, h) -> setmetatable {w: w, h: h, blits: {}}, BB
+BB.fill = -> nil
+BB.paintCircle = -> nil
+BB.paintRect = -> nil
+BB.alphablitFrom = (so, s, x, y) -> so.blits[#so.blits + 1] = {sprite: s, x: x, y: y}
+package.loaded["ffi/blitbuffer"] = BB
+
 CheckersModule = require "board_games_checkers"
+
+-- Dessin d'une position selectionnee : nombre de points de coup affiches.
+dessiner_blits = (d, aide) ->
+  bb = BB.new 800, 800
+  d.dessiner bb, 100, {nuit: false, orientation: false, u: 100, aide: aide}
+  #bb.blits
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -68,5 +92,53 @@ push helpers.runTest "aller-retour avec une piece selectionnee (8x8)", ->
   helpers.assertEqual d.importer(s1), true, "import"
   helpers.assertEqual d.exporter!, s1, "export stable"
 
+
+-- Champ « affiche_coups » : conserve dans le format (toujours ecrit "0"),
+-- ignore a la lecture — l'affichage des coups possibles est desormais
+-- l'option commune `aide` (ctx.aide), definie par joueur dans les reglages.
+push helpers.runTest "export : le champ affiche_coups reste ecrit (toujours 0)", ->
+  d = CheckersModule.def_dames 8
+  lignes = decouper d.exporter!
+  helpers.assertEqual lignes[13], "0", "champ affiche_coups ecrit (taille + 5)"
+
+push helpers.runTest "import : un ancien affiche_coups a 1 est ignore", ->
+  d = CheckersModule.def_dames 8
+  lignes = decouper d.exporter!
+  lignes[13] = "1"
+  helpers.assertEqual d.importer(table.concat(lignes, "\n")), true, "import accepte"
+  exporte = decouper d.exporter!
+  helpers.assertEqual exporte[13], "0", "re-exporte a 0 (option desormais geree par la base)"
+
+push helpers.runTest "joueur_au_trait : expose le trait du moteur", ->
+  d = CheckersModule.def_dames 8
+  helpers.assertEqual d.joueur_au_trait(), 1, "les blancs au trait au depart"
+  -- Position ou les NOIRS sont au trait (ligne 12 de la sauvegarde).
+  d2 = CheckersModule.def_dames 10
+  helpers.assertEqual d2.importer(SAUV_10), true, "import"
+  helpers.assertEqual d2.joueur_au_trait(), 2, "les noirs au trait"
+
+push helpers.runTest "aucun bouton extra « Coups » (option commune a la place)", ->
+  for taille in *{8, 10}
+    d = CheckersModule.def_dames taille
+    noms = [b.nom for b in *d.boutons_extra]
+    pas_de_coups = true
+    for n in *noms
+      pas_de_coups = false if n == "Coups"
+    helpers.assertTrue pas_de_coups, "pas d'extra « Coups » en #{taille}x#{taille}"
+    capture = false
+    for n in *noms
+      capture = true if n == "Capture"
+    helpers.assertTrue capture, "l'extra « Capture » reste en #{taille}x#{taille}"
+
+
+-- Le dessin des coups possibles suit desormais l'option commune ctx.aide
+-- (plus de drapeau local ni de bouton extra « Coups »).
+push helpers.runTest "dessin : les points de coup n'apparaissent que si ctx.aide", ->
+  d = CheckersModule.def_dames 8
+  d.tap 3, 6
+  sans = dessiner_blits d, false
+  avec = dessiner_blits d, true
+  helpers.assertTrue sans > 0, "les pieces sont bien dessinees sans l'aide"
+  helpers.assertTrue avec > sans, "les destinations s'ajoutent quand l'aide est activee"
 os.exit 1 if not helpers.report results
 print "All tests passed"

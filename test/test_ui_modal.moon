@@ -28,7 +28,8 @@ RUI = Rithmo.UI
 -- bg_plateau. Les boutons de la barre (Nouvelle partie / Reglages / etc.) et
 -- le dialogue de partie communs sont verifies dans test_bg_plateau ; ici on
 -- verifie ce qui est propre : des noms/titres distincts et l'extra « Capture »
--- (InfoMessage modale) qui subsiste.
+-- (InfoMessage modale) qui subsiste. L'ex-extra « Coups » a disparu :
+-- l'affichage des coups possibles est desormais l'option commune `aide`.
 
 Ck = require "board_games_checkers"
 
@@ -42,7 +43,7 @@ push helpers.runTest "dames : les deux variantes sont distinctes (nom/titre/tail
 
 push helpers.runTest "dames : le bouton « Capture » (extra) ouvre une InfoMessage modale", ->
   reinitialiser!
-  extra_capture = Ck.PlateauDames.def.boutons_extra[2]
+  extra_capture = Ck.PlateauDames.def.boutons_extra[1]
   helpers.assertEqual extra_capture.nom, "Capture"
   extra_capture.rappel!
   helpers.assertTrue dernieraffiche!.modal, "InfoMessage de capture modale"

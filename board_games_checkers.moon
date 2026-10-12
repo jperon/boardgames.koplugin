@@ -12,7 +12,8 @@
 -- Ce module ne contient QUE ce qui est propre au jeu : dessin (plateau +
 -- pièces, sprites alpha), interaction humaine (sélection / prise), export /
 -- import de l'état (pièce active comprise, pour l'annulation et la reprise),
--- position pour le moteur, texte d'état et extras (« Coups », « Capture »).
+-- position pour le moteur, texte d'état et l'extra « Capture » (l'affichage des
+-- coups possibles est une option commune, lue dans ctx.aide).
 -- Tout le cycle de vie commun (ouverture, disposition, barre d'icônes, tour
 -- de machine, annulation, réglages, sauvegarde/reprise, fermeture) est fourni
 -- par `bg_plateau.BasePlateau.etendre def`.
@@ -47,8 +48,9 @@ trace = (nom, ...) ->
   true
 
 -- Fabrique un `def` pour une variante de taille donnée. Chaque appel crée son
--- propre moteur (fermé par les fonctions du def), ses propres sprites et son
--- propre drapeau d'affichage des coups.
+-- propre moteur (fermé par les fonctions du def) et ses propres sprites.
+-- L'affichage des coups possibles est désormais une option commune aux jeux
+-- (réglage « aide » par joueur, lue dans ctx.aide par `dessiner`).
 def_dames = (taille) ->
   nom = if taille == 8 then "checkers" else "dames"
   titre = if taille == 8 then "Checkers (8×8)" else "Dames (10×10)"
@@ -58,7 +60,6 @@ def_dames = (taille) ->
     king_flying: international
     pawn_captures_backward: international
   }
-  affiche_coups = false
 
   -- Sprites alpha (BB8A) des pièces et du point de coup, reconstruits quand la
   -- taille de case `u` ou le mode nuit change.
@@ -105,10 +106,13 @@ def_dames = (taille) ->
     true
 
   -- Instantané complet : taille, plateau, tour, sélection, vainqueur,
-  -- affichage des coups, pièce active (enchaînement de prises).
+  -- place de l'ancien champ « affiche_coups » (écrit « 0 », ignoré à la
+  -- lecture : l'option vient du réglage commun), pièce active (prises).
   exporter = ->
     lignes = jeu\serialize!
-    lignes[#lignes + 1] = affiche_coups and "1" or "0"
+    -- Champ « affiche_coups » conservé pour la COMPATIBILITE du format de
+    -- sauvegarde : toujours écrit, jamais lu (l'option vient de ctx.aide).
+    lignes[#lignes + 1] = "0"
     ap = jeu.active_piece
     lignes[#lignes + 1] = if ap then "#{ap[1]},#{ap[2]}" else ""
     table.concat lignes, "\n"
@@ -120,7 +124,7 @@ def_dames = (taille) ->
     taille_sauv = tonumber lignes[1]
     return false if taille_sauv and taille_sauv != taille
     jeu\deserialize lignes
-    affiche_coups = lignes[taille + 5] == "1"
+    -- L'ancien champ « affiche_coups » (ligne taille + 5) est ignore.
     chaine_active = lignes[taille + 6]
     jeu.active_piece = nil
     if chaine_active and chaine_active != ""
@@ -205,7 +209,7 @@ def_dames = (taille) ->
       if jeu.selected
         {sx, sy} = jeu.selected
         bb\paintRect (sx - 1) * u, (sy - 1) * u, u, u, Blitbuffer.COLOR_GRAY_5
-      if affiche_coups
+      if ctx.aide
         for m in *jeu\get_possible_moves_for_selected!
           {dx, dy} = m.dest
           cx = floor((dx - 1) * u + u / 2)
@@ -248,8 +252,6 @@ def_dames = (taille) ->
         lignes[#lignes + 1] = "Prise multiple en cours…"
       elseif jeu.must_capture
         lignes[#lignes + 1] = "Prise obligatoire."
-      if affiche_coups
-        lignes[#lignes + 1] = "Coups possibles affichés."
       lignes
 
     cote_humain: (cfg) -> jeu.winner == nil and jeu.turn == cfg.joueur
@@ -270,14 +272,8 @@ def_dames = (taille) ->
         false
 
     machine_possible: true
+    joueur_au_trait: -> jeu.turn
     boutons_extra: {
-      {
-        icone: "appbar.search"
-        nom: "Coups"
-        rappel: ->
-          affiche_coups = not affiche_coups
-          trace nom, ": affichage des coups", (affiche_coups and "on") or "off"
-      }
       {
         icone: "appbar.crop"
         nom: "Capture"

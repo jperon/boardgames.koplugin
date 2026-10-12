@@ -498,15 +498,17 @@ local def = {
         sx, sy = _obj_0[1], _obj_0[2]
       end
       bb:paintRect(floor((sx - 1) * u + 2), floor((sy - 1) * u + 2), floor(u - 4), floor(u - 4), Blitbuffer.COLOR_GREEN)
-      local _list_0 = Logique.destinations(etat)
-      for _index_0 = 1, #_list_0 do
-        local d = _list_0[_index_0]
-        local dx, dy
-        do
-          local _obj_0 = Logique.vers_ecran(d[1], d[2], retourne)
-          dx, dy = _obj_0[1], _obj_0[2]
+      if ctx.aide then
+        local _list_0 = Logique.destinations(etat)
+        for _index_0 = 1, #_list_0 do
+          local d = _list_0[_index_0]
+          local dx, dy
+          do
+            local _obj_0 = Logique.vers_ecran(d[1], d[2], retourne)
+            dx, dy = _obj_0[1], _obj_0[2]
+          end
+          bb:paintRect(floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
         end
-        bb:paintRect(floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
       end
     end
     local _list_0 = Logique.retraits(etat)
@@ -542,6 +544,9 @@ local def = {
   end,
   a_la_machine = function(cfg)
     return cfg.machine and jeu.trait == (3 - cfg.joueur)
+  end,
+  joueur_au_trait = function()
+    return jeu.trait
   end,
   position_ia = function()
     return jeu

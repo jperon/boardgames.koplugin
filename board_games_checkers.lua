@@ -38,7 +38,6 @@ def_dames = function(taille)
     king_flying = international,
     pawn_captures_backward = international
   })
-  local affiche_coups = false
   local sprites = nil
   local sprite_u = nil
   local sprite_nuit = nil
@@ -104,7 +103,7 @@ def_dames = function(taille)
   local exporter
   exporter = function()
     local lignes = jeu:serialize()
-    lignes[#lignes + 1] = affiche_coups and "1" or "0"
+    lignes[#lignes + 1] = "0"
     local ap = jeu.active_piece
     if ap then
       lignes[#lignes + 1] = tostring(ap[1]) .. "," .. tostring(ap[2])
@@ -136,7 +135,6 @@ def_dames = function(taille)
       return false
     end
     jeu:deserialize(lignes)
-    affiche_coups = lignes[taille + 5] == "1"
     local chaine_active = lignes[taille + 6]
     jeu.active_piece = nil
     if chaine_active and chaine_active ~= "" then
@@ -252,7 +250,7 @@ def_dames = function(taille)
         end
         bb:paintRect((sx - 1) * u, (sy - 1) * u, u, u, Blitbuffer.COLOR_GRAY_5)
       end
-      if affiche_coups then
+      if ctx.aide then
         local _list_0 = jeu:get_possible_moves_for_selected()
         for _index_0 = 1, #_list_0 do
           local m = _list_0[_index_0]
@@ -327,9 +325,6 @@ def_dames = function(taille)
       elseif jeu.must_capture then
         lignes[#lignes + 1] = "Prise obligatoire."
       end
-      if affiche_coups then
-        lignes[#lignes + 1] = "Coups possibles affichés."
-      end
       return lignes
     end,
     cote_humain = function(cfg)
@@ -365,15 +360,10 @@ def_dames = function(taille)
       end
     end,
     machine_possible = true,
+    joueur_au_trait = function()
+      return jeu.turn
+    end,
     boutons_extra = {
-      {
-        icone = "appbar.search",
-        nom = "Coups",
-        rappel = function()
-          affiche_coups = not affiche_coups
-          return trace(nom, ": affichage des coups", (affiche_coups and "on") or "off")
-        end
-      },
       {
         icone = "appbar.crop",
         nom = "Capture",
