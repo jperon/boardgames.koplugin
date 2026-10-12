@@ -670,7 +670,7 @@ local def = {
       bb:paintRect((sx - 1) * u + u - 3, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A)
       bb:paintRect((sx - 1) * u, (sy - 1) * u + u - 3, u, 3, Blitbuffer.COLOR_GRAY_A)
     end
-    local _list_0 = (S.dests or { })
+    local _list_0 = (ctx.aide and S.dests or { })
     for _index_0 = 1, #_list_0 do
       local d = _list_0[_index_0]
       local cx = floor((d.x - 1) * u + u / 2)
@@ -709,6 +709,9 @@ local def = {
       _len_0 = _len_0 + 1
     end
     return _accum_0
+  end,
+  joueur_au_trait = function()
+    return S.jeu.trait
   end,
   cote_humain = function(cfg)
     return S.jeu:vainqueur() == nil and S.jeu.trait == cfg.joueur
