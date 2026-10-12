@@ -31,6 +31,7 @@ package.loaded["ffi/blitbuffer"] = {
     }
   end
 }
+package.loaded["ui/widget/spinwidget"] = faux.widget()
 package.loaded["ui/widget/textviewer"] = faux.widget()
 local faux_regles = {
   texte = function(n)
@@ -518,44 +519,192 @@ push(helpers.runTest("dialogue : rappel -> nouvelle partie, réglages mémorisé
   local r = Reglages.charger("fauxjeu")
   return helpers.assertEqual(r.niveau, 7)
 end))
-push(helpers.runTest("réglages : dialogue modal, niveau + délai mémorisés", function()
-  local o = construire()
-  faux.UIManager.affichages = { }
-  o:action_bouton("reglages")
-  local d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
-  helpers.assertTrue(d1.modal, "dialogue niveau modal")
-  local b6 = nil
-  local _list_0 = d1.buttons
+local bouton
+bouton = function(dialogue, texte)
+  local _list_0 = dialogue.buttons
   for _index_0 = 1, #_list_0 do
     local ligne = _list_0[_index_0]
     for _index_1 = 1, #ligne do
       local b = ligne[_index_1]
-      if b.text == "6" then
-        b6 = b
+      if b.text == texte then
+        return b
       end
     end
   end
-  helpers.assertTrue(b6, "bouton niveau 6")
-  b6.callback()
-  local d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
-  helpers.assertTrue(d2.modal, "dialogue délai modal")
-  local b1 = nil
-  local _list_1 = d2.buttons
-  for _index_0 = 1, #_list_1 do
-    local ligne = _list_1[_index_0]
-    for _index_1 = 1, #ligne do
-      local b = ligne[_index_1]
-      if b.text == "Reponse apres 1 s" then
-        b1 = b
-      end
-    end
-  end
-  b1.callback()
-  helpers.assertEqual(o.config.niveau, 6)
-  helpers.assertEqual(o.config.delai, 1)
+  return nil
+end
+local dernier_dialogue
+dernier_dialogue = function()
+  return faux.UIManager.affichages[#faux.UIManager.affichages]
+end
+local ouvrir_reglages
+ouvrir_reglages = function(o)
+  faux.UIManager.affichages = { }
+  o:action_bouton("reglages")
+  local d = dernier_dialogue()
+  helpers.assertTrue(d.modal, "dialogue Réglages modal")
+  return d
+end
+local vider_unjoueur
+vider_unjoueur = function()
+  store[Reglages.chemin("fauxjeu")].un_joueur = nil
+  store[Reglages.chemin("fauxjeu")].couleur = nil
+end
+push(helpers.runTest("réglages : « Un joueur » décoché par défaut, lignes conditionnelles", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertEqual(d.buttons[1][1].text, "[ ] Un joueur", "case décochée en tête de liste")
+  helpers.assertEqual(bouton(d, "[x] Un joueur"), nil)
+  helpers.assertEqual(bouton(d, "Couleur : blancs"), nil, "pas de ligne couleur à deux joueurs")
+  helpers.assertEqual(bouton(d, "Niveau : 5"), nil, "pas de ligne niveau à deux joueurs")
+  helpers.assertTrue(bouton(d, "Délai de la machine : 0,3 s"), "ligne délai présente")
+  bouton(d, "[ ] Un joueur").callback()
+  local d2 = dernier_dialogue()
+  helpers.assertEqual(d2.buttons[1][1].text, "[x] Un joueur", "état affiché après bascule")
+  helpers.assertTrue(bouton(d2, "Couleur : blancs"), "ligne couleur contre la machine")
+  helpers.assertTrue(bouton(d2, "Niveau : 5"), "ligne niveau contre la machine")
+  return vider_unjoueur()
+end))
+push(helpers.runTest("réglages : « Un joueur » absente quand machine_possible est faux", function()
+  vider_unjoueur()
+  def.machine_possible = false
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertEqual(bouton(d, "[ ] Un joueur"), nil, "aucune ligne « Un joueur »")
+  helpers.assertTrue(bouton(d, "Mouvements possibles…"), "les autres réglages restent")
+  def.machine_possible = true
+  return vider_unjoueur()
+end))
+push(helpers.runTest("réglages : cocher « Un joueur » -> machine, camp du réglage, relance", function()
+  vider_unjoueur()
+  Reglages.sauver("fauxjeu", {
+    couleur = "noirs"
+  })
+  reset()
+  adv_crees = 0
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  bouton(d, "[ ] Un joueur").callback()
+  helpers.assertEqual(o.config.machine, true, "config.machine positionné")
+  helpers.assertEqual(o.config.joueur, 2, "l'humain prend les noirs")
+  helpers.assertTrue(o.machine_reflechit, "la machine a été lancée (coup au trait adverse)")
+  helpers.assertTrue(adv_crees > 0, "un contrôleur a été créé")
   local r = Reglages.charger("fauxjeu")
-  helpers.assertEqual(r.niveau, 6)
-  return helpers.assertEqual(r.delai, 1)
+  helpers.assertEqual(r.un_joueur, true, "un_joueur persisté")
+  local f = io.open(CSAV, "r")
+  local ligne = f:read()
+  f:close()
+  helpers.assertTrue(ligne:match("^1 2"), "config de partie écrite avec la machine")
+  return vider_unjoueur()
+end))
+push(helpers.runTest("réglages : décocher « Un joueur » -> machine coupée, réflexion annulée", function()
+  vider_unjoueur()
+  reset()
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  local adv = creer_adv()
+  o.adversaire = adv
+  o.machine_reflechit = true
+  local d = ouvrir_reglages(o)
+  helpers.assertEqual(d.buttons[1][1].text, "[x] Un joueur", "case cochée")
+  bouton(d, "[x] Un joueur").callback()
+  helpers.assertEqual(o.config.machine, false, "config.machine(positionné à faux)")
+  helpers.assertEqual(o.machine_reflechit, false, "réflexion annulée")
+  helpers.assertEqual(adv.annule, true, "l'adversaire a été annulé")
+  local r = Reglages.charger("fauxjeu")
+  helpers.assertEqual(r.un_joueur, false, "un_joueur persisté (false)")
+  return vider_unjoueur()
+end))
+push(helpers.runTest("réglages : couleur — choix persisté, camps d'une partie inchangés", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertEqual(bouton(d, "Couleur : blancs").text, "Couleur : blancs")
+  bouton(d, "Couleur : blancs").callback()
+  local d2 = dernier_dialogue()
+  helpers.assertTrue(d2.modal, "étape couleur modal")
+  helpers.assertEqual(#d2.buttons, 3, "trois choix")
+  helpers.assertEqual(d2.buttons[1][1].text, "Blancs")
+  helpers.assertEqual(d2.buttons[2][1].text, "Noirs")
+  helpers.assertEqual(d2.buttons[3][1].text, "Hasard")
+  d2.buttons[2][1].callback()
+  local d3 = dernier_dialogue()
+  helpers.assertEqual(bouton(d3, "Couleur : noirs").text, "Couleur : noirs", "libellé à jour")
+  helpers.assertEqual(o.config.joueur, 2, "les camps de la partie en cours ne bougent pas")
+  helpers.assertEqual(Reglages.charger("fauxjeu").couleur, "noirs", "couleur persistée")
+  return vider_unjoueur()
+end))
+push(helpers.runTest("réglages : niveau saisi au SpinWidget (1..10), persisté", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  bouton(d, "Niveau : 5").callback()
+  local sw = dernier_dialogue()
+  helpers.assertEqual(sw.title_text, "Niveau de difficulté")
+  helpers.assertEqual(sw.value, 5, "valeur courante proposée")
+  helpers.assertEqual(sw.value_min, 1)
+  helpers.assertEqual(sw.value_max, 10)
+  helpers.assertTrue(sw.modal, "SpinWidget modal")
+  sw.value = 7
+  sw.callback(sw)
+  local d2 = dernier_dialogue()
+  helpers.assertEqual(o.config.niveau, 7, "niveau appliqué")
+  helpers.assertTrue(bouton(d2, "Niveau : 7"), "libellé à jour")
+  helpers.assertEqual(Reglages.charger("fauxjeu").niveau, 7, "niveau persisté")
+  bouton(d2, "Niveau : 7").callback()
+  sw = dernier_dialogue()
+  sw.value = 42
+  sw.callback(sw)
+  helpers.assertEqual(o.config.niveau, 10, "borne à 10")
+  return vider_unjoueur()
+end))
+push(helpers.runTest("réglages : délai de la machine, bouton dédié (3 choix)", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  o.config.delai = 0.3
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "Délai de la machine : 0,3 s"), "libellé du délai")
+  bouton(d, "Délai de la machine : 0,3 s").callback()
+  local d2 = dernier_dialogue()
+  helpers.assertTrue(d2.modal)
+  helpers.assertEqual(#d2.buttons, 3, "les trois choix historiques")
+  helpers.assertEqual(d2.buttons[1][1].text, "Reponse immediate")
+  helpers.assertEqual(d2.buttons[2][1].text, "Reponse apres 0,3 s")
+  helpers.assertEqual(d2.buttons[3][1].text, "Reponse apres 1 s")
+  d2.buttons[3][1].callback()
+  local d3 = dernier_dialogue()
+  helpers.assertEqual(o.config.delai, 1, "délai appliqué")
+  helpers.assertTrue(bouton(d3, "Délai de la machine : 1 s"), "libellé à jour")
+  helpers.assertEqual(Reglages.charger("fauxjeu").delai, 1, "délai persisté")
+  return vider_unjoueur()
 end))
 push(helpers.runTest("réglages : « Mouvements possibles… » contre la machine (un bouton)", function()
   store[Reglages.chemin("fauxjeu")].aide = nil
@@ -578,8 +727,9 @@ push(helpers.runTest("réglages : « Mouvements possibles… » contre la machin
       end
     end
   end
-  helpers.assertTrue(entree, "entrée « Mouvements possibles… » en tête de liste")
-  helpers.assertEqual(d1.buttons[1][1].text, "Mouvements possibles…", "en haut de la liste")
+  helpers.assertTrue(entree, "entrée « Mouvements possibles… » présente")
+  helpers.assertEqual(d1.buttons[1][1].text, "[x] Un joueur", "« Un joueur » en tête de liste")
+  vider_unjoueur()
   entree.callback()
   local d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue(d2.modal, "étape modal")

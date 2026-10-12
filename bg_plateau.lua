@@ -554,7 +554,7 @@ do
     return true
   end
   _with_0.ouvrir_reglages = function(self)
-    local basculer_aide, choisir_aide
+    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur
     local ButtonDialog = require("ui/widget/buttondialog")
     local etape = nil
     local fermer
@@ -563,43 +563,89 @@ do
         return UIManager:close(etape)
       end
     end
-    local finir
-    finir = function(niveau, delai)
-      self.config.niveau = niveau
-      self.config.delai = delai
-      Reglages.sauver(self.def.nom, {
-        niveau = niveau,
-        joueur = self.config.joueur,
-        delai = delai
+    sauver_unjoueur = function()
+      return Reglages.sauver(self.def.nom, {
+        un_joueur = self.config.machine and true or false
       })
-      self:sauver_config()
-      return trace(self.def.nom, ": reglages", niveau, delai)
     end
-    local demander_delai
-    demander_delai = function(niveau)
+    texte_delai = function()
+      local d = self.config.delai or 0.3
+      local libelle
+      if d <= 0.001 then
+        libelle = "reponse immediate"
+      else
+        if d < 0.6 then
+          libelle = "0,3 s"
+        else
+          libelle = "1 s"
+        end
+      end
+      return "Délai de la machine : " .. tostring(libelle)
+    end
+    texte_couleur = function()
+      return "Couleur : " .. (Reglages.charger(self.def.nom).couleur or "blancs")
+    end
+    basculer_unjoueur = function()
+      if self.config.machine then
+        self.config.machine = false
+        self:_annuler_reflexion()
+      else
+        self.config.machine = true
+        local c = Reglages.charger(self.def.nom).couleur
+        if c == "noirs" then
+          self.config.joueur = 2
+        else
+          if c == "blancs" then
+            self.config.joueur = 1
+          end
+        end
+        if not (self.config.joueur == 1 or self.config.joueur == 2) then
+          self.config.joueur = 1
+        end
+      end
+      self.orien = self.def.orientation and self.def.orientation(self.config) or false
+      self:sauver_config()
+      sauver_unjoueur()
+      trace(self.def.nom, ": un joueur", self.config.machine)
+      self:redessiner()
+      if self.config.machine then
+        self:tour()
+      end
+      principal()
+      return true
+    end
+    choisir_couleur = function()
       fermer()
+      local poser
+      poser = function(c)
+        Reglages.sauver(self.def.nom, {
+          couleur = c
+        })
+        trace(self.def.nom, ": couleur", c)
+        return principal()
+      end
       local lignes = {
         {
           {
-            text = "Reponse immediate",
+            text = "Blancs",
             callback = function()
-              return finir(niveau, 0)
+              return poser("blancs")
             end
           }
         },
         {
           {
-            text = "Reponse apres 0,3 s",
+            text = "Noirs",
             callback = function()
-              return finir(niveau, 0.3)
+              return poser("noirs")
             end
           }
         },
         {
           {
-            text = "Reponse apres 1 s",
+            text = "Hasard",
             callback = function()
-              return finir(niveau, 1)
+              return poser("hasard")
             end
           }
         }
@@ -611,7 +657,77 @@ do
       })
       return UIManager:show(etape)
     end
-    local choisir_taille
+    poser_niveau = function(n)
+      n = max(1, min(10, tonumber(n) or 5))
+      self.config.niveau = n
+      Reglages.sauver(self.def.nom, {
+        niveau = n
+      })
+      self:sauver_config()
+      trace(self.def.nom, ": niveau", n)
+      return principal()
+    end
+    choisir_niveau = function()
+      local SpinWidget = require("ui/widget/spinwidget")
+      fermer()
+      etape = SpinWidget:new({
+        title_text = "Niveau de difficulté",
+        value = self.config.niveau or 5,
+        value_min = 1,
+        value_max = 10,
+        value_step = 1,
+        value_hold_step = 2,
+        modal = true,
+        callback = function(w)
+          return poser_niveau(w.value)
+        end
+      })
+      return UIManager:show(etape)
+    end
+    poser_delai = function(d)
+      self.config.delai = d
+      Reglages.sauver(self.def.nom, {
+        delai = d
+      })
+      self:sauver_config()
+      trace(self.def.nom, ": delai", d)
+      return principal()
+    end
+    choisir_delai = function()
+      fermer()
+      local lignes = {
+        {
+          {
+            text = "Reponse immediate",
+            callback = function()
+              return poser_delai(0)
+            end
+          }
+        },
+        {
+          {
+            text = "Reponse apres 0,3 s",
+            callback = function()
+              return poser_delai(0.3)
+            end
+          }
+        },
+        {
+          {
+            text = "Reponse apres 1 s",
+            callback = function()
+              return poser_delai(1)
+            end
+          }
+        }
+      }
+      etape = ButtonDialog:new({
+        title = self.def.titre,
+        modal = true,
+        buttons = lignes
+      })
+      return UIManager:show(etape)
+    end
     choisir_taille = function()
       fermer()
       local lignes = {
@@ -709,52 +825,63 @@ do
       })
       return UIManager:show(etape)
     end
-    local boutons_niveau
-    boutons_niveau = function()
+    principal = function()
+      fermer()
       local lignes = { }
-      for base = 1, 10, 5 do
-        local ligne = { }
-        for k = base, min(base + 4, 10) do
-          ligne[#ligne + 1] = {
-            text = tostring(k),
-            callback = function()
-              return demander_delai(k)
-            end
-          }
+      if self:machine_possible() then
+        local etat
+        if self.config.machine then
+          etat = "[x]"
+        else
+          etat = "[ ]"
         end
-        lignes[#lignes + 1] = ligne
+        lignes[#lignes + 1] = {
+          {
+            text = tostring(etat) .. " Un joueur",
+            callback = basculer_unjoueur
+          }
+        }
       end
+      if self.config.machine then
+        lignes[#lignes + 1] = {
+          {
+            text = texte_couleur(),
+            callback = choisir_couleur
+          }
+        }
+        lignes[#lignes + 1] = {
+          {
+            text = "Niveau : " .. tostring(tostring(self.config.niveau or 5)),
+            callback = choisir_niveau
+          }
+        }
+      end
+      lignes[#lignes + 1] = {
+        {
+          text = "Mouvements possibles…",
+          callback = choisir_aide
+        }
+      }
+      lignes[#lignes + 1] = {
+        {
+          text = texte_delai(),
+          callback = choisir_delai
+        }
+      }
       lignes[#lignes + 1] = {
         {
           text = "Taille des icônes",
           callback = choisir_taille
         }
       }
-      return lignes
+      etape = ButtonDialog:new({
+        title = self.def.titre,
+        modal = true,
+        buttons = lignes
+      })
+      return UIManager:show(etape)
     end
-    local boutons_principal
-    boutons_principal = function()
-      local lignes = {
-        {
-          {
-            text = "Mouvements possibles…",
-            callback = choisir_aide
-          }
-        }
-      }
-      local _list_0 = boutons_niveau()
-      for _index_0 = 1, #_list_0 do
-        local ligne = _list_0[_index_0]
-        lignes[#lignes + 1] = ligne
-      end
-      return lignes
-    end
-    etape = ButtonDialog:new({
-      title = self.def.titre,
-      modal = true,
-      buttons = boutons_principal()
-    })
-    UIManager:show(etape)
+    principal()
     return true
   end
   _with_0.joueur_aide = function(self)

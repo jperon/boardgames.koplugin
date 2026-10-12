@@ -532,23 +532,104 @@ BasePlateau = with InputContainer\extend
     true
 
   -- -- Reglages ------------------------------------------------------------
+  -- Dialogue modal, une ligne par reglage, l'etat courant dans le libelle :
+  --   [ ]/[x] Un joueur        (seulement si def.machine_possible) ; effet
+  --                             IMMEDIAT sur la partie en cours
+  --   Couleur : …              (seulement si « Un joueur » est coche) ; ne
+  --                             change PAS les camps en cours
+  --   Niveau : N               (idem) ; SpinWidget KOReader 1..10
+  --   Mouvements possibles…
+  --   Delai de la machine : …  (immediate / 0,3 s / 1 s)
+  --   Taille des icones
+  -- Apres chaque bascule, l'etape est rouverte (le libelle montre l'etat).
+  -- Case a cocher : la police d'interface de KOReader (DroidSansMono, scfont)
+  -- ne contient ni U+2611 ni U+2610 : on ecrit donc « [x] » / « [ ] ».
   .ouvrir_reglages = =>
-    local basculer_aide, choisir_aide
+    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur
     ButtonDialog = require "ui/widget/buttondialog"
     etape = nil
     fermer = -> UIManager\close etape if etape
-    finir = (niveau, delai) ->
-      @config.niveau = niveau
-      @config.delai = delai
-      Reglages.sauver @def.nom, {niveau: niveau, joueur: @config.joueur, delai: delai}
+    -- Persistance du mode « Un joueur ». `un_joueur` EST l'etat
+    -- « contre la machine » : la partie en cours fait foi.
+    sauver_unjoueur = ->
+      Reglages.sauver @def.nom, {un_joueur: @config.machine and true or false}
+    texte_delai = ->
+      d = @config.delai or 0.3
+      libelle = if d <= 0.001 then "reponse immediate" else if d < 0.6 then "0,3 s" else "1 s"
+      "Délai de la machine : #{libelle}"
+    texte_couleur = ->
+      "Couleur : " .. (Reglages.charger(@def.nom).couleur or "blancs")
+    -- Cocher « Un joueur » : l'humain prend le camp memorise (hasard ->
+    -- on garde le camp courant), la machine prend l'autre et joue si c'est son
+    -- tour. Decocher : retour a deux joueurs, reflexion en cours annulee.
+    basculer_unjoueur = ->
+      if @config.machine
+        @config.machine = false
+        @_annuler_reflexion!
+      else
+        @config.machine = true
+        c = Reglages.charger(@def.nom).couleur
+        if c == "noirs"
+          @config.joueur = 2
+        else if c == "blancs"
+          @config.joueur = 1
+        @config.joueur = 1 unless @config.joueur == 1 or @config.joueur == 2
+      @orien = @def.orientation and @def.orientation(@config) or false
       @sauver_config!
-      trace @def.nom, ": reglages", niveau, delai
-    demander_delai = (niveau) ->
+      sauver_unjoueur!
+      trace @def.nom, ": un joueur", @config.machine
+      @redessiner!
+      @tour! if @config.machine
+      principal!
+      true
+    choisir_couleur = ->
+      fermer!
+      poser = (c) ->
+        Reglages.sauver @def.nom, {couleur: c}
+        trace @def.nom, ": couleur", c
+        principal!
+      lignes = {
+        {{text: "Blancs", callback: -> poser "blancs"}}
+        {{text: "Noirs", callback: -> poser "noirs"}}
+        {{text: "Hasard", callback: -> poser "hasard"}}
+      }
+      etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
+      UIManager\show etape
+    poser_niveau = (n) ->
+      n = max 1, min(10, tonumber(n) or 5)
+      @config.niveau = n
+      Reglages.sauver @def.nom, {niveau: n}
+      @sauver_config!
+      trace @def.nom, ": niveau", n
+      principal!
+    -- Saisie du niveau : SpinWidget KOReader (plage 1..10).
+    choisir_niveau = ->
+      SpinWidget = require "ui/widget/spinwidget"
+      fermer!
+      etape = SpinWidget\new {
+        title_text: "Niveau de difficulté"
+        value: @config.niveau or 5
+        value_min: 1
+        value_max: 10
+        value_step: 1
+        value_hold_step: 2
+        modal: true
+        callback: (w) -> poser_niveau w.value
+      }
+      UIManager\show etape
+    poser_delai = (d) ->
+      @config.delai = d
+      Reglages.sauver @def.nom, {delai: d}
+      @sauver_config!
+      trace @def.nom, ": delai", d
+      principal!
+    -- Delai de la machine : son propre bouton (les trois choix historiques).
+    choisir_delai = ->
       fermer!
       lignes = {
-        {{text: "Reponse immediate", callback: -> finir niveau, 0}}
-        {{text: "Reponse apres 0,3 s", callback: -> finir niveau, 0.3}}
-        {{text: "Reponse apres 1 s", callback: -> finir niveau, 1}}
+        {{text: "Reponse immediate", callback: -> poser_delai 0}}
+        {{text: "Reponse apres 0,3 s", callback: -> poser_delai 0.3}}
+        {{text: "Reponse apres 1 s", callback: -> poser_delai 1}}
       }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
@@ -594,24 +675,21 @@ BasePlateau = with InputContainer\extend
         }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
-    boutons_niveau = ->
+    principal = ->
+      fermer!
       lignes = {}
-      for base = 1, 10, 5
-        ligne = {}
-        for k = base, min(base + 4, 10)
-          ligne[#ligne + 1] = {text: tostring(k), callback: -> demander_delai k}
-        lignes[#lignes + 1] = ligne
+      if @machine_possible!
+        etat = if @config.machine then "[x]" else "[ ]"
+        lignes[#lignes + 1] = {{text: "#{etat} Un joueur", callback: basculer_unjoueur}}
+      if @config.machine
+        lignes[#lignes + 1] = {{text: texte_couleur!, callback: choisir_couleur}}
+        lignes[#lignes + 1] = {{text: "Niveau : #{tostring(@config.niveau or 5)}", callback: choisir_niveau}}
+      lignes[#lignes + 1] = {{text: "Mouvements possibles…", callback: choisir_aide}}
+      lignes[#lignes + 1] = {{text: texte_delai!, callback: choisir_delai}}
       lignes[#lignes + 1] = {{text: "Taille des icônes", callback: choisir_taille}}
-      lignes
-    boutons_principal = ->
-      lignes = {
-        {{text: "Mouvements possibles…", callback: choisir_aide}}
-      }
-      for ligne in *boutons_niveau!
-        lignes[#lignes + 1] = ligne
-      lignes
-    etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: boutons_principal!}
-    UIManager\show etape
+      etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
+      UIManager\show etape
+    principal!
     true
 
   -- -- Affichage -----------------------------------------------------------

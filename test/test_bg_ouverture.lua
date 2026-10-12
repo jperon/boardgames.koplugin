@@ -155,6 +155,34 @@ push(helpers.runTest("Reglages.sauver puis charger : victoires optionnelles mém
   helpers.assertEqual(r.joueur, 1)
   return helpers.assertEqual(r.victoires, 3)
 end))
+push(helpers.runTest("un_joueur : défaut à deux joueurs", function()
+  local r = Reglages.charger("jeu_sans_unjoueur")
+  helpers.assertEqual(r.un_joueur, false)
+  return helpers.assertEqual(Reglages.defauts.un_joueur, false)
+end))
+push(helpers.runTest("couleur : défaut « blancs », valeursmallocées", function()
+  local r = Reglages.charger("jeu_sans_couleur")
+  helpers.assertEqual(r.couleur, "blancs")
+  helpers.assertEqual(Reglages.defauts.couleur, "blancs")
+  faux_stores[Reglages.chemin("jeu_couleur_bidon")] = {
+    couleur = "violet"
+  }
+  return helpers.assertEqual(Reglages.charger("jeu_couleur_bidon").couleur, "blancs", "valeur inconnue -> blancs")
+end))
+push(helpers.runTest("un_joueur / couleur : sauver puis recharger", function()
+  Reglages.sauver("dames_uj", {
+    un_joueur = true,
+    couleur = "hasard"
+  })
+  local r = Reglages.charger("dames_uj")
+  helpers.assertEqual(r.un_joueur, true)
+  helpers.assertEqual(r.couleur, "hasard")
+  Reglages.sauver("dames_uj", {
+    un_joueur = false
+  })
+  helpers.assertEqual(Reglages.charger("dames_uj").un_joueur, false, "décoché mémorisé")
+  return helpers.assertEqual(Reglages.charger("dames_uj").couleur, "hasard", "la couleur est préservée")
+end))
 push(helpers.runTest("aide : défaut désactivé pour les deux joueurs", function()
   local r = Reglages.charger("jeu_sans_aide")
   helpers.assertEqual(r.aide.j1, false)
