@@ -590,8 +590,30 @@ local def = {
         end
       end
     end
+    if ctx.aide and jeu.plateau and jeu.piece then
+      for cy = 1, 8 do
+        for cx = 1, 8 do
+          local x, y
+          do
+            local _obj_0 = CoupsUci.ecran_vers_jeu(cx, cy, retourne)
+            x, y = _obj_0[1], _obj_0[2]
+          end
+          if jeu:verifier_coup({
+            x,
+            y
+          }, jeu.piece, false, false, jeu.sans_verification) then
+            local rect = rect_case(cx, cy, u, 0, 0, retourne)
+            local couleur = (x + y) % 2 == 0 and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+            bb:paintCircle(rect.x + floor(rect.w / 2), rect.y + floor(rect.h / 2), floor(u / 8), couleur, 1)
+          end
+        end
+      end
+    end
     dessiner_coordonnees(bb, u)
     return true
+  end,
+  joueur_au_trait = function()
+    return jeu.joueur
   end,
   tap = function(x, y)
     local px, py
