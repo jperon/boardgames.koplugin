@@ -19,7 +19,7 @@ push helpers.runTest "ordre standard puis extras, icônes stock non vides", ->
   }
   b = Barre.construire {disposition: d, extras: extras}
   helpers.assertEqual #b.boutons, 7
-  helpers.assertEqual b.boutons[1].nom, "Nouvelle partie…"
+  helpers.assertEqual b.boutons[1].nom, "Nouvelle partie"
   helpers.assertEqual b.boutons[2].nom, "Annuler"
   helpers.assertEqual b.boutons[3].nom, "Réglages"
   helpers.assertEqual b.boutons[4].nom, "Règles"
@@ -37,7 +37,7 @@ push helpers.runTest "ordre standard puis extras, icônes stock non vides", ->
 push helpers.runTest "barre standard : « Règles » avant « Quitter », action regles", ->
   noms = [s.nom for s in *Barre.standard]
   helpers.assertEqual table.concat(noms, "|"),
-    "Nouvelle partie…|Annuler|Réglages|Règles|Quitter"
+    "Nouvelle partie|Annuler|Réglages|Règles|Quitter"
   i_regles = nil
   i_quitter = nil
   for i, s in ipairs Barre.standard

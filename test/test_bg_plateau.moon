@@ -179,9 +179,9 @@ push helpers.runTest "texte d'état : TextBoxWidget reçoit width = texte.w", ->
 
 push helpers.runTest "onShow : aucun dialogue", ->
   o = construire!
-  n = #faux.DialoguePartieCaptures.tous
+  n = #faux.UIManager.affichages
   o\onShow!
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "onShow n'ouvre aucun dialogue"
+  helpers.assertEqual #faux.UIManager.affichages, n, "onShow n'ouvre aucun dialogue"
 
 push helpers.runTest "ouverture : sans sauvegarde -> nouvelle humaine, reset", ->
   os.remove SAV
@@ -214,6 +214,138 @@ push helpers.runTest "ouverture : sauvegarde non finie -> reprendre sans reset",
   helpers.assertEqual o._recu.reset, false, "plateau conservé"
   helpers.assertTrue o._recu.cfg == o.config, "config reprise"
   os.remove SAV
+
+-- Vide les réglages « un joueur » / couleur du faux jeu.
+vider_unjoueur = ->
+  store[Reglages.chemin "fauxjeu"].un_joueur = nil
+  store[Reglages.chemin "fauxjeu"].couleur = nil
+
+-- -- Lancement : règle de « Un joueur » -------------------------------------
+-- Plateau nu (appliquer_config doublé) prêt pour demarrer_ouverture.
+plateau_ouverture = ->
+  o = setmetatable {}, {__index: Plateau}
+  o.def = def
+  o.config = {machine: true, joueur: 2, niveau: 7, delai: 0.3}
+  o.historique = Historique.nouveau!
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
+  o
+
+push helpers.runTest "ouverture sans partie : « Un joueur » décoché silencieusement et persisté", ->
+  os.remove SAV
+  Reglages.sauver "fauxjeu", {un_joueur: true, couleur: "noirs"}
+  n = #faux.UIManager.affichages
+  o = plateau_ouverture!
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, true, "partie neuve"
+  helpers.assertEqual o._recu.cfg.machine, false, "deux joueurs"
+  helpers.assertEqual o._recu.cfg.joueur, 2, "couleur mémorisée reprise"
+  r = Reglages.charger "fauxjeu"
+  helpers.assertEqual r.un_joueur, false, "un_joueur persisté à faux"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ni message"
+  vider_unjoueur!
+
+push helpers.runTest "ouverture avec partie finie : « Un joueur » décoché", ->
+  f = io.open SAV, "w"
+  f\write "2:100000000"
+  f\close!
+  def.est_finie = -> true
+  Reglages.sauver "fauxjeu", {un_joueur: true}
+  n = #faux.UIManager.affichages
+  o = plateau_ouverture!
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, true, "partie neuve"
+  helpers.assertEqual o._recu.cfg.machine, false, "deux joueurs"
+  helpers.assertEqual Reglages.charger("fauxjeu").un_joueur, false, "persisté à faux"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ni message"
+  def.est_finie = -> false
+  os.remove SAV
+  vider_unjoueur!
+
+push helpers.runTest "ouverture avec partie en cours contre la machine : réglages resynchronisés", ->
+  f = io.open SAV, "w"
+  f\write "2:100000000"
+  f\close!
+  Reglages.sauver "fauxjeu", {un_joueur: false, couleur: "blancs"}
+  o = plateau_ouverture!
+  o\demarrer_ouverture!
+  helpers.assertEqual o._recu.reset, false, "partie reprise"
+  helpers.assertTrue o._recu.cfg.machine, "partie contre la machine"
+  r = Reglages.charger "fauxjeu"
+  helpers.assertEqual r.un_joueur, true, "« Un joueur » resynchronisé (coché)"
+  helpers.assertEqual r.couleur, "noirs", "couleur = celle de l'humain"
+  os.remove SAV
+  vider_unjoueur!
+
+-- -- Bouton « Nouvelle partie » : lancement direct ----------------------------
+
+push helpers.runTest "bouton : un joueur + noirs + niveau 3 -> partie lancée directement", ->
+  vider_unjoueur!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  -- Réglages posés APRÈS la construction : celle-ci lance demarrer_ouverture,
+  -- qui décoche « Un joueur » faute de partie en cours.
+  Reglages.sauver "fauxjeu", {un_joueur: true, couleur: "noirs", niveau: 3}
+  grille = {1,1,0,0,0,0,0,0,0}
+  faux.UIManager.affichages = {}
+  o\ouvrir_nouvelle_partie!
+  helpers.assertEqual #faux.UIManager.affichages, 1, "seule la ConfirmBox est affichée"
+  faux.UIManager.affichages[#faux.UIManager.affichages].ok_callback!
+  helpers.assertEqual o.config.machine, true, "contre la machine"
+  helpers.assertEqual o.config.joueur, 2, "l'humain prend les noirs"
+  helpers.assertEqual o.config.niveau, 3, "niveau configuré"
+  helpers.assertTrue o.machine_reflechit, "la machine réfléchit (humain = noirs)"
+  helpers.assertEqual table.concat(grille, ""), "000000000", "partie remise à neuf"
+  vider_unjoueur!
+
+push helpers.runTest "bouton : deux joueurs -> partie lancée directement", ->
+  vider_unjoueur!
+  Reglages.sauver "fauxjeu", {un_joueur: false, couleur: "blancs", niveau: 5}
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  grille = {0,0,0,0,0,0,0,0,0}
+  faux.UIManager.affichages = {}
+  o\ouvrir_nouvelle_partie!
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucun dialogue sans coup joué"
+  helpers.assertEqual o.config.machine, false, "deux joueurs"
+  helpers.assertEqual o.config.joueur, 1, "blancs"
+  helpers.assertEqual o.config.niveau, 5
+  vider_unjoueur!
+
+push helpers.runTest "bouton : couleur « hasard » -> camp tiré à chaque partie", ->
+  vider_unjoueur!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  Reglages.sauver "fauxjeu", {un_joueur: true, couleur: "hasard", niveau: 5}
+  vrai_random = math.random
+  restantes = {2, 1}
+  math.random = ->
+    tire = restantes[1]
+    restantes = [t for t in *restantes when t != tire]
+    tire or vrai_random 1, 2
+  grille = {0,0,0,0,0,0,0,0,0}
+  faux.UIManager.affichages = {}
+  o\ouvrir_nouvelle_partie!
+  helpers.assertEqual o.config.joueur, 2, "premier tirage : noirs"
+  grille = {1,0,0,0,0,0,0,0,0}
+  o\ouvrir_nouvelle_partie!
+  faux.UIManager.affichages[#faux.UIManager.affichages].ok_callback!
+  helpers.assertEqual o.config.joueur, 1, "second tirage : blancs (tirage à chaque partie)"
+  math.random = vrai_random
+  vider_unjoueur!
+
+push helpers.runTest "bouton : avant_dialogue précède le démarrage (contrat inchangé)", ->
+  vider_unjoueur!
+  recu = nil
+  def.avant_dialogue = (demarrer) -> recu = demarrer
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  Reglages.sauver "fauxjeu", {un_joueur: false, couleur: "blancs", niveau: 5}
+  o\ouvrir_nouvelle_partie!
+  helpers.assertTrue recu, "avant_dialogue appelé avant le démarrage"
+  o.config.niveau = 9
+  recu!
+  helpers.assertEqual o.config.niveau, 5, "démarrage via la fonction transmise"
+  def.avant_dialogue = nil
+  vider_unjoueur!
 
 push helpers.runTest "tap plateau : déf.tap appelé, historique + sauvegarde", ->
   o = construire {machine: false, joueur: 1, niveau: 5}
@@ -324,37 +456,25 @@ push helpers.runTest "annuler à deux joueurs : retire un coup", ->
   helpers.assertEqual #o.historique.t, 0
   helpers.assertEqual o\coups_joues!, 0
 
-push helpers.runTest "nouvelle partie : confirmation si coups joués", ->
+push helpers.runTest "nouvelle partie : confirmation d'abandon conservée", ->
   o = construire!
   grille = {1,1,0,0,0,0,0,0,0}
   faux.UIManager.affichages = {}
-  n = #faux.DialoguePartieCaptures.tous
   o\ouvrir_nouvelle_partie!
   d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue d.modal, "ConfirmBox modale"
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation"
+  helpers.assertEqual d.text, "Abandonner la partie en cours ?"
+  helpers.assertEqual #faux.UIManager.affichages, 1, "rien d'autre avant confirmation"
+  helpers.assertTrue grille[1] == 1, "partie encore intacte"
   d.ok_callback!
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue après confirmation"
+  helpers.assertEqual grille[1], 0, "partie abandonnée puis remise à neuf"
 
-push helpers.runTest "nouvelle partie : dialogue direct si aucun coup", ->
+push helpers.runTest "nouvelle partie : pas de confirmation si aucun coup", ->
   o = construire!
   grille = {0,0,0,0,0,0,0,0,0}
-  n = #faux.DialoguePartieCaptures.tous
+  faux.UIManager.affichages = {}
   o\ouvrir_nouvelle_partie!
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1
-
-push helpers.runTest "dialogue : rappel -> nouvelle partie, réglages mémorisés", ->
-  o = construire!
-  o\ouvrir_dialogue!
-  opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual opts.titre, "Faux jeu"
-  helpers.assertTrue opts.machine_possible
-  opts.rappel {machine: true, joueur: 2, niveau: 7}
-  helpers.assertEqual o.config.machine, true
-  helpers.assertEqual o.config.joueur, 2
-  helpers.assertEqual o.config.niveau, 7
-  r = Reglages.charger "fauxjeu"
-  helpers.assertEqual r.niveau, 7
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucune fenêtre"
 
 -- Cherche un bouton par son libellé exact dans un ButtonDialog.
 bouton = (dialogue, texte) ->
@@ -373,10 +493,7 @@ ouvrir_reglages = (o) ->
   helpers.assertTrue d.modal, "dialogue Réglages modal"
   d
 
--- Vide les réglages « un joueur » / couleur du faux jeu.
-vider_unjoueur = ->
-  store[Reglages.chemin "fauxjeu"].un_joueur = nil
-  store[Reglages.chemin "fauxjeu"].couleur = nil
+dernier_dialogue = -> faux.UIManager.affichages[#faux.UIManager.affichages]
 
 push helpers.runTest "réglages : « Un joueur » décoché par défaut, lignes conditionnelles", ->
   vider_unjoueur!

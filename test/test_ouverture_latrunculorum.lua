@@ -149,52 +149,69 @@ push(helpers.runTest("ouverture : aucune sauvegarde -> nouvelle humaine", functi
   helpers.assertEqual(o._recu.reset, true, "plateau remis à zéro")
   return helpers.assertEqual(o._recu.cfg.machine, false, "deux joueurs par défaut")
 end))
-push(helpers.runTest("Nouvelle partie… : confirmation modale si un coup est joué", function()
+push(helpers.runTest("Nouvelle partie : confirmation d'abandon conservée si un coup est joué", function()
+  store[Reglages.chemin("latrunculorum")] = {
+    un_joueur = true,
+    couleur = "noirs",
+    niveau = 4
+  }
   def.nouvelle_partie_humaine()
   def.tap(1, 1)
   local o = plateau_nu()
   faux.UIManager.affichages = { }
-  local n = #faux.DialoguePartieCaptures.tous
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
+  end
   o:ouvrir_nouvelle_partie()
   local d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue(d and d.modal, "ConfirmBox modale")
-  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation")
+  helpers.assertEqual(d.text, "Abandonner la partie en cours ?")
+  helpers.assertEqual(#faux.UIManager.affichages, 1, "rien d'autre avant confirmation")
+  helpers.assertEqual(#departs, 0, "rien ne démarre avant confirmation")
   d.ok_callback()
-  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue après confirmation")
+  local recu = departs[1]
+  helpers.assertEqual(recu.niveau, 4, "démarrage direct avec le niveau mémorisé")
+  helpers.assertEqual(recu.joueur, 2, "humain = noirs")
+  helpers.assertEqual(recu.machine, true, "contre la machine")
+  store[Reglages.chemin("latrunculorum")] = nil
 end))
-push(helpers.runTest("Nouvelle partie… : dialogue direct sans coup joué", function()
-  def.nouvelle_partie_humaine()
-  local o = plateau_nu()
-  local n = #faux.DialoguePartieCaptures.tous
-  o:ouvrir_nouvelle_partie()
-  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue direct")
-end))
-push(helpers.runTest("dialogue : niveau mémorisé servi et resauvegardé", function()
+push(helpers.runTest("Nouvelle partie : lancement direct sans coup joué", function()
   store[Reglages.chemin("latrunculorum")] = {
-    niveau = 6
+    un_joueur = false,
+    couleur = "blancs"
   }
   def.nouvelle_partie_humaine()
   local o = plateau_nu()
-  local recu = { }
-  o.appliquer_config = function(self, cfg, reset)
-    self._recu = {
-      cfg = cfg,
-      reset = reset
-    }
+  faux.UIManager.affichages = { }
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
   end
-  o:ouvrir_dialogue()
-  local opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual(opts.titre, "Latrunculorum", "titre du dialogue")
-  helpers.assertTrue(opts.machine_possible, "machine proposée")
-  helpers.assertEqual(opts.niveau, 6, "niveau 6 mémorisé passé au dialogue")
-  opts.rappel({
-    machine = true,
-    joueur = 2,
-    niveau = 8
-  })
-  helpers.assertEqual(o._recu.cfg.niveau, 8, "config appliquée")
-  local r = Reglages.charger("latrunculorum")
-  helpers.assertEqual(r.niveau, 8, "niveau resauvegardé")
+  o:ouvrir_nouvelle_partie()
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucune fenêtre")
+  helpers.assertEqual(#departs, 1, "partie lancée directement")
+  local recu = departs[1]
+  helpers.assertEqual(recu.machine, false, "deux joueurs")
+  store[Reglages.chemin("latrunculorum")] = nil
+end))
+push(helpers.runTest("nouvelle partie : niveau et couleur mémorisés", function()
+  store[Reglages.chemin("latrunculorum")] = {
+    un_joueur = true,
+    couleur = "noirs",
+    niveau = 6
+  }
+  local o = plateau_nu()
+  o.config = {
+    machine = false,
+    joueur = 1,
+    niveau = 5,
+    delai = 0.3
+  }
+  local cfg = o:config_nouvelle_partie()
+  helpers.assertEqual(cfg.machine, true, "machine")
+  helpers.assertEqual(cfg.joueur, 2, "couleur mémorisée")
+  helpers.assertEqual(cfg.niveau, 6, "niveau mémorisé")
   store[Reglages.chemin("latrunculorum")] = nil
 end))
 if not helpers.report(results) then

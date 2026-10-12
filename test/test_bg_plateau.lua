@@ -245,9 +245,9 @@ push(helpers.runTest("texte d'état : TextBoxWidget reçoit width = texte.w", fu
 end))
 push(helpers.runTest("onShow : aucun dialogue", function()
   local o = construire()
-  local n = #faux.DialoguePartieCaptures.tous
+  local n = #faux.UIManager.affichages
   o:onShow()
-  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "onShow n'ouvre aucun dialogue")
+  return helpers.assertEqual(#faux.UIManager.affichages, n, "onShow n'ouvre aucun dialogue")
 end))
 push(helpers.runTest("ouverture : sans sauvegarde -> nouvelle humaine, reset", function()
   os.remove(SAV)
@@ -304,6 +304,246 @@ push(helpers.runTest("ouverture : sauvegarde non finie -> reprendre sans reset",
   helpers.assertEqual(o._recu.reset, false, "plateau conservé")
   helpers.assertTrue(o._recu.cfg == o.config, "config reprise")
   return os.remove(SAV)
+end))
+local vider_unjoueur
+vider_unjoueur = function()
+  store[Reglages.chemin("fauxjeu")].un_joueur = nil
+  store[Reglages.chemin("fauxjeu")].couleur = nil
+end
+local plateau_ouverture
+plateau_ouverture = function()
+  local o = setmetatable({ }, {
+    __index = Plateau
+  })
+  o.def = def
+  o.config = {
+    machine = true,
+    joueur = 2,
+    niveau = 7,
+    delai = 0.3
+  }
+  o.historique = Historique.nouveau()
+  o.partie_sav = SAV
+  o.config_sav = CSAV
+  o.machine_reflechit = false
+  o.appliquer_config = function(self, cfg, reset)
+    self._recu = {
+      cfg = cfg,
+      reset = reset
+    }
+  end
+  return o
+end
+push(helpers.runTest("ouverture sans partie : « Un joueur » décoché silencieusement et persisté", function()
+  os.remove(SAV)
+  Reglages.sauver("fauxjeu", {
+    un_joueur = true,
+    couleur = "noirs"
+  })
+  local n = #faux.UIManager.affichages
+  local o = plateau_ouverture()
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, true, "partie neuve")
+  helpers.assertEqual(o._recu.cfg.machine, false, "deux joueurs")
+  helpers.assertEqual(o._recu.cfg.joueur, 2, "couleur mémorisée reprise")
+  local r = Reglages.charger("fauxjeu")
+  helpers.assertEqual(r.un_joueur, false, "un_joueur persisté à faux")
+  helpers.assertEqual(#faux.UIManager.affichages, n, "aucun dialogue ni message")
+  return vider_unjoueur()
+end))
+push(helpers.runTest("ouverture avec partie finie : « Un joueur » décoché", function()
+  local f = io.open(SAV, "w")
+  f:write("2:100000000")
+  f:close()
+  def.est_finie = function()
+    return true
+  end
+  Reglages.sauver("fauxjeu", {
+    un_joueur = true
+  })
+  local n = #faux.UIManager.affichages
+  local o = plateau_ouverture()
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, true, "partie neuve")
+  helpers.assertEqual(o._recu.cfg.machine, false, "deux joueurs")
+  helpers.assertEqual(Reglages.charger("fauxjeu").un_joueur, false, "persisté à faux")
+  helpers.assertEqual(#faux.UIManager.affichages, n, "aucun dialogue ni message")
+  def.est_finie = function()
+    return false
+  end
+  os.remove(SAV)
+  return vider_unjoueur()
+end))
+push(helpers.runTest("ouverture avec partie en cours contre la machine : réglages resynchronisés", function()
+  local f = io.open(SAV, "w")
+  f:write("2:100000000")
+  f:close()
+  Reglages.sauver("fauxjeu", {
+    un_joueur = false,
+    couleur = "blancs"
+  })
+  local o = plateau_ouverture()
+  o:demarrer_ouverture()
+  helpers.assertEqual(o._recu.reset, false, "partie reprise")
+  helpers.assertTrue(o._recu.cfg.machine, "partie contre la machine")
+  local r = Reglages.charger("fauxjeu")
+  helpers.assertEqual(r.un_joueur, true, "« Un joueur » resynchronisé (coché)")
+  helpers.assertEqual(r.couleur, "noirs", "couleur = celle de l'humain")
+  os.remove(SAV)
+  return vider_unjoueur()
+end))
+push(helpers.runTest("bouton : un joueur + noirs + niveau 3 -> partie lancée directement", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  Reglages.sauver("fauxjeu", {
+    un_joueur = true,
+    couleur = "noirs",
+    niveau = 3
+  })
+  grille = {
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  }
+  faux.UIManager.affichages = { }
+  o:ouvrir_nouvelle_partie()
+  helpers.assertEqual(#faux.UIManager.affichages, 1, "seule la ConfirmBox est affichée")
+  faux.UIManager.affichages[#faux.UIManager.affichages].ok_callback()
+  helpers.assertEqual(o.config.machine, true, "contre la machine")
+  helpers.assertEqual(o.config.joueur, 2, "l'humain prend les noirs")
+  helpers.assertEqual(o.config.niveau, 3, "niveau configuré")
+  helpers.assertTrue(o.machine_reflechit, "la machine réfléchit (humain = noirs)")
+  helpers.assertEqual(table.concat(grille, ""), "000000000", "partie remise à neuf")
+  return vider_unjoueur()
+end))
+push(helpers.runTest("bouton : deux joueurs -> partie lancée directement", function()
+  vider_unjoueur()
+  Reglages.sauver("fauxjeu", {
+    un_joueur = false,
+    couleur = "blancs",
+    niveau = 5
+  })
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  grille = {
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  }
+  faux.UIManager.affichages = { }
+  o:ouvrir_nouvelle_partie()
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun dialogue sans coup joué")
+  helpers.assertEqual(o.config.machine, false, "deux joueurs")
+  helpers.assertEqual(o.config.joueur, 1, "blancs")
+  helpers.assertEqual(o.config.niveau, 5)
+  return vider_unjoueur()
+end))
+push(helpers.runTest("bouton : couleur « hasard » -> camp tiré à chaque partie", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  Reglages.sauver("fauxjeu", {
+    un_joueur = true,
+    couleur = "hasard",
+    niveau = 5
+  })
+  local vrai_random = math.random
+  local restantes = {
+    2,
+    1
+  }
+  math.random = function()
+    local tire = restantes[1]
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _index_0 = 1, #restantes do
+        local t = restantes[_index_0]
+        if t ~= tire then
+          _accum_0[_len_0] = t
+          _len_0 = _len_0 + 1
+        end
+      end
+      restantes = _accum_0
+    end
+    return tire or vrai_random(1, 2)
+  end
+  grille = {
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  }
+  faux.UIManager.affichages = { }
+  o:ouvrir_nouvelle_partie()
+  helpers.assertEqual(o.config.joueur, 2, "premier tirage : noirs")
+  grille = {
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  }
+  o:ouvrir_nouvelle_partie()
+  faux.UIManager.affichages[#faux.UIManager.affichages].ok_callback()
+  helpers.assertEqual(o.config.joueur, 1, "second tirage : blancs (tirage à chaque partie)")
+  math.random = vrai_random
+  return vider_unjoueur()
+end))
+push(helpers.runTest("bouton : avant_dialogue précède le démarrage (contrat inchangé)", function()
+  vider_unjoueur()
+  local recu = nil
+  def.avant_dialogue = function(demarrer)
+    recu = demarrer
+  end
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  Reglages.sauver("fauxjeu", {
+    un_joueur = false,
+    couleur = "blancs",
+    niveau = 5
+  })
+  o:ouvrir_nouvelle_partie()
+  helpers.assertTrue(recu, "avant_dialogue appelé avant le démarrage")
+  o.config.niveau = 9
+  recu()
+  helpers.assertEqual(o.config.niveau, 5, "démarrage via la fonction transmise")
+  def.avant_dialogue = nil
+  return vider_unjoueur()
 end))
 push(helpers.runTest("tap plateau : déf.tap appelé, historique + sauvegarde", function()
   local o = construire({
@@ -463,7 +703,7 @@ push(helpers.runTest("annuler à deux joueurs : retire un coup", function()
   helpers.assertEqual(#o.historique.t, 0)
   return helpers.assertEqual(o:coups_joues(), 0)
 end))
-push(helpers.runTest("nouvelle partie : confirmation si coups joués", function()
+push(helpers.runTest("nouvelle partie : confirmation d'abandon conservée", function()
   local o = construire()
   grille = {
     1,
@@ -477,15 +717,16 @@ push(helpers.runTest("nouvelle partie : confirmation si coups joués", function(
     0
   }
   faux.UIManager.affichages = { }
-  local n = #faux.DialoguePartieCaptures.tous
   o:ouvrir_nouvelle_partie()
   local d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue(d.modal, "ConfirmBox modale")
-  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation")
+  helpers.assertEqual(d.text, "Abandonner la partie en cours ?")
+  helpers.assertEqual(#faux.UIManager.affichages, 1, "rien d'autre avant confirmation")
+  helpers.assertTrue(grille[1] == 1, "partie encore intacte")
   d.ok_callback()
-  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue après confirmation")
+  return helpers.assertEqual(grille[1], 0, "partie abandonnée puis remise à neuf")
 end))
-push(helpers.runTest("nouvelle partie : dialogue direct si aucun coup", function()
+push(helpers.runTest("nouvelle partie : pas de confirmation si aucun coup", function()
   local o = construire()
   grille = {
     0,
@@ -498,26 +739,9 @@ push(helpers.runTest("nouvelle partie : dialogue direct si aucun coup", function
     0,
     0
   }
-  local n = #faux.DialoguePartieCaptures.tous
+  faux.UIManager.affichages = { }
   o:ouvrir_nouvelle_partie()
-  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1)
-end))
-push(helpers.runTest("dialogue : rappel -> nouvelle partie, réglages mémorisés", function()
-  local o = construire()
-  o:ouvrir_dialogue()
-  local opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual(opts.titre, "Faux jeu")
-  helpers.assertTrue(opts.machine_possible)
-  opts.rappel({
-    machine = true,
-    joueur = 2,
-    niveau = 7
-  })
-  helpers.assertEqual(o.config.machine, true)
-  helpers.assertEqual(o.config.joueur, 2)
-  helpers.assertEqual(o.config.niveau, 7)
-  local r = Reglages.charger("fauxjeu")
-  return helpers.assertEqual(r.niveau, 7)
+  return helpers.assertEqual(#faux.UIManager.affichages, 0, "aucune fenêtre")
 end))
 local bouton
 bouton = function(dialogue, texte)
@@ -545,10 +769,8 @@ ouvrir_reglages = function(o)
   helpers.assertTrue(d.modal, "dialogue Réglages modal")
   return d
 end
-local vider_unjoueur
-vider_unjoueur = function()
-  store[Reglages.chemin("fauxjeu")].un_joueur = nil
-  store[Reglages.chemin("fauxjeu")].couleur = nil
+dernier_dialogue = function()
+  return faux.UIManager.affichages[#faux.UIManager.affichages]
 end
 push(helpers.runTest("réglages : « Un joueur » décoché par défaut, lignes conditionnelles", function()
   vider_unjoueur()

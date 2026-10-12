@@ -1,6 +1,6 @@
 -- test/test_ui_ouverture.moon
 -- Tests d'ouverture directe des jeux (sans dialogue) et du bouton
--- « Nouvelle partie… ». Les moteurs et modules KOReader sont doublés via
+-- « Nouvelle partie ». Les moteurs et modules KOReader sont doublés via
 -- test/faux_koreader ; la logique est celle de bg_ouverture.
 helpers = require "test.helpers"
 faux = require "test.faux_koreader"
@@ -68,19 +68,22 @@ ecrire_sav = ->
 
 push helpers.runTest "othello : sans sauvegarde -> nouvelle humaine, sans dialogue", ->
   os.remove SAV
-  n = #faux.DialoguePartieCaptures.tous
+  n = #faux.UIManager.affichages
   moteur._fini = false
+  Reglages.sauver "othello", {un_joueur: true}
   o = construire_othello {machine: true, joueur: 2, niveau: 7}
   o\demarrer_ouverture!
   helpers.assertEqual o._recu.reset, true, "plateau remis à zéro"
   helpers.assertEqual o._recu.cfg.machine, false
   helpers.assertEqual o._recu.cfg.joueur, 1
   helpers.assertEqual o._recu.cfg.niveau, 5
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ouvert"
+  helpers.assertEqual Reglages.charger("othello").un_joueur, false, "« Un joueur » décoché et persisté"
+  Reglages.sauver "othello", {un_joueur: false, couleur: "blancs"}
 
 push helpers.runTest "othello : sauvegarde non finie -> reprendre la config, sans dialogue", ->
   ecrire_sav!
-  n = #faux.DialoguePartieCaptures.tous
+  n = #faux.UIManager.affichages
   moteur._fini = false
   o = construire_othello {machine: true, joueur: 2, niveau: 7}
   o\demarrer_ouverture!
@@ -88,16 +91,21 @@ push helpers.runTest "othello : sauvegarde non finie -> reprendre la config, san
   helpers.assertTrue o._recu.cfg == o.config, "config de la sauvegarde reprise"
   helpers.assertEqual o._recu.cfg.machine, true
   helpers.assertEqual o._recu.cfg.joueur, 2
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ouvert"
+  helpers.assertEqual Reglages.charger("othello").un_joueur, true, "réglages resynchronisés sur la partie"
+  Reglages.sauver "othello", {un_joueur: false, couleur: "blancs"}
 
 push helpers.runTest "othello : sauvegarde finie -> nouvelle humaine", ->
   ecrire_sav!
   moteur._fini = true
+  Reglages.sauver "othello", {un_joueur: true}
   o = construire_othello {machine: true, joueur: 2, niveau: 7}
   o\demarrer_ouverture!
   helpers.assertEqual o._recu.reset, true
   helpers.assertEqual o._recu.cfg.machine, false
   helpers.assertEqual o._recu.cfg.joueur, 1
+  helpers.assertEqual Reglages.charger("othello").un_joueur, false, "« Un joueur » décoché (partie finie)"
+  Reglages.sauver "othello", {un_joueur: false, couleur: "blancs"}
   os.remove SAV
 
 push helpers.runTest "othello : coups_joues compte les pions au-delà des 4 initiaux", ->
@@ -108,40 +116,51 @@ push helpers.runTest "othello : coups_joues compte les pions au-delà des 4 init
   moteur.plateau = {}
   helpers.assertEqual o\coups_joues!, 0
 
-push helpers.runTest "othello : bouton, partie en cours avec un coup -> ConfirmBox modale puis dialogue", ->
+push helpers.runTest "othello : bouton, partie en cours avec un coup -> ConfirmBox puis lancement direct", ->
   moteur._fini = false
   o = construire_othello!
   o.coups_joues = => 3
-  o.ouvrir_dialogue = => @_dlg = true
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+  o.demarrer_partie = (cfg) => @_cfg = cfg
   o\ouvrir_nouvelle_partie!
   d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue d.modal, "ConfirmBox modale"
-  helpers.assertFalse o._dlg, "le dialogue n'est pas ouvert avant confirmation"
+  helpers.assertEqual d.text, "Abandonner la partie en cours ?"
+  helpers.assertEqual o._cfg, nil, "rien ne démarre avant confirmation"
   d.ok_callback!
-  helpers.assertTrue o._dlg, "le dialogue s'ouvre après confirmation"
+  helpers.assertTrue o._cfg, "la partie démarre après confirmation"
 
-push helpers.runTest "othello : bouton, aucun coup -> dialogue direct", ->
+push helpers.runTest "othello : bouton, aucun coup -> lancement direct", ->
   moteur._fini = false
   o = construire_othello!
   o.coups_joues = => 0
-  o.ouvrir_dialogue = => @_dlg = true
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+  faux.UIManager.affichages = {}
+  o.demarrer_partie = (cfg) => @_cfg = cfg
   o\ouvrir_nouvelle_partie!
-  helpers.assertTrue o._dlg, "le dialogue s'ouvre sans confirmation"
+  helpers.assertTrue o._cfg, "la partie démarre sans confirmation"
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucune fenêtre"
 
-push helpers.runTest "othello : ouvrir_dialogue défauts mémorisés + rappel ->", ->
+push helpers.runTest "othello : config_nouvelle_partie = réglages (machine, couleur, niveau)", ->
   store = {}
   Reglages.data_dir = "./tests/tmp"
-  Reglages.sauver "othello", {niveau: 8, joueur: 2}
-  n = #faux.DialoguePartieCaptures.tous
   o = construire_othello!
-  o.demarrer_partie = (cfg) => @_cfg = cfg
-  o\ouvrir_dialogue!
-  opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert"
-  helpers.assertEqual opts.niveau, 8, "niveau mémorisé proposé"
-  helpers.assertTrue opts.rappel, "rappel fourni"
-  opts.rappel {machine: true, joueur: 2, niveau: 8}
-  helpers.assertEqual o._cfg.niveau, 8, "rappel -> transmis"
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+  Reglages.sauver "othello", {un_joueur: true, couleur: "noirs", niveau: 3}
+  cfg = o\config_nouvelle_partie!
+  helpers.assertEqual cfg.machine, true, "contre la machine"
+  helpers.assertEqual cfg.joueur, 2, "humain = noirs"
+  helpers.assertEqual cfg.niveau, 3, "niveau mémorisé"
+  Reglages.sauver "othello", {un_joueur: false, couleur: "blancs"}
+  cfg = o\config_nouvelle_partie!
+  helpers.assertEqual cfg.machine, false, "deux joueurs"
+  helpers.assertEqual cfg.joueur, 1, "humain = blancs"
+  -- « hasard » : camp tiré via math.random (remplacé ici).
+  vrai_random = math.random
+  math.random = -> 2
+  Reglages.sauver "othello", {couleur: "hasard"}
+  helpers.assertEqual o\config_nouvelle_partie!.joueur, 2, "hasard -> tirage"
+  math.random = vrai_random
 
 -- --------------------------------------------------------------------------
 -- Dames / Checkers : le def alimente la base bg_plateau. La logique
@@ -171,25 +190,25 @@ construire_checkers = (Plateau, config) ->
 push helpers.runTest "dames : pas de sauvegarde -> nouvelle humaine, sans dialogue", ->
   os.remove DV
   Dames.def.nouvelle_partie_humaine!
-  n = #faux.DialoguePartieCaptures.tous
+  n = #faux.UIManager.affichages
   c = construire_checkers Dames, {machine: true, joueur: 2, niveau: 7}
   c\demarrer_ouverture!
   helpers.assertEqual c._recu.reset, true, "partie remise à neuf"
   helpers.assertEqual c._recu.cfg.machine, false
   helpers.assertEqual c._recu.cfg.joueur, 1
   helpers.assertEqual c._recu.cfg.niveau, 5
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ouvert"
 
 push helpers.runTest "dames : sauvegarde non finie -> reprise (reset=false), sans dialogue", ->
   f = io.open DV, "w"
   f\write exporter
   f\close!
-  n = #faux.DialoguePartieCaptures.tous
+  n = #faux.UIManager.affichages
   c = construire_checkers Dames, {machine: true, joueur: 2, niveau: 7}
   c\demarrer_ouverture!
   helpers.assertEqual c._recu.reset, false, "partie conservée"
   helpers.assertTrue c._recu.cfg == c.config, "config reprise"
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ouvert"
   os.remove DV
 
 push helpers.runTest "checkers (8×8) : sauvegarde non finie -> reprise aussi", ->

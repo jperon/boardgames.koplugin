@@ -232,8 +232,7 @@ doit **jamais** être une flèche épaisse `=>`. La flèche épaisse injecte `se
 (via `@`) comme **premier argument** : si l'appelant invoque le rappel comme
 une fonction simple `rappel(cfg)`, alors `self` reçoit `cfg` et le vrai
 argument est perdu/décalé. C'est exactement pourquoi `rappel: (cfg) => ...`
-dans `dialogue_partie.ouvrir` faisait arriver `cfg` dans `self` et `nil` dans
-`cfg`.
+faisait arriver `cfg` dans `self` et `nil` dans `cfg`.
 
 Pour un rappel appelé comme fonction, écrire une **flèche fine `->`** et
 capturer l'objet voulu dans une **fermeture** (plutôt qu'avec `@`), ou
@@ -358,7 +357,7 @@ unpack or= table.unpack
 ## Interface commune (barre à icônes) et base factorisée bg_plateau
 
 Les cinq jeux partagent une **interface commune** : une barre d'icônes
-(*Nouvelle partie…*, *Annuler*, *Réglages*, *Quitter* + extras du jeu) et un
+(*Nouvelle partie*, *Annuler*, *Réglages*, *Quitter* + extras du jeu) et un
 texte d'état, dans l'espace libre calculé d'après l'écran et le plateau. Le
 plateau n'est jamais réduit (sauf cas limite, `disposition.reduit`).
 
@@ -407,7 +406,7 @@ def = {
   machine_possible: true        -- (option ; défaut vrai)
   controleur: (niveau, delai) -> ...   -- (option ; défaut Adversaire)
   boutons_extra: { {icone, nom, rappel, actif} }  -- (option)
-  avant_dialogue: (ouvrir) -> ...       -- (option, ex. rithmomachie)
+  avant_dialogue: (demarrer) -> ...    -- (option, ex. rithmomachie)
 }
 Plateau = BasePlateau.etendre def
 ```
@@ -415,20 +414,34 @@ Plateau = BasePlateau.etendre def
 La base écrit tout le cycle de vie commun : `init` (disposition, tampon,
 zones tactiles, barre), `onShow`, routage des taps (plateau / boutons, appui
 long = nom), tour de la machine (réflexion non bloquante, blocage des taps,
-application du coup), nouvelle partie (confirmation + `dialogue_partie`),
+application du coup), nouvelle partie (lancement **direct** avec les options
+mémorisées ; seule la confirmation d'abandon d'une partie en cours subsiste),
 **annulation** (instantanés `bg_historique` poussés avant chaque coup ; contre
 la machine on retire la paire, on annule une réflexion en cours), réglages
-(niveau + délai de réponse de la machine), sauvegarde/reprise, et
+(un joueur / couleur / niveau / délai), sauvegarde/reprise, et
 `onCloseWidget` propre (réflexion annulée, `ges_events` vidé).
 
 À l'inverse : les fonctions du `def` reçoivent leurs arguments explicitement,
 PAS de `self` (la base les appelle en fonction simple). Ne pas y écrire de
 flèche épaisse `=>` (le premier argument serait injecté).
 
+### Règle de lancement
+
+- Le bouton **Nouvelle partie** ne demande rien : il démarre immédiatement avec
+  la configuration mémorisée par jeu — `machine = un_joueur and
+  machine_possible!`, `joueur` déduit de `couleur` (« hasard » tiré à chaque
+  partie), `niveau`. Seule la confirmation d'abandon (« Abandonner la partie en
+  cours ? ») subsiste, s'il y a au moins un coup joué et que la partie n'est pas
+  finie.
+- À l'**ouverture** d'un jeu : s'il n'y a pas de partie sauvegardée ou si elle
+  est finie, `un_joueur` est décochée silencieusement (aucun message) et
+  persistée, puis une partie à deux joueurs démarre. Si une partie **en cours**
+  est reprise, `un_joueur` et `couleur` sont resynchronisés sur elle.
+
 ### Règles partagées
 
 - Chaque fenêtre ouverte depuis le plateau (`ButtonDialog`, `ConfirmBox`,
-  `InfoMessage`, `dialogue_partie`) est `modal: true` (plateau = `InputContainer`
+  `InfoMessage`) est `modal: true` (plateau = `InputContainer`
   modal : sans ça, la fenêtre passe sous lui).
 - Icônes : uniquement les icônes stock `resources/icons/mdlight` (jamais de
   nouvelle ressource).

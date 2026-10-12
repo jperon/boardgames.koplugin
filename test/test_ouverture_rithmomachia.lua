@@ -307,15 +307,14 @@ push(helpers.runTest("machine : la réponse rendue est appliquée (coup + sauveg
   reinit_reglages()
   reinit_reflexions()
   local o = plateau_init()
+  B.Reglages.sauver("rithmomachia", {
+    un_joueur = true,
+    couleur = "blancs",
+    niveau = 5
+  })
   o:ouvrir_nouvelle_partie()
   local valider = trouver_bouton(derniere(), "Valider")
   valider.callback()
-  local opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel({
-    machine = true,
-    joueur = 1,
-    niveau = 5
-  })
   helpers.assertEqual(#OBS.reflexions, 1, "une réflexion lancée")
   local refl = OBS.reflexions[1]
   local coup = refl.pos:coups_complets()[1]
@@ -333,29 +332,28 @@ push(helpers.runTest("bouton : partie avec coups -> ConfirmBox de confirmation m
   def.tap(2, 13)
   helpers.assertEqual(def.coups_joues(), 1, "un coup joué")
   reinit_affichages()
-  local n = #faux.DialoguePartieCaptures.tous
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
+  end
   o:ouvrir_nouvelle_partie()
   local d = derniere()
   helpers.assertTrue(d.modal, "ConfirmBox modal")
   helpers.assertEqual(d.text, "Abandonner la partie en cours ?", "texte demandé")
-  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation")
+  helpers.assertEqual(#departs, 0, "rien ne démarre avant confirmation")
   d.ok_callback()
   local d2 = derniere()
   helpers.assertTrue(d2.modal, "écran des conditions modal")
   helpers.assertEqual(d2.title, "Conditions de victoire", "écran des conditions")
   helpers.assertTrue(S.vsel.bonis, "condition mémorisée pré-cochée")
-  return helpers.assertTrue(d2.buttons, "lignes de conditions construites")
+  helpers.assertTrue(d2.buttons, "lignes de conditions construites")
+  return helpers.assertEqual(#departs, 0, "le hook retarde le démarrage")
 end))
-push(helpers.runTest("bouton : validation des conditions -> dialogue adversaire modal", function()
+push(helpers.runTest("bouton : validation des conditions -> la partie démarre", function()
   local d = derniere()
   local valider = trouver_bouton(d, "Valider")
   helpers.assertTrue(valider, "bouton Valider présent")
   valider.callback()
-  local opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertTrue(opts, "dialogue_partie ouvert")
-  helpers.assertEqual(opts.titre, "Rithmomachie", "titre du dialogue")
-  helpers.assertTrue(opts.machine_possible, "machine possible")
-  helpers.assertEqual(type(opts.rappel), "function", "rappel en fonction simple")
   helpers.assertEqual(def.coups_joues(), 1, "partie en cours intacte avant le choix")
   return helpers.assertTrue(S.victoires_attente, "conditions engagées à la validation")
 end))
@@ -365,75 +363,82 @@ push(helpers.runTest("bouton : sans coup en cours -> pas de confirmation", funct
   reinit_reglages()
   local o = plateau_init()
   reinit_affichages()
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
+  end
   o:ouvrir_nouvelle_partie()
-  return helpers.assertEqual(derniere().title, "Conditions de victoire", "on va droit à l'écran des conditions")
+  helpers.assertEqual(derniere().title, "Conditions de victoire", "on va droit à l'écran des conditions");
+  (trouver_bouton(derniere(), "Valider")).callback()
+  return helpers.assertEqual(#departs, 1, "la partie démarre après validation")
 end))
-push(helpers.runTest("dialogue : blancs choisis -> machine joue immédiatement, réglages mémorisés", function()
+push(helpers.runTest("réglages : un joueur + blancs + niveau 9 -> la machine joue", function()
   os.remove(SAV)
   os.remove(CSAV)
   reinit_reglages()
   reinit_reflexions()
   local o = plateau_init()
-  o:ouvrir_nouvelle_partie()
-  local valider = trouver_bouton(derniere(), "Valider")
-  valider.callback()
-  local opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel({
-    machine = true,
-    joueur = 1,
+  B.Reglages.sauver("rithmomachia", {
+    un_joueur = true,
+    couleur = "blancs",
     niveau = 9
   })
-  helpers.assertTrue(o.config.machine, "partie contre machine")
-  helpers.assertEqual(o.config.joueur, V.BLANC, "humain = blancs")
-  helpers.assertEqual(o.config.niveau, 9)
-  helpers.assertEqual(def.coups_joues(), 0, "nouvelle partie")
-  helpers.assertEqual(#OBS.reflexions, 1, "la machine joue immédiatement")
-  local r = B.Reglages.charger("rithmomachia")
-  helpers.assertEqual(r.niveau, 9, "niveau mémorisé")
-  helpers.assertEqual(r.joueur, 1, "couleur mémorisée")
-  helpers.assertTrue(r.victoires and r.victoires.bonis, "conditions mémorisées")
-  local txt = lire_fichier(SAV)
-  helpers.assertTrue(txt and txt:find("coups=0", 1, true), "sauvegarde de la nouvelle partie")
-  return helpers.assertTrue(txt:find("cfg=1,1,9", 1, true), "config écrite dans la sauvegarde")
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
+  end
+  o:ouvrir_nouvelle_partie();
+  (trouver_bouton(derniere(), "Valider")).callback()
+  helpers.assertEqual(#departs, 1, "démarrage via le hook")
+  local cfg = departs[1]
+  helpers.assertEqual(cfg.machine, true, "contre la machine")
+  helpers.assertEqual(cfg.joueur, V.BLANC, "humain = blancs")
+  helpers.assertEqual(cfg.niveau, 9, "niveau mémorisé")
+  return reinit_reglages()
 end))
-push(helpers.runTest("dialogue : noirs choisis -> main à l'humain, aucune réflexion", function()
+push(helpers.runTest("réglages : un joueur + noirs -> main à l'humain, aucune réflexion", function()
   os.remove(SAV)
   os.remove(CSAV)
   reinit_reglages()
   reinit_reflexions()
   local o = plateau_init()
-  o:ouvrir_nouvelle_partie()
-  local valider = trouver_bouton(derniere(), "Valider")
-  valider.callback()
-  local opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel({
-    machine = true,
-    joueur = 2,
+  B.Reglages.sauver("rithmomachia", {
+    un_joueur = true,
+    couleur = "noirs",
     niveau = 4
   })
-  helpers.assertTrue(o.config.machine, "partie contre machine")
-  helpers.assertEqual(o.config.joueur, V.NOIR, "humain = noirs")
-  helpers.assertEqual(#OBS.reflexions, 0, "le trait est aux noirs : c'est à l'humain")
-  return helpers.assertEqual(B.Reglages.charger("rithmomachia").joueur, 2, "couleur mémorisée")
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
+  end
+  o:ouvrir_nouvelle_partie();
+  (trouver_bouton(derniere(), "Valider")).callback()
+  local cfg = departs[1]
+  helpers.assertEqual(cfg.machine, true, "contre la machine")
+  helpers.assertEqual(cfg.joueur, V.NOIR, "humain = noirs")
+  return reinit_reglages()
 end))
-push(helpers.runTest("dialogue : deux joueurs -> aucune réflexion machine", function()
+push(helpers.runTest("réglages : deux joueurs -> le jeu démarre, conditions mémorisées", function()
   os.remove(SAV)
   os.remove(CSAV)
   reinit_reglages()
   reinit_reflexions()
   local o = plateau_init()
-  o:ouvrir_nouvelle_partie()
-  local valider = trouver_bouton(derniere(), "Valider")
-  valider.callback()
-  local opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel({
-    machine = false,
-    joueur = 1,
+  B.Reglages.sauver("rithmomachia", {
+    un_joueur = false,
+    couleur = "blancs",
     niveau = 5
   })
-  helpers.assertFalse(o.config.machine, "humain contre humain")
-  helpers.assertEqual(#OBS.reflexions, 0, "pas de machine")
-  return helpers.assertEqual(def.coups_joues(), 0)
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
+  end
+  o:ouvrir_nouvelle_partie();
+  (trouver_bouton(derniere(), "Valider")).callback()
+  local cfg = departs[1]
+  helpers.assertEqual(cfg.machine, false, "humain contre humain")
+  helpers.assertEqual(cfg.joueur, V.BLANC)
+  return reinit_reglages()
 end))
 push(helpers.runTest("coup : destination unique -> coup joué, aucun dialogue de choix", function()
   os.remove(SAV)

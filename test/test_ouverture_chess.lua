@@ -127,7 +127,7 @@ end
 push(helpers.runTest("ouverture : sans sauvegarde -> nouvelle_humaine, pas de dialogue", function()
   os.remove(SAV)
   jeu:commencer()
-  local n = #faux.DialoguePartieCaptures.tous
+  local n = #faux.UIManager.affichages
   local o = construire({
     machine = true,
     joueur = 2,
@@ -137,12 +137,12 @@ push(helpers.runTest("ouverture : sans sauvegarde -> nouvelle_humaine, pas de di
   helpers.assertEqual(o._recu.reset, true, "plateau remis a zero")
   helpers.assertEqual(o._recu.cfg.machine, false, "contre humain")
   helpers.assertEqual(o._recu.cfg.joueur, 1, "blancs")
-  return helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
+  return helpers.assertEqual(#faux.UIManager.affichages, n, "aucun dialogue ouvert")
 end))
 push(helpers.runTest("ouverture : sauvegarde non finie -> reprendre la config, sans dialogue", function()
   jeu:commencer()
   jeu:sauver()
-  local n = #faux.DialoguePartieCaptures.tous
+  local n = #faux.UIManager.affichages
   local o = construire({
     machine = true,
     joueur = 2,
@@ -151,7 +151,7 @@ push(helpers.runTest("ouverture : sauvegarde non finie -> reprendre la config, s
   o:demarrer_ouverture()
   helpers.assertEqual(o._recu.reset, false, "plateau conserve")
   helpers.assertTrue(o._recu.cfg == o.config, "config de la sauvegarde reprise")
-  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert")
+  helpers.assertEqual(#faux.UIManager.affichages, n, "aucun dialogue ouvert")
   return os.remove(SAV)
 end))
 push(helpers.runTest("ouverture : sauvegarde terminee -> nouvelle_humaine", function()
@@ -209,44 +209,71 @@ push(helpers.runTest("coups_joues : 0 au depart, 1 apres un coup", function()
   })
   return helpers.assertEqual(def.coups_joues(), 1)
 end))
-push(helpers.runTest("bouton nouvelle partie : partie en cours -> confirmation modale", function()
+push(helpers.runTest("bouton nouvelle partie : partie en cours -> confirmation puis lancement direct", function()
   jeu:commencer()
   local o = construire()
+  o.config = {
+    machine = false,
+    joueur = 1,
+    niveau = 5,
+    delai = 0.3
+  }
   o.coups_joues = function(self)
     return 3
   end
-  o.ouvrir_dialogue = function(self)
-    self._dlg = true
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
   end
   faux.UIManager.affichages = { }
   o:ouvrir_nouvelle_partie()
   local d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue(d and d.modal, "ConfirmBox modale")
-  helpers.assertFalse(o._dlg, "pas de dialogue avant confirmation")
+  helpers.assertEqual(d.text, "Abandonner la partie en cours ?")
+  helpers.assertEqual(#departs, 0, "rien ne demarre avant confirmation")
   d.ok_callback()
-  return helpers.assertTrue(o._dlg, "dialogue apres confirmation")
+  return helpers.assertEqual(#departs, 1, "partie lancee apres confirmation")
 end))
-push(helpers.runTest("bouton nouvelle partie : aucun coup -> dialogue direct", function()
+push(helpers.runTest("bouton nouvelle partie : aucun coup -> lancement direct", function()
   jeu:commencer()
   local o = construire()
+  o.config = {
+    machine = false,
+    joueur = 1,
+    niveau = 5,
+    delai = 0.3
+  }
   o.coups_joues = function(self)
     return 0
   end
-  o.ouvrir_dialogue = function(self)
-    self._dlg = true
+  local departs = { }
+  o.demarrer_partie = function(self, cfg)
+    departs[#departs + 1] = cfg
   end
+  faux.UIManager.affichages = { }
   o:ouvrir_nouvelle_partie()
-  return helpers.assertTrue(o._dlg, "dialogue sans confirmation")
+  helpers.assertEqual(#departs, 1, "partie lancee sans confirmation")
+  return helpers.assertEqual(#faux.UIManager.affichages, 0, "aucune fenetre")
 end))
-push(helpers.runTest("dialogue : sans binaire -> seulement deux joueurs", function()
+push(helpers.runTest("nouvelle partie : sans binaire -> seulement deux joueurs", function()
   jeu:commencer()
-  local n = #faux.DialoguePartieCaptures.tous
   local o = construire()
-  o:ouvrir_dialogue()
-  local opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual(#faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert")
-  helpers.assertEqual(opts.titre, "Échecs")
-  return helpers.assertFalse(opts.machine_possible, "moteur absent : pas de partie machine")
+  o.config = {
+    machine = false,
+    joueur = 1,
+    niveau = 5,
+    delai = 0.3
+  }
+  Reglages.sauver("echecs", {
+    un_joueur = true,
+    couleur = "blancs",
+    niveau = 5
+  })
+  local cfg = o:config_nouvelle_partie()
+  helpers.assertEqual(cfg.machine, false, "moteur absent : pas de partie machine")
+  return Reglages.sauver("echecs", {
+    un_joueur = false
+  })
 end))
 if not helpers.report(results) then
   os.exit(1)

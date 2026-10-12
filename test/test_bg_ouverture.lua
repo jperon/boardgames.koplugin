@@ -259,7 +259,7 @@ push(helpers.runTest("bouton_nouvelle_partie : texte et rappel transmis", functi
   local btn = Ouverture.bouton_nouvelle_partie({
     rappel = rappel
   })
-  helpers.assertEqual(btn.text, "Nouvelle partie…")
+  helpers.assertEqual(btn.text, "Nouvelle partie")
   helpers.assertEqual(btn.callback, rappel)
   btn.callback()
   return helpers.assertTrue(appele, "le rappel est appelé par le bouton")

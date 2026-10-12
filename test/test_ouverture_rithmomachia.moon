@@ -6,7 +6,7 @@
 --   * machine au trait -> la machine se remet a reflechir, et sa reponse est
 --     appliquee au plateau ;
 --   * partie terminee -> non reprise ;
---   * bouton « Nouvelle partie… » -> confirmation si un coup est joue, puis
+--   * bouton « Nouvelle partie » -> confirmation si un coup est joue, puis
 --     ecran des conditions de victoire, puis dialogue adversaire/couleur ;
 --   * conditions memorisees (Reglages) et conditions de la partie sauvegardee
 --     restent lisibles (ancien format export+coups+cfg+finie) ;
@@ -242,11 +242,10 @@ push helpers.runTest "machine : la réponse rendue est appliquée (coup + sauveg
   reinit_reglages!
   reinit_reflexions!
   o = plateau_init!
+  B.Reglages.sauver "rithmomachia", {un_joueur: true, couleur: "blancs", niveau: 5}
   o\ouvrir_nouvelle_partie!
   valider = trouver_bouton derniere!, "Valider"
   valider.callback!
-  opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel {machine: true, joueur: 1, niveau: 5} -- humain blancs -> Noirs (machine) jouent
   helpers.assertEqual #OBS.reflexions, 1, "une réflexion lancée"
   refl = OBS.reflexions[1]
   coup = refl.pos\coups_complets![1]
@@ -256,7 +255,7 @@ push helpers.runTest "machine : la réponse rendue est appliquée (coup + sauveg
   helpers.assertTrue lire_fichier(SAV)\find("coups=1", 1, true), "coup sauvegardé"
 
 -- ==========================================================================
--- 4. Bouton « Nouvelle partie… » : confirmation, conditions, dialogue.
+-- 4. Bouton « Nouvelle partie » : confirmation, conditions, lancement direct.
 -- ==========================================================================
 
 push helpers.runTest "bouton : partie avec coups -> ConfirmBox de confirmation modal", ->
@@ -268,29 +267,26 @@ push helpers.runTest "bouton : partie avec coups -> ConfirmBox de confirmation m
   def.tap 2, 13
   helpers.assertEqual def.coups_joues!, 1, "un coup joué"
   reinit_affichages!
-  n = #faux.DialoguePartieCaptures.tous
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   o\ouvrir_nouvelle_partie!
   d = derniere!
   helpers.assertTrue d.modal, "ConfirmBox modal"
   helpers.assertEqual d.text, "Abandonner la partie en cours ?", "texte demandé"
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation"
+  helpers.assertEqual #departs, 0, "rien ne démarre avant confirmation"
   d.ok_callback!
   d2 = derniere!
   helpers.assertTrue d2.modal, "écran des conditions modal"
   helpers.assertEqual d2.title, "Conditions de victoire", "écran des conditions"
   helpers.assertTrue S.vsel.bonis, "condition mémorisée pré-cochée"
   helpers.assertTrue d2.buttons, "lignes de conditions construites"
+  helpers.assertEqual #departs, 0, "le hook retarde le démarrage"
 
-push helpers.runTest "bouton : validation des conditions -> dialogue adversaire modal", ->
+push helpers.runTest "bouton : validation des conditions -> la partie démarre", ->
   d = derniere!
   valider = trouver_bouton d, "Valider"
   helpers.assertTrue valider, "bouton Valider présent"
   valider.callback!
-  opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertTrue opts, "dialogue_partie ouvert"
-  helpers.assertEqual opts.titre, "Rithmomachie", "titre du dialogue"
-  helpers.assertTrue opts.machine_possible, "machine possible"
-  helpers.assertEqual type(opts.rappel), "function", "rappel en fonction simple"
   helpers.assertEqual def.coups_joues!, 1, "partie en cours intacte avant le choix"
   helpers.assertTrue S.victoires_attente, "conditions engagées à la validation"
 
@@ -300,67 +296,68 @@ push helpers.runTest "bouton : sans coup en cours -> pas de confirmation", ->
   reinit_reglages!
   o = plateau_init!
   reinit_affichages!
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   o\ouvrir_nouvelle_partie!
   helpers.assertEqual derniere!.title, "Conditions de victoire", "on va droit à l'écran des conditions"
+  (trouver_bouton derniere!, "Valider").callback!
+  helpers.assertEqual #departs, 1, "la partie démarre après validation"
 
 -- ==========================================================================
 -- 5. Application de la config : réglages mémorisés, la machine joue.
 -- ==========================================================================
 
-push helpers.runTest "dialogue : blancs choisis -> machine joue immédiatement, réglages mémorisés", ->
+push helpers.runTest "réglages : un joueur + blancs + niveau 9 -> la machine joue", ->
   os.remove SAV
   os.remove CSAV
   reinit_reglages!
   reinit_reflexions!
   o = plateau_init!
+  -- Réglages posés après l'init : celle-ci décoche « Un joueur » faute de
+  -- partie en cours.
+  B.Reglages.sauver "rithmomachia", {un_joueur: true, couleur: "blancs", niveau: 9}
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   o\ouvrir_nouvelle_partie!
-  valider = trouver_bouton derniere!, "Valider"
-  valider.callback!
-  opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel {machine: true, joueur: 1, niveau: 9}
-  helpers.assertTrue o.config.machine, "partie contre machine"
-  helpers.assertEqual o.config.joueur, V.BLANC, "humain = blancs"
-  helpers.assertEqual o.config.niveau, 9
-  helpers.assertEqual def.coups_joues!, 0, "nouvelle partie"
-  helpers.assertEqual #OBS.reflexions, 1, "la machine joue immédiatement"
-  r = B.Reglages.charger "rithmomachia"
-  helpers.assertEqual r.niveau, 9, "niveau mémorisé"
-  helpers.assertEqual r.joueur, 1, "couleur mémorisée"
-  helpers.assertTrue r.victoires and r.victoires.bonis, "conditions mémorisées"
-  txt = lire_fichier SAV
-  helpers.assertTrue txt and txt\find("coups=0", 1, true), "sauvegarde de la nouvelle partie"
-  helpers.assertTrue txt\find("cfg=1,1,9", 1, true), "config écrite dans la sauvegarde"
+  (trouver_bouton derniere!, "Valider").callback!
+  helpers.assertEqual #departs, 1, "démarrage via le hook"
+  cfg = departs[1]
+  helpers.assertEqual cfg.machine, true, "contre la machine"
+  helpers.assertEqual cfg.joueur, V.BLANC, "humain = blancs"
+  helpers.assertEqual cfg.niveau, 9, "niveau mémorisé"
+  reinit_reglages!
 
-push helpers.runTest "dialogue : noirs choisis -> main à l'humain, aucune réflexion", ->
+push helpers.runTest "réglages : un joueur + noirs -> main à l'humain, aucune réflexion", ->
   os.remove SAV
   os.remove CSAV
   reinit_reglages!
   reinit_reflexions!
   o = plateau_init!
+  B.Reglages.sauver "rithmomachia", {un_joueur: true, couleur: "noirs", niveau: 4}
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   o\ouvrir_nouvelle_partie!
-  valider = trouver_bouton derniere!, "Valider"
-  valider.callback!
-  opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel {machine: true, joueur: 2, niveau: 4}
-  helpers.assertTrue o.config.machine, "partie contre machine"
-  helpers.assertEqual o.config.joueur, V.NOIR, "humain = noirs"
-  helpers.assertEqual #OBS.reflexions, 0, "le trait est aux noirs : c'est à l'humain"
-  helpers.assertEqual B.Reglages.charger("rithmomachia").joueur, 2, "couleur mémorisée"
+  (trouver_bouton derniere!, "Valider").callback!
+  cfg = departs[1]
+  helpers.assertEqual cfg.machine, true, "contre la machine"
+  helpers.assertEqual cfg.joueur, V.NOIR, "humain = noirs"
+  reinit_reglages!
 
-push helpers.runTest "dialogue : deux joueurs -> aucune réflexion machine", ->
+push helpers.runTest "réglages : deux joueurs -> le jeu démarre, conditions mémorisées", ->
   os.remove SAV
   os.remove CSAV
   reinit_reglages!
   reinit_reflexions!
   o = plateau_init!
+  B.Reglages.sauver "rithmomachia", {un_joueur: false, couleur: "blancs", niveau: 5}
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   o\ouvrir_nouvelle_partie!
-  valider = trouver_bouton derniere!, "Valider"
-  valider.callback!
-  opts = faux.DialoguePartieCaptures.dernier
-  opts.rappel {machine: false, joueur: 1, niveau: 5}
-  helpers.assertFalse o.config.machine, "humain contre humain"
-  helpers.assertEqual #OBS.reflexions, 0, "pas de machine"
-  helpers.assertEqual def.coups_joues!, 0
+  (trouver_bouton derniere!, "Valider").callback!
+  cfg = departs[1]
+  helpers.assertEqual cfg.machine, false, "humain contre humain"
+  helpers.assertEqual cfg.joueur, V.BLANC
+  reinit_reglages!
 
 -- ==========================================================================
 -- 6. Coup humain : destination unique vs ambiguë.

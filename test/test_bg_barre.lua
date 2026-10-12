@@ -40,7 +40,7 @@ push(helpers.runTest("ordre standard puis extras, icônes stock non vides", func
     extras = extras
   })
   helpers.assertEqual(#b.boutons, 7)
-  helpers.assertEqual(b.boutons[1].nom, "Nouvelle partie…")
+  helpers.assertEqual(b.boutons[1].nom, "Nouvelle partie")
   helpers.assertEqual(b.boutons[2].nom, "Annuler")
   helpers.assertEqual(b.boutons[3].nom, "Réglages")
   helpers.assertEqual(b.boutons[4].nom, "Règles")
@@ -71,7 +71,7 @@ push(helpers.runTest("barre standard : « Règles » avant « Quitter », action
     end
     noms = _accum_0
   end
-  helpers.assertEqual(table.concat(noms, "|"), "Nouvelle partie…|Annuler|Réglages|Règles|Quitter")
+  helpers.assertEqual(table.concat(noms, "|"), "Nouvelle partie|Annuler|Réglages|Règles|Quitter")
   local i_regles = nil
   local i_quitter = nil
   for i, s in ipairs(Barre.standard) do

@@ -5,8 +5,8 @@
 --     relue par le `def` et reecrite a l'identique ;
 --   * la decision d'ouverture (reprendre / nouvelle humaine) de la base
 --     fonctionne avec le `def` latrunculorum (meme fichier de partie) ;
---   * confirmation d'abandon avant « Nouvelle partie… » si un coup a ete joue ;
---   * niveau memorise servi au dialogue et resauvegarde a la validation.
+--   * confirmation d'abandon avant « Nouvelle partie » si un coup a ete joue ;
+--   * lancement DIRECT avec le niveau / la couleur memorises (« Un joueur »).
 --
 -- Adaptation : l'ancien test pilotait les methodes maison `ouvrir!`/
 -- `nouvelle_partie!` du module ; ces methodes ont disparu au profit de la base
@@ -133,46 +133,54 @@ push helpers.runTest "ouverture : aucune sauvegarde -> nouvelle humaine", ->
   helpers.assertEqual o._recu.cfg.machine, false, "deux joueurs par défaut"
 
 -- --------------------------------------------------------------------------
--- Confirmation d'abandon avant « Nouvelle partie… ».
+-- Confirmation d'abandon avant « Nouvelle partie ».
 -- --------------------------------------------------------------------------
-push helpers.runTest "Nouvelle partie… : confirmation modale si un coup est joué", ->
+push helpers.runTest "Nouvelle partie : confirmation d'abandon conservée si un coup est joué", ->
+  store[Reglages.chemin "latrunculorum"] = {un_joueur: true, couleur: "noirs", niveau: 4}
   def.nouvelle_partie_humaine!
   def.tap 1, 1
   o = plateau_nu!
   faux.UIManager.affichages = {}
-  n = #faux.DialoguePartieCaptures.tous
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   o\ouvrir_nouvelle_partie!
   d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue d and d.modal, "ConfirmBox modale"
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "pas de dialogue avant confirmation"
+  helpers.assertEqual d.text, "Abandonner la partie en cours ?"
+  helpers.assertEqual #faux.UIManager.affichages, 1, "rien d'autre avant confirmation"
+  helpers.assertEqual #departs, 0, "rien ne démarre avant confirmation"
   d.ok_callback!
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue après confirmation"
+  recu = departs[1]
+  helpers.assertEqual recu.niveau, 4, "démarrage direct avec le niveau mémorisé"
+  helpers.assertEqual recu.joueur, 2, "humain = noirs"
+  helpers.assertEqual recu.machine, true, "contre la machine"
+  store[Reglages.chemin "latrunculorum"] = nil
 
-push helpers.runTest "Nouvelle partie… : dialogue direct sans coup joué", ->
+push helpers.runTest "Nouvelle partie : lancement direct sans coup joué", ->
+  store[Reglages.chemin "latrunculorum"] = {un_joueur: false, couleur: "blancs"}
   def.nouvelle_partie_humaine!
   o = plateau_nu!
-  n = #faux.DialoguePartieCaptures.tous
+  faux.UIManager.affichages = {}
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   o\ouvrir_nouvelle_partie!
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue direct"
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucune fenêtre"
+  helpers.assertEqual #departs, 1, "partie lancée directement"
+  recu = departs[1]
+  helpers.assertEqual recu.machine, false, "deux joueurs"
+  store[Reglages.chemin "latrunculorum"] = nil
 
 -- --------------------------------------------------------------------------
 -- Reglages memorises.
 -- --------------------------------------------------------------------------
-push helpers.runTest "dialogue : niveau mémorisé servi et resauvegardé", ->
-  store[Reglages.chemin "latrunculorum"] = {niveau: 6}
-  def.nouvelle_partie_humaine!
+push helpers.runTest "nouvelle partie : niveau et couleur mémorisés", ->
+  store[Reglages.chemin "latrunculorum"] = {un_joueur: true, couleur: "noirs", niveau: 6}
   o = plateau_nu!
-  recu = {}
-  o.appliquer_config = (cfg, reset) => @_recu = {cfg: cfg, reset: reset}
-  o\ouvrir_dialogue!
-  opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual opts.titre, "Latrunculorum", "titre du dialogue"
-  helpers.assertTrue opts.machine_possible, "machine proposée"
-  helpers.assertEqual opts.niveau, 6, "niveau 6 mémorisé passé au dialogue"
-  opts.rappel {machine: true, joueur: 2, niveau: 8}
-  helpers.assertEqual o._recu.cfg.niveau, 8, "config appliquée"
-  r = Reglages.charger "latrunculorum"
-  helpers.assertEqual r.niveau, 8, "niveau resauvegardé"
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+  cfg = o\config_nouvelle_partie!
+  helpers.assertEqual cfg.machine, true, "machine"
+  helpers.assertEqual cfg.joueur, 2, "couleur mémorisée"
+  helpers.assertEqual cfg.niveau, 6, "niveau mémorisé"
   store[Reglages.chemin "latrunculorum"] = nil
 
 os.exit 1 if not helpers.report results

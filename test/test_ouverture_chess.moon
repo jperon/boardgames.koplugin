@@ -1,8 +1,8 @@
 -- test/test_ouverture_chess.moon
 -- Echecs : ouverture (reprise d'une partie en cours SANS dialogue, nouvelle
 -- partie humaine sans dialogue, partie terminee -> nouvelle partie), fin de
--- partie (mat/pat), comptage des coups, bouton « Nouvelle partie… » (base
--- bg_plateau) et dialogue sans binaire Stockfish.
+-- partie (mat/pat), comptage des coups, bouton « Nouvelle partie » (lancement
+-- direct par bg_plateau) et absence de binaire Stockfish.
 --
 -- Ces tests exercent le `def` echecs via la base factorisee : l'ancien cycle
 -- de vie propre au module a disparu au profit de bg_plateau.
@@ -80,23 +80,23 @@ construire = (cfg) ->
 push helpers.runTest "ouverture : sans sauvegarde -> nouvelle_humaine, pas de dialogue", ->
   os.remove SAV
   jeu\commencer!
-  n = #faux.DialoguePartieCaptures.tous
+  n = #faux.UIManager.affichages
   o = construire {machine: true, joueur: 2, niveau: 7}
   o\demarrer_ouverture!
   helpers.assertEqual o._recu.reset, true, "plateau remis a zero"
   helpers.assertEqual o._recu.cfg.machine, false, "contre humain"
   helpers.assertEqual o._recu.cfg.joueur, 1, "blancs"
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ouvert"
 
 push helpers.runTest "ouverture : sauvegarde non finie -> reprendre la config, sans dialogue", ->
   jeu\commencer!
   jeu\sauver!
-  n = #faux.DialoguePartieCaptures.tous
+  n = #faux.UIManager.affichages
   o = construire {machine: true, joueur: 2, niveau: 7}
   o\demarrer_ouverture!
   helpers.assertEqual o._recu.reset, false, "plateau conserve"
   helpers.assertTrue o._recu.cfg == o.config, "config de la sauvegarde reprise"
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n, "aucun dialogue ouvert"
+  helpers.assertEqual #faux.UIManager.affichages, n, "aucun dialogue ouvert"
   os.remove SAV
 
 push helpers.runTest "ouverture : sauvegarde terminee -> nouvelle_humaine", ->
@@ -137,43 +137,49 @@ push helpers.runTest "coups_joues : 0 au depart, 1 apres un coup", ->
   helpers.assertEqual def.coups_joues!, 1
 
 -- --------------------------------------------------------------------------
--- Bouton « Nouvelle partie… » (cycle de vie de la base)
+-- Bouton « Nouvelle partie » (cycle de vie de la base)
 -- --------------------------------------------------------------------------
 
-push helpers.runTest "bouton nouvelle partie : partie en cours -> confirmation modale", ->
+push helpers.runTest "bouton nouvelle partie : partie en cours -> confirmation puis lancement direct", ->
   jeu\commencer!
   o = construire!
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
   o.coups_joues = => 3
-  o.ouvrir_dialogue = => @_dlg = true
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
   faux.UIManager.affichages = {}
   o\ouvrir_nouvelle_partie!
   d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertTrue d and d.modal, "ConfirmBox modale"
-  helpers.assertFalse o._dlg, "pas de dialogue avant confirmation"
+  helpers.assertEqual d.text, "Abandonner la partie en cours ?"
+  helpers.assertEqual #departs, 0, "rien ne demarre avant confirmation"
   d.ok_callback!
-  helpers.assertTrue o._dlg, "dialogue apres confirmation"
+  helpers.assertEqual #departs, 1, "partie lancee apres confirmation"
 
-push helpers.runTest "bouton nouvelle partie : aucun coup -> dialogue direct", ->
+push helpers.runTest "bouton nouvelle partie : aucun coup -> lancement direct", ->
   jeu\commencer!
   o = construire!
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
   o.coups_joues = => 0
-  o.ouvrir_dialogue = => @_dlg = true
+  departs = {}
+  o.demarrer_partie = (cfg) => departs[#departs + 1] = cfg
+  faux.UIManager.affichages = {}
   o\ouvrir_nouvelle_partie!
-  helpers.assertTrue o._dlg, "dialogue sans confirmation"
+  helpers.assertEqual #departs, 1, "partie lancee sans confirmation"
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucune fenetre"
 
 -- --------------------------------------------------------------------------
--- Dialogue : machine impossible sans binaire
+-- Sans binaire Stockfish : le jeu ne peut pas jouer contre la machine
 -- --------------------------------------------------------------------------
 
-push helpers.runTest "dialogue : sans binaire -> seulement deux joueurs", ->
+push helpers.runTest "nouvelle partie : sans binaire -> seulement deux joueurs", ->
   jeu\commencer!
-  n = #faux.DialoguePartieCaptures.tous
   o = construire!
-  o\ouvrir_dialogue!
-  opts = faux.DialoguePartieCaptures.dernier
-  helpers.assertEqual #faux.DialoguePartieCaptures.tous, n + 1, "dialogue ouvert"
-  helpers.assertEqual opts.titre, "Échecs"
-  helpers.assertFalse opts.machine_possible, "moteur absent : pas de partie machine"
+  o.config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+  Reglages.sauver "echecs", {un_joueur: true, couleur: "blancs", niveau: 5}
+  cfg = o\config_nouvelle_partie!
+  helpers.assertEqual cfg.machine, false, "moteur absent : pas de partie machine"
+  Reglages.sauver "echecs", {un_joueur: false}
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
