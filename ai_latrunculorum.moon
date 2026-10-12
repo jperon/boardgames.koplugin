@@ -10,7 +10,7 @@
 --
 -- Representation : b[64], index (y - 1) * 8 + x. codes : 0 vide, 1 blanc
 -- actif, 2 noir actif, 3 blanc marque, 4 noir marque. `@src[i]` porte l'AGE de
--- la marque : "e" = marque FRAICHE,ployee par le dernier coup de l'adversaire,
+-- la marque : "e" = marque FRAICHE,posee par le dernier coup de l'adversaire,
 -- pas encore retirable ; "m" = marque MURE, que son proprietaire peut retirer
 -- a son prochain tour ; "j" = heritage ancien (saut d'avant), toujours
 -- mature et toujours valide. Une marque "j" n'est jamais LIBEREE (§5 ne s'y
