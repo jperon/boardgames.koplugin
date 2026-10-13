@@ -33,6 +33,9 @@ package.loaded["ffi/blitbuffer"] = {
 }
 local Bg = require("bg_plateau")
 local Reglages = require("bg_ouverture").Reglages
+local Disposition = require("bg_disposition").Disposition
+local Courbe = require("bg_courbe")
+local LISEUSE = "/home/jacques/programmes/liseuse"
 local store = { }
 Reglages.data_dir = "./tests/tmp"
 Reglages.new_settings = function(chemin)
@@ -276,6 +279,38 @@ lignes = function(v)
     l[#l + 1] = s
   end
   return l
+end
+local dernier
+dernier = function()
+  return faux.UIManager.affichages[#faux.UIManager.affichages]
+end
+local cliquer
+cliquer = function(dialogue, texte)
+  local _list_0 = (dialogue.buttons or { })
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == texte then
+        b.callback()
+        return b
+      end
+    end
+  end
+  return error("bouton introuvable : " .. tostring(texte))
+end
+local n_boutons
+n_boutons = function(dialogue)
+  local n = 0
+  local _list_0 = (dialogue.buttons or { })
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local _ = ligne[_index_1]
+      n = n + 1
+    end
+  end
+  return n
 end
 push(helpers.runTest("ouverture : widget modal plein écran, 5 boutons, aucun dialogue", function()
   local base = construire_base()
@@ -573,6 +608,412 @@ push(helpers.runTest("jeu sans def.rejouer : message lisible, pas de plantage", 
   def.rejouer = vrai_rejouer
   v:fermer()
   return helpers.assertEqual(def.exporter(), snap, "partie en cours restaurée")
+end))
+local PARTIE6 = {
+  jeu = "vision",
+  date = "2026-10-13",
+  blancs = "Alice",
+  noirs = "Beto",
+  resultat = "*",
+  coups = {
+    "c1",
+    "c5",
+    "c2",
+    "c3",
+    "c7",
+    "c9"
+  }
+}
+local ANNOTATIONS6 = {
+  {
+    k = 0,
+    coup = "c1",
+    meilleur = "c1",
+    perte = 0.0,
+    classe = "brillant",
+    wp_avant = 0.62,
+    wp_apres = 0.38
+  },
+  {
+    k = 1,
+    coup = "c5",
+    meilleur = "c7",
+    perte = 0.85,
+    classe = "gaffe",
+    wp_avant = 0.70,
+    wp_apres = 0.55
+  },
+  {
+    k = 2,
+    coup = "c2",
+    meilleur = "c7",
+    perte = 0.012,
+    classe = "excellent",
+    wp_avant = 0.50,
+    wp_apres = 0.488
+  },
+  {
+    k = 3,
+    coup = "c3",
+    meilleur = "c3",
+    perte = 0.0,
+    classe = "meilleur",
+    wp_avant = 0.30,
+    wp_apres = 0.70
+  },
+  {
+    k = 4,
+    coup = "c7",
+    meilleur = "c7",
+    perte = 0.0,
+    classe = "occasion_manquee",
+    wp_avant = 0.90,
+    wp_apres = 0.95
+  },
+  {
+    k = 5,
+    coup = "c9",
+    meilleur = "c9",
+    perte = 0.0,
+    classe = "grand_coup",
+    wp_avant = 0.50,
+    wp_apres = 0.45
+  }
+}
+local DOMINATION6 = {
+  0.24,
+  0.40,
+  0.02,
+  -0.60,
+  0.90,
+  0.80,
+  0.30
+}
+local ANALYSE6 = {
+  annotations = ANNOTATIONS6,
+  domination = DOMINATION6
+}
+local CLASSES_FR = {
+  brillant = "brillant",
+  grand_coup = "grand coup",
+  meilleur = "meilleur coup",
+  excellent = "excellent",
+  bon = "bon coup",
+  imprecision = "imprécision",
+  erreur = "erreur",
+  gaffe = "gaffe",
+  occasion_manquee = "occasion manquée"
+}
+local libelle_attendu
+libelle_attendu = function(a)
+  local n = string.format("%.2f", a.perte):gsub("%.", ",")
+  local t = tostring(CLASSES_FR[a.classe]) .. " (−" .. tostring(n) .. ")"
+  if a.meilleur and a.meilleur ~= a.coup then
+    t = tostring(t) .. " — meilleur : " .. tostring(a.meilleur)
+  end
+  return t
+end
+push(helpers.runTest("analyse : la ligne d'état affiche la classe FRANÇAISE du coup k", function()
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE6, {
+    analyse = ANALYSE6
+  })
+  helpers.assertEqual((lignes(v))[#(lignes(v))], "Position initiale (0 / 6)", "aucune annotation au coup 0")
+  local attendus = {
+    "brillant (−0,00)",
+    "gaffe (−0,85) — meilleur : c7",
+    "excellent (−0,01) — meilleur : c7",
+    "meilleur coup (−0,00)",
+    "occasion manquée (−0,00)",
+    "grand coup (−0,00)"
+  }
+  for i = 1, 6 do
+    taper(v, "suivant")
+    local l = lignes(v)
+    helpers.assertEqual(l[#l], attendus[i], "classe du coup " .. tostring(i))
+    helpers.assertTrue(l[#l - 1]:match("^Coup " .. tostring(i) .. " / 6", 1, true) ~= nil, "ligne du coup " .. tostring(i) .. " au-dessus : " .. tostring(l[#l - 1]))
+  end
+  return helpers.assertTrue((ANNOTATIONS6[2].meilleur ~= ANNOTATIONS6[2].coup), "le cas de test doit différer")
+end))
+push(helpers.runTest("analyse : 7 boutons (« Courbe » et « Critiques » ajoutés)", function()
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE6, {
+    analyse = ANALYSE6
+  })
+  helpers.assertEqual(#v.barre.boutons, 7, "cinq boutons de navigation + deux d'analyse")
+  local actions
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = v.barre.boutons
+    for _index_0 = 1, #_list_0 do
+      local b = _list_0[_index_0]
+      _accum_0[_len_0] = b.action
+      _len_0 = _len_0 + 1
+    end
+    actions = _accum_0
+  end
+  helpers.assertEqual(table.concat(actions, ","), "debut,precedent,suivant,fin,courbe,critiques,fermer", "ordre de la barre")
+  local aides = { }
+  local _list_0 = v.barre.boutons
+  for _index_0 = 1, #_list_0 do
+    local b = _list_0[_index_0]
+    aides[b.action] = b.nom
+  end
+  helpers.assertEqual(aides.courbe, "Courbe")
+  helpers.assertEqual(aides.critiques, "Critiques")
+  local _list_1 = v.barre.boutons
+  for _index_0 = 1, #_list_1 do
+    local b = _list_1[_index_0]
+    helpers.assertTrue(b.icone:match("^[%w._-]+$"), "nom d'icône simple : " .. tostring(b.icone))
+  end
+  local _list_2 = v.barre.boutons
+  for _index_0 = 1, #_list_2 do
+    local _continue_0 = false
+    repeat
+      local b = _list_2[_index_0]
+      if not (b.action == "courbe" or b.action == "critiques") then
+        _continue_0 = true
+        break
+      end
+      local chemin = tostring(LISEUSE) .. "/koreader/resources/icons/mdlight/" .. tostring(b.icone) .. ".svg"
+      helpers.assertTrue(io.open(chemin, "r") ~= nil, "icône stock absente : " .. tostring(b.icone))
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return nil
+end))
+push(helpers.runTest("analyse : nb_boutons = 7 passé à Disposition.calculer", function()
+  local base = construire_base()
+  local sans = ouvrir(base, PARTIE6)
+  local avec = ouvrir(base, PARTIE6, {
+    analyse = ANALYSE6
+  })
+  helpers.assertEqual(#sans.barre.boutons, 5, "sans analyse : cinq boutons")
+  for i, b in ipairs(avec.barre.boutons) do
+    local r = Disposition.bouton_rect(avec.disposition, i)
+    helpers.assertEqual(b.rect.x, r.x, "bouton " .. tostring(b.action) .. " : rect de la disposition à 7 boutons")
+    helpers.assertEqual(b.rect.w, r.w)
+  end
+  return helpers.assertEqual(avec.disposition.plateau.u, base.disposition.plateau.u, "même côté de case")
+end))
+push(helpers.runTest("courbe : écran plein écran, tap = saut à la position k puis fermeture", function()
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE6, {
+    analyse = ANALYSE6
+  })
+  helpers.assertEqual(v.k, 0)
+  faux.UIManager.affichages = { }
+  faux.UIManager.fermetures = { }
+  taper(v, "courbe")
+  local e = dernier()
+  helpers.assertTrue(e.modal, "écran modal (au-dessus de la visionneuse)")
+  local largeur = e.bb:getWidth()
+  local hauteur = e.bb:getHeight()
+  helpers.assertEqual(largeur, v.disposition.plateau.w, "tampon de la taille du plateau")
+  helpers.assertEqual(hauteur, v.disposition.plateau.h, "tampon de la taille du plateau")
+  for _ = 1, 4 do
+    taper(v, "suivant")
+  end
+  helpers.assertEqual(v.k, 4, "position courante k = 4")
+  faux.UIManager.affichages = { }
+  faux.UIManager.fermetures = { }
+  taper(v, "courbe")
+  e = dernier()
+  for j = 0, 5 do
+    local x = Courbe.x_depuis_case(j, largeur, #DOMINATION6)
+    e:onTap(nil, {
+      pos = {
+        x = x,
+        y = math.floor(hauteur / 2)
+      }
+    })
+    helpers.assertEqual(faux.UIManager.fermetures[1], e, "écran refermé")
+    helpers.assertEqual(#faux.UIManager.fermetures, 1, "refermé une seule fois")
+    faux.UIManager.fermetures = { }
+    helpers.assertEqual(v.k, j + 1, "saut à la position " .. tostring(j + 1))
+    local l = lignes(v)
+    helpers.assertTrue(l[#l - 1]:match("^Coup " .. tostring(j + 1) .. " / 6", 1, true) ~= nil, "état après saut : " .. tostring(l[#l - 1]))
+    local a = ANNOTATIONS6[j + 1]
+    helpers.assertEqual(l[#l], libelle_attendu(a), "annotation du coup " .. tostring(j + 1))
+  end
+  faux.UIManager.fermetures = { }
+  e:onTap(nil, {
+    pos = {
+      x = -5,
+      y = -5
+    }
+  })
+  return helpers.assertEqual(#faux.UIManager.fermetures, 0, "hors courbe : rien")
+end))
+push(helpers.runTest("critiques : liste paginée (12 max) et seules classes critiques", function()
+  local base = construire_base()
+  local annotations = { }
+  for i = 1, 14 do
+    annotations[#annotations + 1] = {
+      k = i - 1,
+      coup = "c" .. tostring((i - 1) % 6 + 1),
+      meilleur = "c9",
+      perte = 0.5,
+      classe = (function()
+        if i > 12 then
+          return "excellent"
+        else
+          return "gaffe"
+        end
+      end)(),
+      wp_avant = 0.6,
+      wp_apres = 0.1
+    }
+  end
+  local analyse = {
+    annotations = annotations,
+    domination = (function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _ = 1, 14 do
+        _accum_0[_len_0] = 0.5
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)()
+  }
+  local v = ouvrir(base, PARTIE6, {
+    analyse = analyse,
+    points = (function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      for i = 1, 12 do
+        _accum_0[_len_0] = {
+          k = i - 1,
+          classe = "gaffe"
+        }
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)()
+  })
+  faux.UIManager.affichages = { }
+  taper(v, "critiques")
+  local d = dernier()
+  helpers.assertTrue(d.modal, "liste modale (au-dessus de la visionneuse)")
+  helpers.assertEqual(n_boutons(d), 13, "12 critiques + l'indication des autres")
+  local textes = { }
+  local _list_0 = d.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      textes[#textes + 1] = b.text
+    end
+  end
+  helpers.assertEqual(textes[1], "1. blancs — gaffe — c1", "ligne lisible (" .. tostring(textes[1]) .. ")")
+  for _, t in ipairs(textes) do
+    helpers.assertEqual(t:find("excellent", 1, true), nil, "pas de coup non critique : " .. tostring(t))
+  end
+  return helpers.assertEqual(textes[13], "… 2 autres", "indication des autres critiques")
+end))
+push(helpers.runTest("critiques : un tap saute à la position concernée", function()
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE6, {
+    analyse = ANALYSE6
+  })
+  faux.UIManager.affichages = { }
+  faux.UIManager.fermetures = { }
+  taper(v, "critiques")
+  local d = dernier()
+  local textes
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = d.buttons
+    for _index_0 = 1, #_list_0 do
+      local ligne = _list_0[_index_0]
+      for _index_1 = 1, #ligne do
+        local b = ligne[_index_1]
+        _accum_0[_len_0] = b.text
+        _len_0 = _len_0 + 1
+      end
+    end
+    textes = _accum_0
+  end
+  helpers.assertEqual(table.concat(textes, " | "), "1. blancs — brillant — c1 | 2. noirs — gaffe — c5 | 5. blancs — occasion manquée — c7 | 6. noirs — grand coup — c9", "toutes les lignes")
+  cliquer(d, "2. noirs — gaffe — c5")
+  helpers.assertEqual(v.k, 2, "saut à la position 2")
+  helpers.assertEqual(faux.UIManager.fermetures[1], d, "liste refermée")
+  local l = lignes(v)
+  helpers.assertEqual(l[#l], libelle_attendu(ANNOTATIONS6[2]), "annotation de la position 2")
+  return helpers.assertTrue(l[#l - 1]:match("^Coup 2 / 6 : noirs", 1, true) ~= nil, "ligne du coup : " .. tostring(l[#l - 1]))
+end))
+push(helpers.runTest("analyse : points absents -> dérivés des annotations", function()
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE6, {
+    analyse = {
+      annotations = ANNOTATIONS6,
+      domination = DOMINATION6
+    }
+  })
+  local points = { }
+  for _index_0 = 1, #ANNOTATIONS6 do
+    local a = ANNOTATIONS6[_index_0]
+    points[#points + 1] = a.classe
+  end
+  helpers.assertEqual(table.concat(points, ","), "brillant,gaffe,excellent,meilleur,occasion_manquee,grand_coup", "données de test")
+  faux.UIManager.affichages = { }
+  taper(v, "courbe")
+  return helpers.assertTrue(#faux.UIManager.affichages == 1, "écran ouvert sans points")
+end))
+push(helpers.runTest("analyse : la partie en cours est restituée à la fermeture", function()
+  local base = construire_base()
+  local snap = def.exporter()
+  local v = ouvrir(base, PARTIE6, {
+    analyse = ANALYSE6
+  })
+  taper(v, "courbe")
+  local e = dernier()
+  local x = Courbe.x_depuis_case(4, e.bb:getWidth(), #DOMINATION6)
+  e:onTap(nil, {
+    pos = {
+      x = x,
+      y = 10
+    }
+  })
+  helpers.assertEqual(v.k, 5, "saut par la courbe")
+  taper(v, "critiques")
+  local d = dernier()
+  cliquer(d, "5. blancs — occasion manquée — c7")
+  helpers.assertEqual(v.k, 5, "saut par la liste des critiques")
+  v:fermer()
+  helpers.assertEqual(def.exporter(), snap, "def.exporter! identique après fermeture")
+  helpers.assertEqual(#journal, 4, "la partie en cours a 4 coups (inchangée)")
+  return helpers.assertEqual(def.exporter(), snap, "état du jeu identique après navigation")
+end))
+push(helpers.runTest("sans analyse : 5 boutons et état inchangé", function()
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE6)
+  helpers.assertEqual(#v.barre.boutons, 5, "cinq boutons seulement")
+  local actions
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = v.barre.boutons
+    for _index_0 = 1, #_list_0 do
+      local b = _list_0[_index_0]
+      _accum_0[_len_0] = b.action
+      _len_0 = _len_0 + 1
+    end
+    actions = _accum_0
+  end
+  helpers.assertEqual(table.concat(actions, ","), "debut,precedent,suivant,fin,fermer", "barre d'origine")
+  taper(v, "fin")
+  local l = lignes(v)
+  helpers.assertEqual(l[#l], "Coup 6 / 6 : noirs c9", "état sans annotation")
+  faux.UIManager.affichages = { }
+  taper(v, "suivant")
+  return helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun écran d'analyse ouvert")
 end))
 if not helpers.report(results) then
   os.exit(1)

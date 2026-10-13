@@ -27,6 +27,12 @@ package.loaded["ffi/blitbuffer"] = {
 
 Bg = require "bg_plateau"
 Reglages = require("bg_ouverture").Reglages
+Disposition = require("bg_disposition").Disposition
+Courbe = require "bg_courbe"
+
+-- Racine de l'installation KOReader locale : les icônes STOCK (resources/icons/
+-- mdlight) y sont vérifiées une par une dans les tests de barre.
+LISEUSE = "/home/jacques/programmes/liseuse"
 
 store = {}
 Reglages.data_dir = "./tests/tmp"
@@ -162,6 +168,23 @@ lignes = (v) ->
   for s in (v\statut!)\gmatch "[^\n]+"
     l[#l + 1] = s
   l
+
+dernier = -> faux.UIManager.affichages[#faux.UIManager.affichages]
+
+cliquer = (dialogue, texte) ->
+  for ligne in *(dialogue.buttons or {})
+    for b in *ligne
+      if b.text == texte
+        b.callback!
+        return b
+  error "bouton introuvable : #{texte}"
+
+n_boutons = (dialogue) ->
+  n = 0
+  for ligne in *(dialogue.buttons or {})
+    for _ in *ligne
+      n += 1
+  n
 
 -- ==========================================================================
 push helpers.runTest "ouverture : widget modal plein écran, 5 boutons, aucun dialogue", ->
@@ -401,6 +424,242 @@ push helpers.runTest "jeu sans def.rejouer : message lisible, pas de plantage", 
   def.rejouer = vrai_rejouer
   v\fermer!
   helpers.assertEqual def.exporter!, snap, "partie en cours restaurée"
+
+-- ==========================================================================
+-- Analyse (tâche 21) : annotations, courbe, coups critiques
+-- ==========================================================================
+-- Partie factice de 6 coups, annotations écrites à la main comme les rend
+-- `Analyse.classer` (a.k = k-1 pour la position k).
+PARTIE6 = {
+  jeu: "vision"
+  date: "2026-10-13"
+  blancs: "Alice"
+  noirs: "Beto"
+  resultat: "*"
+  coups: {"c1", "c5", "c2", "c3", "c7", "c9"}
+}
+
+ANNOTATIONS6 = {
+  {k: 0, coup: "c1", meilleur: "c1", perte: 0.0, classe: "brillant", wp_avant: 0.62, wp_apres: 0.38}
+  {k: 1, coup: "c5", meilleur: "c7", perte: 0.85, classe: "gaffe", wp_avant: 0.70, wp_apres: 0.55}
+  {k: 2, coup: "c2", meilleur: "c7", perte: 0.012, classe: "excellent", wp_avant: 0.50, wp_apres: 0.488}
+  {k: 3, coup: "c3", meilleur: "c3", perte: 0.0, classe: "meilleur", wp_avant: 0.30, wp_apres: 0.70}
+  {k: 4, coup: "c7", meilleur: "c7", perte: 0.0, classe: "occasion_manquee", wp_avant: 0.90, wp_apres: 0.95}
+  {k: 5, coup: "c9", meilleur: "c9", perte: 0.0, classe: "grand_coup", wp_avant: 0.50, wp_apres: 0.45}
+}
+
+DOMINATION6 = {0.24, 0.40, 0.02, -0.60, 0.90, 0.80, 0.30}
+
+ANALYSE6 = {
+  annotations: ANNOTATIONS6
+  domination: DOMINATION6
+}
+
+-- Libellé attendu d'une annotation, calculé dans le test (indépendamment du
+-- module) : « classe française (−0,NN) — meilleur : coup ».
+CLASSES_FR = {
+  brillant: "brillant"
+  grand_coup: "grand coup"
+  meilleur: "meilleur coup"
+  excellent: "excellent"
+  bon: "bon coup"
+  imprecision: "imprécision"
+  erreur: "erreur"
+  gaffe: "gaffe"
+  occasion_manquee: "occasion manquée"
+}
+
+libelle_attendu = (a) ->
+  n = string.format("%.2f", a.perte)\gsub("%.", ",")
+  t = "#{CLASSES_FR[a.classe]} (−#{n})"
+  t = "#{t} — meilleur : #{a.meilleur}" if a.meilleur and a.meilleur ~= a.coup
+  t
+
+push helpers.runTest "analyse : la ligne d'état affiche la classe FRANÇAISE du coup k", ->
+  base = construire_base!
+  v = ouvrir base, PARTIE6, {analyse: ANALYSE6}
+  helpers.assertEqual (lignes v)[#(lignes v)], "Position initiale (0 / 6)", "aucune annotation au coup 0"
+  attendus = {
+    "brillant (−0,00)"
+    "gaffe (−0,85) — meilleur : c7"
+    "excellent (−0,01) — meilleur : c7"
+    "meilleur coup (−0,00)"
+    "occasion manquée (−0,00)"
+    "grand coup (−0,00)"
+  }
+  for i = 1, 6
+    taper v, "suivant"
+    l = lignes v
+    helpers.assertEqual l[#l], attendus[i], "classe du coup #{i}"
+    helpers.assertTrue l[#l - 1]\match("^Coup #{i} / 6", 1, true) ~= nil, "ligne du coup #{i} au-dessus : #{l[#l - 1]}"
+  -- Le meilleur coup alternatif n'est mentionné que s'il diffère du coup joué.
+  helpers.assertTrue (ANNOTATIONS6[2].meilleur ~= ANNOTATIONS6[2].coup), "le cas de test doit différer"
+
+push helpers.runTest "analyse : 7 boutons (« Courbe » et « Critiques » ajoutés)", ->
+  base = construire_base!
+  v = ouvrir base, PARTIE6, {analyse: ANALYSE6}
+  helpers.assertEqual #v.barre.boutons, 7, "cinq boutons de navigation + deux d'analyse"
+  actions = [b.action for b in *v.barre.boutons]
+  helpers.assertEqual table.concat(actions, ","), "debut,precedent,suivant,fin,courbe,critiques,fermer", "ordre de la barre"
+  aides = {}
+  for b in *v.barre.boutons
+    aides[b.action] = b.nom
+  helpers.assertEqual aides.courbe, "Courbe"
+  helpers.assertEqual aides.critiques, "Critiques"
+  for b in *v.barre.boutons
+    helpers.assertTrue b.icone\match("^[%w._-]+$"), "nom d'icône simple : #{b.icone}"
+  -- Les deux boutons d'analyse sont des icônes STOCK de KOReader
+  -- (resources/icons/mdlight) : elles existent, elles ne sont pas inventées.
+  for b in *v.barre.boutons
+    continue unless b.action == "courbe" or b.action == "critiques"
+    chemin = "#{LISEUSE}/koreader/resources/icons/mdlight/#{b.icone}.svg"
+    helpers.assertTrue io.open(chemin, "r") ~= nil, "icône stock absente : #{b.icone}"
+  nil
+
+push helpers.runTest "analyse : nb_boutons = 7 passé à Disposition.calculer", ->
+  base = construire_base!
+  sans = ouvrir base, PARTIE6
+  avec = ouvrir base, PARTIE6, {analyse: ANALYSE6}
+  helpers.assertEqual #sans.barre.boutons, 5, "sans analyse : cinq boutons"
+  for i, b in ipairs avec.barre.boutons
+    r = Disposition.bouton_rect avec.disposition, i
+    helpers.assertEqual b.rect.x, r.x, "bouton #{b.action} : rect de la disposition à 7 boutons"
+    helpers.assertEqual b.rect.w, r.w
+  -- Même taille de case que le plateau : la barre ne réduit pas le plateau.
+  helpers.assertEqual avec.disposition.plateau.u, base.disposition.plateau.u, "même côté de case"
+
+push helpers.runTest "courbe : écran plein écran, tap = saut à la position k puis fermeture", ->
+  base = construire_base!
+  v = ouvrir base, PARTIE6, {analyse: ANALYSE6}
+  helpers.assertEqual v.k, 0
+  faux.UIManager.affichages = {}
+  faux.UIManager.fermetures = {}
+  taper v, "courbe"
+  e = dernier!
+  helpers.assertTrue e.modal, "écran modal (au-dessus de la visionneuse)"
+  largeur = e.bb\getWidth!
+  hauteur = e.bb\getHeight!
+  helpers.assertEqual largeur, v.disposition.plateau.w, "tampon de la taille du plateau"
+  helpers.assertEqual hauteur, v.disposition.plateau.h, "tampon de la taille du plateau"
+  -- Un tap sur la courbe saute à la position correspondante (k = indice + 1).
+  for _ = 1, 4
+    taper v, "suivant"
+  helpers.assertEqual v.k, 4, "position courante k = 4"
+  faux.UIManager.affichages = {}
+  faux.UIManager.fermetures = {}
+  taper v, "courbe"
+  e = dernier!
+  for j = 0, 5
+    x = Courbe.x_depuis_case j, largeur, #DOMINATION6
+    e\onTap nil, {pos: {x: x, y: math.floor(hauteur / 2)}}
+    helpers.assertEqual faux.UIManager.fermetures[1], e, "écran refermé"
+    helpers.assertEqual #faux.UIManager.fermetures, 1, "refermé une seule fois"
+    faux.UIManager.fermetures = {}
+    helpers.assertEqual v.k, j + 1, "saut à la position #{j + 1}"
+    -- Ligne d'état cohérente avec le saut : la ligne du coup ET son annotation.
+    l = lignes v
+    helpers.assertTrue l[#l - 1]\match("^Coup #{j + 1} / 6", 1, true) ~= nil, "état après saut : #{l[#l - 1]}"
+    a = ANNOTATIONS6[j + 1]
+    helpers.assertEqual l[#l], libelle_attendu(a), "annotation du coup #{j + 1}"
+  -- Un tap hors courbe ne referme rien.
+  faux.UIManager.fermetures = {}
+  e\onTap nil, {pos: {x: -5, y: -5}}
+  helpers.assertEqual #faux.UIManager.fermetures, 0, "hors courbe : rien"
+
+push helpers.runTest "critiques : liste paginée (12 max) et seules classes critiques", ->
+  base = construire_base!
+  annotations = {}
+  for i = 1, 14
+    annotations[#annotations + 1] = {
+      k: i - 1
+      coup: "c#{(i - 1) % 6 + 1}"
+      meilleur: "c9"
+      perte: 0.5
+      classe: if i > 12 then "excellent" else "gaffe"
+      wp_avant: 0.6
+      wp_apres: 0.1
+    }
+  analyse = {annotations: annotations, domination: [0.5 for _ = 1, 14]}
+  v = ouvrir base, PARTIE6, {analyse: analyse, points: [{k: i - 1, classe: "gaffe"} for i = 1, 12]}
+  faux.UIManager.affichages = {}
+  taper v, "critiques"
+  d = dernier!
+  helpers.assertTrue d.modal, "liste modale (au-dessus de la visionneuse)"
+  helpers.assertEqual n_boutons(d), 13, "12 critiques + l'indication des autres"
+  textes = {}
+  for ligne in *d.buttons
+    for b in *ligne
+      textes[#textes + 1] = b.text
+  helpers.assertEqual textes[1], "1. blancs — gaffe — c1", "ligne lisible (#{textes[1]})"
+  for _, t in ipairs textes
+    helpers.assertEqual t\find("excellent", 1, true), nil, "pas de coup non critique : #{t}"
+  helpers.assertEqual textes[13], "… 2 autres", "indication des autres critiques"
+
+push helpers.runTest "critiques : un tap saute à la position concernée", ->
+  base = construire_base!
+  v = ouvrir base, PARTIE6, {analyse: ANALYSE6}
+  faux.UIManager.affichages = {}
+  faux.UIManager.fermetures = {}
+  taper v, "critiques"
+  d = dernier!
+  -- Les classes critiques des 6 annotations : brillant(1), gaffe(2),
+  -- occasion manquée(5), grand coup(6) — dans l'ordre de la partie.
+  textes = [b.text for ligne in *d.buttons for b in *ligne]
+  helpers.assertEqual table.concat(textes, " | "),
+    "1. blancs — brillant — c1 | 2. noirs — gaffe — c5 | 5. blancs — occasion manquée — c7 | 6. noirs — grand coup — c9",
+    "toutes les lignes"
+  cliquer d, "2. noirs — gaffe — c5"
+  helpers.assertEqual v.k, 2, "saut à la position 2"
+  helpers.assertEqual faux.UIManager.fermetures[1], d, "liste refermée"
+  l = lignes v
+  helpers.assertEqual l[#l], libelle_attendu(ANNOTATIONS6[2]), "annotation de la position 2"
+  -- Position 2 (c5) : la ligne du coup porte le camp noir (numéro pair).
+  helpers.assertTrue l[#l - 1]\match("^Coup 2 / 6 : noirs", 1, true) ~= nil, "ligne du coup : #{l[#l - 1]}"
+
+push helpers.runTest "analyse : points absents -> dérivés des annotations", ->
+  base = construire_base!
+  v = ouvrir base, PARTIE6, {analyse: {annotations: ANNOTATIONS6, domination: DOMINATION6}}
+  points = {}
+  for a in *ANNOTATIONS6
+    points[#points + 1] = a.classe
+  helpers.assertEqual table.concat(points, ","), "brillant,gaffe,excellent,meilleur,occasion_manquee,grand_coup", "données de test"
+  -- La courbe s'ouvre malgré l'absence de opts.analyse.points.
+  faux.UIManager.affichages = {}
+  taper v, "courbe"
+  helpers.assertTrue #faux.UIManager.affichages == 1, "écran ouvert sans points"
+
+push helpers.runTest "analyse : la partie en cours est restituée à la fermeture", ->
+  base = construire_base!
+  snap = def.exporter!
+  v = ouvrir base, PARTIE6, {analyse: ANALYSE6}
+  taper v, "courbe"
+  e = dernier!
+  x = Courbe.x_depuis_case 4, e.bb\getWidth!, #DOMINATION6
+  e\onTap nil, {pos: {x: x, y: 10}}
+  helpers.assertEqual v.k, 5, "saut par la courbe"
+  taper v, "critiques"
+  d = dernier!
+  cliquer d, "5. blancs — occasion manquée — c7"
+  helpers.assertEqual v.k, 5, "saut par la liste des critiques"
+  v\fermer!
+  helpers.assertEqual def.exporter!, snap, "def.exporter! identique après fermeture"
+  helpers.assertEqual #journal, 4, "la partie en cours a 4 coups (inchangée)"
+  -- L'état de la partie en cours restitué est celui du plateau, pas celui de
+  -- l'archive : la visionneuse ne laisse rien derrière elle.
+  helpers.assertEqual def.exporter!, snap, "état du jeu identique après navigation"
+
+push helpers.runTest "sans analyse : 5 boutons et état inchangé", ->
+  base = construire_base!
+  v = ouvrir base, PARTIE6
+  helpers.assertEqual #v.barre.boutons, 5, "cinq boutons seulement"
+  actions = [b.action for b in *v.barre.boutons]
+  helpers.assertEqual table.concat(actions, ","), "debut,precedent,suivant,fin,fermer", "barre d'origine"
+  taper v, "fin"
+  l = lignes v
+  helpers.assertEqual l[#l], "Coup 6 / 6 : noirs c9", "état sans annotation"
+  faux.UIManager.affichages = {}
+  taper v, "suivant"
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucun écran d'analyse ouvert"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

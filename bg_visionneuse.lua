@@ -12,10 +12,11 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Barre = require("bg_barre").Barre
 local Disposition = require("bg_disposition").Disposition
-local max, min
+local Courbe = require("bg_courbe")
+local floor, max, min
 do
   local _obj_0 = math
-  max, min = _obj_0.max, _obj_0.min
+  floor, max, min = _obj_0.floor, _obj_0.max, _obj_0.min
 end
 local BOUTONS = {
   {
@@ -37,18 +38,46 @@ local BOUTONS = {
     icone = "chevron.last",
     nom = "Fin",
     action = "fin"
-  },
-  {
-    icone = "exit",
-    nom = "Fermer",
-    action = "fermer"
   }
 }
+local BOUTONS_ANALYSE = {
+  {
+    icone = "chevron.up",
+    nom = "Courbe",
+    action = "courbe"
+  },
+  {
+    icone = "appbar.search",
+    nom = "Critiques",
+    action = "critiques"
+  }
+}
+local FERMER = {
+  icone = "exit",
+  nom = "Fermer",
+  action = "fermer"
+}
+local boutons
+boutons = function(analyse)
+  local liste = { }
+  for _index_0 = 1, #BOUTONS do
+    local b = BOUTONS[_index_0]
+    liste[#liste + 1] = b
+  end
+  if analyse then
+    for _index_0 = 1, #BOUTONS_ANALYSE do
+      local b = BOUTONS_ANALYSE[_index_0]
+      liste[#liste + 1] = b
+    end
+  end
+  liste[#liste + 1] = FERMER
+  return liste
+end
 local construire_barre
-construire_barre = function(dispo)
-  local boutons = { }
-  for i, b in ipairs(BOUTONS) do
-    boutons[i] = {
+construire_barre = function(dispo, analyse)
+  local desc = { }
+  for i, b in ipairs(boutons(analyse)) do
+    desc[i] = {
       icone = b.icone,
       nom = b.nom,
       action = b.action,
@@ -57,9 +86,167 @@ construire_barre = function(dispo)
     }
   end
   return {
-    boutons = boutons,
+    boutons = desc,
     disposition = dispo
   }
+end
+local CLASSE_FR = {
+  meilleur = "meilleur coup",
+  excellent = "excellent",
+  bon = "bon coup",
+  imprecision = "imprécision",
+  erreur = "erreur",
+  gaffe = "gaffe",
+  grand_coup = "grand coup",
+  occasion_manquee = "occasion manquée",
+  brillant = "brillant"
+}
+local PAR_CAMP = {
+  "blancs",
+  "noirs"
+}
+local nombre_fr
+nombre_fr = function(v)
+  local s = string.format("%.2f", tonumber(v) or 0)
+  return "−" .. (s:gsub("%.", ","))
+end
+local annotation
+annotation = function(analyse, k)
+  local liste = (analyse or { }).annotations or { }
+  if not (k >= 1 and k <= #liste) then
+    return nil
+  end
+  local a = liste[k]
+  if not (type(a) == "table" and a.k == k - 1 and a.classe) then
+    return nil
+  end
+  return a
+end
+local libelle_annotation
+libelle_annotation = function(a, camp)
+  local morceaux = { }
+  if camp then
+    morceaux[#morceaux + 1] = camp
+  end
+  morceaux[#morceaux + 1] = CLASSE_FR[a.classe] or a.classe
+  morceaux[#morceaux + 1] = "(" .. tostring(nombre_fr(a.perte)) .. ")"
+  local texte = table.concat(morceaux, " ")
+  if a.meilleur and a.coup and a.meilleur ~= a.coup then
+    return tostring(texte) .. " — meilleur : " .. tostring(a.meilleur)
+  else
+    return texte
+  end
+end
+local points_analyse
+points_analyse = function(analyse)
+  if (analyse or { }).points then
+    return (analyse or { }).points
+  end
+  local derives = { }
+  local _list_0 = ((analyse or { }).annotations or { })
+  for _index_0 = 1, #_list_0 do
+    local a = _list_0[_index_0]
+    derives[#derives + 1] = {
+      k = (a.k or 0) + 1,
+      classe = a.classe
+    }
+  end
+  return derives
+end
+local contient_classe
+contient_classe = function(liste, valeur)
+  for _, v in ipairs(liste) do
+    if v == valeur then
+      return true
+    end
+  end
+  return false
+end
+local critique_lignes
+critique_lignes = function(analyse)
+  local Analyse = require("bg_analyse")
+  local lignes = { }
+  local _list_0 = ((analyse or { }).annotations or { })
+  for _index_0 = 1, #_list_0 do
+    local _continue_0 = false
+    repeat
+      local a = _list_0[_index_0]
+      if not (a.classe and a.k and contient_classe(Analyse.CRITIQUES, a.classe)) then
+        _continue_0 = true
+        break
+      end
+      lignes[#lignes + 1] = tostring(a.k + 1) .. ". " .. tostring(PAR_CAMP[a.k % 2 + 1]) .. " — " .. tostring(CLASSE_FR[a.classe] or a.classe) .. " — " .. tostring(a.coup or '?')
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return lignes
+end
+local CourbeEcran
+do
+  local _with_0 = InputContainer:extend({
+    modal = true,
+    MAX = 12
+  })
+  _with_0.init = function(self)
+    self.parent = self.parent or self.opts and self.opts.parent
+    self.visionneuse = self.visionneuse or self.opts and self.opts.visionneuse
+    self.largeur = self.largeur or 100
+    self.hauteur = self.hauteur or 100
+    self.fond = self.fond or Blitbuffer.COLOR_WHITE
+    self.domination = self.domination or { }
+    self.points = self.points or { }
+    self.k_courant = self.k_courant or 0
+    self.bb = Blitbuffer.new(self.largeur, self.hauteur)
+    self.bb:fill(self.fond)
+    Courbe.dessiner(self.bb, self.largeur, self.hauteur, self.domination, self.points, self.k_courant)
+    self.image = ImageWidget:new({
+      image = self.bb
+    })
+    self.image.overlap_offset = {
+      0,
+      0
+    }
+    self[1] = FrameContainer:new({
+      background = self.fond,
+      WidgetContainer:new({
+        dimen = Geom:new({
+          w = self.largeur,
+          h = self.hauteur
+        }),
+        self.image
+      })
+    })
+    return true
+  end
+  _with_0.onTap = function(self, _, g)
+    local pos = g.pos
+    local x = pos.x or pos[1]
+    local y = pos.y or pos[2]
+    if x < 0 or y < 0 or x >= self.largeur or y >= self.hauteur then
+      return true
+    end
+    local n = #self.domination
+    if n <= 0 then
+      return true
+    end
+    local k = Courbe.case_depuis_x(x, self.largeur, n)
+    local v = self.visionneuse
+    if v then
+      v:_allouer((k + 1))
+    end
+    if self.fermer then
+      self:fermer()
+    end
+    UIManager:close(self)
+    return true
+  end
+  _with_0.onCloseWidget = function(self)
+    return true
+  end
+  CourbeEcran = _with_0
 end
 local Visionneuse
 do
@@ -96,6 +283,7 @@ do
     self.erreur = nil
     self.restaure = false
     self.snap = self.base.def.exporter()
+    self.analyse = self.opts.analyse
     self.marge = self.base.marge or 10
     self.taille_min_icone = self.base.taille_min_icone or 40
     self.taille_max_icone = self.base.taille_max_icone or Barre.taille_max_icone()
@@ -104,7 +292,7 @@ do
       ecran_h = self.height,
       colonnes = self.base.def.colonnes,
       lignes = self.base.def.lignes,
-      nb_boutons = #BOUTONS,
+      nb_boutons = #boutons(self.analyse),
       taille_min_icone = self.taille_min_icone,
       taille_max_icone = self.taille_max_icone,
       marge = self.marge
@@ -130,7 +318,7 @@ do
       self.disposition.texte.x,
       self.disposition.texte.y
     }
-    self.barre = construire_barre(self.disposition)
+    self.barre = construire_barre(self.disposition, self.analyse)
     local groupe = OverlapGroup:new({ })
     groupe[#groupe + 1] = self.plateau_img
     groupe[#groupe + 1] = self.texte
@@ -311,8 +499,69 @@ do
       if a and a.texte and tostring(a.texte) ~= "" then
         lignes[#lignes + 1] = tostring(a.texte)
       end
+    else
+      if self.analyse and self.k > 0 then
+        local a = annotation(self.analyse, self.k)
+        if a then
+          lignes[#lignes + 1] = libelle_annotation(a)
+        end
+      end
     end
     return table.concat(lignes, "\n")
+  end
+  _with_0.ecran_courbe = function(self)
+    local analyse = self.analyse
+    local ecran = CourbeEcran:new({
+      parent = self,
+      visionneuse = self,
+      largeur = self.disposition.plateau.w,
+      hauteur = self.disposition.plateau.h,
+      fond = self:_fond(),
+      domination = analyse.domination or { },
+      points = points_analyse(analyse),
+      k_courant = self.k - 1,
+      fermer = function()
+        return self:_restaurer()
+      end
+    })
+    UIManager:show(ecran)
+    return true
+  end
+  _with_0.ecran_critiques = function(self)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local analyse = self.analyse
+    local tous = critique_lignes(analyse)
+    local MAX = CourbeEcran.MAX
+    local lignes = { }
+    for i, l in ipairs(tous) do
+      if i > MAX then
+        break
+      end
+      lignes[#lignes + 1] = {
+        {
+          text = l,
+          callback = function()
+            return self:_allouer(i)
+          end
+        }
+      }
+    end
+    local reste = #tous - MAX
+    if reste > 0 then
+      lignes[#lignes + 1] = {
+        {
+          text = "… " .. tostring(reste) .. " autres",
+          callback = function() end
+        }
+      }
+    end
+    local dialog = ButtonDialog:new({
+      title = "Coups critiques",
+      modal = true,
+      buttons = lignes
+    })
+    UIManager:show(dialog)
+    return true
   end
   _with_0.onTap = function(self, _, g)
     local pos = g.pos
@@ -333,6 +582,10 @@ do
       self:fin()
     elseif "fermer" == _exp_0 then
       self:fermer()
+    elseif "courbe" == _exp_0 then
+      self:ecran_courbe()
+    elseif "critiques" == _exp_0 then
+      self:ecran_critiques()
     end
     return true
   end
@@ -389,5 +642,11 @@ Visionneuse.ouvrir = function(base, partie, opts)
   return v
 end
 return {
-  Visionneuse = Visionneuse
+  Visionneuse = Visionneuse,
+  CourbeEcran = CourbeEcran,
+  CLASSE_FR = CLASSE_FR,
+  annotation = annotation,
+  libelle_annotation = libelle_annotation,
+  points_analyse = points_analyse,
+  critique_lignes = critique_lignes
 }

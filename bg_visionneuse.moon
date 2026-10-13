@@ -16,6 +16,25 @@
 --     opts.annotations : (option) fonction (k) -> {texte, classe} ; l'annotation
 --              de la position affichee (k = nombre de coups alloues) est ajoutee
 --              sous la ligne d'etat. Reserve au Lot 3.
+--     opts.analyse : (option) resultat d'analyse (bg_analyse) de la partie :
+--              {annotations = <liste Analyse.classer>, domination = <liste
+--              [-1,1]>, points = <liste {k, classe}> optionnelle}. Quand il est
+--              present, la ligne d'etat porte la CLASSE FRANCAISE du coup
+--              affiche (position k, k >= 1 : annotation d'index k, donc a.k =
+--              k-1), sa perte et le meilleur coup alternatif ; deux boutons
+--              s'ajoutent a la barre (« Courbe » et « Critiques », 7 boutons au
+--              lieu de 5) :
+--                * « Courbe »  : ecran plein ecran (Courbe.dessiner, bg_courbe)
+--                  avec curseur sur la position courante ; un tap sur la courbe
+--                  (Courbe.case_depuis_x) saute a la position correspondante
+--                  (l'indice du point + 1 : chaque point decrit la position
+--                  apres ce nombre de coups) et referme l'ecran ;
+--                * « Critiques » : liste paginee (12 lignes au plus, indicateur
+--                  « … N autres ») des coups critiques (Analyse.CRITIQUES :
+--                  brillant, grand coup, occasion manquee, erreur, gaffe) au
+--                  format « 14. blancs — gaffe — d4c5 » ; un tap saute a la
+--                  position concernee.
+--              Sans opts.analyse, le comportement est INCHANGE (5 boutons).
 --
 -- =========================================================================
 -- Deroulement
@@ -39,6 +58,11 @@
 -- inactifs (grises) : « precedent »/« debut » au coup 0, « suivant »/« fin »
 -- a la fin de la partie. Le plateau n'est PAS interactif : un tap hors barre
 -- est ignore.
+--
+-- Avec un resultat d'analyse (opts.analyse), deux boutons s'ajoutent AVANT
+-- « Fermer » : « Courbe » (chevron.up) et « Critiques » (appbar.search) — la
+-- barre compte alors 7 boutons et Disposition.calculer est appele avec ce
+-- nombre (les icones etant plus petites, la taille de case ne change pas).
 Blitbuffer = require"ffi/blitbuffer"
 Device = require"device"
 Font = require"ui/font"
@@ -53,33 +77,189 @@ UIManager = require"ui/uimanager"
 WidgetContainer = require"ui/widget/container/widgetcontainer"
 Barre = require("bg_barre").Barre
 Disposition = require("bg_disposition").Disposition
+-- Le module bg_courbe rend directement sa table (Courbe.dessiner, …).
+Courbe = require "bg_courbe"
 
-import max, min from math
+import floor, max, min from math
 
--- Les cinq boutons de la visionneuse, dans l'ordre. Meme forme que les
--- boutons de `Barre.construire` : `Barre.trouver`, `Barre.widget` et
+-- Les cinq boutons de navigation de la visionneuse, dans l'ordre. Meme forme
+-- que les boutons de `Barre.construire` : `Barre.trouver`, `Barre.widget` et
 -- `Barre.afficher_nom` les reutilisent tels quels.
 BOUTONS = {
   {icone: "chevron.first", nom: "Début", action: "debut"}
   {icone: "chevron.left", nom: "Coup précédent", action: "precedent"}
   {icone: "chevron.right", nom: "Coup suivant", action: "suivant"}
   {icone: "chevron.last", nom: "Fin", action: "fin"}
-  {icone: "exit", nom: "Fermer", action: "fermer"}
 }
+
+-- Les deux boutons ajoutes quand un resultat d'analyse est fourni. Icones
+-- STOCK (resources/icons/mdlight) : une courbe montante pour « Courbe », une
+-- loupe pour « Critiques » (les coups a revoir).
+BOUTONS_ANALYSE = {
+  {icone: "chevron.up", nom: "Courbe", action: "courbe"}
+  {icone: "appbar.search", nom: "Critiques", action: "critiques"}
+}
+
+FERMER = {icone: "exit", nom: "Fermer", action: "fermer"}
+
+-- Boutons effectifs de la barre : les cinq de navigation, les deux d'analyse si
+-- un resultat est fourni, puis « Fermer » en dernier.
+boutons = (analyse) ->
+  liste = {}
+  for b in *BOUTONS
+    liste[#liste + 1] = b
+  if analyse
+    for b in *BOUTONS_ANALYSE
+      liste[#liste + 1] = b
+  liste[#liste + 1] = FERMER
+  liste
 
 -- Description de barre (meme structure que celle rendue par bg_barre) : les
 -- rectangles viennent de bg_disposition, les icones de Barre.widget.
-construire_barre = (dispo) ->
-  boutons = {}
-  for i, b in ipairs BOUTONS
-    boutons[i] = {
+construire_barre = (dispo, analyse) ->
+  desc = {}
+  for i, b in ipairs boutons(analyse)
+    desc[i] = {
       icone: b.icone
       nom: b.nom
       action: b.action
       actif: true
       rect: Disposition.bouton_rect dispo, i
     }
-  {boutons: boutons, disposition: dispo}
+  {boutons: desc, disposition: dispo}
+
+-- ---------------------------------------------------------------------------
+-- Analyse : classe en français, perte, meilleur coup alternatif, critiques
+-- ---------------------------------------------------------------------------
+-- Libellés français des classes de bg_analyse (mêmes chaînes que celles du
+-- plan, tâche 21).
+CLASSE_FR = {
+  meilleur: "meilleur coup"
+  excellent: "excellent"
+  bon: "bon coup"
+  imprecision: "imprécision"
+  erreur: "erreur"
+  gaffe: "gaffe"
+  grand_coup: "grand coup"
+  occasion_manquee: "occasion manquée"
+  brillant: "brillant"
+}
+
+-- Camp du joueur qui joue le k-ième coup (k >= 1) : alternance stricte, les
+-- blancs commencent. Même règle que `_ligne_coup` pour le coup brut.
+PAR_CAMP = {"blancs", "noirs"}
+
+-- Perte écrite à la française : (−0,12) (moins moins U+2212, virgule décimale).
+nombre_fr = (v) ->
+  s = string.format("%.2f", tonumber(v) or 0)
+  "−" .. (s\gsub "%.", ",")
+
+-- Annotation de la position k (k ≥ 1) : c'est l'annotation d'index k, qui porte
+-- donc a.k = k-1. Une jeune annotation mal formée donne nil (pas de ligne).
+annotation = (analyse, k) ->
+  liste = (analyse or {}).annotations or {}
+  return nil unless k >= 1 and k <= #liste
+  a = liste[k]
+  return nil unless type(a) == "table" and a.k == k - 1 and a.classe
+  a
+
+-- « classe française (−0,12) — meilleur : coup ». Le meilleur coup alternatif
+-- n'est mentionné que s'il diffère du coup réellement joué.
+libelle_annotation = (a, camp) ->
+  morceaux = {}
+  morceaux[#morceaux + 1] = camp if camp
+  morceaux[#morceaux + 1] = CLASSE_FR[a.classe] or a.classe
+  morceaux[#morceaux + 1] = "(#{nombre_fr a.perte})"
+  texte = table.concat morceaux, " "
+  if a.meilleur and a.coup and a.meilleur ~= a.coup
+    "#{texte} — meilleur : #{a.meilleur}"
+  else
+    texte
+
+-- Points {k, classe} de la courbe : ceux fournis, sinon dérivés des
+-- annotations ({k = a.k + 1, classe = a.classe} — même domaine d'indices que la
+-- domination, un point par position évaluée).
+points_analyse = (analyse) ->
+  return (analyse or {}).points if (analyse or {}).points
+  derives = {}
+  for a in *((analyse or {}).annotations or {})
+    derives[#derives + 1] = {k: (a.k or 0) + 1, classe: a.classe}
+  derives
+
+-- moon 0.8 n'a pas d'opérateur `in` : appartenance explicite à une liste.
+contient_classe = (liste, valeur) ->
+  for _, v in ipairs liste
+    return true if v == valeur
+  false
+
+-- Lignes « Coups critiques » : « 14. blancs — gaffe — d4c5 », dans l'ordre de
+-- la partie. Seules les classes d'Analyse.CRITIQUES sont retenues.
+critique_lignes = (analyse) ->
+  Analyse = require "bg_analyse"
+  lignes = {}
+  for a in *((analyse or {}).annotations or {})
+    continue unless a.classe and a.k and contient_classe(Analyse.CRITIQUES, a.classe)
+    -- Numéro du coup = a.k + 1 ; camp par parité du NUMÉRO de coup.
+    lignes[#lignes + 1] = "#{a.k + 1}. #{PAR_CAMP[a.k % 2 + 1]} — #{CLASSE_FR[a.classe] or a.classe} — #{a.coup or '?'}"
+  lignes
+
+
+-- ---------------------------------------------------------------------------
+-- Écran « Courbe »
+-- ---------------------------------------------------------------------------
+-- Plein écran, modal (il s'ouvre depuis la visionneuse, elle-même modale). Le
+-- dessin est celui de bg_courbe, dans un tampon de la taille du plateau ; un
+-- tap sur la courbe convertit x en indice de point, donc en position (indice +
+-- 1 : k coups joués), saute là et referme l'écran.
+CourbeEcran = with InputContainer\extend
+  modal: true
+  -- Nombre de lignes maximum d'un dialogue de KOReader sur un écran de liseuse :
+  -- les listes sont paginées au-delà.
+  MAX: 12
+
+  .init = =>
+    @parent = @parent or @opts and @opts.parent
+    @visionneuse = @visionneuse or @opts and @opts.visionneuse
+    @largeur = @largeur or 100
+    @hauteur = @hauteur or 100
+    @fond = @fond or Blitbuffer.COLOR_WHITE
+    @domination = @domination or {}
+    @points = @points or {}
+    @k_courant = @k_courant or 0
+    @bb = Blitbuffer.new @largeur, @hauteur
+    @bb\fill @fond
+    Courbe.dessiner @bb, @largeur, @hauteur, @domination, @points, @k_courant
+    @image = ImageWidget\new image: @bb
+    @image.overlap_offset = {0, 0}
+    @[1] = FrameContainer\new {
+      background: @fond
+      WidgetContainer\new {
+        dimen: Geom\new w: @largeur, h: @hauteur
+        @image
+      }
+    }
+    true
+
+  .onTap = (_, g) =>
+    pos = g.pos
+    x = pos.x or pos[1]
+    y = pos.y or pos[2]
+    return true if x < 0 or y < 0 or x >= @largeur or y >= @hauteur
+    n = #@domination
+    return true if n <= 0
+    -- Chaque point de la courbe décrit la position après ce nombre de coups :
+    -- l'indice 0 est la position après 1 coup.
+    k = Courbe.case_depuis_x x, @largeur, n
+    v = @visionneuse
+    v\_allouer (k + 1) if v
+    @fermer! if @fermer
+    UIManager\close @
+    true
+
+  .onCloseWidget = =>
+    true
+
+
 
 Visionneuse = with InputContainer\extend
   modal: true
@@ -102,9 +282,11 @@ Visionneuse = with InputContainer\extend
     -- Instantane de la partie EN COURS : c'est lui qu'on restituera a la
     -- fermeture, quelle qu'en soit la raison.
     @snap = @base.def.exporter!
+    -- Resultat d'analyse (optionnel) : il ajoute deux boutons a la barre.
+    @analyse = @opts.analyse
     -- Meme cadre que le plateau (marge, bornes d'icones) : la taille de case
-    -- est donc celle du plateau, et les cinq boutons de navigation tiennent
-    -- dans la bande libre.
+    -- est donc celle du plateau, et les boutons de navigation tiennent dans la
+    -- bande libre (7 au lieu de 5 avec l'analyse).
     @marge = @base.marge or 10
     @taille_min_icone = @base.taille_min_icone or 40
     @taille_max_icone = @base.taille_max_icone or Barre.taille_max_icone!
@@ -113,7 +295,7 @@ Visionneuse = with InputContainer\extend
       ecran_h: @height
       colonnes: @base.def.colonnes
       lignes: @base.def.lignes
-      nb_boutons: #BOUTONS
+      nb_boutons: #boutons @analyse
       taille_min_icone: @taille_min_icone
       taille_max_icone: @taille_max_icone
       marge: @marge
@@ -131,7 +313,7 @@ Visionneuse = with InputContainer\extend
       text: ""
     }
     @texte.overlap_offset = {@disposition.texte.x, @disposition.texte.y}
-    @barre = construire_barre @disposition
+    @barre = construire_barre @disposition, @analyse
     groupe = OverlapGroup\new {}
     groupe[#groupe + 1] = @plateau_img
     groupe[#groupe + 1] = @texte
@@ -250,7 +432,53 @@ Visionneuse = with InputContainer\extend
       a = @opts.annotations @k
       if a and a.texte and tostring(a.texte) ~= ""
         lignes[#lignes + 1] = tostring a.texte
+    else if @analyse and @k > 0
+      a = annotation @analyse, @k
+      lignes[#lignes + 1] = libelle_annotation a if a
     table.concat lignes, "\n"
+
+  -- -- Écran « Courbe » ------------------------------------------------------
+  -- Plein écran : la courbe de domination dans un tampon de la taille du
+  -- plateau, curseur sur la position courante. Un tap sur la courbe saute à la
+  -- position correspondante (l'indice du point + 1) puis referme l'écran.
+  .ecran_courbe = =>
+    analyse = @analyse
+    ecran = CourbeEcran\new {
+      parent: @
+      visionneuse: @
+      largeur: @disposition.plateau.w
+      hauteur: @disposition.plateau.h
+      fond: @_fond!
+      domination: analyse.domination or {}
+      points: points_analyse analyse
+      k_courant: @k - 1
+      fermer: -> @_restaurer!
+    }
+    UIManager\show ecran
+    true
+
+  -- -- Écran « Critiques » ---------------------------------------------------
+  -- Liste paginée (12 lignes au plus) des coups critiques de la partie ; un tap
+  -- sur une ligne referme la liste et saute à la position concernée.
+  .ecran_critiques = =>
+    ButtonDialog = require "ui/widget/buttondialog"
+    analyse = @analyse
+    tous = critique_lignes analyse
+    MAX = CourbeEcran.MAX
+    lignes = {}
+    for i, l in ipairs tous
+      break if i > MAX
+      lignes[#lignes + 1] = {{text: l, callback: -> @_allouer(i)}}
+    reste = #tous - MAX
+    if reste > 0
+      lignes[#lignes + 1] = {{text: "… #{reste} autres", callback: ->}}
+    dialog = ButtonDialog\new {
+      title: "Coups critiques"
+      modal: true
+      buttons: lignes
+    }
+    UIManager\show dialog
+    true
 
   -- -- Interaction ----------------------------------------------------------
   .onTap = (_, g) =>
@@ -265,6 +493,8 @@ Visionneuse = with InputContainer\extend
       when "suivant" then @suivant!
       when "fin" then @fin!
       when "fermer" then @fermer!
+      when "courbe" then @ecran_courbe!
+      when "critiques" then @ecran_critiques!
     true
 
   .onHold = (_, g) =>
@@ -307,4 +537,10 @@ Visionneuse.ouvrir = (base, partie, opts={}) ->
 
 {
   :Visionneuse
+  :CourbeEcran
+  :CLASSE_FR
+  :annotation
+  :libelle_annotation
+  :points_analyse
+  :critique_lignes
 }
