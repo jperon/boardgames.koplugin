@@ -54,7 +54,7 @@ formats_de = (base) ->
   f = base.def.formats_echange
   if type(f) == "function"
     f() or {}
-  elseif type f == "table"
+  elseif type(f) == "table"
     f
   else
     {}

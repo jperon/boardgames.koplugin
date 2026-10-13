@@ -409,7 +409,7 @@ push helpers.runTest "def : formats_echange et conversion PDN des deux variantes
   for v = 1, #variantes
     {taille, cle, coups, mouvements} = variantes[v]
     d = CheckersModule.def_dames taille
-    fmts = d.formats_echange
+    fmts = d.formats_echange!
     helpers.assertEqual #fmts, 1, "un seul format d'échange (#{taille})"
     helpers.assertEqual fmts[1].id, "pdn", "identifiant pdn (#{taille})"
     helpers.assertEqual fmts[1].extension, "pdn", "extension pdn (#{taille})"

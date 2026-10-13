@@ -478,6 +478,55 @@ push(helpers.runTest("aucune migration : l'ancien checkers_game.sav est ignore",
   end
   return os.execute("rm -f ./tests/tmp/checkers_game.sav")
 end))
+local position_finie
+position_finie = function(taille, gagnant)
+  local lignes = {
+    tostring(taille)
+  }
+  for _ = 1, taille do
+    lignes[#lignes + 1] = string.rep("0", taille)
+  end
+  local tour = gagnant == 1 and 2 or 1
+  lignes[#lignes + 1] = tostring(tour)
+  lignes[#lignes + 1] = ""
+  lignes[#lignes + 1] = tostring(gagnant)
+  lignes[#lignes + 1] = ""
+  lignes[#lignes + 1] = ""
+  lignes[#lignes + 1] = ""
+  return concat(lignes, "\n")
+end
+push(helpers.runTest("resultat_partie : dames 8x8 et 10x10 — blancs gagnent (1-0)", function()
+  local _list_0 = {
+    8,
+    10
+  }
+  for _index_0 = 1, #_list_0 do
+    local taille = _list_0[_index_0]
+    local d = CheckersModule.def_dames(taille)
+    helpers.assertTrue(d.importer(position_finie(taille, 1)), "import gagnant 1")
+    helpers.assertTrue(d.est_finie(), "partie finie (winner=1)")
+    helpers.assertEqual(d.resultat_partie(), "1-0", tostring(taille) .. "x" .. tostring(taille) .. " : 1-0")
+  end
+end))
+push(helpers.runTest("resultat_partie : dames 8x8 et 10x10 — noirs gagnent (0-1)", function()
+  local _list_0 = {
+    8,
+    10
+  }
+  for _index_0 = 1, #_list_0 do
+    local taille = _list_0[_index_0]
+    local d = CheckersModule.def_dames(taille)
+    helpers.assertTrue(d.importer(position_finie(taille, 2)), "import gagnant 2")
+    helpers.assertTrue(d.est_finie(), "partie finie (winner=2)")
+    helpers.assertEqual(d.resultat_partie(), "0-1", tostring(taille) .. "x" .. tostring(taille) .. " : 0-1")
+  end
+end))
+push(helpers.runTest("resultat_partie : nil tant que la partie n'est pas finie", function()
+  local d = CheckersModule.def_dames(8)
+  d.nouvelle_partie_humaine()
+  helpers.assertFalse(d.est_finie(), "partie non finie au départ")
+  return helpers.assertEqual(d.resultat_partie(), nil, "nil si pas finie")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

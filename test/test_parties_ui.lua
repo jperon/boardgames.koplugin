@@ -378,7 +378,7 @@ push(helpers.runTest("partie_courante : contre la machine, l'adversaire porte le
   helpers.assertEqual(p.noirs, "Humain")
   return helpers.assertEqual(p.config.machine, true)
 end))
-push(helpers.runTest("partie_courante : partie finie -> résultat non nul (nul par défaut)", function()
+push(helpers.runTest("partie_courante : partie finie sans def.resultat_partie -> « * », jamais une nulle inventee", function()
   nettoyer_archives()
   local o = construire({
     machine = false,
@@ -388,7 +388,7 @@ push(helpers.runTest("partie_courante : partie finie -> résultat non nul (nul p
   jouer(3)
   local est_finie = (o.def).est_finie
   helpers.assertTrue(est_finie(), "partie finie")
-  helpers.assertEqual((o:partie_courante()).resultat, "1/2-1/2", "nul : le def ne dit pas qui gagne")
+  helpers.assertEqual((o:partie_courante()).resultat, "*", "le def ne dit pas qui gagne")
   def.resultat_partie = function()
     return "1-0"
   end
@@ -431,7 +431,7 @@ push(helpers.runTest("archivage automatique : une partie finie est archivée", f
   o:redessiner()
   local liste = Archive.lister("fauxjeu")
   helpers.assertEqual(#liste, 1, "partie finie archivée")
-  helpers.assertEqual(liste[1].partie.resultat, "1/2-1/2")
+  helpers.assertEqual(liste[1].partie.resultat, "*", "le faux def ne publie pas de vainqueur")
   return helpers.assertEqual(#liste[1].partie.coups, 2)
 end))
 push(helpers.runTest("archivage automatique : une seule fois par partie", function()

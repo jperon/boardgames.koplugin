@@ -102,8 +102,11 @@
 --                            d'archive ; par defaut « Humain » / « Machine
 --                            (niveau N) » d'après la config en cours
 --   def.resultat_partie!     (option) -> "1-0" | "0-1" | "1/2-1/2" | nil :
---                            resultat d'une partie FINIE ; par defaut nul
---                            (aucun jeu ne le publie pour l'instant)
+--                            resultat d'une partie FINIE ; JOUEUR 1 = blancs,
+--                            "1-0" = victoire du joueur 1. Appelee seulement
+--                            quand `def.est_finie!` est vrai. Sans elle, le
+--                            resultat reste "*" : la base n'invente JAMAIS
+--                            une nulle (les cinq jeux la publient)
 --   def.formats_echange!     (option) -> {{id, extension, libelle}} : formats
 --                            d'échange du jeu (PGN, PDN, suite f5d6…) ;
 --                            sans eux, ni export ni import
@@ -477,9 +480,10 @@ BasePlateau = with InputContainer\extend
     cfg = @config or {}
     resultat = "*"
     if @def.est_finie!
-      -- def.resultat_partie, si le jeu publie le vainqueur ; sinon nul.
+      -- def.resultat_partie, si le jeu publie le vainqueur. Sans elle, on ne
+      -- SAURAIT pas qui a gagne : "*" vaut mieux qu'une nulle inventee.
       r = if type(@def.resultat_partie) == "function" then @def.resultat_partie! else nil
-      resultat = r or "1/2-1/2"
+      resultat = r or "*"
     entetes = @entetes_partie!
     Partie.nouvelle {
       jeu: @def.nom

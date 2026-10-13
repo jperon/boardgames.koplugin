@@ -28,7 +28,7 @@ formats_de = function(base)
   local f = base.def.formats_echange
   if type(f) == "function" then
     return f() or { }
-  elseif type(f == "table") then
+  elseif type(f) == "table" then
     return f
   else
     return { }

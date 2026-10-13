@@ -148,6 +148,23 @@ local def = {
   est_finie = function()
     return (select(2, jeu:coup_possible()))
   end,
+  resultat_partie = function()
+    if not ((select(2, jeu:coup_possible()))) then
+      return nil
+    end
+    local b, n
+    do
+      local _obj_0 = jeu:scores()
+      b, n = _obj_0[1], _obj_0[2]
+    end
+    if b > n then
+      return "1-0"
+    elseif b < n then
+      return "0-1"
+    else
+      return "1/2-1/2"
+    end
+  end,
   coups_joues = function()
     local n = 0
     local _list_0 = jeu.plateau

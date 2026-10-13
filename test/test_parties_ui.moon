@@ -244,13 +244,13 @@ push helpers.runTest "partie_courante : contre la machine, l'adversaire porte le
   helpers.assertEqual p.noirs, "Humain"
   helpers.assertEqual p.config.machine, true
 
-push helpers.runTest "partie_courante : partie finie -> résultat non nul (nul par défaut)", ->
+push helpers.runTest "partie_courante : partie finie sans def.resultat_partie -> « * », jamais une nulle inventee", ->
   nettoyer_archives!
   o = construire {machine: false, joueur: 1, niveau: 5}
   jouer 3
   est_finie = (o.def).est_finie
   helpers.assertTrue est_finie!, "partie finie"
-  helpers.assertEqual (o\partie_courante!).resultat, "1/2-1/2", "nul : le def ne dit pas qui gagne"
+  helpers.assertEqual (o\partie_courante!).resultat, "*", "le def ne dit pas qui gagne"
   def.resultat_partie = -> "1-0"
   helpers.assertEqual (o\partie_courante!).resultat, "1-0", "def.resultat_partie prioritaire"
   def.resultat_partie = nil
@@ -281,7 +281,7 @@ push helpers.runTest "archivage automatique : une partie finie est archivée", -
   o\redessiner!
   liste = Archive.lister "fauxjeu"
   helpers.assertEqual #liste, 1, "partie finie archivée"
-  helpers.assertEqual liste[1].partie.resultat, "1/2-1/2"
+  helpers.assertEqual liste[1].partie.resultat, "*", "le faux def ne publie pas de vainqueur"
   helpers.assertEqual #liste[1].partie.coups, 2
 
 push helpers.runTest "archivage automatique : une seule fois par partie", ->

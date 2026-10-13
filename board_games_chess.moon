@@ -405,6 +405,27 @@ def = {
               if jeu\verifier_coup {x, y}, p, false, false, jeu.sans_verification
                 return false
     true
+  -- Resultat d'une partie finie. Le joueur au trait est mat (pas de coup
+  -- legal et roi en echec) -> l'autre gagne ; sinon pat -> nulle.
+  resultat_partie: ->
+    return nil unless jeu.plateau
+    joueur = jeu.joueur
+    -- joueur au trait sans coup legal ?
+    for ligne in *jeu.plateau
+      for p in *ligne
+        if p and p.couleur == joueur
+          for x = 1, #jeu.plateau[1]
+            for y = 1, #jeu.plateau
+              if jeu\verifier_coup {x, y}, p, false, false, jeu.sans_verification
+                return nil   -- pas finie (ne devrait pas arriver)
+    -- finie : mat si le roi du joueur au trait est menace
+    roi_pos = jeu.roi[joueur].position
+    menace = jeu\case_menacee roi_pos
+    if menace
+      -- joueur au trait est mat : l'autre gagne
+      if joueur == 1 then "0-1" else "1-0"
+    else
+      "1/2-1/2"
 
   coups_joues: -> #(jeu.historique or {})
 
@@ -595,7 +616,7 @@ def = {
     Pgn.exporter p.coups or {}, {
       Event: "Partie"
       Site: "KOReader"
-      Date: p.date or "????.??.??"
+      Date: (if p.date and p.date\match "^%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$" then "#{p.date\sub 1, 4}.#{p.date\sub 5, 6}.#{p.date\sub 7, 8}" else (p.date or "????.??.??"))
       White: p.blancs or "?"
       Black: p.noirs or "?"
       Result: p.resultat or "*"
@@ -608,7 +629,7 @@ def = {
     {
       jeu: "chess"
       coups: r.coups
-      date: r.entetes.Date
+      date: (if r.entetes.Date and r.entetes.Date\match "^%d%d%d%d%.%d%d%.%d%d$" then "#{r.entetes.Date\sub 1, 4}#{r.entetes.Date\sub 6, 7}#{r.entetes.Date\sub 9, 10}-000000" else nil)
       blancs: r.entetes.White or ""
       noirs: r.entetes.Black or ""
       resultat: r.entetes.Result or "*"

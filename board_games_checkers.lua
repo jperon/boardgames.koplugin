@@ -238,6 +238,16 @@ def_dames = function(taille)
     est_finie = function()
       return jeu.winner ~= nil
     end,
+    resultat_partie = function()
+      if not (jeu.winner) then
+        return nil
+      end
+      if jeu.winner == 1 then
+        return "1-0"
+      else
+        return "0-1"
+      end
+    end,
     coups_joues = function()
       local frais = CheckersEngine({
         board_size = taille,
@@ -421,7 +431,15 @@ def_dames = function(taille)
       partie = partie or { }
       return Pdn.exporter(partie.coups or { }, taille, {
         Event = titre,
-        Date = partie.date,
+        Date = ((function()
+          if partie.date and partie.date:match("^%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$") then
+            return tostring(partie.date:sub(1, 4)) .. "." .. tostring(partie.date:sub(5, 6)) .. "." .. tostring(partie.date:sub(7, 8))
+          elseif partie.date then
+            return "????.??.??"
+          else
+            return nil
+          end
+        end)()),
         White = partie.blancs,
         Black = partie.noirs,
         Result = partie.resultat
@@ -438,7 +456,13 @@ def_dames = function(taille)
       local entetes = lue.entetes or { }
       return {
         jeu = nom,
-        date = entetes.Date,
+        date = ((function()
+          if entetes.Date and entetes.Date:match("^%d%d%d%d%.%d%d%.%d%d$") then
+            return tostring(entetes.Date:sub(1, 4)) .. tostring(entetes.Date:sub(6, 7)) .. tostring(entetes.Date:sub(9, 10)) .. "-000000"
+          else
+            return nil
+          end
+        end)()),
         blancs = entetes.White,
         noirs = entetes.Black,
         resultat = entetes.Result or "*",

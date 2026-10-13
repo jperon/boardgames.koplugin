@@ -107,6 +107,10 @@ def = {
     "Dernier coup : #{joueurs[jeu.camps[#jeu.camps]]} #{jeu.journal[#jeu.journal]}"
 
   est_finie: -> (select 2, jeu\coup_possible!)
+  resultat_partie: ->
+    return nil unless (select 2, jeu\coup_possible!)
+    {b, n} = jeu\scores!
+    if b > n then "1-0" elseif b < n then "0-1" else "1/2-1/2"
   coups_joues: ->
     n = 0
     for ligne in *jeu.plateau
