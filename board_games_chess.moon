@@ -9,9 +9,9 @@
 -- d'icones, tour de machine, annulation, reglages, sauvegarde/reprise,
 -- fermeture) est fourni par `bg_plateau.BasePlateau.etendre def`.
 --
--- Sauvegardes : chess.sav (partie, format inchange) et chess_machine.sav
--- (config adversaire/couleur/niveau, format dump inchange) pour que les
--- anciennes parties restent lisibles ; les chronometres restent dans
+-- Sauvegardes : chess.sav (partie + journal des coups UCI, ligne « coups= »
+-- sous le trait ; aucun ancien format n'est lu), chess_machine.sav (config
+-- adversaire/couleur/niveau, format dump) ; les chronometres restent dans
 -- chess_chrono1.sav / chess_chrono2.sav.
 
 Blitbuffer = require"ffi/blitbuffer"
@@ -218,6 +218,12 @@ basculer_chronos = ->
   if chrono
     c\pause! for c in *chrono
 
+-- Ecriture de chess.sav : le journal UCI du module accompagne la partie.
+sauver_partie = ->
+  jeu.coups_uci = coups_uci
+  jeu\sauver!
+  true
+
 promouvoir = (classe) ->
   if dialogue_promotion
     UIManager\close dialogue_promotion
@@ -230,7 +236,7 @@ promouvoir = (classe) ->
     d, a = promotion_en_attente[1], promotion_en_attente[2]
     coups_uci[#coups_uci+1] = CoupsUci.vers_uci d, a, classe
     promotion_en_attente = nil
-  jeu\sauver!
+  sauver_partie!
   if plateau_ref
     plateau_ref\redessiner! if plateau_ref.redessiner
     plateau_ref\tour! if plateau_ref.tour
@@ -283,8 +289,15 @@ def = {
   -- La machine (Stockfish) n'est proposee que si le binaire est trouve.
   machine_possible: -> Uci.localiser_binaire! != nil
 
-  charger_sauvegarde: -> jeu\charger!
-  sauver_sauvegarde: -> jeu\sauver!
+  -- Reprise de chess.sav : le journal UCI est relu avec la partie (aucun
+  -- ancien format n'est lu).
+  charger_sauvegarde: ->
+    jeu\charger!
+    coups_uci = [c for c in *jeu.coups_uci or {}]
+    promotion_en_attente = nil
+    true
+
+  sauver_sauvegarde: -> sauver_partie!
 
   -- Remise a neuf : le plateau, les coups UCI, les chronometres. La config
   -- (adversaire, couleur) est fournie par la base. Semantique par defaut :
@@ -390,6 +403,35 @@ def = {
     true
 
   coups_joues: -> #(jeu.historique or {})
+
+  -- Contrat du journal (cf. bg_plateau) : les coups UCI joues, dans l'ordre.
+  coups: -> [c for c in *coups_uci]
+
+  -- Ligne d'etat « Dernier coup : … ». Le camp est deduit de la parite du
+  -- journal (coup impair = blancs) ; nil tant que la partie n'a pas commence.
+  noter_dernier: ->
+    return nil if #coups_uci == 0
+    "Dernier coup : #{#coups_uci % 2 == 1 and 'blancs' or 'noirs'} #{coups_uci[#coups_uci]}"
+
+  -- Rejoue une liste de coups UCI depuis la position de depart. Remet la
+  -- partie a neuf comme `nouvelle_partie_humaine` (coups, promotion en
+  -- attente, machine, verifications, chronometres) ; faux au premier refus.
+  rejouer: (liste) ->
+    return false unless type(liste) == "table"
+    jeu\commencer!
+    coups_uci = {}
+    promotion_en_attente = nil
+    machine_bloquee = false
+    sans_verification = false
+    jeu.sans_verification = false
+    for c in *liste
+      unless CoupsUci.appliquer jeu, c
+        trace "rejeu refuse", c
+        return false
+      coups_uci[#coups_uci+1] = c
+    init_chrono true, jeu.joueur
+    maj_chrono_texte!
+    true
 
   -- Dessine l'echiquier, les pieces et les coordonnees dans le tampon (8x8).
   dessiner: (bb, u, ctx) ->
