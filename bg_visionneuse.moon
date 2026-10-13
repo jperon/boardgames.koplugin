@@ -149,10 +149,12 @@ CLASSE_FR = {
 -- blancs commencent. Même règle que `_ligne_coup` pour le coup brut.
 PAR_CAMP = {"blancs", "noirs"}
 
--- Perte écrite à la française : (−0,12) (moins moins U+2212, virgule décimale).
+-- Perte écrite à la française : « (0,00) » sans signe lorsqu'elle s'annule,
+-- « (−0,12) » avec le signe moins (U+2212) sinon.
 nombre_fr = (v) ->
   s = string.format("%.2f", tonumber(v) or 0)
-  "−" .. (s\gsub "%.", ",")
+  s = s\gsub "%.", ","
+  s == "0,00" and s or "−" .. s
 
 -- Annotation de la position k (k ≥ 1) : c'est l'annotation d'index k, qui porte
 -- donc a.k = k-1. Une jeune annotation mal formée donne nil (pas de ligne).

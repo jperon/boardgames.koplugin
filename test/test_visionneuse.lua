@@ -743,7 +743,8 @@ local CLASSES_FR = {
 local libelle_attendu
 libelle_attendu = function(a)
   local n = string.format("%.2f", a.perte):gsub("%.", ",")
-  local t = tostring(CLASSES_FR[a.classe]) .. " (−" .. tostring(n) .. ")"
+  local signe = n == "0,00" and "" or "−"
+  local t = tostring(CLASSES_FR[a.classe]) .. " (" .. tostring(signe) .. tostring(n) .. ")"
   if a.meilleur and a.meilleur ~= a.coup then
     t = tostring(t) .. " — meilleur : " .. tostring(a.meilleur)
   end
@@ -756,12 +757,12 @@ push(helpers.runTest("analyse : la ligne d'état affiche la classe FRANÇAISE du
   })
   helpers.assertEqual((lignes(v))[#(lignes(v))], "Position initiale (0 / 6)", "aucune annotation au coup 0")
   local attendus = {
-    "brillant (−0,00)",
+    "brillant (0,00)",
     "gaffe (−0,85) — meilleur : c7",
     "excellent (−0,01) — meilleur : c7",
-    "meilleur coup (−0,00)",
-    "occasion manquée (−0,00)",
-    "grand coup (−0,00)"
+    "meilleur coup (0,00)",
+    "occasion manquée (0,00)",
+    "grand coup (0,00)"
   }
   for i = 1, 6 do
     taper(v, "suivant")
@@ -770,6 +771,30 @@ push(helpers.runTest("analyse : la ligne d'état affiche la classe FRANÇAISE du
     helpers.assertTrue(l[#l - 1]:match("^Coup " .. tostring(i) .. " / 6", 1, true) ~= nil, "ligne du coup " .. tostring(i) .. " au-dessus : " .. tostring(l[#l - 1]))
   end
   return helpers.assertTrue((ANNOTATIONS6[2].meilleur ~= ANNOTATIONS6[2].coup), "le cas de test doit différer")
+end))
+push(helpers.runTest("perte : (0,00) sans signe quand elle s'annule, (−0,12) sinon", function()
+  local M = require("bg_visionneuse")
+  local a0 = {
+    coup = "c1",
+    meilleur = "c1",
+    perte = 0,
+    classe = "excellent"
+  }
+  helpers.assertEqual(M.libelle_annotation(a0), "excellent (0,00)", "perte 0 -> (0,00)")
+  local a001 = {
+    coup = "c1",
+    meilleur = "c1",
+    perte = 0.001,
+    classe = "excellent"
+  }
+  helpers.assertEqual(M.libelle_annotation(a001), "excellent (0,00)", "perte 0.001 -> (0,00)")
+  local a12 = {
+    coup = "c1",
+    meilleur = "c2",
+    perte = 0.12,
+    classe = "excellent"
+  }
+  return helpers.assertEqual(M.libelle_annotation(a12), "excellent (−0,12) — meilleur : c2", "perte 0.12 -> (−0,12)")
 end))
 push(helpers.runTest("analyse : 7 boutons (« Courbe » et « Critiques » ajoutés)", function()
   local base = construire_base()
