@@ -292,6 +292,52 @@ push(helpers.runTest("revue ciblée : promotion puis rechargement, le coup n'est
   helpers.assertEqual(jeu.joueur, 2, "trait aux noirs apres rechargement")
   return nouvelle()
 end))
+local ecrire_sav
+ecrire_sav = function(contenu)
+  do
+    local f = io.open("./tests/tmp/chess.sav", "w")
+    if f then
+      f:write(contenu)
+      return f:close()
+    end
+  end
+end
+local position_depart
+position_depart = function()
+  nouvelle()
+  jeu:commencer()
+  return jeu:afficher()
+end
+push(helpers.runTest("ancien chess.sav (sans ligne coups=) -> partie neuve, sans exception", function()
+  local attendu = position_depart()
+  ecrire_sav("1\ne2 e4\n" .. tostring(attendu) .. "\n")
+  local ok, err = pcall(function()
+    return def.charger_sauvegarde()
+  end)
+  helpers.assertTrue(ok, "aucune exception (" .. tostring(tostring(err)) .. ")")
+  helpers.assertEqual(jeu:afficher(), attendu, "plateau de depart restaure")
+  return helpers.assertEqual(#def.coups(), 0, "journal vide")
+end))
+push(helpers.runTest("chess.sav tronque ou vide -> partie neuve, sans exception", function()
+  local attendu = position_depart()
+  local _list_0 = {
+    "",
+    "1\n",
+    "1\ncoups=e2e4\n"
+  }
+  for _index_0 = 1, #_list_0 do
+    local contenu = _list_0[_index_0]
+    ecrire_sav(contenu)
+    local ok, err = pcall(function()
+      return def.charger_sauvegarde()
+    end)
+    helpers.assertTrue(ok, "aucune exception (" .. tostring(len(contenu)) .. " octet(s)) : " .. tostring(tostring(err)))
+    helpers.assertEqual(jeu:afficher(), attendu, "plateau de depart (contenu « " .. tostring(contenu) .. " »)")
+    helpers.assertEqual(#def.coups(), 0, "journal vide (contenu « " .. tostring(contenu) .. " »)")
+  end
+  os.remove("./tests/tmp/chess.sav")
+  return nouvelle()
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

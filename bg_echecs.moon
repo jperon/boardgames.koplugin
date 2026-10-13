@@ -172,6 +172,23 @@ pieces["□"] = -> false
 pieces[" "] = -> false
 
 
+-- Lecture de chess.sav : joueur, « coups=… », historique, plateau. Renvoie
+-- faux (sans lever) des que le contenu est illisible ; `plateau` du jeu n'est
+-- alors pas touche, si bien que `.charger` retombe sur une partie neuve.
+lire_charge = (jeu, f) ->
+  joueur = tonumber f\read!
+  restants = (f\read! or "")\match"^coups=(.*)$"
+  ligne_histo = f\read!
+  data = f\read"*a"\gsub "\n+$", ""
+  return false unless joueur and restants and ligne_histo
+  lignes = [l for l in data\gmatch"[^\n]+"]
+  return false unless #lignes == #plateau
+  jeu.joueur = joueur
+  jeu.coups_uci = [c for c in restants\gmatch"%S+"]
+  jeu.historique = [ [c for c in coup\gmatch"%S+"] for coup in ligne_histo\gmatch"[^,]+"]
+  jeu\creer_plateau lignes
+  true
+
 with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
   joueurs = {noir, blanc}
   -- drapeau de contournement des vérifications (case à cocher de l'interface)
@@ -184,17 +201,15 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
   -- `coups_uci` : journal des coups en notation UCI. Il est écrit par
   -- l'interface (board_games_chess) qui le tient a jour ; le moteur ne fait
   -- que le conserver dans la sauvegarde. Ligne dediee « coups=… » : aucun
-  -- ancien format n'est lu.
+  -- ancien format n'est lu. Toute lecture invalide (fichier tronque, ligne
+  -- « coups= » absente, historique illisible, plateau incomplet) vaut
+  -- « nouvelle partie » : jamais d'exception.
   .charger = =>
+    @plateau = nil
     if f = open SAV
-      @joueur = tonumber f\read!
-      ligne_coups = f\read! or ""
-      restants = ligne_coups\match"^coups=(.*)$"
-      @coups_uci = restants and [c for c in restants\gmatch"%S+"] or {}
-      @historique = [ [c for c in coup\gmatch"%S+" ] for coup in f\read!\gmatch"[^,]+"]
-      data = f\read"*a"\gsub "\n+$", ""
+      valide = pcall lire_charge, @, f
       f\close!
-      @creer_plateau [l for l in data\gmatch"[^\n]+"]
+      @plateau = nil unless valide
     @commencer! if not @plateau
 
   .sauver = =>
