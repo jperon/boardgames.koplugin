@@ -628,6 +628,58 @@ end
 pieces[" "] = function()
   return false
 end
+local lire_charge
+lire_charge = function(jeu, f)
+  local joueur = tonumber(f:read())
+  local restants = (f:read() or ""):match("^coups=(.*)$")
+  local ligne_histo = f:read()
+  local data = f:read("*a"):gsub("\n+$", "")
+  if not (joueur and restants and ligne_histo) then
+    return false
+  end
+  local lignes
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for l in data:gmatch("[^\n]+") do
+      _accum_0[_len_0] = l
+      _len_0 = _len_0 + 1
+    end
+    lignes = _accum_0
+  end
+  if not (#lignes == #plateau) then
+    return false
+  end
+  jeu.joueur = joueur
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for c in restants:gmatch("%S+") do
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    jeu.coups_uci = _accum_0
+  end
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for coup in ligne_histo:gmatch("[^,]+") do
+      do
+        local _accum_1 = { }
+        local _len_1 = 1
+        for c in coup:gmatch("%S+") do
+          _accum_1[_len_1] = c
+          _len_1 = _len_1 + 1
+        end
+        _accum_0[_len_0] = _accum_1
+      end
+      _len_0 = _len_0 + 1
+    end
+    jeu.historique = _accum_0
+  end
+  jeu:creer_plateau(lignes)
+  return true
+end
 do
   local _with_0 = {
     pieces = pieces,
@@ -667,49 +719,15 @@ do
     end)(), "\n")
   end
   _with_0.charger = function(self)
+    self.plateau = nil
     do
       local f = open(SAV)
       if f then
-        self.joueur = tonumber(f:read())
-        local ligne_coups = f:read() or ""
-        local restants = ligne_coups:match("^coups=(.*)$")
-        self.coups_uci = restants and (function()
-          local _accum_0 = { }
-          local _len_0 = 1
-          for c in restants:gmatch("%S+") do
-            _accum_0[_len_0] = c
-            _len_0 = _len_0 + 1
-          end
-          return _accum_0
-        end)() or { }
-        do
-          local _accum_0 = { }
-          local _len_0 = 1
-          for coup in f:read():gmatch("[^,]+") do
-            do
-              local _accum_1 = { }
-              local _len_1 = 1
-              for c in coup:gmatch("%S+") do
-                _accum_1[_len_1] = c
-                _len_1 = _len_1 + 1
-              end
-              _accum_0[_len_0] = _accum_1
-            end
-            _len_0 = _len_0 + 1
-          end
-          self.historique = _accum_0
-        end
-        local data = f:read("*a"):gsub("\n+$", "")
+        local valide = pcall(lire_charge, self, f)
         f:close()
-        self:creer_plateau((function()
-          local _accum_0 = { }
-          local _len_0 = 1
-          for l in data:gmatch("[^\n]+") do
-            _accum_0[_len_0] = l
-            _len_0 = _len_0 + 1
-          end
-          return _accum_0
-        end)())
+        if not (valide) then
+          self.plateau = nil
+        end
       end
     end
     if not self.plateau then

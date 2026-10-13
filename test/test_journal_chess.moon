@@ -225,5 +225,38 @@ push helpers.runTest "revue ciblée : promotion puis rechargement, le coup n'est
   helpers.assertEqual jeu.joueur, 2, "trait aux noirs apres rechargement"
   nouvelle!
 
+-- --------------------------------------------------------------------------
+-- Sauvegarde illisible : toujours une partie neuve, jamais une exception
+-- --------------------------------------------------------------------------
+
+ecrire_sav = (contenu) ->
+  if f = io.open "./tests/tmp/chess.sav", "w"
+    f\write contenu
+    f\close!
+
+position_depart = ->
+  nouvelle!
+  jeu\commencer!
+  jeu\afficher!
+
+push helpers.runTest "ancien chess.sav (sans ligne coups=) -> partie neuve, sans exception", ->
+  attendu = position_depart!
+  ecrire_sav "1\ne2 e4\n#{attendu}\n"          -- format d'avant le journal UCI
+  ok, err = pcall -> def.charger_sauvegarde!
+  helpers.assertTrue ok, "aucune exception (#{tostring err})"
+  helpers.assertEqual jeu\afficher!, attendu, "plateau de depart restaure"
+  helpers.assertEqual #def.coups!, 0, "journal vide"
+
+push helpers.runTest "chess.sav tronque ou vide -> partie neuve, sans exception", ->
+  attendu = position_depart!
+  for contenu in *{"", "1\n", "1\ncoups=e2e4\n"}
+    ecrire_sav contenu
+    ok, err = pcall -> def.charger_sauvegarde!
+    helpers.assertTrue ok, "aucune exception (#{len contenu} octet(s)) : #{tostring err}"
+    helpers.assertEqual jeu\afficher!, attendu, "plateau de depart (contenu « #{contenu} »)"
+    helpers.assertEqual #def.coups!, 0, "journal vide (contenu « #{contenu} »)"
+  os.remove "./tests/tmp/chess.sav"
+  nouvelle!
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
