@@ -31,7 +31,8 @@ usage() {
   cat <<'EOF'
 Usage : tools/deploy-android.sh -s <serie> [--oui] [--paquet <dir>] [--distant <dir>]
 
-  -s, --serie <serie>   numero de serie adb (ou ip:port) de l'appareil cible.
+  -s, --serie <serie>   numero de serie adb, ip:port, ou NOM de liseuse
+                        (tools/liseuses.conf : l'IP est retrouvee par MAC).
                         OBLIGATOIRE, sans valeur par defaut.
       --oui             execute reellement. Sans cette option : simulation
                         (les commandes adb de modification sont seulement
@@ -65,6 +66,16 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$SERIE" ] || die "-s <serie> est obligatoire (aucun appareil par defaut)"
+
+# -s accepte aussi un NOM de liseuse de tools/liseuses.conf (ex. « hibreak ») :
+# son IP courante est retrouvee par adresse MAC (les IP changent avec le
+# reseau), puis on se connecte en adb sur <ip>:5555.
+if [ -r "$HERE/liseuses.conf" ] && awk -v n="$SERIE" '$1 == n { f = 1 } END { exit !f }' "$HERE/liseuses.conf"; then
+  ip_liseuse="$("$HERE/trouver-liseuse.sh" "$SERIE")" || die "liseuse '$SERIE' introuvable sur le reseau local"
+  SERIE="$ip_liseuse:5555"
+  log "liseuse retrouvee par MAC : $SERIE"
+  adb connect "$SERIE" >&2 || die "adb connect $SERIE a echoue"
+fi
 
 # Garde-fou sur la destination : chemin absolu, dossier precis du plugin.
 case "$DEST" in
