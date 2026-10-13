@@ -388,6 +388,104 @@ push(helpers.runTest("def.convertir_export/import : invariance de la partie", fu
   helpers.assertEqual(q.resultat, "1-0", "resultat")
   return helpers.assertEqual(def.exporter(), avant, "partie en cours inchangee apres import")
 end))
+local etat_partie
+etat_partie = function()
+  local pieces = { }
+  local p = jeu.piece
+  pieces[#pieces + 1] = "piece=" .. tostring(p and p.position or false)
+  local d = jeu.depart
+  pieces[#pieces + 1] = "depart=" .. tostring(d and tostring(d) or false)
+  pieces[#pieces + 1] = "joueur=" .. tostring(tostring(jeu.joueur))
+  pieces[#pieces + 1] = "clics=" .. tostring(tostring(jeu.clics_piece))
+  pieces[#pieces + 1] = "pep=" .. tostring(jeu.prise_en_passant and tostring(jeu.prise_en_passant.position) or false)
+  pieces[#pieces + 1] = "promo=" .. tostring(jeu.a_promouvoir and tostring(jeu.a_promouvoir.position) or false)
+  pieces[#pieces + 1] = "msg=" .. tostring(jeu.message)
+  return concat(pieces, "|")
+end
+local scenario_isole
+scenario_isole = function(nom, f_perturber)
+  local v = {
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6"
+  }
+  jeu:commencer();
+  (f_perturber)()
+  jeu:commencer()
+  local reference = Pgn.exporter(v, { })
+  helpers.assertTrue(reference, tostring(nom) .. " : reference exportable sans perturbation")
+  jeu:commencer();
+  (f_perturber)()
+  local avant = etat_partie()
+  local texte, err = Pgn.exporter(v, { })
+  helpers.assertTrue(texte, tostring(nom) .. " : export malgre la perturbation (" .. tostring(err) .. ")")
+  helpers.assertEqual(corps_de(texte), corps_de(reference), tostring(nom) .. " : texte exporte inchange")
+  local r
+  r, err = Pgn.importer(reference)
+  helpers.assertTrue(r, tostring(nom) .. " : import malgre la perturbation (" .. tostring(err) .. ")")
+  helpers.assertEqual(concat(r.coups, " "), concat(v, " "), tostring(nom) .. " : coups UCI rendus")
+  return helpers.assertEqual(etat_partie(), avant, tostring(nom) .. " : partie en cours inchangee")
+end
+push(helpers.runTest("isolation : export/import avec une piece selectionnee", function()
+  return scenario_isole("piece selectionnee", function()
+    jeu:commencer()
+    return jeu:toucher({
+      7,
+      7
+    })
+  end)
+end))
+push(helpers.runTest("isolation : export/import avec a_promouvoir et prise_en_passant", function()
+  return scenario_isole("promotion et passe", function()
+    jeu:commencer()
+    rawset(jeu, "a_promouvoir", jeu.plateau[1] and jeu.plateau[1][4])
+    rawset(jeu, "prise_en_passant", jeu.plateau[5] and jeu.plateau[5][5])
+    rawset(jeu, "piece", jeu.plateau[7] and jeu.plateau[7][7])
+    rawset(jeu, "depart", {
+      7,
+      7
+    })
+    return rawset(jeu, "clics_piece", 2)
+  end)
+end))
+push(helpers.runTest("isolation : le moteur de travail a ses propres champs", function()
+  local m = Pgn.nouveau_moteur()
+  local champs = {
+    "plateau",
+    "joueur",
+    "piece",
+    "depart",
+    "a_promouvoir",
+    "clics_piece",
+    "prise_en_passant",
+    "message",
+    "sans_verification",
+    "roi",
+    "historique",
+    "coups_uci"
+  }
+  for _index_0 = 1, #champs do
+    local champ = champs[_index_0]
+    helpers.assertTrue(rawget(m, champ) ~= nil, "champ propre « " .. tostring(champ) .. " » present sur l'instance neuve")
+  end
+  m:commencer()
+  for _index_0 = 1, #champs do
+    local _continue_0 = false
+    repeat
+      local champ = champs[_index_0]
+      if champ == "plateau" or champ == "piece" then
+        _continue_0 = true
+        break
+      end
+      helpers.assertTrue(rawget(m, champ) ~= nil, "champ « " .. tostring(champ) .. " » propre apres commencer")
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

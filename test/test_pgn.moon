@@ -282,5 +282,76 @@ push helpers.runTest "def.convertir_export/import : invariance de la partie", ->
   helpers.assertEqual q.resultat, "1-0", "resultat"
   helpers.assertEqual def.exporter!, avant, "partie en cours inchangee apres import"
 
+-- --------------------------------------------------------------------------
+-- Isolation : le moteur de travail ne doit JAMAIS heriter l'etat de la
+-- partie en cours (une assignation `nil` n'ecrase pas un champ herite).
+-- --------------------------------------------------------------------------
+
+-- Instantanle de la partie en cours, tel que vu par l'interface.
+etat_partie = ->
+  pieces = {}
+  p = jeu.piece
+  pieces[#pieces + 1] = "piece=" .. tostring(p and p.position or false)
+  d = jeu.depart
+  pieces[#pieces + 1] = "depart=" .. tostring(d and tostring(d) or false)
+  pieces[#pieces + 1] = "joueur=#{tostring jeu.joueur}"
+  pieces[#pieces + 1] = "clics=#{tostring jeu.clics_piece}"
+  pieces[#pieces + 1] = "pep=" .. tostring(jeu.prise_en_passant and tostring(jeu.prise_en_passant.position) or false)
+  pieces[#pieces + 1] = "promo=" .. tostring(jeu.a_promouvoir and tostring(jeu.a_promouvoir.position) or false)
+  pieces[#pieces + 1] = "msg=" .. tostring(jeu.message)
+  concat pieces, "|"
+
+-- Rejoue un scenario sur le singleton, applique une perturbation (une
+-- selection, une promotion, une prise en passant), puis verifie que
+-- l'export puis l'import rendent exactement le meme texte PGN qu'apres un
+-- `commencer` sans perturbation, et que le singleton est intact.
+scenario_isole = (nom, f_perturber) ->
+  v = {"e2e4", "e7e5", "g1f3", "b8c6"}
+  jeu\commencer!
+  (f_perturber)()
+  jeu\commencer!
+  reference = Pgn.exporter v, {}
+  helpers.assertTrue reference, "#{nom} : reference exportable sans perturbation"
+  jeu\commencer!
+  (f_perturber)()
+  avant = etat_partie!
+  texte, err = Pgn.exporter v, {}
+  helpers.assertTrue texte, "#{nom} : export malgre la perturbation (#{err})"
+  helpers.assertEqual corps_de(texte), corps_de(reference), "#{nom} : texte exporte inchange"
+  r, err = Pgn.importer reference
+  helpers.assertTrue r, "#{nom} : import malgre la perturbation (#{err})"
+  helpers.assertEqual concat(r.coups, " "), concat(v, " "), "#{nom} : coups UCI rendus"
+  helpers.assertEqual etat_partie!, avant, "#{nom} : partie en cours inchangee"
+
+push helpers.runTest "isolation : export/import avec une piece selectionnee", ->
+  scenario_isole "piece selectionnee", ->
+    jeu\commencer!
+    jeu\toucher {7, 7}
+
+push helpers.runTest "isolation : export/import avec a_promouvoir et prise_en_passant", ->
+  scenario_isole "promotion et passe", ->
+    jeu\commencer!
+    rawset jeu, "a_promouvoir", jeu.plateau[1] and jeu.plateau[1][4]
+    rawset jeu, "prise_en_passant", jeu.plateau[5] and jeu.plateau[5][5]
+    rawset jeu, "piece", jeu.plateau[7] and jeu.plateau[7][7]
+    rawset jeu, "depart", {7, 7}
+    rawset jeu, "clics_piece", 2
+
+push helpers.runTest "isolation : le moteur de travail a ses propres champs", ->
+  m = Pgn.nouveau_moteur!
+  champs = {"plateau", "joueur", "piece", "depart", "a_promouvoir", "clics_piece",
+            "prise_en_passant", "message", "sans_verification", "roi", "historique",
+            "coups_uci"}
+  for champ in *champs
+    helpers.assertTrue rawget(m, champ) ~= nil,
+      "champ propre « #{champ} » present sur l'instance neuve"
+  -- `commencer` ecrit `@piece = nil` (bg_echecs) : ce champ la perd, ce qui est
+  -- sans consequence tant que le convertisseur le reaffirme juste apres.
+  -- Les autres doivent rester propres.
+  m\commencer!
+  for champ in *champs
+    continue if champ == "plateau" or champ == "piece"
+    helpers.assertTrue rawget(m, champ) ~= nil, "champ « #{champ} » propre apres commencer"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

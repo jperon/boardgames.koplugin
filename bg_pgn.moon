@@ -24,6 +24,7 @@ import abs, floor from math
 import char from string
 import concat, insert, sort from table
 CoupsUci = require "coups_uci"
+bg_echecs = require "bg_echecs"
 
 Pgn = {}
 
@@ -41,11 +42,56 @@ largeur = 80
 -- Moteur de travail
 -- --------------------------------------------------------------------------
 
--- Instance neuve du moteur (table dont l'index herite du module bg_echecs) :
--- les ecritures restent sur l'instance, le module et la partie en cours sont
--- intouches.
+-- Champs d'etat du moteur : tous ceux que bg_echecs lit ou ecrit par `self`
+-- (`@plateau`, `@joueur`, `@piece`, `@depart`, `@a_promouvoir`, `@clics_piece`,
+-- `@prise_en_passant`, `@message`, `@sans_verification`, `@roi`,
+-- `@historique`, `@coups_uci`). Ils n'ont rien a voir avec le singleton de la
+-- partie en cours : voir `index_moteur`.
+champs_etat = {
+  "plateau": true
+  "joueur": true
+  "piece": true
+  "depart": true
+  "a_promouvoir": true
+  "clics_piece": true
+  "prise_en_passant": true
+  "message": true
+  "sans_verification": true
+  "roi": true
+  "historique": true
+  "coups_uci": true
+}
+
+-- Recherche d'un champ absent de l'instance de travail. Un simple
+-- `{__index: bg_echecs}` laisserait retomber sur le singleton : comme le moteur
+-- ecrit `@piece = nil` (ou `@piece = false`) en cours de partie, le champ
+-- propre disparait et la lecture suivante renverrait l'etat de la partie en
+-- cours (piece selectionnee, promotion, prise en passant). Un champ d'etat
+-- manquant vaut donc `false` ici ; tout le reste (methodes, constantes) est
+-- pris dans le module.
+index_moteur = (instance, cle) ->
+  return false if champs_etat[cle]
+  bg_echecs[cle]
+
+-- Instance neuve du moteur : les ecritures restent sur l'instance, le module
+-- et la partie en cours sont intouches. Les champs d'etat sont initialises
+-- explicitement (faux compris : seul compte le `rawget`), pour que l'instance
+-- soit autonome meme si elle est employee hors de `index_moteur`.
 Pgn.nouveau_moteur = =>
-  setmetatable {}, {__index: require "bg_echecs"}
+  setmetatable {
+    joueur: false
+    historique: {}
+    coups_uci: {}
+    piece: false
+    depart: false
+    a_promouvoir: false
+    clics_piece: 0
+    prise_en_passant: false
+    message: ""
+    sans_verification: false
+    roi: {}
+    plateau: false
+  }, {__index: index_moteur}
 
 -- Applique un coup UCI en verifiant qu'il a bien change le trait (le moteur
 -- peut « selectionner » une autre piece au lieu de jouer).
@@ -77,11 +123,15 @@ restaurer = (m, s) ->
   m.coups_uci = [c for c in *s.coups_uci]
   m\creer_plateau [l for l in *s.plateau]
   m.joueur = s.joueur
-  m.piece = nil
-  m.depart = nil
+  -- `false`, jamais `nil` : un `= nil` ne « cree » pas le champ sur
+  -- l'instance (memo si `index_moteur` le rend deja sans effet, l'instance
+  -- reste ainsi autonome par elle-meme).
+  m.piece = false
+  m.depart = false
   m.clics_piece = 0
-  m.a_promouvoir = s.a_promouvoir
-  m.prise_en_passant = nil
+  m.a_promouvoir = s.a_promouvoir or false
+  m.prise_en_passant = false
+  m.sans_verification = false
   if s.pep
     {x, y} = s.pep
     m.prise_en_passant = m.plateau[y] and m.plateau[y][x]

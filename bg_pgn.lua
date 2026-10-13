@@ -11,6 +11,7 @@ do
   concat, insert, sort = _obj_0.concat, _obj_0.insert, _obj_0.sort
 end
 local CoupsUci = require("coups_uci")
+local bg_echecs = require("bg_echecs")
 local Pgn = { }
 local blanc = 1
 local lettres = {
@@ -44,9 +45,43 @@ local ordre_entetes = {
   "Result"
 }
 local largeur = 80
+local champs_etat = {
+  ["plateau"] = true,
+  ["joueur"] = true,
+  ["piece"] = true,
+  ["depart"] = true,
+  ["a_promouvoir"] = true,
+  ["clics_piece"] = true,
+  ["prise_en_passant"] = true,
+  ["message"] = true,
+  ["sans_verification"] = true,
+  ["roi"] = true,
+  ["historique"] = true,
+  ["coups_uci"] = true
+}
+local index_moteur
+index_moteur = function(instance, cle)
+  if champs_etat[cle] then
+    return false
+  end
+  return bg_echecs[cle]
+end
 Pgn.nouveau_moteur = function(self)
-  return setmetatable({ }, {
-    __index = require("bg_echecs")
+  return setmetatable({
+    joueur = false,
+    historique = { },
+    coups_uci = { },
+    piece = false,
+    depart = false,
+    a_promouvoir = false,
+    clics_piece = 0,
+    prise_en_passant = false,
+    message = "",
+    sans_verification = false,
+    roi = { },
+    plateau = false
+  }, {
+    __index = index_moteur
   })
 end
 Pgn.appliquer = function(m, uci)
@@ -160,11 +195,12 @@ restaurer = function(m, s)
     return _accum_0
   end)())
   m.joueur = s.joueur
-  m.piece = nil
-  m.depart = nil
+  m.piece = false
+  m.depart = false
   m.clics_piece = 0
-  m.a_promouvoir = s.a_promouvoir
-  m.prise_en_passant = nil
+  m.a_promouvoir = s.a_promouvoir or false
+  m.prise_en_passant = false
+  m.sans_verification = false
   if s.pep then
     local x, y
     do
