@@ -1206,5 +1206,45 @@ push helpers.runTest "barre : le tap sur « Parties » ouvre la liste des archiv
   helpers.assertTrue labels[1]\find("Archiver la partie en cours", 1, true) ~= nil, "entrée d'archivage"
   vider_unjoueur!
 
+-- -- Taille de l'écran : portrait -> paysage --------------------------------
+-- Bug mesuré : width/height étaient figés au niveau de la CLASSE (évalués une
+-- fois au chargement du module), donc sur l'orientation de la PREMIÈRE
+-- ouverture : en paysage, le plateau gardait ses dimensions de portrait et les
+-- boutons restaient sous le plateau, inaccessibles.
+push helpers.runTest "taille d'écran : un second plateau suit la nouvelle orientation", ->
+  faux.fixer_taille 600, 800
+  o = construire!
+  helpers.assertEqual o.width, 600, "largeur de l'écran lue à la construction"
+  helpers.assertEqual o.height, 800, "hauteur de l'écran lue à la construction"
+  p1 = o.disposition.plateau
+  -- Passage en paysage SANS recharger le module.
+  faux.fixer_taille 1000, 500
+  o2 = construire!
+  helpers.assertEqual o2.width, 1000, "nouvelle largeur lue"
+  helpers.assertEqual o2.height, 500, "nouvelle hauteur lue"
+  helpers.assertNotEqual o2.disposition.plateau.w, p1.w, "le plateau suit la nouvelle largeur"
+  helpers.assertNotEqual o2.disposition.plateau.u, p1.u, "la taille de case change"
+  helpers.assertEqual o2.disposition.plateau.w, o2.disposition.plateau.u * o2.def.colonnes, "plateau cohérent avec la nouvelle case"
+  -- Les boutons suivent aussi : leurs rectangles sont dans la nouvelle bande.
+  for b in *o2.barre.boutons
+    helpers.assertTrue b.rect.x < 1000 and b.rect.y < 500, "bouton #{b.nom} dans le nouvel écran"
+  faux.fixer_taille 600, 800
+
+push helpers.runTest "onSetRotationMode : le plateau déjà ouvert recalcule sa disposition", ->
+  faux.fixer_taille 600, 800
+  o = construire!
+  avant = o.disposition.plateau
+  -- Changement d'orientation PENDANT que le plateau est ouvert.
+  faux.fixer_taille 1000, 500
+  dessine_appels = 0
+  o\onSetRotationMode 1
+  helpers.assertEqual o.width, 1000, "largeur relue sur l'événement"
+  helpers.assertEqual o.height, 500, "hauteur relue sur l'événement"
+  helpers.assertNotEqual o.disposition.plateau.w, avant.w, "disposition recalculée"
+  helpers.assertEqual o.bb\getWidth!, o.disposition.plateau.w, "tampon redimensionné"
+  helpers.assertEqual o.ges_events.Tap[1].range.w, o.disposition.plateau.w, "zone tactile du plateau redimensionnée"
+  helpers.assertTrue dessine_appels > 0, "plateau redessiné"
+  faux.fixer_taille 600, 800
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

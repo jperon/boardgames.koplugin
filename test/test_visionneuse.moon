@@ -402,5 +402,43 @@ push helpers.runTest "jeu sans def.rejouer : message lisible, pas de plantage", 
   v\fermer!
   helpers.assertEqual def.exporter!, snap, "partie en cours restaurée"
 
+-- -- Taille de l'écran : portrait -> paysage --------------------------------
+-- Même défaut que la base : width/height figés au niveau de la classe. Une
+-- visionneuse ouverte en paysage gardait la disposition de la première
+-- ouverture (portrait) : barre et texte hors écran.
+push helpers.runTest "taille d'écran : une visionneuse ouverte en paysage suit la nouvelle taille", ->
+  faux.fixer_taille 600, 800
+  base = construire_base!
+  v = ouvrir base, PARTIE
+  p1 = v.disposition.plateau
+  -- Passage en paysage SANS recharger le module.
+  faux.fixer_taille 1000, 500
+  base2 = construire_base!
+  v2 = ouvrir base2, PARTIE
+  helpers.assertEqual v2.width, 1000, "nouvelle largeur lue"
+  helpers.assertEqual v2.height, 500, "nouvelle hauteur lue"
+  helpers.assertNotEqual v2.disposition.plateau.w, p1.w, "le plateau suit la nouvelle largeur"
+  for b in *v2.barre.boutons
+    helpers.assertTrue b.rect.x < 1000 and b.rect.y < 500, "bouton #{b.nom} dans le nouvel écran"
+  v2\fermer!
+  faux.fixer_taille 600, 800
+
+push helpers.runTest "onSetRotationMode : la visionneuse déjà ouverte recalcule sa disposition", ->
+  faux.fixer_taille 600, 800
+  base = construire_base!
+  v = ouvrir base, PARTIE
+  avant = v.disposition.plateau
+  dessins = {}
+  faux.fixer_taille 1000, 500
+  v\onSetRotationMode 1
+  helpers.assertEqual v.width, 1000, "largeur relue sur l'événement"
+  helpers.assertEqual v.height, 500, "hauteur relue sur l'événement"
+  helpers.assertNotEqual v.disposition.plateau.w, avant.w, "disposition recalculée"
+  helpers.assertEqual v.bb\getWidth!, v.disposition.plateau.w, "tampon redimensionné"
+  helpers.assertEqual #v.ges_events.Tap, 5, "zones tactiles reconstruites"
+  helpers.assertTrue #dessins > 0, "plateau redessiné"
+  v\fermer!
+  faux.fixer_taille 600, 800
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
