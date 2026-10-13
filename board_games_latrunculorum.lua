@@ -616,6 +616,9 @@ local def = {
   position_ia = function()
     return jeu
   end,
+  position_copie = function()
+    return Latrunculorum.importer(jeu:exporter())
+  end,
   appliquer_coup_machine = function(coup, position)
     if coup then
       Logique.jouer(etat, coup)

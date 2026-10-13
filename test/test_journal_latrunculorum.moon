@@ -216,5 +216,57 @@ push helpers.runTest "resultat_partie : latrunculorum — nil si pas finie", ->
   helpers.assertFalse def.est_finie!, "partie neuve pas finie"
   helpers.assertEqual def.resultat_partie!, nil, "nil si pas finie"
 
+-- 12. position_copie : reconstruction indépendante du moteur vivant, pour
+--     l'analyse en arrière-plan (bg_search joue/annule sur la copie, jamais sur
+--     le moteur vivant).
+push helpers.runTest "position_copie : latrunculorum — copie indépendante, mêmes coups, vivant inchangé", ->
+  def.nouvelle_partie_humaine!
+  -- Jouer à travers la phase 1 (pose) et quelques coups de phase 2.
+  for _ = 1, 50
+    break if def.est_finie!
+    pos = def.position_ia!
+    liste = pos\coups!
+    break if #liste == 0
+    def.appliquer_coup_machine liste[1], pos
+  helpers.assertTrue def.position_ia!.phase == 2, "en phase 2"
+  -- Le moteur vivant et la copie sont des objets distincts.
+  vivant = def.position_ia!
+  copie = def.position_copie!
+  helpers.assertTrue copie, "position_copie existe"
+  helpers.assertNotEqual vivant, copie, "copie != moteur vivant (référence)"
+  helpers.assertNotEqual vivant.b, copie.b, "copie : plan (b) différent"
+  helpers.assertNotEqual vivant.src, copie.src, "copie : marques (src) différentes"
+  -- Mêmes coups légaux (comparaison des codages triés).
+  codes_vivant = [Logique.codage c for c in *vivant\coups!]
+  codes_copie = [Logique.codage c for c in *copie\coups!]
+  table.sort codes_vivant
+  table.sort codes_copie
+  helpers.assertEqual table.concat(codes_vivant, "|"), table.concat(codes_copie, "|"), "mêmes coups légaux (codages)"
+  -- Même hachage.
+  h1v, h2v = vivant\hachage!
+  h1c, h2c = copie\hachage!
+  helpers.assertEqual h1v, h1c, "même h1 de hachage"
+  helpers.assertEqual h2v, h2c, "même h2 de hachage"
+  -- Jouer puis annuler sur la copie : le moteur vivant est STRICTEMENT inchangé.
+  avant = vivant\exporter!
+  coups = vivant\coups!
+  if #coups > 0
+    copie\jouer coups[1]
+    copie\annuler!
+  apres = vivant\exporter!
+  helpers.assertEqual avant, apres, "moteur vivant inchangé après jouer/annuler sur la copie"
+
+push helpers.runTest "position_copie : latrunculorum — copie d'une position terminée (ne plante pas)", ->
+  j = construire({{1, 1, 1}, {1, 2, 1}, {8, 8, 2}}, 1).jeu
+  helpers.assertTrue def.importer("#{j\exporter!}\njournal="), "import position finie"
+  helpers.assertTrue def.est_finie!, "position terminée"
+  copie = def.position_copie!
+  helpers.assertTrue copie\vainqueur! != nil, "copie a un gagnant"
+  -- Les appels suivants ne doivent pas planter.
+  copie\fin!
+  copie\raison_fin!
+  copie\coups!
+  copie\exporter!
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
