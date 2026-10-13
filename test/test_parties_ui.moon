@@ -566,6 +566,26 @@ ecrire_export = (nom, contenu) ->
     f\close!
   true
 
+-- Un fichier SANS extension dans bg_export ne doit pas faire planter la liste
+-- des échanges (le `next` de la version fautive appelait le `next` global de
+-- Lua sans argument).
+push helpers.runTest "importer : un fichier sans extension n'est ni listé ni fatal", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  ecrire_export "README", "notes de l'utilisateur"
+  ecrire_export "externe-sans-ext.txt", "c7 c8"
+  liste = Parties.lister_echanges o
+  helpers.assertEqual #liste, 1, "seul le fichier au bon format est listé"
+  helpers.assertEqual liste[1].nom, "externe-sans-ext.txt"
+  helpers.assertEqual liste[1].format.id, "f5"
+  faux.UIManager.affichages = {}
+  o\ouvrir_parties!
+  d = dernier!
+  cliquer d, "Importer…"
+  f = dernier!
+  helpers.assertEqual bouton(f, "README"), nil, "le fichier sans extension n'est pas proposé"
+  helpers.assertTrue bouton(f, "externe-sans-ext.txt"), "le fichier du format est proposé"
+
 push helpers.runTest "importer : un fichier du bon format crée une archive", ->
   nettoyer_archives!
   o = construire {machine: false, joueur: 1, niveau: 5}

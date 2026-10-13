@@ -86,7 +86,9 @@ Parties.lister_echanges = (base) ->
   liste = {}
   for nom in brut\gmatch "[^\n]+"
     ext = nom\match "%.([%w]+)$"
-    next unless ext
+    -- `continue` et non `next` : en MoonScript, `next` est la fonction GLOBALE
+    -- de Lua (appelée sans argument), pas le mot-clé de saut de boucle.
+    continue unless ext
     for f in *formats
       if f.extension == ext
         liste[#liste + 1] = {nom: nom, chemin: "#{dossier}/#{nom}", format: f}
