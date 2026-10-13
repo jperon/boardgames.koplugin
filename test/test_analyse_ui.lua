@@ -118,7 +118,8 @@ local trait = 1
 local journal = { }
 local VALEUR = 3
 local releve = {
-  materiel = { }
+  materiel = { },
+  rejouer = 0
 }
 local remise
 remise = function()
@@ -227,6 +228,7 @@ local def = {
     return _accum_0
   end,
   rejouer = function(liste)
+    releve.rejouer = releve.rejouer + 1
     local avant = {
       grille = (function()
         local _accum_0 = { }
@@ -481,6 +483,7 @@ raz = function()
   os.execute("rm -rf " .. tostring(BASE))
   os.execute("mkdir -p " .. tostring(BASE))
   releve.materiel = { }
+  releve.rejouer = 0
   visionneuse.appels = 0
   visionneuse.dernier = nil
 end
@@ -956,6 +959,407 @@ push(helpers.runTest("cache ignoré quand opts.forcer est vrai", function()
     forcer = true
   })
   return helpers.assertEqual(ev2.appels, 8, "le cache est ignoré")
+end))
+local FauxFond = { }
+FauxFond.__index = FauxFond
+FauxFond.nouveau = function(evals, traits, materiaux, complet)
+  return setmetatable({
+    appels = 0,
+    evals = evals or { },
+    traits = traits or { },
+    materiaux = materiaux or { },
+    complet = complet or false
+  }, FauxFond)
+end
+FauxFond.evals_pour = function(self, coups)
+  self.appels = self.appels + 1
+  return {
+    evals = (function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = self.evals
+      for _index_0 = 1, #_list_0 do
+        local e = _list_0[_index_0]
+        _accum_0[_len_0] = e
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)(),
+    traits = (function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = self.traits
+      for _index_0 = 1, #_list_0 do
+        local t = _list_0[_index_0]
+        _accum_0[_len_0] = t
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)(),
+    materiaux = (function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = self.materiaux
+      for _index_0 = 1, #_list_0 do
+        local m = _list_0[_index_0]
+        _accum_0[_len_0] = m
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)(),
+    complet = self.complet
+  }
+end
+local TRAITS8 = {
+  1,
+  2,
+  1,
+  2,
+  1,
+  2,
+  1,
+  2
+}
+local MATERIAUX8 = {
+  {
+    0,
+    0
+  },
+  {
+    3,
+    0
+  },
+  {
+    3,
+    3
+  },
+  {
+    6,
+    3
+  },
+  {
+    6,
+    6
+  },
+  {
+    3,
+    6
+  },
+  {
+    3,
+    9
+  },
+  {
+    6,
+    9
+  }
+}
+push(helpers.runTest("fond complet : aucune évaluation, aucun rejeu, annotations, cache, visionneuse", function()
+  raz()
+  local base = construire()
+  helpers.assertTrue(def.rejouer(PARTIE.coups), "partie en cours = PARTIE")
+  local courant = def.exporter()
+  releve.rejouer = 0
+  releve.materiel = { }
+  local fond = FauxFond.nouveau(RESULTATS, TRAITS8, MATERIAUX8, true)
+  base.fond = fond
+  local ev = FauxEval.nouveau(RESULTATS)
+  local uim = nouvel_uim()
+  ev.uim = uim
+  local vus = { }
+  local fins = { }
+  local session = lancer_et_vider(base, PARTIE, {
+    evaluateur = ev,
+    uimanager = uim,
+    progression = function(k, n)
+      vus[#vus + 1] = tostring(k) .. "/" .. tostring(n)
+    end,
+    fin = function(r, e)
+      fins[#fins + 1] = {
+        r,
+        e
+      }
+    end
+  })
+  helpers.assertTrue(session.fini, "session terminée immédiatement")
+  helpers.assertEqual(session.erreur, nil, "aucune erreur")
+  helpers.assertEqual(fond.appels, 1, "le Fond est interrogé une fois")
+  helpers.assertEqual(ev.appels, 0, "AUCUNE évaluation")
+  helpers.assertEqual(ev.fermes, 0, "aucun évaluateur démarré")
+  helpers.assertEqual(releve.rejouer, 0, "AUCUN rejeu")
+  helpers.assertEqual(nb_cles(releve.materiel), 0, "crochet materiel jamais appelé")
+  helpers.assertEqual(#vus, 0, "aucune progression rapportée")
+  helpers.assertEqual(#uim.dialogues, 0, "AUCUN dialogue de progression")
+  local anns = session.resultat.annotations
+  helpers.assertEqual(#anns, 7, "une annotation par coup")
+  helpers.assertEqual(classes_de(anns), CLASSES_ATTENDUES, "annotations du Fond")
+  helpers.assertEqual(anns[5].classe, "brillant", "brillant d'après le matériel du Fond")
+  helpers.assertEqual(anns[5].meilleur, "s1")
+  presque(anns[1].perte, 0.35, "perte du coup 1")
+  presque(anns[3].perte, 0.03, "perte du coup 3")
+  helpers.assertEqual(anns[1].wp_avant, 0.55)
+  helpers.assertEqual(anns[1].wp_apres, 0.80)
+  local points = session.resultat.points
+  helpers.assertEqual(#points, 7, "un point par coup")
+  helpers.assertEqual(points[5].classe, "brillant", "classe portée par le point")
+  local dom = session.resultat.domination
+  helpers.assertEqual(#dom, 8, "une valeur par position")
+  presque(dom[1], 0.1, "position 0 (trait 1, wp 0,55)")
+  presque(dom[2], -0.6, "position 1 (trait 2, wp 0,80)")
+  presque(dom[5], 0.7, "position 4 (trait 1, wp 0,85)")
+  helpers.assertEqual(#session.evals, 8, "8 évaluations recopiées du Fond")
+  helpers.assertEqual(#fins, 1, "opts.fin appelé une fois")
+  helpers.assertTrue(fins[1][1] ~= nil, "résultat transmis")
+  helpers.assertEqual(fins[1][2], nil, "pas d'erreur")
+  helpers.assertEqual(def.exporter(), courant, "partie en cours intacte")
+  helpers.assertEqual(trait, 2, "trait de la partie en cours")
+  helpers.assertTrue(lire(tostring(PARTIE.chemin) .. ".analyse") ~= nil, "cache écrit")
+  helpers.assertEqual(lire(tostring(PARTIE.chemin) .. ".analyse.sig"):gsub("%s+$", ""), AnalyseUi.signature(PARTIE.coups), "signature du journal")
+  helpers.assertEqual(visionneuse.appels, 1, "visionneuse ouverte")
+  helpers.assertEqual(classes_de(visionneuse.dernier.opts.analyse.annotations), CLASSES_ATTENDUES)
+  return helpers.assertEqual(#visionneuse.dernier.opts.analyse.domination, 8, "domination transmise")
+end))
+push(helpers.runTest("fond partiel : seules les positions manquantes sont rejouées et évaluées", function()
+  raz()
+  local base = construire()
+  helpers.assertTrue(def.rejouer(PARTIE.coups), "partie en cours = PARTIE")
+  local courant = def.exporter()
+  releve.rejouer = 0
+  local fond = FauxFond.nouveau((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, 3 do
+      _accum_0[_len_0] = RESULTATS[i]
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), (function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, 3 do
+      _accum_0[_len_0] = TRAITS8[i]
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), (function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, 3 do
+      _accum_0[_len_0] = MATERIAUX8[i]
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), false)
+  base.fond = fond
+  local ev = FauxEval.nouveau((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 4, 8 do
+      _accum_0[_len_0] = RESULTATS[i]
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)())
+  local uim = nouvel_uim()
+  ev.uim = uim
+  local session = lancer_et_vider(base, PARTIE, {
+    evaluateur = ev,
+    uimanager = uim
+  })
+  helpers.assertTrue(session.fini, "session terminée")
+  helpers.assertEqual(session.erreur, nil, "aucune erreur")
+  helpers.assertEqual(ev.appels, 5, "seules les positions 3..7 sont évaluées")
+  for i = 1, 5 do
+    helpers.assertEqual(ev.demandes[i].k, i + 2, "demande " .. tostring(i) .. " : position manquante")
+  end
+  helpers.assertEqual(releve.rejouer, 5, "seuls les préfixes manquants sont rejoués")
+  helpers.assertEqual(def.exporter(), courant, "partie en cours intacte après la session")
+  raz()
+  local base2 = construire()
+  local ev2 = FauxEval.nouveau(RESULTATS)
+  local uim2 = nouvel_uim()
+  ev2.uim = uim2
+  local reference = lancer_et_vider(base2, PARTIE, {
+    evaluateur = ev2,
+    uimanager = uim2
+  })
+  helpers.assertEqual(ev2.appels, 8, "référence : analyse complète")
+  local a, b = session.resultat.annotations, reference.resultat.annotations
+  helpers.assertEqual(#a, #b, "autant d'annotations")
+  for i = 1, #a do
+    helpers.assertEqual(a[i].classe, b[i].classe, "annotation " .. tostring(i) .. " : classe")
+    helpers.assertEqual(a[i].coup, b[i].coup, "annotation " .. tostring(i) .. " : coup")
+    helpers.assertEqual(a[i].meilleur, b[i].meilleur, "annotation " .. tostring(i) .. " : meilleur")
+    presque(a[i].perte, b[i].perte, "annotation " .. tostring(i) .. " : perte")
+    presque(a[i].wp_avant, b[i].wp_avant, "annotation " .. tostring(i) .. " : wp_avant")
+    presque(a[i].wp_apres, b[i].wp_apres, "annotation " .. tostring(i) .. " : wp_apres")
+  end
+  helpers.assertEqual(#session.resultat.points, #reference.resultat.points, "mêmes points")
+  local dom = session.resultat.domination
+  helpers.assertEqual(#dom, #reference.resultat.domination, "même domination")
+  for i = 1, #dom do
+    presque(dom[i], reference.resultat.domination[i], "domination " .. tostring(i))
+  end
+  helpers.assertTrue(lire(tostring(PARTIE.chemin) .. ".analyse") ~= nil, "cache écrit")
+  helpers.assertEqual(lire(tostring(PARTIE.chemin) .. ".analyse.sig"):gsub("%s+$", ""), AnalyseUi.signature(PARTIE.coups), "signature du journal")
+  return helpers.assertEqual(visionneuse.appels, 1, "visionneuse ouverte")
+end))
+push(helpers.runTest("fond ignoré : les coups analysés ne sont pas le journal courant", function()
+  raz()
+  local base = construire()
+  helpers.assertTrue(def.rejouer(PARTIE.coups), "partie en cours = PARTIE")
+  releve.rejouer = 0
+  local fond = FauxFond.nouveau(RESULTATS, TRAITS8, MATERIAUX8, true)
+  base.fond = fond
+  local ev = FauxEval.nouveau(RESULTATS)
+  local uim = nouvel_uim()
+  ev.uim = uim
+  local autre = {
+    jeu = "fauxjeu",
+    date = "2026-10-13",
+    resultat = "*",
+    chemin = PARTIE.chemin,
+    coups = {
+      "c1",
+      "c2",
+      "c3",
+      "c4",
+      "s1",
+      "c5",
+      "c9"
+    }
+  }
+  local session = lancer_et_vider(base, autre, {
+    evaluateur = ev,
+    uimanager = uim
+  })
+  helpers.assertEqual(fond.appels, 0, "le Fond n'est même pas interrogé")
+  helpers.assertEqual(ev.appels, 8, "analyse complète, comme sans Fond")
+  helpers.assertEqual(releve.rejouer, 8, "chaque position est rejouée")
+  helpers.assertEqual(session.erreur, nil)
+  helpers.assertEqual(#session.resultat.annotations, 7, "analyse complète malgré le Fond")
+  return helpers.assertEqual(session.resultat.annotations[7].coup, "c9")
+end))
+push(helpers.runTest("base.fond nil : comportement inchangé", function()
+  raz()
+  local base = construire()
+  helpers.assertTrue(def.rejouer(PARTIE.coups), "partie en cours = PARTIE")
+  local courant = def.exporter()
+  releve.rejouer = 0
+  base.fond = nil
+  local ev = FauxEval.nouveau(RESULTATS)
+  local uim = nouvel_uim()
+  ev.uim = uim
+  local session = lancer_et_vider(base, PARTIE, {
+    evaluateur = ev,
+    uimanager = uim
+  })
+  helpers.assertEqual(ev.appels, 8, "analyse complète")
+  helpers.assertEqual(releve.rejouer, 8, "chaque position est rejouée")
+  helpers.assertEqual(session.erreur, nil)
+  helpers.assertEqual(classes_de(session.resultat.annotations), CLASSES_ATTENDUES)
+  return helpers.assertEqual(def.exporter(), courant, "partie en cours intacte")
+end))
+push(helpers.runTest("fond inutilisable : ignoré, sans planter l'analyse", function()
+  raz()
+  local base = construire()
+  helpers.assertTrue(def.rejouer(PARTIE.coups), "partie en cours = PARTIE")
+  releve.rejouer = 0
+  local ev = FauxEval.nouveau(RESULTATS)
+  local uim = nouvel_uim()
+  ev.uim = uim
+  base.fond = { }
+  local s1 = lancer_et_vider(base, PARTIE, {
+    evaluateur = ev,
+    uimanager = uim
+  })
+  helpers.assertEqual(ev.appels, 8, "sans evals_pour : analyse complète")
+  helpers.assertEqual(s1.erreur, nil)
+  raz()
+  local base2 = construire()
+  local ev2 = FauxEval.nouveau(RESULTATS)
+  local uim2 = nouvel_uim()
+  ev2.uim = uim2
+  base2.fond = {
+    evals_pour = function()
+      return error("fond en panne")
+    end
+  }
+  local s2 = lancer_et_vider(base2, PARTIE, {
+    evaluateur = ev2,
+    uimanager = uim2
+  })
+  helpers.assertEqual(ev2.appels, 8, "evals_pour en panne : analyse complète")
+  helpers.assertEqual(s2.erreur, nil, "aucune erreur remontée")
+  return helpers.assertEqual(classes_de(s2.resultat.annotations), CLASSES_ATTENDUES)
+end))
+push(helpers.runTest("fond complet : traits et matériel du Fond transmis", function()
+  raz()
+  local base = construire()
+  helpers.assertTrue(def.rejouer(PARTIE.coups), "partie en cours = PARTIE")
+  releve.rejouer = 0
+  releve.materiel = { }
+  local traits
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _ = 1, 8 do
+      _accum_0[_len_0] = 2
+      _len_0 = _len_0 + 1
+    end
+    traits = _accum_0
+  end
+  local materiaux = {
+    {
+      0,
+      0
+    },
+    {
+      0,
+      0
+    },
+    {
+      0,
+      0
+    },
+    {
+      0,
+      0
+    },
+    {
+      0,
+      6
+    },
+    {
+      0,
+      0
+    },
+    {
+      0,
+      3
+    },
+    {
+      0,
+      0
+    }
+  }
+  local fond = FauxFond.nouveau(RESULTATS, traits, materiaux, true)
+  base.fond = fond
+  local ev = FauxEval.nouveau(RESULTATS)
+  local uim = nouvel_uim()
+  ev.uim = uim
+  local session = lancer_et_vider(base, PARTIE, {
+    evaluateur = ev,
+    uimanager = uim
+  })
+  helpers.assertEqual(ev.appels, 0, "aucune évaluation")
+  helpers.assertEqual(releve.rejouer, 0, "aucun rejeu")
+  helpers.assertEqual(session.erreur, nil)
+  helpers.assertEqual(session.resultat.annotations[5].classe, "brillant", "brillant d'après le matériel du Fond (j2, sacrifice de 3)")
+  local dom = session.resultat.domination
+  presque(dom[1], -0.1, "trait 2 à la position 0 (wp 0,55) : domination inversée")
+  presque(dom[2], -0.6, "trait 2 à la position 1 (wp 0,80)")
+  return presque(dom[5], -0.7, "trait 2 à la position 4 (wp 0,85)")
 end))
 push(helpers.runTest("évaluateur par défaut : EvalSearch des crochets du jeu", function()
   raz()

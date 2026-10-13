@@ -13,6 +13,13 @@
 --   * annulation en cours : partie restituée, évaluateur fermé ;
 --   * exception dans l'évaluateur (appel ou rappel) : partie restituée ;
 --   * échecs sans binaire Stockfish : nil + message.
+--   * analyse en arrière-plan (`base.fond`) : fond complet -> aucune
+--     évaluation, aucun rejeu, aucun dialogue de progression, annotations du
+--     Fond, cache et visionneuse ; fond partiel -> seules les positions
+--     manquantes sont rejouées et évaluées, résultat identique à une analyse
+--     complète ; fond ignoré si les coups ne sont pas le journal courant, si
+--     `base.fond` est nil ou si le Fond est inutilisable ; traits et matériel
+--     du Fond transmis à la classification.
 --
 -- Tests purs : faux KOReader (test/faux_koreader) + faux UIManager
 -- (test/faux_uimanager) + faux évaluateur déterministe + faux `def`.
@@ -107,7 +114,7 @@ journal = {}
 VALEUR = 3
 
 -- Relevé des appels aux crochets d'analyse (k transmis par la session).
-releve = {materiel: {}}
+releve = {materiel: {}, rejouer: 0}
 
 remise = ->
   grille = {0, 0, 0, 0, 0, 0, 0, 0, 0}
@@ -164,6 +171,7 @@ def = {
   -- Contrat du journal (Lot 1).
   coups: -> [c for c in *journal]
   rejouer: (liste) ->
+    releve.rejouer += 1
     avant = {grille: [v for v in *grille], journal: [c for c in *journal], trait: trait}
     remise!
     for c in *liste
@@ -330,6 +338,7 @@ raz = ->
   os.execute "rm -rf #{BASE}"
   os.execute "mkdir -p #{BASE}"
   releve.materiel = {}
+  releve.rejouer = 0
   visionneuse.appels = 0
   visionneuse.dernier = nil
 
@@ -713,6 +722,262 @@ push helpers.runTest "cache ignoré quand opts.forcer est vrai", ->
   ev2.uim = uim2
   lancer_et_vider base, PARTIE, {evaluateur: ev2, uimanager: uim2, forcer: true}
   helpers.assertEqual ev2.appels, 8, "le cache est ignoré"
+
+-- ==========================================================================
+-- Faux Fond d'analyse en arrière-plan (contrat `base.fond`) : il ne rend que
+-- ce qu'on lui donne, et compte ses appels.
+-- ==========================================================================
+FauxFond = {}
+FauxFond.__index = FauxFond
+
+FauxFond.nouveau = (evals, traits, materiaux, complet) ->
+  setmetatable {
+    appels: 0
+    evals: evals or {}
+    traits: traits or {}
+    materiaux: materiaux or {}
+    complet: complet or false
+  }, FauxFond
+
+FauxFond.evals_pour = (coups) =>
+  @appels += 1
+  {
+    evals: [e for e in *@evals]
+    traits: [t for t in *@traits]
+    materiaux: [m for m in *@materiaux]
+    complet: @complet
+  }
+
+-- Traits et matériel des 8 positions de PARTIE (k = 0..7), tels que les
+-- publie le Fond. Alternance stricte ; chaque pièce vaut 3 points.
+--   positions :  0     1     2     3     4     5     6     7
+--   trait    :  1     2     1     2     1     2     1     2
+--   mat. j1  :  0     3     3     6     6     3     3     6
+--   mat. j2  :  0     0     3     3     6     6     9     9
+TRAITS8 = {1, 2, 1, 2, 1, 2, 1, 2}
+MATERIAUX8 = {
+  {0, 0}, {3, 0}, {3, 3}, {6, 3}, {6, 6}, {3, 6}, {3, 9}, {6, 9}
+}
+
+push helpers.runTest "fond complet : aucune évaluation, aucun rejeu, annotations, cache, visionneuse", ->
+  raz!
+  base = construire!
+  -- Le Fond ne sert que si la partie analysée EST la partie en cours.
+  helpers.assertTrue def.rejouer(PARTIE.coups), "partie en cours = PARTIE"
+  courant = def.exporter!
+  releve.rejouer = 0
+  releve.materiel = {}
+  fond = FauxFond.nouveau RESULTATS, TRAITS8, MATERIAUX8, true
+  base.fond = fond
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  vus = {}
+  fins = {}
+  session = lancer_et_vider base, PARTIE, {
+    evaluateur: ev
+    uimanager: uim
+    progression: (k, n) -> vus[#vus + 1] = "#{k}/#{n}"
+    fin: (r, e) -> fins[#fins + 1] = {r, e}
+  }
+  helpers.assertTrue session.fini, "session terminée immédiatement"
+  helpers.assertEqual session.erreur, nil, "aucune erreur"
+  helpers.assertEqual fond.appels, 1, "le Fond est interrogé une fois"
+  helpers.assertEqual ev.appels, 0, "AUCUNE évaluation"
+  helpers.assertEqual ev.fermes, 0, "aucun évaluateur démarré"
+  helpers.assertEqual releve.rejouer, 0, "AUCUN rejeu"
+  helpers.assertEqual nb_cles(releve.materiel), 0, "crochet materiel jamais appelé"
+  helpers.assertEqual #vus, 0, "aucune progression rapportée"
+  helpers.assertEqual #uim.dialogues, 0, "AUCUN dialogue de progression"
+
+  -- Annotations venues du Fond, valeurs vérifiées à la main.
+  anns = session.resultat.annotations
+  helpers.assertEqual #anns, 7, "une annotation par coup"
+  helpers.assertEqual classes_de(anns), CLASSES_ATTENDUES, "annotations du Fond"
+  helpers.assertEqual anns[5].classe, "brillant", "brillant d'après le matériel du Fond"
+  helpers.assertEqual anns[5].meilleur, "s1"
+  presque anns[1].perte, 0.35, "perte du coup 1"
+  presque anns[3].perte, 0.03, "perte du coup 3"
+  helpers.assertEqual anns[1].wp_avant, 0.55
+  helpers.assertEqual anns[1].wp_apres, 0.80
+  points = session.resultat.points
+  helpers.assertEqual #points, 7, "un point par coup"
+  helpers.assertEqual points[5].classe, "brillant", "classe portée par le point"
+  dom = session.resultat.domination
+  helpers.assertEqual #dom, 8, "une valeur par position"
+  presque dom[1], 0.1, "position 0 (trait 1, wp 0,55)"
+  presque dom[2], -0.6, "position 1 (trait 2, wp 0,80)"
+  presque dom[5], 0.7, "position 4 (trait 1, wp 0,85)"
+  helpers.assertEqual #session.evals, 8, "8 évaluations recopiées du Fond"
+
+  helpers.assertEqual #fins, 1, "opts.fin appelé une fois"
+  helpers.assertTrue fins[1][1] ~= nil, "résultat transmis"
+  helpers.assertEqual fins[1][2], nil, "pas d'erreur"
+  helpers.assertEqual def.exporter!, courant, "partie en cours intacte"
+  helpers.assertEqual trait, 2, "trait de la partie en cours"
+
+  -- Cache et visionneuse, comme d'habitude.
+  helpers.assertTrue lire("#{PARTIE.chemin}.analyse") ~= nil, "cache écrit"
+  helpers.assertEqual lire("#{PARTIE.chemin}.analyse.sig")\gsub("%s+$", ""),
+    AnalyseUi.signature(PARTIE.coups), "signature du journal"
+  helpers.assertEqual visionneuse.appels, 1, "visionneuse ouverte"
+  helpers.assertEqual classes_de(visionneuse.dernier.opts.analyse.annotations), CLASSES_ATTENDUES
+  helpers.assertEqual #visionneuse.dernier.opts.analyse.domination, 8, "domination transmise"
+
+push helpers.runTest "fond partiel : seules les positions manquantes sont rejouées et évaluées", ->
+  raz!
+  base = construire!
+  helpers.assertTrue def.rejouer(PARTIE.coups), "partie en cours = PARTIE"
+  courant = def.exporter!
+  releve.rejouer = 0
+  -- Positions 0, 1 et 2 déjà évaluées par le Fond ; 3..7 restent à faire.
+  fond = FauxFond.nouveau [RESULTATS[i] for i = 1, 3], [TRAITS8[i] for i = 1, 3],
+    [MATERIAUX8[i] for i = 1, 3], false
+  base.fond = fond
+  -- Le faux évaluateur rend ses résultats dans l'ordre des APPELS : les cinq
+  -- positions manquantes 3..7 prennent donc les résultats k = 3..7.
+  ev = FauxEval.nouveau [RESULTATS[i] for i = 4, 8]
+  uim = nouvel_uim!
+  ev.uim = uim
+  session = lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertTrue session.fini, "session terminée"
+  helpers.assertEqual session.erreur, nil, "aucune erreur"
+  helpers.assertEqual ev.appels, 5, "seules les positions 3..7 sont évaluées"
+  for i = 1, 5
+    helpers.assertEqual ev.demandes[i].k, i + 2, "demande #{i} : position manquante"
+  helpers.assertEqual releve.rejouer, 5, "seuls les préfixes manquants sont rejoués"
+  helpers.assertEqual def.exporter!, courant, "partie en cours intacte après la session"
+
+  -- Résultat IDENTIQUE à une analyse complète sans Fond.
+  raz!
+  base2 = construire!
+  ev2 = FauxEval.nouveau RESULTATS
+  uim2 = nouvel_uim!
+  ev2.uim = uim2
+  reference = lancer_et_vider base2, PARTIE, {evaluateur: ev2, uimanager: uim2}
+  helpers.assertEqual ev2.appels, 8, "référence : analyse complète"
+  a, b = session.resultat.annotations, reference.resultat.annotations
+  helpers.assertEqual #a, #b, "autant d'annotations"
+  for i = 1, #a
+    helpers.assertEqual a[i].classe, b[i].classe, "annotation #{i} : classe"
+    helpers.assertEqual a[i].coup, b[i].coup, "annotation #{i} : coup"
+    helpers.assertEqual a[i].meilleur, b[i].meilleur, "annotation #{i} : meilleur"
+    presque a[i].perte, b[i].perte, "annotation #{i} : perte"
+    presque a[i].wp_avant, b[i].wp_avant, "annotation #{i} : wp_avant"
+    presque a[i].wp_apres, b[i].wp_apres, "annotation #{i} : wp_apres"
+  helpers.assertEqual #session.resultat.points, #reference.resultat.points, "mêmes points"
+  dom = session.resultat.domination
+  helpers.assertEqual #dom, #reference.resultat.domination, "même domination"
+  for i = 1, #dom
+    presque dom[i], reference.resultat.domination[i], "domination #{i}"
+  -- Cache écrit, comme pour une analyse complète.
+  helpers.assertTrue lire("#{PARTIE.chemin}.analyse") ~= nil, "cache écrit"
+  helpers.assertEqual lire("#{PARTIE.chemin}.analyse.sig")\gsub("%s+$", ""),
+    AnalyseUi.signature(PARTIE.coups), "signature du journal"
+  helpers.assertEqual visionneuse.appels, 1, "visionneuse ouverte"
+
+push helpers.runTest "fond ignoré : les coups analysés ne sont pas le journal courant", ->
+  raz!
+  base = construire!
+  helpers.assertTrue def.rejouer(PARTIE.coups), "partie en cours = PARTIE"
+  releve.rejouer = 0
+  fond = FauxFond.nouveau RESULTATS, TRAITS8, MATERIAUX8, true
+  base.fond = fond
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  autre = {
+    jeu: "fauxjeu"
+    date: "2026-10-13"
+    resultat: "*"
+    chemin: PARTIE.chemin
+    coups: {"c1", "c2", "c3", "c4", "s1", "c5", "c9"}
+  }
+  session = lancer_et_vider base, autre, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual fond.appels, 0, "le Fond n'est même pas interrogé"
+  helpers.assertEqual ev.appels, 8, "analyse complète, comme sans Fond"
+  helpers.assertEqual releve.rejouer, 8, "chaque position est rejouée"
+  helpers.assertEqual session.erreur, nil
+  helpers.assertEqual #session.resultat.annotations, 7, "analyse complète malgré le Fond"
+  -- Journal différent de PARTIE : les annotations ne sont donc PAS celles que
+  -- le Fond aurait pu fournir (il n'a servi à rien ici).
+  helpers.assertEqual session.resultat.annotations[7].coup, "c9"
+
+push helpers.runTest "base.fond nil : comportement inchangé", ->
+  raz!
+  base = construire!
+  helpers.assertTrue def.rejouer(PARTIE.coups), "partie en cours = PARTIE"
+  courant = def.exporter!
+  releve.rejouer = 0
+  base.fond = nil
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  session = lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual ev.appels, 8, "analyse complète"
+  helpers.assertEqual releve.rejouer, 8, "chaque position est rejouée"
+  helpers.assertEqual session.erreur, nil
+  helpers.assertEqual classes_de(session.resultat.annotations), CLASSES_ATTENDUES
+  helpers.assertEqual def.exporter!, courant, "partie en cours intacte"
+
+push helpers.runTest "fond inutilisable : ignoré, sans planter l'analyse", ->
+  raz!
+  base = construire!
+  helpers.assertTrue def.rejouer(PARTIE.coups), "partie en cours = PARTIE"
+  releve.rejouer = 0
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  -- Fond sans `evals_pour` : rien à réutiliser, comportementinchangé.
+  base.fond = {}
+  s1 = lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual ev.appels, 8, "sans evals_pour : analyse complète"
+  helpers.assertEqual s1.erreur, nil
+  raz!
+  base2 = construire!
+  ev2 = FauxEval.nouveau RESULTATS
+  uim2 = nouvel_uim!
+  ev2.uim = uim2
+  -- Fond dont `evals_pour` lève : l'exception est capturée.
+  base2.fond = {evals_pour: -> error "fond en panne"}
+  s2 = lancer_et_vider base2, PARTIE, {evaluateur: ev2, uimanager: uim2}
+  helpers.assertEqual ev2.appels, 8, "evals_pour en panne : analyse complète"
+  helpers.assertEqual s2.erreur, nil, "aucune erreur remontée"
+  helpers.assertEqual classes_de(s2.resultat.annotations), CLASSES_ATTENDUES
+
+push helpers.runTest "fond complet : traits et matériel du Fond transmis", ->
+  raz!
+  base = construire!
+  helpers.assertTrue def.rejouer(PARTIE.coups), "partie en cours = PARTIE"
+  releve.rejouer = 0
+  releve.materiel = {}
+  -- Traits INVERSÉS par rapport à l'alternance : la domination doit suivre le
+  -- Fond, pas le défaut du module.
+  traits = [2 for _ = 1, 8]
+  -- Matériel : le joueur 2 sacrifie 3 points entre les positions 4 et 6, ce qui
+  -- rend le coup n°5 (k = 4) « brillant » d'après le seul matériel du Fond.
+  materiaux = {
+    {0, 0}, {0, 0}, {0, 0}, {0, 0}
+    {0, 6}
+    {0, 0}
+    {0, 3}
+    {0, 0}
+  }
+  fond = FauxFond.nouveau RESULTATS, traits, materiaux, true
+  base.fond = fond
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  session = lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual ev.appels, 0, "aucune évaluation"
+  helpers.assertEqual releve.rejouer, 0, "aucun rejeu"
+  helpers.assertEqual session.erreur, nil
+  helpers.assertEqual session.resultat.annotations[5].classe, "brillant",
+    "brillant d'après le matériel du Fond (j2, sacrifice de 3)"
+  dom = session.resultat.domination
+  presque dom[1], -0.1, "trait 2 à la position 0 (wp 0,55) : domination inversée"
+  presque dom[2], -0.6, "trait 2 à la position 1 (wp 0,80)"
+  presque dom[5], -0.7, "trait 2 à la position 4 (wp 0,85)"
 
 push helpers.runTest "évaluateur par défaut : EvalSearch des crochets du jeu", ->
   raz!

@@ -27,6 +27,14 @@
 --              les deux arguments à nil signifient « annulé ».
 --     opts.forcer      (option) : ignore le cache et réévalue tout.
 --
+-- Fond d'analyse en arrière-plan (`base.fond`, champ posé par la base, peut
+-- être nil) : si `partie.coups` est EXACTEMENT le journal de la partie en
+-- cours (`def.coups!`), les évaluations déjà publiées par le Fond sont
+-- réutilisées. Fond complet : la session se termine tout de suite, sans aucun
+-- rejeu, sans aucune évaluation et sans dialogue de progression. Fond partiel :
+-- seules les positions manquantes sont rejouées et évaluées. Tout autre cas
+-- (archive, journal différent, Fond absent) : comportement inchangé.
+--
 -- La session rend la main IMMÉDIATEMENT : chaque position est replanifiée
 -- dans la boucle de l'UIManager et l'évaluateur rend son résultat par un
 -- rappel. `session\annuler!` interrompt l'analyse en cours.
@@ -128,6 +136,42 @@ points_de = (annotations) ->
   [{k: a.k + 1, classe: a.classe} for a in *(annotations or {})]
 
 -- =========================================================================
+-- Analyse en arrière-plan (Fond)
+-- =========================================================================
+-- Vrai si deux listes de coups bruts sont EXACTEMENT les mêmes : même longueur
+-- et même élément à chaque rang (comparaison un par un).
+memes_coups = (a, b) ->
+  return false unless a and b
+  return false unless #a == #b
+  for i = 1, #a
+    return false unless a[i] == b[i]
+  true
+
+-- Vrai si le Fond publie au moins un matériel : sans lui la classe
+-- « brillant » n'a pas de sens (même si le jeu n'expose pas `materiel`).
+fond_a_materiel = (pre) ->
+  return false unless pre
+  for _, m in pairs pre.materiaux or {}
+    return true if m ~= nil
+  false
+
+-- Évaluations déjà publiées par le Fond pour la liste `coups`, ou nil.
+-- Réutilisables UNIQUEMENT si `coups` est exactement le journal de la partie EN
+-- COURS : une archive, ou un journal différent, n'a rien à voir avec ce que le
+-- Fond a calculé. Les crochets du Fond et du `def` sont appelés sous `pcall` :
+-- un Fond muet, incomplet ou absent ne fait jamais échouer l'analyse.
+AnalyseUi.evals_fond = (base, def, coups) ->
+  fond = base and base.fond
+  return nil unless fond and fond.evals_pour
+  ok_j, journal = pcall (-> def.coups!)
+  return nil unless ok_j and type(journal) == "table"
+  return nil unless memes_coups coups, journal
+  -- Appel en MÉTHODE (`\evals_pour`) : le double du test et le vrai Fond
+  -- attendent `self` en premier argument, comme tout objet du projet.
+  ok_f, pre = pcall (-> fond\evals_pour coups)
+  (ok_f and pre) or nil
+
+-- =========================================================================
 -- Choix de l'évaluateur
 -- =========================================================================
 -- Aux échecs : Stockfish. Sans binaire, aucune analyse n'est possible et on
@@ -187,6 +231,8 @@ Session.nouveau = (champs) ->
     uim: champs.uim
     snap: champs.snap
     en_cache: champs.en_cache or false
+    -- Évaluations déjà publiées par le Fond (nil si rien à réutiliser).
+    pre: champs.pre or nil
     n: #(partie.coups or {})
     k: 0
     evals: {}
@@ -252,6 +298,22 @@ Session.demarrer = =>
   @planifier!
   true
 
+-- Recopie dans les champs de la session les évaluations du Fond : ni rejeu du
+-- préfixe, ni appel à l'évaluateur. Sans argument, toute la session est servie
+-- (fond complet) ; `debut, fin` ne recopient que les positions début-1 à fin-1.
+Session.servir_fond = (debut, fin) =>
+  return true unless @pre
+  i = debut or 1
+  fin or= @n + 1
+  while i <= fin
+    ev = @pre.evals[i]
+    break unless ev
+    @evals[i] = ev
+    @traits[i] = @pre.traits[i]
+    @materiaux[i] = @pre.materiaux[i] if @materiaux
+    i += 1
+  true
+
 -- Une position : rejeu du préfixe, lecture des crochets, évaluation, puis
 -- attente du rappel (qui reprogramme l'étape suivante).
 Session.etape = =>
@@ -259,6 +321,13 @@ Session.etape = =>
   return true if @fini or @annule
   if @k > @n
     @terminer!
+    return true
+  -- Position déjà évaluée par le Fond : on recopie son résultat, sans rejouer
+  -- le préfixe et sans déranger l'évaluateur.
+  if @pre and @pre.evals[@k + 1] ~= nil
+    @servir_fond @k + 1, @k + 1
+    @k += 1
+    @planifier!
     return true
   unless @def.rejouer
     @abandonner "Analyse interrompue : rejeu coup par coup indisponible pour ce jeu"
@@ -442,7 +511,26 @@ AnalyseUi.lancer = (base, partie, opts) ->
       session\terminer!
       return session
 
-  -- 2. Évaluateur (injecté, ou choisi selon le jeu).
+  -- 2. Fond d'analyse en arrière-plan : les positions déjà évaluées sont
+  --    réutilisées telles quelles, sans rejeu ni évaluation.
+  pre = AnalyseUi.evals_fond base, def, coups
+  avec_materiel = def.materiel ~= nil or fond_a_materiel pre
+  if pre and pre.complet
+    -- Rien à calculer : la session se termine tout de suite, sans dialogue de
+    -- progression (la partie en cours n'est jamais rejouée).
+    session = Session.nouveau {
+      base: base, def: def, partie: partie, opts: opts
+      uim: resoudre_uim(opts), snap: snap, pre: pre
+      avec_materiel: avec_materiel
+    }
+    session\servir_fond!
+    -- Garde-fou : un Fond qui se dit complet sans l'être est ignoré (l'analyse
+    -- repart normalement, rejeu et évaluateur compris).
+    if #session.evals >= n + 1
+      session\terminer!
+      return session
+
+  -- 3. Évaluateur (injecté, ou choisi selon le jeu).
   evaluateur, err_eval = AnalyseUi.creer_evaluateur base, opts
   unless evaluateur
     -- Rien n'a bougé, mais l'instantané est restitué par sécurité.
@@ -461,12 +549,13 @@ AnalyseUi.lancer = (base, partie, opts) ->
     pcall (-> e\fermer!) if e and e.fermer
     return nil, "UIManager indisponible : analyse impossible"
 
-  -- 3. Session : le matériel n'est capturé que si le jeu en publie un (seuls
-  --    les échecs en ont besoin, pour la classe « brillant »).
+  -- 4. Session : le matériel n'est capturé que si le jeu en publie un (seuls
+  --    les échecs en ont besoin, pour la classe « brillant »), ou si le Fond en
+  --    a déjà publié. `pre` porte les positions déjà évaluées par le Fond.
   session = Session.nouveau {
     base: base, def: def, partie: partie, opts: opts
-    uim: uim, snap: snap, evaluateur: evaluateur
-    avec_materiel: def.materiel ~= nil
+    uim: uim, snap: snap, evaluateur: evaluateur, pre: pre
+    avec_materiel: avec_materiel
   }
   session\demarrer!
   session
