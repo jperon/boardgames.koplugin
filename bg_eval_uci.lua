@@ -6,7 +6,7 @@ defaut_uimanager = function()
   return ok and u or nil
 end
 local EvalUci = { }
-local PROFONDEUR_DEFAUT = 12
+local PROFONDEUR_DEFAUT = 16
 EvalUci.nouveau = function(opts)
   if opts == nil then
     opts = { }
@@ -91,6 +91,7 @@ EvalUci.methodes = {
     self.uci:multipv(self.multipv)
     self.uci:position(coups, fen)
     if self.temps then
+      self.uci.movetime = self.temps
       self.uci:chercher_profondeur()
     else
       self.uci:chercher_profondeur(self.profondeur)

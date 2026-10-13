@@ -102,6 +102,46 @@ push(helpers.runTest("evaluer : la profondeur demandée est écrite et le multip
   helpers.assertTrue((envoyees:match("go depth 8")) ~= nil, "go depth 8 envoyé : " .. tostring(envoyees))
   return ev:fermer()
 end))
+push(helpers.runTest("evaluer : la profondeur par défaut est 16", function()
+  local m = FauxMoteur.nouveau({
+    ignorer_go = true
+  })
+  local uim = FauxUimanager.nouveau()
+  local ev = EvalUci.nouveau({
+    transport = m,
+    uimanager = uim
+  })
+  ev:evaluer({
+    coups_uci = {
+      "e2e4",
+      "e7e5"
+    }
+  }, function() end)
+  local envoyees = concat_commande(m.envoyees)
+  helpers.assertTrue((envoyees:match("go depth 16")) ~= nil, "go depth 16 envoyé par défaut : " .. tostring(envoyees))
+  return ev:fermer()
+end))
+push(helpers.runTest("evaluer : temps = 300 envoie « go movetime 300 »", function()
+  local m = FauxMoteur.nouveau({
+    ignorer_go = true
+  })
+  local uim = FauxUimanager.nouveau()
+  local ev = EvalUci.nouveau({
+    transport = m,
+    uimanager = uim,
+    temps = 300
+  })
+  ev:evaluer({
+    coups_uci = {
+      "e2e4",
+      "e7e5"
+    }
+  }, function() end)
+  local envoyees = concat_commande(m.envoyees)
+  helpers.assertTrue((envoyees:match("go movetime 300")) ~= nil, "go movetime 300 envoyé : " .. tostring(envoyees))
+  helpers.assertFalse((envoyees:match("go depth")) ~= nil, "pas de go depth avec temps : " .. tostring(envoyees))
+  return ev:fermer()
+end))
 push(helpers.runTest("evaluer : plusieurs profondeurs, la derniere info gagne", function()
   local ev = fenetre({
     L_DEBUT_8_1,

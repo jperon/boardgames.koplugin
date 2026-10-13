@@ -501,9 +501,9 @@ push(helpers.runTest("liste : une ligne par partie archivée (date, adversaire, 
   o:ouvrir_parties()
   local d = dernier()
   helpers.assertTrue(d.modal, "liste modale (au-dessus du plateau)")
-  helpers.assertTrue(bouton(d, "20261013-142530 · Machine (niveau 4) · 0-1 · 2 coups"), "partie la plus récente")
-  helpers.assertTrue(bouton(d, "20261013-142520 · Machine (niveau 4) · * · 1 coup"))
-  helpers.assertTrue(bouton(d, "20261013-142501 · Humain · 1-0 · 2 coups"))
+  helpers.assertTrue(bouton(d, "2026-10-13 14:25 · Machine (niveau 4) · 0-1 · 2 coups"), "partie la plus récente")
+  helpers.assertTrue(bouton(d, "2026-10-13 14:25 · Machine (niveau 4) · * · 1 coup"))
+  helpers.assertTrue(bouton(d, "2026-10-13 14:25 · Humain · 1-0 · 2 coups"))
   helpers.assertTrue(bouton(d, "Archiver la partie en cours"), "entrée d'archivage")
   return helpers.assertTrue(bouton(d, "Importer…"), "entrée d'import")
 end))
@@ -529,9 +529,9 @@ push(helpers.runTest("liste : fichier corrompu signalé « illisible », la list
   faux.UIManager.affichages = { }
   o:ouvrir_parties()
   local d = dernier()
-  helpers.assertTrue(bouton(d, "20261013-142599 · illisible"), "entrée illisible signalée")
-  helpers.assertTrue(bouton(d, "20261013-142501 · Humain · 1-0 · 1 coup"), "l'entrée saine reste là")
-  local entree = bouton(d, "20261013-142599 · illisible")
+  helpers.assertTrue(bouton(d, "2026-10-13 14:25 · illisible"), "entrée illisible signalée")
+  helpers.assertTrue(bouton(d, "2026-10-13 14:25 · Humain · 1-0 · 1 coup"), "l'entrée saine reste là")
+  local entree = bouton(d, "2026-10-13 14:25 · illisible")
   entree.callback()
   local a2 = dernier()
   helpers.assertTrue(bouton(a2, "Supprimer"), "actions de l'entrée illisible")
@@ -615,7 +615,7 @@ push(helpers.runTest("reprendre : restitue exactement le journal", function()
   }, "1-0")
   helpers.assertTrue(chemin ~= nil, "archive écrite")
   helpers.assertEqual(#Archive.lister("fauxjeu"), 1)
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
   cliquer(a, "Reprendre")
   local m = message_recent("reprise")
   helpers.assertEqual(table.concat(def.coups(), ","), "c4,c7", "journal exactement restitué")
@@ -635,7 +635,7 @@ push(helpers.runTest("reprendre : confirmation exigée si une partie est en cour
   }, "1-0")
   jouer(1)
   helpers.assertTrue(o:coups_joues() >= 1, "partie en cours dans le plateau")
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
   local n = #faux.UIManager.affichages
   cliquer(a, "Reprendre")
   local c = faux.UIManager.affichages[n + 1]
@@ -657,7 +657,7 @@ push(helpers.runTest("reprendre : pas de confirmation si aucun coup n'est joué"
   archiver_faux({
     "c4"
   }, "*")
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · * · 1 coup")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · * · 1 coup")
   local n = #faux.UIManager.affichages
   cliquer(a, "Reprendre")
   local conf = faux.UIManager.affichages[n + 1]
@@ -688,7 +688,7 @@ push(helpers.runTest("reprendre : archive à coup illégal -> message d'erreur, 
     }
   }))
   local avant = table.concat(def.coups(), ",")
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · * · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · * · 2 coups")
   cliquer(a, "Reprendre")
   local m = message_recent("illégal")
   return helpers.assertEqual(table.concat(def.coups(), ","), avant, "partie en cours inchangée")
@@ -704,7 +704,7 @@ push(helpers.runTest("reprendre : une partie déjà finie n'est pas réarchivée
   archiver_faux({
     "c3"
   }, "1/2-1/2")
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1/2-1/2 · 1 coup")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1/2-1/2 · 1 coup")
   cliquer(a, "Reprendre")
   local m = message_recent("reprise")
   helpers.assertTrue(finie, "la partie restaurée est finie (c3)")
@@ -725,7 +725,7 @@ push(helpers.runTest("rejouer : sans module de visionneuse -> « Bientôt dispon
   package.loaded["bg_visionneuse"] = {
     ouvrir = nil
   }
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
   cliquer(a, "Rejouer")
   local m = message_recent("bientôt disponible")
   return helpers.assertEqual(table.concat(def.coups(), ","), "", "la partie en cours n'a pas bougé")
@@ -751,7 +751,7 @@ push(helpers.runTest("rejouer : la visionneuse reçoit la base et la partie", fu
       }
     end
   }
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
   cliquer(a, "Rejouer")
   helpers.assertTrue(recu ~= nil, "Visionneuse.ouvrir appelée")
   helpers.assertTrue(recu[1] == o, "la base est transmise")
@@ -771,7 +771,7 @@ push(helpers.runTest("analyser : ligne « Analyser » présente dans les actions
     "c1",
     "c2"
   }, "1-0")
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
   return helpers.assertTrue(bouton(a, "Analyser") ~= nil, "ligne « Analyser » présente")
 end))
 push(helpers.runTest("analyser : appelle AnalyseUi.lancer avec la bonne partie", function()
@@ -782,7 +782,7 @@ push(helpers.runTest("analyser : appelle AnalyseUi.lancer avec la bonne partie",
     niveau = 5
   })
   horloge(1)
-  archiver_faux({
+  local chemin = archiver_faux({
     "c1",
     "c2"
   }, "1-0")
@@ -795,12 +795,39 @@ push(helpers.runTest("analyser : appelle AnalyseUi.lancer avec la bonne partie",
       }
     end
   }
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
   cliquer(a, "Analyser")
   helpers.assertTrue(recu ~= nil, "AnalyseUi.lancer appelée")
   helpers.assertTrue(recu[1] == o, "la base est transmise")
   helpers.assertEqual(recu[2].coups[1], "c1")
   helpers.assertEqual(recu[2].coups[2], "c2")
+  helpers.assertEqual(recu[2].chemin, chemin, "chemin de l'archive transmis")
+  package.loaded["bg_analyse_ui"] = nil
+end))
+push(helpers.runTest("analyser la partie en cours : pas de chemin transmis", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  jouer(1)
+  local recu = nil
+  package.loaded["bg_analyse_ui"] = {
+    lancer = function(base, partie)
+      recu = {
+        base,
+        partie
+      }
+    end
+  }
+  faux.UIManager.affichages = { }
+  o:ouvrir_parties()
+  local d = dernier()
+  cliquer(d, "Analyser la partie en cours")
+  helpers.assertTrue(recu ~= nil, "AnalyseUi.lancer appelée")
+  helpers.assertEqual(recu[2].chemin, nil, "pas de chemin pour la partie en cours")
+  helpers.assertEqual(#recu[2].coups, 1, "le journal de la partie en cours transmis")
   package.loaded["bg_analyse_ui"] = nil
 end))
 push(helpers.runTest("analyser : module absent -> « Analyse indisponible »", function()
@@ -819,7 +846,7 @@ push(helpers.runTest("analyser : module absent -> « Analyse indisponible »", f
   package.preload["bg_analyse_ui"] = function()
     return error("module absent")
   end
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
   cliquer(a, "Analyser")
   local m = message_recent("indisponible")
   helpers.assertTrue(m.text ~= nil)
@@ -869,7 +896,7 @@ push(helpers.runTest("exporter : écrit le fichier du format choisi sous bg_expo
   local d = dernier()
   cliquer(d, "Archiver la partie en cours")
   d = dernier()
-  cliquer(d, "20261013-142540 · Humain · * · 2 coups")
+  cliquer(d, "2026-10-13 14:25 · Humain · * · 2 coups")
   local a = dernier()
   cliquer(a, "Exporter")
   local f = dernier()
@@ -900,7 +927,7 @@ push(helpers.runTest("exporter : format inconnu -> message d'erreur, aucun fichi
   local d = dernier()
   cliquer(d, "Archiver la partie en cours")
   d = dernier()
-  cliquer(d, "20261013-142501 · Humain · * · 0 coup")
+  cliquer(d, "2026-10-13 14:25 · Humain · * · 0 coup")
   local a = dernier()
   local vrai = def.formats_echange
   def.formats_echange = function()
@@ -1036,6 +1063,110 @@ push(helpers.runTest("importer : dossier bg_export absent -> liste d'import vide
   local m = message_recent("Aucun fichier")
   return helpers.assertTrue(m.text ~= nil)
 end))
+push(helpers.runTest("libelle : date AAAAMMJJ-HHMMSS formatée en AAAA-MM-JJ HH:MM", function()
+  local p = Partie.nouvelle({
+    jeu = "fauxjeu",
+    date = "20260615-093045",
+    blancs = "Humain",
+    noirs = "Humain",
+    resultat = "1-0",
+    config = {
+      machine = false,
+      joueur = 1,
+      niveau = 5
+    },
+    coups = {
+      "c1",
+      "c2",
+      "c3"
+    }
+  })
+  return helpers.assertEqual((Parties.libelle({
+    partie = p
+  })), "2026-06-15 09:30 · Humain · 1-0 · 3 coups")
+end))
+push(helpers.runTest("libelle : noms de joueurs affiche « Blancs – Noirs »", function()
+  local p = Partie.nouvelle({
+    jeu = "fauxjeu",
+    date = "20261013-142530",
+    blancs = "Paul Morphy",
+    noirs = "Duke Karl / Count Isouard",
+    resultat = "1-0",
+    config = { },
+    coups = {
+      "c1",
+      "c2",
+      "c3"
+    }
+  })
+  return helpers.assertEqual((Parties.libelle({
+    partie = p
+  })), "2026-10-13 14:25 · Paul Morphy – Duke Karl / Count Isouard · 1-0 · 3 coups")
+end))
+push(helpers.runTest("libelle : machine garde l'affichage du niveau", function()
+  local p = Partie.nouvelle({
+    jeu = "fauxjeu",
+    date = "20261013-142530",
+    blancs = "Machine (niveau 4)",
+    noirs = "Humain",
+    resultat = "*",
+    config = {
+      machine = true,
+      joueur = 2,
+      niveau = 4
+    },
+    coups = {
+      "c1"
+    }
+  })
+  return helpers.assertEqual((Parties.libelle({
+    partie = p
+  })), "2026-10-13 14:25 · Machine (niveau 4) · * · 1 coup")
+end))
+push(helpers.runTest("libelle : date inconnue affichée telle quelle", function()
+  local p = Partie.nouvelle({
+    jeu = "fauxjeu",
+    date = "13 octobre 2026",
+    blancs = "Humain",
+    noirs = "Humain",
+    resultat = "*",
+    config = { },
+    coups = {
+      "c1"
+    }
+  })
+  return helpers.assertEqual((Parties.libelle({
+    partie = p
+  })), "13 octobre 2026 · Humain · * · 1 coup")
+end))
+push(helpers.runTest("libelle : partie sans blancs/noirs ne plante pas", function()
+  local p = Partie.nouvelle({
+    jeu = "fauxjeu",
+    date = "20261013-142530",
+    resultat = "1-0",
+    config = {
+      machine = false,
+      joueur = 1,
+      niveau = 5
+    },
+    coups = {
+      "c1",
+      "c2"
+    }
+  })
+  local libelle = Parties.libelle({
+    partie = p
+  })
+  return helpers.assertTrue(libelle ~= nil and libelle:len() > 0, "le libellé ne doit pas être nil")
+end))
+push(helpers.runTest("libelle : illisible formate aussi la date du nom de fichier", function()
+  local chemin = tostring(BASE) .. "/bg_parties/fauxjeu/20261013-142501.bgp"
+  local libelle = Parties.libelle({
+    chemin = chemin,
+    partie = nil
+  })
+  return helpers.assertEqual(libelle, "2026-10-13 14:25 · illisible")
+end))
 push(helpers.runTest("supprimer : confirmation obligatoire, le fichier disparaît", function()
   nettoyer_archives()
   local o = construire({
@@ -1047,7 +1178,7 @@ push(helpers.runTest("supprimer : confirmation obligatoire, le fichier disparaî
   local chemin = archiver_faux({
     "c1"
   }, "1-0")
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 1 coup")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 1 coup")
   local n = #faux.UIManager.affichages
   cliquer(a, "Supprimer")
   local c = faux.UIManager.affichages[n + 1]
@@ -1059,7 +1190,7 @@ push(helpers.runTest("supprimer : confirmation obligatoire, le fichier disparaî
   helpers.assertEqual(io.open(chemin, "r"), nil, "fichier supprimé")
   helpers.assertEqual(#Archive.lister("fauxjeu"), 0, "liste vidée")
   local d2 = faux.UIManager.affichages[#faux.UIManager.affichages]
-  return helpers.assertEqual(bouton(d2, "20261013-142501 · Humain · 1-0 · 1 coup"), nil, "liste rouverte")
+  return helpers.assertEqual(bouton(d2, "2026-10-13 14:25 · Humain · 1-0 · 1 coup"), nil, "liste rouverte")
 end))
 push(helpers.runTest("supprimer : annulation -> le fichier reste", function()
   nettoyer_archives()
@@ -1072,7 +1203,7 @@ push(helpers.runTest("supprimer : annulation -> le fichier reste", function()
   local chemin = archiver_faux({
     "c1"
   }, "1-0")
-  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 1 coup")
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 1 coup")
   local n = #faux.UIManager.affichages
   cliquer(a, "Supprimer")
   local c = faux.UIManager.affichages[n + 1]

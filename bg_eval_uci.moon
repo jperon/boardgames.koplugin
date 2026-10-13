@@ -36,9 +36,9 @@ defaut_uimanager = ->
 
 EvalUci = {}
 
--- Profondeur par defaut (`go depth`) : 12 playground/suffisant pour classer un
--- coup de partie, et rapide sur les appareils embarques.
-PROFONDEUR_DEFAUT = 12
+-- Profondeur par defaut (`go depth`) : 16 — Stockfish 11 sous-estime la
+-- position de la partie de l'Opéra à 12 (cp -161 vs -1353 à 16).
+PROFONDEUR_DEFAUT = 16
 
 EvalUci.nouveau = (opts={}) ->
   e = {
@@ -115,6 +115,7 @@ EvalUci.methodes = {
     @uci\position coups, fen
     if @temps
       -- Recherche par duree : `go movetime` (meme mecanisme que l'adversaire).
+      @uci.movetime = @temps
       @uci\chercher_profondeur!
     else
       @uci\chercher_profondeur @profondeur
