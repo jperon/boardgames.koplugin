@@ -18,6 +18,7 @@ local joueurs = {
   'noirs'
 }
 local BasePlateau = require("bg_plateau").BasePlateau
+local Notation = require("bg_notation")
 local def = {
   nom = "othello",
   titre = "Othello",
@@ -33,13 +34,14 @@ local def = {
     return jeu:sauver()
   end,
   exporter = function()
-    return tostring(jeu.joueur) .. "\n" .. tostring(jeu:afficher())
+    return tostring(jeu.joueur) .. "\n" .. tostring(jeu:texte_journal()) .. "\n" .. tostring(jeu:afficher())
   end,
   importer = function(s)
     if s then
-      local tete, corps = s:match("^([^\n]+)\n(.*)$")
-      if tete and corps then
+      local tete, journal, corps = s:match("^([^\n]*)\n([^\n]*)\n(.*)$")
+      if tete and journal and corps then
         jeu.joueur = tonumber(tete)
+        jeu:lire_journal(journal)
         do
           local _accum_0 = { }
           local _len_0 = 1
@@ -64,6 +66,33 @@ local def = {
     else
       return false
     end
+  end,
+  coups = function()
+    return jeu:coups()
+  end,
+  rejouer = function(liste)
+    jeu:commencer()
+    for _index_0 = 1, #liste do
+      local nom = liste[_index_0]
+      local x, y = Notation.case(nom, 8, 8, true)
+      if not (x) then
+        return false
+      end
+      if not (jeu:coup_possible()) then
+        jeu:passer()
+      end
+      if not (jeu:verifier_coup(x, y)) then
+        return false
+      end
+      jeu:placer(x, y)
+    end
+    return true
+  end,
+  noter_dernier = function()
+    if not (#jeu.journal > 0) then
+      return nil
+    end
+    return "Dernier coup : " .. tostring(joueurs[jeu.camps[#jeu.camps]]) .. " " .. tostring(jeu.journal[#jeu.journal])
   end,
   est_finie = function()
     return (select(2, jeu:coup_possible()))

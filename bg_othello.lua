@@ -3,6 +3,7 @@ open = io.open
 local concat
 concat = table.concat
 local DataStorage = require("datastorage")
+local Notation = require("bg_notation")
 local SAV = tostring(DataStorage:getDataDir()) .. "/othello.sav"
 do
   local _with_0 = { }
@@ -23,11 +24,43 @@ do
       return _accum_0
     end)(), "\n")
   end
+  _with_0.coups = function(self)
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = self.journal
+    for _index_0 = 1, #_list_0 do
+      local nom = _list_0[_index_0]
+      _accum_0[_len_0] = nom
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end
+  _with_0.texte_journal = function(self)
+    local _texte = { }
+    for i, nom in ipairs(self.journal) do
+      _texte[#_texte + 1] = tostring(nom) .. ":" .. tostring(self.camps[i])
+    end
+    return Notation.joindre(_texte)
+  end
+  _with_0.lire_journal = function(self, texte)
+    self.journal, self.camps = { }, { }
+    local _list_0 = Notation.separer(texte)
+    for _index_0 = 1, #_list_0 do
+      local entree = _list_0[_index_0]
+      local nom, camp = entree:match("^([%a%d]+):(%d)$")
+      if nom and (camp == '1' or camp == '2') then
+        self.journal[#self.journal + 1] = nom
+        self.camps[#self.camps + 1] = tonumber(camp)
+      end
+    end
+  end
   _with_0.charger = function(self)
+    self.plateau = nil
     do
       local f = open(SAV)
       if f then
         self.joueur = tonumber(f:read())
+        self:lire_journal(f:read("*l"))
         local data = f:read("*a")
         f:close()
         do
@@ -49,11 +82,12 @@ do
         end
       end
     end
-    if not self.plateau then
+    if not self.plateau or #self.plateau ~= 8 then
       return self:commencer()
     end
   end
   _with_0.commencer = function(self)
+    self.journal, self.camps = { }, { }
     self.plateau = {
       {
         0,
@@ -173,6 +207,8 @@ do
             plateau[_y][_x] = self.joueur
           end
         end
+        self.journal[#self.journal + 1] = Notation.nom(x, y, 8, true)
+        self.camps[#self.camps + 1] = self.joueur
         self.joueur = autre_joueur
       end
     end
@@ -183,6 +219,7 @@ do
       local f = open(SAV, "w")
       if f then
         f:write(tostring(self.joueur) .. "\n")
+        f:write(tostring(self:texte_journal()) .. "\n")
         f:write(self:afficher())
         return f:close()
       end
