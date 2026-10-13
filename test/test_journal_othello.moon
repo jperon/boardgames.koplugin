@@ -239,5 +239,40 @@ push helpers.runTest "othello : sauver/charger conserve le journal", ->
   helpers.assertEqual Oth.joueur, joueur_attendu
   os.remove SAV
 
+-- Remplit le plateau avec nb1 cases de couleur `c1` et le reste de `c2`.
+remplir = (c1, c2, nb1) ->
+  Oth\commencer!
+  for y = 1, 8
+    for x = 1, 8
+      Oth.plateau[y][x] = c1
+  k = 0
+  for y = 1, 8
+    for x = 1, 8
+      if k < nb1
+        Oth.plateau[y][x] = c2
+        k += 1
+  true
+
+-- 33 blancs (1) / 31 noirs (2) -> 1-0 ; 31/33 -> 0-1 ; 32/32 -> 1/2-1/2.
+push helpers.runTest "othello : resultat_partie — blancs plus nombreux (1-0)", ->
+  remplir 2, 1, 33
+  helpers.assertTrue (select 2, Oth\coup_possible!), "plateau plein = finie"
+  helpers.assertEqual def.resultat_partie!, "1-0"
+
+push helpers.runTest "othello : resultat_partie — noirs plus nombreux (0-1)", ->
+  remplir 1, 2, 33
+  helpers.assertTrue (select 2, Oth\coup_possible!), "plateau plein = finie"
+  helpers.assertEqual def.resultat_partie!, "0-1"
+
+push helpers.runTest "othello : resultat_partie — égalité (1/2-1/2)", ->
+  remplir 1, 2, 32
+  helpers.assertTrue (select 2, Oth\coup_possible!), "plateau plein = finie"
+  helpers.assertEqual def.resultat_partie!, "1/2-1/2"
+
+push helpers.runTest "othello : resultat_partie — nil si la partie n'est pas finie", ->
+  Oth\commencer!
+  helpers.assertFalse (select 2, Oth\coup_possible!), "partie en cours"
+  helpers.assertEqual def.resultat_partie!, nil, "nil tant que non finie"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
