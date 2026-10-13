@@ -94,6 +94,25 @@ push helpers.runTest "evaluer : la profondeur demandée est écrite et le multip
   helpers.assertTrue (envoyees\match "go depth 8") != nil, "go depth 8 envoyé : #{envoyees}"
   ev\fermer!
 
+push helpers.runTest "evaluer : la profondeur par défaut est 16", ->
+  m = FauxMoteur.nouveau {ignorer_go: true}
+  uim = FauxUimanager.nouveau!
+  ev = EvalUci.nouveau {transport: m, uimanager: uim}
+  ev\evaluer {coups_uci: {"e2e4", "e7e5"}}, ->
+  envoyees = concat_commande m.envoyees
+  helpers.assertTrue (envoyees\match "go depth 16") != nil, "go depth 16 envoyé par défaut : #{envoyees}"
+  ev\fermer!
+
+push helpers.runTest "evaluer : temps = 300 envoie « go movetime 300 »", ->
+  m = FauxMoteur.nouveau {ignorer_go: true}
+  uim = FauxUimanager.nouveau!
+  ev = EvalUci.nouveau {transport: m, uimanager: uim, temps: 300}
+  ev\evaluer {coups_uci: {"e2e4", "e7e5"}}, ->
+  envoyees = concat_commande m.envoyees
+  helpers.assertTrue (envoyees\match "go movetime 300") != nil, "go movetime 300 envoyé : #{envoyees}"
+  helpers.assertFalse (envoyees\match "go depth") != nil, "pas de go depth avec temps : #{envoyees}"
+  ev\fermer!
+
 push helpers.runTest "evaluer : plusieurs profondeurs, la derniere info gagne", ->
   ev = fenetre {L_DEBUT_8_1, L_DEBUT_8_2, BEST_DEBUT}
   helpers.assertEqual ev.rendu.meilleur, "g1f3", "info la plus recente pour le multipv 1"
