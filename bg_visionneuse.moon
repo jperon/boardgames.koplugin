@@ -237,6 +237,12 @@ CourbeEcran = with InputContainer\extend
     Courbe.dessiner @bb, @largeur, @hauteur, @domination, @points, @k_courant
     @image = ImageWidget\new image: @bb
     @image.overlap_offset = {0, 0}
+    -- Gestes ET touche Retour DOIVENT être enregistrés : un widget modal sans
+    -- ges_events ne reçoit aucun tap, donc l'écran ne se ferme plus.
+    @ges_events = {
+      Tap: {GestureRange\new ges: "tap", range: Geom\new x: 0, y: 0, w: Device.screen\getWidth!, h: Device.screen\getHeight!}
+    }
+    @key_events = {Close: {{"Back"}}}
     @[1] = FrameContainer\new {
       background: @fond
       WidgetContainer\new {
@@ -250,14 +256,20 @@ CourbeEcran = with InputContainer\extend
     pos = g.pos
     x = pos.x or pos[1]
     y = pos.y or pos[2]
-    return true if x < 0 or y < 0 or x >= @largeur or y >= @hauteur
+    -- Hors de la courbe (ou sans point) : on referme sans sauter.
+    if x < 0 or y < 0 or x >= @largeur or y >= @hauteur or #@domination <= 0
+      UIManager\close @
+      return true
     n = #@domination
-    return true if n <= 0
     -- Chaque point de la courbe décrit la position après ce nombre de coups :
     -- l'indice 0 est la position après 1 coup.
     k = Courbe.case_depuis_x x, @largeur, n
     v = @visionneuse
     v\_allouer (k + 1) if v
+    UIManager\close @
+    true
+
+  .onClose = =>
     UIManager\close @
     true
 

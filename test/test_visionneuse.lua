@@ -901,6 +901,7 @@ push(helpers.runTest("courbe : écran plein écran, tap = saut à la position k 
     local a = ANNOTATIONS6[j + 1]
     helpers.assertEqual(l[#l], libelle_attendu(a), "annotation du coup " .. tostring(j + 1))
   end
+  local k_avant = v.k
   faux.UIManager.fermetures = { }
   e:onTap(nil, {
     pos = {
@@ -908,7 +909,13 @@ push(helpers.runTest("courbe : écran plein écran, tap = saut à la position k 
       y = -5
     }
   })
-  return helpers.assertEqual(#faux.UIManager.fermetures, 0, "hors courbe : rien")
+  helpers.assertEqual(faux.UIManager.fermetures[1], e, "hors courbe : l'écran se referme")
+  helpers.assertEqual(v.k, k_avant, "hors courbe : pas de saut")
+  helpers.assertTrue(e.ges_events and e.ges_events.Tap ~= nil, "zone de tap enregistrée sur tout l'écran")
+  helpers.assertTrue(e.key_events and e.key_events.Close ~= nil, "touche Retour enregistrée")
+  faux.UIManager.fermetures = { }
+  e:onClose()
+  return helpers.assertEqual(faux.UIManager.fermetures[1], e, "onClose referme l'écran")
 end))
 push(helpers.runTest("critiques : liste paginée (12 max) — 14 critiques → 12 + « … 2 autres »", function()
   local base = construire_base()

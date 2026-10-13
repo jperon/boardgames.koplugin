@@ -215,6 +215,26 @@ do
       0,
       0
     }
+    self.ges_events = {
+      Tap = {
+        GestureRange:new({
+          ges = "tap",
+          range = Geom:new({
+            x = 0,
+            y = 0,
+            w = Device.screen:getWidth(),
+            h = Device.screen:getHeight()
+          })
+        })
+      }
+    }
+    self.key_events = {
+      Close = {
+        {
+          "Back"
+        }
+      }
+    }
     self[1] = FrameContainer:new({
       background = self.fond,
       WidgetContainer:new({
@@ -231,18 +251,20 @@ do
     local pos = g.pos
     local x = pos.x or pos[1]
     local y = pos.y or pos[2]
-    if x < 0 or y < 0 or x >= self.largeur or y >= self.hauteur then
+    if x < 0 or y < 0 or x >= self.largeur or y >= self.hauteur or #self.domination <= 0 then
+      UIManager:close(self)
       return true
     end
     local n = #self.domination
-    if n <= 0 then
-      return true
-    end
     local k = Courbe.case_depuis_x(x, self.largeur, n)
     local v = self.visionneuse
     if v then
       v:_allouer((k + 1))
     end
+    UIManager:close(self)
+    return true
+  end
+  _with_0.onClose = function(self)
     UIManager:close(self)
     return true
   end

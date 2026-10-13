@@ -611,10 +611,20 @@ push helpers.runTest "courbe : écran plein écran, tap = saut à la position k 
     helpers.assertTrue l[#l - 1]\match("^Coup #{j + 1} / 6", 1, true) ~= nil, "état après saut : #{l[#l - 1]}"
     a = ANNOTATIONS6[j + 1]
     helpers.assertEqual l[#l], libelle_attendu(a), "annotation du coup #{j + 1}"
-  -- Un tap hors courbe ne referme rien.
+  -- Un tap hors courbe REFERME l'écran sans sauter (sinon, hors du tampon, il
+  -- n'y aurait aucun moyen de quitter l'écran).
+  k_avant = v.k
   faux.UIManager.fermetures = {}
   e\onTap nil, {pos: {x: -5, y: -5}}
-  helpers.assertEqual #faux.UIManager.fermetures, 0, "hors courbe : rien"
+  helpers.assertEqual faux.UIManager.fermetures[1], e, "hors courbe : l'écran se referme"
+  helpers.assertEqual v.k, k_avant, "hors courbe : pas de saut"
+  -- Les gestes DOIVENT être enregistrés : sans ges_events un widget modal ne
+  -- reçoit jamais de tap et l'écran ne se ferme plus (défaut vu sur liseuse).
+  helpers.assertTrue e.ges_events and e.ges_events.Tap ~= nil, "zone de tap enregistrée sur tout l'écran"
+  helpers.assertTrue e.key_events and e.key_events.Close ~= nil, "touche Retour enregistrée"
+  faux.UIManager.fermetures = {}
+  e\onClose!
+  helpers.assertEqual faux.UIManager.fermetures[1], e, "onClose referme l'écran"
 
 push helpers.runTest "critiques : liste paginée (12 max) — 14 critiques → 12 + « … 2 autres »", ->
   base = construire_base!
