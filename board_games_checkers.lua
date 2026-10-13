@@ -10,6 +10,7 @@ floor = math.floor
 local CheckersEngine = require("bg_checkers")
 local Notation = require("bg_notation")
 local AiCheckers = require("ai_checkers")
+local Pdn = require("bg_pdn")
 local BasePlateau = require("bg_plateau").BasePlateau
 local trace
 trace = function(nom, ...)
@@ -403,6 +404,44 @@ def_dames = function(taille)
     machine_possible = true,
     joueur_au_trait = function()
       return jeu.turn
+    end,
+    formats_echange = {
+      {
+        id = "pdn",
+        extension = "pdn",
+        libelle = "PDN (dames)"
+      }
+    },
+    convertir_export = function(format, partie)
+      if format ~= "pdn" then
+        return nil, "format d'échange inconnu : " .. tostring(format)
+      end
+      partie = partie or { }
+      return Pdn.exporter(partie.coups or { }, taille, {
+        Event = titre,
+        Date = partie.date,
+        White = partie.blancs,
+        Black = partie.noirs,
+        Result = partie.resultat
+      })
+    end,
+    convertir_import = function(format, texte)
+      if format ~= "pdn" then
+        return nil, "format d'échange inconnu : " .. tostring(format)
+      end
+      local lue, err = Pdn.importer(texte, taille)
+      if err then
+        return nil, err
+      end
+      local entetes = lue.entetes or { }
+      return {
+        jeu = nom,
+        date = entetes.Date,
+        blancs = entetes.White,
+        noirs = entetes.Black,
+        resultat = entetes.Result or "*",
+        coups = lue.coups
+      }
     end,
     boutons_extra = {
       {
