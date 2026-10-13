@@ -558,6 +558,90 @@ push(helpers.runTest("bascule : coup illegal refuse si actives, accepte si desac
   helpers.assertFalse(piece_en("e2"), "cavalier a quitte e2")
   return helpers.assertEqual(piece_en("g3"), "C", "cavalier arrive en g3")
 end))
+push(helpers.runTest("materiel : position initiale = 39 par camp", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertEqual(def.materiel(), 39, "les blancs (au trait) ont 39")
+  jeu.joueur = 2
+  return helpers.assertEqual(def.materiel(), 39, "les noirs ont aussi 39")
+end))
+push(helpers.runTest("materiel : apres une prise de pion, 38 pour le camp qui a perdu", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  jeu:toucher({
+    5,
+    7
+  })
+  jeu:toucher({
+    5,
+    5
+  })
+  jeu:toucher({
+    4,
+    2
+  })
+  jeu:toucher({
+    4,
+    4
+  })
+  jeu:toucher({
+    5,
+    5
+  })
+  jeu:toucher({
+    4,
+    4
+  })
+  helpers.assertEqual(jeu.joueur, 2, "aux noirs apres le coup des blancs")
+  helpers.assertEqual(def.materiel(), 38, "les noirs ont perdu un pion")
+  jeu.joueur = 1
+  return helpers.assertEqual(def.materiel(), 39, "les blancs sont intacts")
+end))
+push(helpers.runTest("materiel : la prise d'une dame vaut 9", function()
+  local base = lignes_vides()
+  base[1] = replace_col(base[1], 5, "♔")
+  base[2] = replace_col(base[2], 4, "♕")
+  base[8] = replace_col(base[8], 5, "♜")
+  base[7] = replace_col(base[7], 1, "♟")
+  preparer(base, 1)
+  helpers.assertEqual(def.materiel(), 9, "dame 9 + roi 0")
+  return helpers.assertEqual(def.materiel(0, 2), 6, "pion 1 + tour 5")
+end))
+push(helpers.runTest("materiel : valeurs par pièce (N3 B3 R5 Q9, roi 0)", function()
+  local base = lignes_vides()
+  base[1] = replace_col(base[1], 1, "♔")
+  base[1] = replace_col(base[1], 2, "♕")
+  base[2] = replace_col(base[2], 3, "♘")
+  base[2] = replace_col(base[2], 4, "♗")
+  base[2] = replace_col(base[2], 5, "♖")
+  base[2] = replace_col(base[2], 6, "♙")
+  preparer(base, 1)
+  return helpers.assertEqual(def.materiel(), 9 + 3 + 3 + 5 + 1, "somme des pièces blanches")
+end))
+push(helpers.runTest("coup_vers_brut : identité sur les coups du journal", function()
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local _list_0 = {
+    "e2e4",
+    "e7e5",
+    "g1f3",
+    "b8c6",
+    "e1g1"
+  }
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    helpers.assertEqual(def.coup_vers_brut(c), c, "coup brut inchangé : " .. tostring(c))
+  end
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

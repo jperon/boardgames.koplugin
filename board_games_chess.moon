@@ -278,6 +278,9 @@ dessiner_coordonnees = (bb, u) ->
     RenderText\renderUtf8Text bb, r.x + floor(u*.02), r.y + r.h - floor(u*.02), face, lettre, true
   true
 
+-- Valeurs materielles des pieces (analyse de parties) ; le roi ne vaut rien.
+VALEURS = {P: 1, C: 3, F: 3, T: 5, D: 9}
+
 def = {
   nom: "chess"
   titre: "Échecs"
@@ -525,7 +528,25 @@ def = {
     cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and
       not promotion_en_attente and not machine_bloquee
 
+    -- Position pour le moteur UCI.
   position_ia: -> {coups_uci: coups_uci, fen: nil}
+
+  -- Materiel total d'un camp (analyse de parties, Lot 3). Valeurs usuelles :
+  -- P1 C3 F3 T5 D9, roi 0 (la promotion change la nature de la piece, donc sa
+  -- valeur, sans traitement particulier). `joueur` est le camp demande ;
+  -- par defaut, le JOUEUR AU TRAIT de la partie courante (que la session
+  -- d'analyse rejoue avant d'appeler ce crochet).
+  materiel: (k, joueur) ->
+    joueur = joueur or jeu.joueur
+    total = 0
+    for ligne in *(jeu.plateau or {})
+      for p in *ligne
+        total += VALEURS[p._let] or 0 if p and p.couleur == joueur
+    total
+
+  -- Le coup du moteur EST deja le coup brut du journal (notation UCI) :
+  -- conversion identite.
+  coup_vers_brut: (coup) -> coup
 
   appliquer_coup_machine: (coup, position) ->
     unless coup
