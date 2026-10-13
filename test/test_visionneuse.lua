@@ -574,6 +574,42 @@ push(helpers.runTest("jeu sans def.rejouer : message lisible, pas de plantage", 
   v:fermer()
   return helpers.assertEqual(def.exporter(), snap, "partie en cours restaurée")
 end))
+push(helpers.runTest("taille d'écran : une visionneuse ouverte en paysage suit la nouvelle taille", function()
+  faux.fixer_taille(600, 800)
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE)
+  local p1 = v.disposition.plateau
+  faux.fixer_taille(1000, 500)
+  local base2 = construire_base()
+  local v2 = ouvrir(base2, PARTIE)
+  helpers.assertEqual(v2.width, 1000, "nouvelle largeur lue")
+  helpers.assertEqual(v2.height, 500, "nouvelle hauteur lue")
+  helpers.assertNotEqual(v2.disposition.plateau.w, p1.w, "le plateau suit la nouvelle largeur")
+  local _list_0 = v2.barre.boutons
+  for _index_0 = 1, #_list_0 do
+    local b = _list_0[_index_0]
+    helpers.assertTrue(b.rect.x < 1000 and b.rect.y < 500, "bouton " .. tostring(b.nom) .. " dans le nouvel écran")
+  end
+  v2:fermer()
+  return faux.fixer_taille(600, 800)
+end))
+push(helpers.runTest("onSetRotationMode : la visionneuse déjà ouverte recalcule sa disposition", function()
+  faux.fixer_taille(600, 800)
+  local base = construire_base()
+  local v = ouvrir(base, PARTIE)
+  local avant = v.disposition.plateau
+  dessins = { }
+  faux.fixer_taille(1000, 500)
+  v:onSetRotationMode(1)
+  helpers.assertEqual(v.width, 1000, "largeur relue sur l'événement")
+  helpers.assertEqual(v.height, 500, "hauteur relue sur l'événement")
+  helpers.assertNotEqual(v.disposition.plateau.w, avant.w, "disposition recalculée")
+  helpers.assertEqual(v.bb:getWidth(), v.disposition.plateau.w, "tampon redimensionné")
+  helpers.assertEqual(#v.ges_events.Tap, 5, "zones tactiles reconstruites")
+  helpers.assertTrue(#dessins > 0, "plateau redessiné")
+  v:fermer()
+  return faux.fixer_taille(600, 800)
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

@@ -84,13 +84,16 @@ construire_barre = (dispo) ->
 Visionneuse = with InputContainer\extend
   modal: true
   parent: nil
-  width: Device.screen\getWidth!
-  height: Device.screen\getHeight!
+  -- width/height lus dans init, pas ici : au niveau de la classe ils seraient
+  -- évalués une seule fois, au chargement du module, donc figés sur
+  -- l'orientation de la première ouverture.
 
   ._fond = => if Device.screen.night_mode then Blitbuffer.COLOR_BLACK else Blitbuffer.COLOR_WHITE
 
   -- -- Construction ---------------------------------------------------------
   .init = =>
+    @width = Device.screen\getWidth!
+    @height = Device.screen\getHeight!
     @opts or= {}
     @base = @base or @opts.base
     @partie = @partie or @opts.partie or {}
@@ -296,6 +299,56 @@ Visionneuse = with InputContainer\extend
     @_restaurer!
     @ges_events = {}
     UIManager\setDirty nil, "full"
+    true
+
+  -- Changement de taille d'écran (orientation) pendant que la visionneuse est
+  -- ouverte : on relit la taille, on recalcule la disposition, les zones
+  -- tactiles et on redessine la position courante. Même contrat que celui de
+  -- KOReader (InputDialog:onSetRotationMode -> reinit) : vrai pour stopper la
+  -- propagation de l'événement.
+  .onSetRotationMode = (mode) =>
+    return false if not mode
+    @width = Device.screen\getWidth!
+    @height = Device.screen\getHeight!
+    @disposition = Disposition.calculer {
+      ecran_w: @width
+      ecran_h: @height
+      colonnes: @base.def.colonnes
+      lignes: @base.def.lignes
+      nb_boutons: #BOUTONS
+      taille_min_icone: @taille_min_icone
+      taille_max_icone: @taille_max_icone
+      marge: @marge
+    }
+    @u = @disposition.plateau.u
+    p = @disposition.plateau
+    @bb = Blitbuffer.new p.w, p.h
+    @bb\fill @_fond!
+    @plateau_img = ImageWidget\new image: @bb
+    @plateau_img.overlap_offset = {p.x, p.y}
+    @texte = TextBoxWidget\new {
+      width: @disposition.texte.w
+      height: @disposition.texte.h > 0 and @disposition.texte.h or nil
+      face: Font\getFace("scfont", 20)
+      text: ""
+    }
+    @texte.overlap_offset = {@disposition.texte.x, @disposition.texte.y}
+    @barre = construire_barre @disposition
+    groupe = OverlapGroup\new {}
+    groupe[#groupe + 1] = @plateau_img
+    groupe[#groupe + 1] = @texte
+    groupe[#groupe + 1] = Barre.widget @barre
+    @groupe = groupe
+    @[1] = FrameContainer\new {
+      background: @_fond!
+      WidgetContainer\new {
+        dimen: Geom\new w: @width, h: @height
+        groupe
+      }
+    }
+    @init_gestes!
+    @_maj_barre!
+    @_position!
     true
 
 -- Ouvre la visionneuse sur `partie` (table bg_partie) et rend le widget :

@@ -40,9 +40,7 @@ local BasePlateau
 do
   local _with_0 = InputContainer:extend({
     modal = true,
-    parent = nil,
-    width = Device.screen:getWidth(),
-    height = Device.screen:getHeight()
+    parent = nil
   })
   _with_0._etats_initial = function(self)
     if self.def then
@@ -77,6 +75,8 @@ do
     if not Device:isTouchDevice() then
       return 
     end
+    self.width = Device.screen:getWidth()
+    self.height = Device.screen:getHeight()
     self:_etats_initial()
     self:charger_config()
     if self.def.charger_sauvegarde then
@@ -92,6 +92,18 @@ do
       self.def.attacher(self)
     end
     return self
+  end
+  _with_0.onSetRotationMode = function(self, mode)
+    if not mode then
+      return false
+    end
+    self.width = Device.screen:getWidth()
+    self.height = Device.screen:getHeight()
+    self:_recalculer()
+    self:init_gestes()
+    self:_maj_barre()
+    self:redessiner()
+    return true
   end
   _with_0._scale = function(self, dp)
     if Device.screen.scaleBySize then

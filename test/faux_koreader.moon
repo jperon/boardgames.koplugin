@@ -112,10 +112,16 @@ UIManager.nextTick = (fn, ...) =>
 installer "ui/uimanager", UIManager
 
 -- Périphériques.
+-- Écran factice : les dimensions sont des CHAMPS modifiables (portrait 600x800
+-- par défaut). Un test les change pour simuler un passage en paysage :
+-- `Device.screen.w`, `Device.screen.h` (ou faux.fixer_taille w, h) puis
+-- `getWidth!`/`getHeight!` rendent la nouvelle taille — voir test_bg_plateau.
 Screen = {
-  getWidth: -> 600
-  getHeight: -> 800
+  w: 600
+  h: 800
   night_mode: false
+  getWidth: => @w
+  getHeight: => @h
 }
 Device = {screen: Screen}
 Device.isTouchDevice = -> true
@@ -166,4 +172,7 @@ installer "dispatcher", {registerAction: (->)}
   :base
   :widget
   :UIManager
+  fixer_taille: (w, h) ->
+    Screen.w = w
+    Screen.h = h
 }

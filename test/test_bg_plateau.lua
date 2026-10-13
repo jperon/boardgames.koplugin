@@ -1858,6 +1858,41 @@ push(helpers.runTest("barre : le tap sur « Parties » ouvre la liste des archiv
   helpers.assertTrue(labels[1]:find("Archiver la partie en cours", 1, true) ~= nil, "entrée d'archivage")
   return vider_unjoueur()
 end))
+push(helpers.runTest("taille d'écran : un second plateau suit la nouvelle orientation", function()
+  faux.fixer_taille(600, 800)
+  local o = construire()
+  helpers.assertEqual(o.width, 600, "largeur de l'écran lue à la construction")
+  helpers.assertEqual(o.height, 800, "hauteur de l'écran lue à la construction")
+  local p1 = o.disposition.plateau
+  faux.fixer_taille(1000, 500)
+  local o2 = construire()
+  helpers.assertEqual(o2.width, 1000, "nouvelle largeur lue")
+  helpers.assertEqual(o2.height, 500, "nouvelle hauteur lue")
+  helpers.assertNotEqual(o2.disposition.plateau.w, p1.w, "le plateau suit la nouvelle largeur")
+  helpers.assertNotEqual(o2.disposition.plateau.u, p1.u, "la taille de case change")
+  helpers.assertEqual(o2.disposition.plateau.w, o2.disposition.plateau.u * o2.def.colonnes, "plateau cohérent avec la nouvelle case")
+  local _list_0 = o2.barre.boutons
+  for _index_0 = 1, #_list_0 do
+    local b = _list_0[_index_0]
+    helpers.assertTrue(b.rect.x < 1000 and b.rect.y < 500, "bouton " .. tostring(b.nom) .. " dans le nouvel écran")
+  end
+  return faux.fixer_taille(600, 800)
+end))
+push(helpers.runTest("onSetRotationMode : le plateau déjà ouvert recalcule sa disposition", function()
+  faux.fixer_taille(600, 800)
+  local o = construire()
+  local avant = o.disposition.plateau
+  faux.fixer_taille(1000, 500)
+  dessine_appels = 0
+  o:onSetRotationMode(1)
+  helpers.assertEqual(o.width, 1000, "largeur relue sur l'événement")
+  helpers.assertEqual(o.height, 500, "hauteur relue sur l'événement")
+  helpers.assertNotEqual(o.disposition.plateau.w, avant.w, "disposition recalculée")
+  helpers.assertEqual(o.bb:getWidth(), o.disposition.plateau.w, "tampon redimensionné")
+  helpers.assertEqual(o.ges_events.Tap[1].range.w, o.disposition.plateau.w, "zone tactile du plateau redimensionnée")
+  helpers.assertTrue(dessine_appels > 0, "plateau redessiné")
+  return faux.fixer_taille(600, 800)
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

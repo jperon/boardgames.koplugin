@@ -127,13 +127,15 @@ UIManager.nextTick = function(self, fn, ...)
 end
 installer("ui/uimanager", UIManager)
 local Screen = {
-  getWidth = function()
-    return 600
+  w = 600,
+  h = 800,
+  night_mode = false,
+  getWidth = function(self)
+    return self.w
   end,
-  getHeight = function()
-    return 800
-  end,
-  night_mode = false
+  getHeight = function(self)
+    return self.h
+  end
 }
 local Device = {
   screen = Screen
@@ -246,5 +248,9 @@ installer("dispatcher", {
 return {
   base = base,
   widget = widget,
-  UIManager = UIManager
+  UIManager = UIManager,
+  fixer_taille = function(w, h)
+    Screen.w = w
+    Screen.h = h
+  end
 }
