@@ -713,13 +713,115 @@ push helpers.runTest "onCloseWidget : zones tactiles vidées, réflexion annulé
   helpers.assertFalse o.machine_reflechit
   helpers.assertTrue dernier_adv.ferme
 
+-- Orientation = rotation de 180° : le coin haut-gauche de l'écran est la case
+-- moteur (colonnes, lignes), pas (1, lignes) (symétrie par les seules lignes).
 push helpers.runTest "orientation : plateau retourné pour le second joueur", ->
   def.orientation = (cfg) -> cfg.joueur == 2
   o = construire {machine: false, joueur: 2, niveau: 5}
-  {c, r} = o\vers_case o.disposition.plateau.x + 0.5 * o.u, o.disposition.plateau.y + 0.5 * o.u
-  helpers.assertEqual c, 1
-  helpers.assertEqual r, def.lignes, "première ligne renversée"
+  p = o.disposition.plateau
+  {c, r} = o\vers_case p.x + 0.5 * o.u, p.y + 0.5 * o.u
+  helpers.assertEqual c, def.colonnes, "colonne renversée aussi"
+  helpers.assertEqual r, def.lignes, "ligne renversée"
+  -- Coin bas-droit de l'écran -> case moteur (1, 1).
+  {c2, r2} = o\vers_case p.x + o.disposition.plateau.w - 0.5 * o.u, p.y + p.h - 0.5 * o.u
+  helpers.assertEqual c2, 1
+  helpers.assertEqual r2, 1
+  -- Sans orientation, rien ne bouge.
   def.orientation = nil
+  o2 = construire {machine: false, joueur: 1, niveau: 5}
+  helpers.assertFalse o2.orien
+  {c3, r3} = o2\vers_case o2.disposition.plateau.x + 0.5 * o2.u, o2.disposition.plateau.y + 0.5 * o2.u
+  helpers.assertEqual "#{c3},#{r3}", "1,1", "orientation fausse : coordonnées écran"
+
+-- Revue ciblée : sur 10x10, une symétrie par les seules lignes casserait la
+-- parité des cases sombres ; la rotation de 180° la conserve.
+push helpers.runTest "orientation : rotation 180° sur 10x10 (parité conservée)", ->
+  def10 = {
+    nom: "fauxjeu10"
+    titre: "Faux jeu 10x10"
+    colonnes: 10
+    lignes: 10
+    taille_min_icone: 40
+    machine_possible: false
+    orientation: (cfg) -> cfg.joueur == 2
+    nouvelle_partie_humaine: -> true
+    exporter: -> "0"
+    importer: (s) -> true
+    est_finie: -> false
+    coups_joues: -> 0
+    dessiner: (bb, u, ctx) -> true
+    tap: (x, y) -> true
+    texte_statut: -> {"statut"}
+    cote_humain: (cfg) -> true
+    a_la_machine: (cfg) -> false
+    position_ia: -> {coup: 1}
+    appliquer_coup_machine: (coup, pos) -> true
+  }
+  Plateau10 = Bg.BasePlateau.etendre def10
+  o = Plateau10\new parent: nil
+  o\appliquer_config {machine: false, joueur: 2, niveau: 5}, true
+  helpers.assertTrue o.orien, "plateau retourné"
+  p = o.disposition.plateau
+  for r = 1, 10
+    for c = 1, 10
+      {cm, rm} = o\vers_case p.x + (c - 0.5) * o.u, p.y + (r - 0.5) * o.u
+      helpers.assertEqual "#{cm},#{rm}", "#{11 - c},#{11 - r}", "rotation 180° de la case écran #{c},#{r} -> #{cm},#{rm}"
+      helpers.assertEqual (c + r) % 2, (cm + rm) % 2, "parité des cases sombres conservée"
+
+-- Ligne « Dernier coup : … » : ajoutée par la base, à la fin de texte_statut,
+-- avant « La machine réfléchit… ».
+push helpers.runTest "statut : ajoute la ligne de def.noter_dernier! quand elle est fournie", ->
+  o = construire!
+  def.noter_dernier = -> "Dernier coup : e2e4"
+  lignes = {}
+  for l in (o\statut!)\gmatch "[^\n]+"
+    lignes[#lignes + 1] = l
+  helpers.assertEqual #lignes, 2, "texte_statut + dernier coup"
+  helpers.assertEqual lignes[1], "statut #{joueur}"
+  helpers.assertEqual lignes[2], "Dernier coup : e2e4", "ligne du dernier coup en dernier"
+  -- Pendant la réflexion de la machine, la ligne reste avant l'indicateur.
+  o.machine_reflechit = true
+  s = o\statut!
+  helpers.assertTrue (s\match "Dernier coup : e2e4\nLa machine réfléchit…$"), "ordre des lignes : #{s}"
+  o.machine_reflechit = false
+  def.noter_dernier = nil
+
+push helpers.runTest "statut : sans noter_dernier (ou texte vide), inchangé", ->
+  o = construire!
+  helpers.assertEqual o\statut!, "statut #{joueur}", "aucune ligne ajoutée"
+  def.noter_dernier = -> ""
+  helpers.assertEqual o\statut!, "statut #{joueur}", "texte vide : aucune ligne ajoutée"
+  def.noter_dernier = nil
+
+-- Revue ciblée : après un coup machine (deux instantanés), l'annulation rend
+-- le journal exactement à l'état d'avant.
+push helpers.runTest "annuler contre la machine : le journal revient à l'état d'avant", ->
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  journal = {}
+  vrai_exporter = def.exporter
+  vrai_importer = def.importer
+  def.exporter = ->
+    j = {}
+    for c in *journal
+      j[#j + 1] = c
+    table.concat {tostring(joueur), table.concat(grille, ""), table.concat(j, "|")}, ":"
+  def.importer = (s) ->
+    vrai_importer (s\gsub "|.*$", "")
+    journal = {}
+    for c in ((s\match "|([^|]*)$") or "")\gmatch "[^|]+"
+      journal[#journal + 1] = c
+    true
+  joueur = 1
+  p = position_case o, 1, 1
+  o\onTap nil, {pos: {x: p.x, y: p.y}}
+  journal[#journal + 1] = "c1"
+  dernier_adv.rappel 1
+  journal[#journal + 1] = "c1m"
+  helpers.assertEqual #journal, 2, "deux coups journalisés"
+  o\annuler!
+  helpers.assertEqual #journal, 0, "journal exactement revenu à l'état d'avant"
+  def.exporter = vrai_exporter
+  def.importer = vrai_importer
 
 push helpers.runTest "appui long : affiche le nom du bouton", ->
   o = construire!

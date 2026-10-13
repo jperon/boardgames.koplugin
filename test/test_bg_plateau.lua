@@ -1062,14 +1062,182 @@ push(helpers.runTest("orientation : plateau retourné pour le second joueur", fu
     joueur = 2,
     niveau = 5
   })
+  local p = o.disposition.plateau
   local c, r
   do
-    local _obj_0 = o:vers_case(o.disposition.plateau.x + 0.5 * o.u, o.disposition.plateau.y + 0.5 * o.u)
+    local _obj_0 = o:vers_case(p.x + 0.5 * o.u, p.y + 0.5 * o.u)
     c, r = _obj_0[1], _obj_0[2]
   end
-  helpers.assertEqual(c, 1)
-  helpers.assertEqual(r, def.lignes, "première ligne renversée")
+  helpers.assertEqual(c, def.colonnes, "colonne renversée aussi")
+  helpers.assertEqual(r, def.lignes, "ligne renversée")
+  local c2, r2
+  do
+    local _obj_0 = o:vers_case(p.x + o.disposition.plateau.w - 0.5 * o.u, p.y + p.h - 0.5 * o.u)
+    c2, r2 = _obj_0[1], _obj_0[2]
+  end
+  helpers.assertEqual(c2, 1)
+  helpers.assertEqual(r2, 1)
   def.orientation = nil
+  local o2 = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertFalse(o2.orien)
+  local c3, r3
+  do
+    local _obj_0 = o2:vers_case(o2.disposition.plateau.x + 0.5 * o2.u, o2.disposition.plateau.y + 0.5 * o2.u)
+    c3, r3 = _obj_0[1], _obj_0[2]
+  end
+  return helpers.assertEqual(tostring(c3) .. "," .. tostring(r3), "1,1", "orientation fausse : coordonnées écran")
+end))
+push(helpers.runTest("orientation : rotation 180° sur 10x10 (parité conservée)", function()
+  local def10 = {
+    nom = "fauxjeu10",
+    titre = "Faux jeu 10x10",
+    colonnes = 10,
+    lignes = 10,
+    taille_min_icone = 40,
+    machine_possible = false,
+    orientation = function(cfg)
+      return cfg.joueur == 2
+    end,
+    nouvelle_partie_humaine = function()
+      return true
+    end,
+    exporter = function()
+      return "0"
+    end,
+    importer = function(s)
+      return true
+    end,
+    est_finie = function()
+      return false
+    end,
+    coups_joues = function()
+      return 0
+    end,
+    dessiner = function(bb, u, ctx)
+      return true
+    end,
+    tap = function(x, y)
+      return true
+    end,
+    texte_statut = function()
+      return {
+        "statut"
+      }
+    end,
+    cote_humain = function(cfg)
+      return true
+    end,
+    a_la_machine = function(cfg)
+      return false
+    end,
+    position_ia = function()
+      return {
+        coup = 1
+      }
+    end,
+    appliquer_coup_machine = function(coup, pos)
+      return true
+    end
+  }
+  local Plateau10 = Bg.BasePlateau.etendre(def10)
+  local o = Plateau10:new({
+    parent = nil
+  })
+  o:appliquer_config({
+    machine = false,
+    joueur = 2,
+    niveau = 5
+  }, true)
+  helpers.assertTrue(o.orien, "plateau retourné")
+  local p = o.disposition.plateau
+  for r = 1, 10 do
+    for c = 1, 10 do
+      local cm, rm
+      do
+        local _obj_0 = o:vers_case(p.x + (c - 0.5) * o.u, p.y + (r - 0.5) * o.u)
+        cm, rm = _obj_0[1], _obj_0[2]
+      end
+      helpers.assertEqual(tostring(cm) .. "," .. tostring(rm), tostring(11 - c) .. "," .. tostring(11 - r), "rotation 180° de la case écran " .. tostring(c) .. "," .. tostring(r) .. " -> " .. tostring(cm) .. "," .. tostring(rm))
+      helpers.assertEqual((c + r) % 2, (cm + rm) % 2, "parité des cases sombres conservée")
+    end
+  end
+end))
+push(helpers.runTest("statut : ajoute la ligne de def.noter_dernier! quand elle est fournie", function()
+  local o = construire()
+  def.noter_dernier = function()
+    return "Dernier coup : e2e4"
+  end
+  local lignes = { }
+  for l in (o:statut()):gmatch("[^\n]+") do
+    lignes[#lignes + 1] = l
+  end
+  helpers.assertEqual(#lignes, 2, "texte_statut + dernier coup")
+  helpers.assertEqual(lignes[1], "statut " .. tostring(joueur))
+  helpers.assertEqual(lignes[2], "Dernier coup : e2e4", "ligne du dernier coup en dernier")
+  o.machine_reflechit = true
+  local s = o:statut()
+  helpers.assertTrue((s:match("Dernier coup : e2e4\nLa machine réfléchit…$")), "ordre des lignes : " .. tostring(s))
+  o.machine_reflechit = false
+  def.noter_dernier = nil
+end))
+push(helpers.runTest("statut : sans noter_dernier (ou texte vide), inchangé", function()
+  local o = construire()
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "aucune ligne ajoutée")
+  def.noter_dernier = function()
+    return ""
+  end
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "texte vide : aucune ligne ajoutée")
+  def.noter_dernier = nil
+end))
+push(helpers.runTest("annuler contre la machine : le journal revient à l'état d'avant", function()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  local journal = { }
+  local vrai_exporter = def.exporter
+  local vrai_importer = def.importer
+  def.exporter = function()
+    local j = { }
+    for _index_0 = 1, #journal do
+      local c = journal[_index_0]
+      j[#j + 1] = c
+    end
+    return table.concat({
+      tostring(joueur),
+      table.concat(grille, ""),
+      table.concat(j, "|")
+    }, ":")
+  end
+  def.importer = function(s)
+    vrai_importer((s:gsub("|.*$", "")))
+    journal = { }
+    for c in ((s:match("|([^|]*)$")) or ""):gmatch("[^|]+") do
+      journal[#journal + 1] = c
+    end
+    return true
+  end
+  joueur = 1
+  local p = position_case(o, 1, 1)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  journal[#journal + 1] = "c1"
+  dernier_adv.rappel(1)
+  journal[#journal + 1] = "c1m"
+  helpers.assertEqual(#journal, 2, "deux coups journalisés")
+  o:annuler()
+  helpers.assertEqual(#journal, 0, "journal exactement revenu à l'état d'avant")
+  def.exporter = vrai_exporter
+  def.importer = vrai_importer
 end))
 push(helpers.runTest("appui long : affiche le nom du bouton", function()
   local o = construire()

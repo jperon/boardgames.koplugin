@@ -70,16 +70,38 @@
 --   def.est_finie!           -> vrai|faux
 --   def.coups_joues!         -> entier
 --   def.dessiner bb, u, ctx  dessine plateau et pieces dans bb
---                            (ctx : {nuit, orientation, u})
+--                            (ctx : {nuit, orientation, u, aide} ; `orientation`
+--                            est le meme booleen que def.orientation, c'est-a-dire
+--                            une ROTATION DE 180° du plateau : cases, pieces,
+--                            points d'aide et etiquettes passent alors par
+--                            Notation.pivoter c, r, def.colonnes, def.lignes.
+--                            La notation des cases, elle, ne change JAMAIS : elle
+--                            est toujours celle du camp des blancs.)
 --   def.tap x, y             interaction humaine -> vrai si l'etat a change
+--                            (x, y = case MOTEUR, jamais case ecran)
 --   def.texte_statut!        -> liste de lignes d'etat
+--   def.coups!               (option) -> liste des coups bruts joues depuis le
+--                            debut de la partie (voir `def.rejouer!`) ; le
+--                            journal fait partie de l'etat : il est serialize
+--                            par def.exporter!/def.importer! (l'annulation le
+--                            raccourcit donc d'elle-meme) et par le .sav
+--   def.rejouer! liste       (option) liste de coups bruts -> repart de la
+--                            position initiale et rejoue la liste ; vrai, ou
+--                            faux au premier coup illegal
+--   def.noter_dernier!       (option) -> texte du dernier coup (« Dernier coup :
+--                            blancs e2e4 ») ou nil ; la base l'ajoute comme
+--                            DERNIERE ligne d'etat, avant « La machine
+--                            reflectit... ». La base n'invente aucun coup :
+--                            seul le moteur sait quand un coup est acheve (une
+--                            rafle compte pour un seul coup).
 --   def.cote_humain! config  -> le camp humain joue-t-il maintenant ?
 --   def.a_la_machine! config -> est-ce au tour de la machine ?
 --   def.position_ia!         -> objet position pour le controleur
 --   def.appliquer_coup_machine! coup, position
 --   def.controleur           (option) (niveau, delai_ms) -> controleur ;
 --                            par defaut Adversaire.nouveau
---   def.orientation          (option) config -> vrai si plateau retourne
+--   def.orientation          (option) config -> vrai si plateau retourne, c'est-
+--                            a-dire.rotation de 180° (vue du second joueur) ;
 --   def.joueur_au_trait      (option) -> 1|2 : joueur dont on affiche l'aide
 --                            « mouvements possibles » a deux joueurs ; la
 --                            base retombe sur config.joueur si absent
@@ -118,6 +140,7 @@ bg_ouverture = require"bg_ouverture"
 Disposition = require("bg_disposition").Disposition
 Barre = require("bg_barre").Barre
 Historique = require("bg_historique").Historique
+Notation = require "bg_notation"
 Reglages = bg_ouverture.Reglages
 Ouverture = bg_ouverture.Ouverture
 import floor, max, min from math
@@ -737,6 +760,9 @@ BasePlateau = with InputContainer\extend
 
   .statut = =>
     lignes = @def.texte_statut! or {}
+    if @def.noter_dernier
+      texte = @def.noter_dernier!
+      lignes[#lignes + 1] = texte if texte and texte != ""
     lignes[#lignes + 1] = "La machine réfléchit…" if @machine_reflechit
     table.concat lignes, "\n"
 
@@ -780,7 +806,7 @@ BasePlateau = with InputContainer\extend
     r = 1 + floor (y - p.y) / @u
     c = max 1, min(@def.colonnes, c)
     r = max 1, min(@def.lignes, r)
-    r = @def.lignes + 1 - r if @orien
+    c, r = Notation.pivoter c, r, @def.colonnes, @def.lignes if @orien
     {c, r}
 
   ._dans_plateau = (x, y) =>

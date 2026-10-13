@@ -18,6 +18,7 @@ local bg_ouverture = require("bg_ouverture")
 local Disposition = require("bg_disposition").Disposition
 local Barre = require("bg_barre").Barre
 local Historique = require("bg_historique").Historique
+local Notation = require("bg_notation")
 local Reglages = bg_ouverture.Reglages
 local Ouverture = bg_ouverture.Ouverture
 local floor, max, min
@@ -931,6 +932,12 @@ do
   end
   _with_0.statut = function(self)
     local lignes = self.def.texte_statut() or { }
+    if self.def.noter_dernier then
+      local texte = self.def.noter_dernier()
+      if texte and texte ~= "" then
+        lignes[#lignes + 1] = texte
+      end
+    end
     if self.machine_reflechit then
       lignes[#lignes + 1] = "La machine réfléchit…"
     end
@@ -993,7 +1000,7 @@ do
     c = max(1, min(self.def.colonnes, c))
     r = max(1, min(self.def.lignes, r))
     if self.orien then
-      r = self.def.lignes + 1 - r
+      c, r = Notation.pivoter(c, r, self.def.colonnes, self.def.lignes)
     end
     return {
       c,
