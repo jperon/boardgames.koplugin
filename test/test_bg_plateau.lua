@@ -50,6 +50,47 @@ local faux_regles = {
   end
 }
 package.loaded["bg_regles"] = faux_regles
+local demandes_eval = { }
+local faux_evaluateur = {
+  evaluer = function(self, demande, rappel)
+    demandes_eval[#demandes_eval + 1] = {
+      k = demande.k,
+      coups = (function()
+        local _accum_0 = { }
+        local _len_0 = 1
+        local _list_0 = (demande.coups_uci or { })
+        for _index_0 = 1, #_list_0 do
+          local c = _list_0[_index_0]
+          _accum_0[_len_0] = c
+          _len_0 = _len_0 + 1
+        end
+        return _accum_0
+      end)()
+    }
+    faux.UIManager:scheduleIn(0, function()
+      return rappel({
+        meilleur = "c1",
+        wp = 0.5,
+        second_wp = nil,
+        terminale = false
+      })
+    end)
+    return true
+  end,
+  annuler = function(self)
+    self.annule = true
+    return true
+  end,
+  fermer = function(self)
+    self.ferme = true
+    return true
+  end
+}
+package.loaded["bg_analyse_ui"] = {
+  creer_evaluateur = function(base, opts)
+    return faux_evaluateur
+  end
+}
 local Bg = require("bg_plateau")
 local B = require("bg_ouverture")
 local Reglages = B.Reglages
@@ -1899,6 +1940,333 @@ push(helpers.runTest("onSetRotationMode : le plateau déjà ouvert recalcule sa 
   helpers.assertEqual(o.ges_events.Tap[1].range.w, o.disposition.plateau.w, "zone tactile du plateau redimensionnée")
   helpers.assertTrue(dessine_appels > 0, "plateau redessiné")
   return faux.fixer_taille(600, 800)
+end))
+local journal = { }
+local rejoues = 0
+local SAVF = "./tests/tmp/fauxfond.sav"
+local CSAVF = "./tests/tmp/fauxfond_config.sav"
+local restaurer
+restaurer = function(s)
+  local j, cells, moves = s:match("^(%d+):(%d*):?(.*)$")
+  joueur = tonumber(j)
+  for i = 1, 9 do
+    grille[i] = tonumber(cells:sub(i, i))
+  end
+  journal = { }
+  for c in (moves or ""):gmatch("[^|]+") do
+    journal[#journal + 1] = c
+  end
+  return true
+end
+local def_fond = {
+  nom = "fauxfond",
+  titre = "Faux fond",
+  colonnes = 3,
+  lignes = 3,
+  taille_min_icone = 40,
+  machine_possible = true,
+  nouvelle_partie_humaine = function()
+    return reset()
+  end,
+  charger_sauvegarde = function()
+    local f = io.open(SAVF, "r")
+    if not (f) then
+      return false
+    end
+    restaurer(f:read("*a"))
+    f:close()
+    return true
+  end,
+  exporter = function()
+    return tostring(joueur) .. ":" .. tostring(table.concat(grille, '')) .. ":" .. tostring(table.concat(journal, '|'))
+  end,
+  importer = function(s)
+    return restaurer(s)
+  end,
+  est_finie = function()
+    return false
+  end,
+  coups_joues = function()
+    return #journal
+  end,
+  dessiner = function(bb, u, ctx)
+    dessine_appels = dessine_appels + 1
+  end,
+  tap = function(x, y)
+    local i = (y - 1) * 3 + x
+    if grille[i] ~= 0 then
+      return false
+    end
+    grille[i] = 1
+    joueur = 3 - joueur
+    journal[#journal + 1] = "c" .. tostring(i)
+    return true
+  end,
+  texte_statut = function()
+    return {
+      "statut " .. tostring(joueur)
+    }
+  end,
+  cote_humain = function(cfg)
+    return joueur == cfg.joueur
+  end,
+  a_la_machine = function(cfg)
+    return cfg.machine and joueur == (3 - cfg.joueur)
+  end,
+  position_ia = function()
+    return {
+      coup = 1
+    }
+  end,
+  appliquer_coup_machine = function(coup, pos)
+    grille[1] = 2
+    journal[#journal + 1] = "m1"
+    joueur = 3 - joueur
+    return true
+  end,
+  controleur = function(niveau, delai)
+    return creer_adv()
+  end,
+  coups = function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #journal do
+      local c = journal[_index_0]
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end,
+  rejouer = function(liste)
+    rejoues = rejoues + 1
+    return true
+  end
+}
+local PlateauFond = Bg.BasePlateau.etendre(def_fond)
+SAVF = "./tests/tmp/fauxfond.sav"
+CSAVF = "./tests/tmp/fauxfond_config.sav"
+local raz_fond
+raz_fond = function()
+  reset()
+  journal = { }
+  rejoues = 0
+  demandes_eval = { }
+end
+local poser_analyse_fond
+poser_analyse_fond = function(v)
+  local _update_0 = Reglages.chemin("fauxfond")
+  store[_update_0] = store[_update_0] or { }
+  store[Reglages.chemin("fauxfond")].analyse_fond = v
+end
+local vider_analyse_fond
+vider_analyse_fond = function()
+  return poser_analyse_fond(nil)
+end
+local construire_fond
+construire_fond = function(config)
+  os.remove(SAVF)
+  os.remove(CSAVF)
+  raz_fond()
+  local o = PlateauFond:new({
+    parent = nil
+  })
+  o:appliquer_config((config or {
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  }), true)
+  return o
+end
+local nb_entrees
+nb_entrees = function(fond)
+  local n = 0
+  for k in pairs(fond.entrees) do
+    n = n + 1
+  end
+  return n
+end
+local nb_cles
+nb_cles = function(t)
+  local n = 0
+  for k in pairs(t) do
+    n = n + 1
+  end
+  return n
+end
+local jouer_trois
+jouer_trois = function(o)
+  for c = 1, 3 do
+    local p = position_case(o, c, 1)
+    o:onTap(nil, {
+      pos = {
+        x = p.x,
+        y = p.y
+      }
+    })
+  end
+  return o
+end
+local pomper
+pomper = function(tours)
+  if tours == nil then
+    tours = 200
+  end
+  local n = 0
+  while n < tours and #faux.UIManager.planifies > 0 do
+    local taches
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = faux.UIManager.planifies
+      for _index_0 = 1, #_list_0 do
+        local f = _list_0[_index_0]
+        _accum_0[_len_0] = f
+        _len_0 = _len_0 + 1
+      end
+      taches = _accum_0
+    end
+    for _index_0 = 1, #taches do
+      local t = taches[_index_0]
+      t()
+    end
+    n = n + 1
+  end
+  return n
+end
+push(helpers.runTest("fond : 3 coups -> 4 positions enregistrées et évaluées", function()
+  vider_analyse_fond()
+  local o = construire_fond()
+  helpers.assertTrue(o.fond ~= nil, "Fond créé (def.coups présent)")
+  helpers.assertEqual(nb_entrees(o.fond), 1, "position 0 enregistrée à l'ouverture")
+  pomper()
+  helpers.assertEqual(#demandes_eval, 1, "la position initiale est évaluée")
+  jouer_trois(o)
+  helpers.assertEqual(#journal, 3, "trois coups au journal")
+  helpers.assertEqual(nb_entrees(o.fond), 4, "positions 0, 1, 2 et 3 enregistrées")
+  pomper()
+  local r = o.fond:evals_pour(journal)
+  helpers.assertTrue(r.complet, "les 4 positions ont une évaluation")
+  helpers.assertEqual(#r.evals, 4, "4 évaluations")
+  helpers.assertEqual(#demandes_eval, 4, "4 demandes à l'évaluateur")
+  for i = 1, 4 do
+    helpers.assertEqual(demandes_eval[i].k, i - 1, "demande " .. tostring(i) .. " : position k = " .. tostring(i - 1))
+    helpers.assertEqual(#demandes_eval[i].coups, i - 1, "demande " .. tostring(i) .. " : préfixe de " .. tostring(i - 1) .. " coups")
+  end
+  helpers.assertEqual(rejoues, 0, "def.rejouer n'est jamais appelé")
+  return vider_analyse_fond()
+end))
+push(helpers.runTest("fond : réglage désactivé -> aucune évaluation, puis rattrapage", function()
+  poser_analyse_fond(false)
+  local o = construire_fond()
+  jouer_trois(o)
+  helpers.assertEqual(nb_entrees(o.fond), 4, "les positions sont malgré tout enregistrées")
+  pomper(2)
+  local r = o.fond:evals_pour(journal)
+  helpers.assertFalse(r.complet, "réglage inactif : rien n'est évalué")
+  helpers.assertEqual(#r.evals, 0, "aucune évaluation disponible")
+  helpers.assertEqual(#demandes_eval, 0, "aucune demande à l'évaluateur")
+  vider_analyse_fond()
+  pomper()
+  helpers.assertEqual(#demandes_eval, 4, "les 4 positions manquantes sont évaluées")
+  r = o.fond:evals_pour(journal)
+  helpers.assertTrue(r.complet, "rattrapage complet")
+  return vider_analyse_fond()
+end))
+push(helpers.runTest("fond : ouverture d'une partie reprise -> position courante enregistrée", function()
+  os.remove(CSAVF)
+  raz_fond()
+  local f = io.open(SAVF, "w")
+  f:write("1:100000000:c1|c2")
+  f:close()
+  local o = PlateauFond:new({
+    parent = nil
+  })
+  helpers.assertEqual(#journal, 2, "partie reprise à deux coups")
+  helpers.assertEqual(nb_entrees(o.fond), 1, "une seule position enregistrée (la courante)")
+  pomper()
+  local derniere = demandes_eval[#demandes_eval]
+  helpers.assertEqual(derniere.k, 2, "la position évaluée est celle des deux coups joués")
+  local r = o.fond:evals_pour(journal)
+  helpers.assertEqual(nb_cles(r.evals), 1, "seule la position courante est évaluée")
+  helpers.assertFalse(r.complet, "les positions antérieures ne sont PAS évaluées")
+  return os.remove(SAVF)
+end))
+push(helpers.runTest("fond : base sans def.coups -> @fond nil, aucun plantage", function()
+  local o = construire()
+  helpers.assertEqual(o.fond, nil, "aucun Fond sans journal de coups")
+  local p = position_case(o, 1, 1)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  o:annuler()
+  o:onCloseWidget()
+  return helpers.assertEqual(#o.historique.t, 0, "annulation normale")
+end))
+push(helpers.runTest("fond : onCloseWidget ferme le Fond", function()
+  local o = construire_fond()
+  jouer_trois(o)
+  pomper()
+  helpers.assertEqual(nb_entrees(o.fond), 4, "positions enregistrées")
+  o:onCloseWidget()
+  helpers.assertTrue(o.fond.ferme, "le Fond est fermé")
+  helpers.assertEqual(nb_entrees(o.fond), 0, "les entrées sont vidées")
+  helpers.assertEqual(o.fond:en_attente(), 0, "plus rien en file")
+  local r = o.fond:evals_pour(journal)
+  return helpers.assertFalse(r.complet, "aucune évaluation après fermeture")
+end))
+push(helpers.runTest("fond : ligne de réglage « Analyse en arrière-plan »", function()
+  vider_analyse_fond()
+  local o = construire_fond()
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "[x] Analyse en arrière-plan"), "cochée par défaut")
+  helpers.assertEqual(bouton(d, "[ ] Analyse en arrière-plan"), nil)
+  bouton(d, "[x] Analyse en arrière-plan").callback()
+  local d2 = dernier_dialogue()
+  helpers.assertTrue(bouton(d2, "[ ] Analyse en arrière-plan"), "état affiché après bascule")
+  helpers.assertEqual(Reglages.charger("fauxfond").analyse_fond, false, "réglage persisté à faux")
+  bouton(d2, "[ ] Analyse en arrière-plan").callback()
+  helpers.assertEqual(Reglages.charger("fauxfond").analyse_fond, true, "réglage persisté à vrai")
+  return vider_analyse_fond()
+end))
+push(helpers.runTest("fond : sans def.coups, aucune ligne « Analyse en arrière-plan »", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertEqual(bouton(d, "[x] Analyse en arrière-plan"), nil, "pas de ligne sans journal")
+  helpers.assertEqual(bouton(d, "[ ] Analyse en arrière-plan"), nil)
+  return vider_unjoueur()
+end))
+push(helpers.runTest("fond : annuler un coup invalide l'entrée de la position abandonnée", function()
+  local o = construire_fond()
+  jouer_trois(o)
+  pomper()
+  local r = o.fond:evals_pour(journal)
+  helpers.assertTrue(r.complet, "4 positions évaluées")
+  local avant_annuler = #demandes_eval
+  o:annuler()
+  helpers.assertEqual(#journal, 2, "un coup retiré")
+  helpers.assertEqual(o.fond.entrees[3], nil, "l'entrée de la position abandonnée est invalidée")
+  pomper()
+  r = o.fond:evals_pour(journal)
+  helpers.assertTrue(r.complet, "les positions restantes gardent leur évaluation")
+  helpers.assertEqual(#r.evals, 3, "3 évaluations pour 3 positions")
+  helpers.assertEqual(#demandes_eval, avant_annuler, "aucune nouvelle évaluation après l'annulation")
+  local r2 = o.fond:evals_pour({
+    "c1",
+    "c2",
+    "c3"
+  })
+  helpers.assertFalse(r2.complet, "liste abandonnée : incomplète")
+  helpers.assertEqual(r2.evals[4], nil, "la position k = 3 n'a plus d'évaluation")
+  helpers.assertTrue(r2.evals[1] ~= nil, "la position initiale est réutilisée")
+  return vider_analyse_fond()
 end))
 if not helpers.report(results) then
   os.exit(1)

@@ -126,6 +126,23 @@
 -- des parties (partie_courante / archiver / reprendre, voir bg_parties_ui).
 --
 -- =========================================================================
+-- Champs d'instance propres a la base
+-- =========================================================================
+--   @fond                 Fond d'analyse en arrière-plan (bg_analyse_fond) :
+--                         nil si le jeu ne tient pas de journal (def.coups),
+--                         sinon l'instance creee a l'init. Chaque appel de
+--                         `.sauver` (coup humain, coup machine, annulation,
+--                         nouvelle partie, reprise) lui confie la position
+--                         obtenue ; il l'evalue par tranches dans la boucle de
+--                         l'UIManager, sans jamais bloquer l'interface ni
+--                         toucher a la partie en cours. Le reglage « analyse
+--                         en arriere-plan » (Reglages.analyse_fond, DEF AUT
+--                         VRAI) decide s'il evalue effectivement ; il est
+--                         referme dans onCloseWidget.
+--   @machine_reflechit    vrai pendant la reflexion de la machine : l'analyse
+--                         de fond attend qu'elle soit terminee.
+--
+-- =========================================================================
 -- Exemple d'adoption (Othello)
 -- =========================================================================
 --   def = { nom: "othello", titre: "Othello", colonnes: 8, lignes: 8
@@ -155,6 +172,7 @@ bg_ouverture = require"bg_ouverture"
 Disposition = require("bg_disposition").Disposition
 Barre = require("bg_barre").Barre
 Historique = require("bg_historique").Historique
+Fond = require "bg_analyse_fond"
 Notation = require "bg_notation"
 Archive = require "bg_archive"
 Partie = require "bg_partie"
@@ -204,6 +222,34 @@ BasePlateau = with InputContainer\extend
   ._couleur_opposee = =>
     if Device.screen.night_mode then Blitbuffer.COLOR_BLACK else Blitbuffer.COLOR_WHITE
 
+  -- -- Analyse en arrière-plan ---------------------------------------------
+  -- Fond d'analyse (bg_analyse_fond) : il évalue chaque position de la partie
+  -- en cours, par tranches, sans jamais bloquer l'interface ni rejouer la
+  -- partie. Créé seulement pour un jeu qui tient un journal (def.coups) — sinon
+  -- @fond reste nil et rien n'est jamais appelé.
+  --
+  -- L'évaluateur est fourni par une FABRIQUE (bg_analyse_ui.creer_evaluateur,
+  -- donc Stockfish aux échecs et notre moteur de recherche ailleurs) : le Fond
+  -- ne l'appelle qu'au premier besoin, et un module absent (require protégé par
+  -- pcall) ou un moteur introuvable rend un évaluateur nil — l'entrée est alors
+  -- marquée en échec, sans boucle, et le jeu n'en souffre pas.
+  ._creer_fond = =>
+    @fond = nil
+    return nil unless @def and @def.coups
+    base = @
+    @fond = Fond.nouveau {
+      def: @def
+      evaluateur: ->
+        ok, AnalyseUi = pcall require, "bg_analyse_ui"
+        return nil unless ok and AnalyseUi and AnalyseUi.creer_evaluateur
+        AnalyseUi.creer_evaluateur base, {}
+      uimanager: UIManager
+      actif: -> (Reglages.charger @def.nom).analyse_fond
+      occupe: -> @machine_reflechit
+    }
+    trace @def.nom, ": analyse en arrière-plan branchée" if (Reglages.charger @def.nom).analyse_fond
+    @fond
+
   -- -- Cycle de vie --------------------------------------------------------
   .init = =>
     return if not Device\isTouchDevice!
@@ -213,6 +259,7 @@ BasePlateau = with InputContainer\extend
     @height = Device.screen\getHeight!
     @_etats_initial!
     @charger_config!
+    @_creer_fond!
     @def.charger_sauvegarde! if @def.charger_sauvegarde
     @marge = Size.padding.fullscreen
     @taille_min_icone = @def.taille_min_icone or (Device.screen.scaleBySize and Device.screen\scaleBySize(40)) or 40
@@ -393,6 +440,14 @@ BasePlateau = with InputContainer\extend
   .sauver = =>
     @def.sauver_sauvegarde! if @def.sauver_sauvegarde
     @sauver_config!
+    -- La position obtenue est confiée à l'analyse en arrière-plan. `.sauver` est
+    -- appelée après chaque changement d'état de la partie (coup humain, coup
+    -- machine, annulation, nouvelle partie, reprise — donc aussi à l'OUVERTURE
+    -- d'une partie reprise, après def.charger_sauvegarde). `enregistrer!` est
+    -- idempotent et peu coûteux ; il est de toute façon protégé : aucune
+    -- exception de l'analyse ne doit remonter au jeu.
+    if @fond
+      pcall (-> @fond\enregistrer!)
     true
 
   -- -- Ouverture -----------------------------------------------------------
@@ -761,13 +816,15 @@ BasePlateau = with InputContainer\extend
   --                             change PAS les camps en cours
   --   Niveau : N               (idem) ; SpinWidget KOReader 1..10
   --   Mouvements possibles…
+  --   [x]/[ ] Analyse en arrière-plan  (seulement si def.coups) ; bascule le
+  --                             reglage Reglages.analyse_fond (DEF AUT VRAI)
   --   Delai de la machine : …  (immediate / 0,3 s / 1 s)
   --   Taille des icones
   -- Apres chaque bascule, l'etape est rouverte (le libelle montre l'etat).
   -- Case a cocher : la police d'interface de KOReader (DroidSansMono, scfont)
   -- ne contient ni U+2611 ni U+2610 : on ecrit donc « [x] » / « [ ] ».
   .ouvrir_reglages = =>
-    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur
+    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur, basculer_analyse_fond, texte_analyse_fond
     ButtonDialog = require "ui/widget/buttondialog"
     etape = nil
     fermer = -> UIManager\close etape if etape
@@ -894,6 +951,19 @@ BasePlateau = with InputContainer\extend
         }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
+    -- Option « analyse en arrière-plan » : réglage commun à tous les jeux qui
+    -- tiennent un journal, DÉFAUT VRAI (seule la valeur fausse explicite le
+    -- désactive). Le clic bascule la valeur, la persiste et rouvre l'étape.
+    texte_analyse_fond = ->
+      actif = (Reglages.charger @def.nom).analyse_fond
+      "#{actif and "[x]" or "[ ]"} Analyse en arrière-plan"
+    basculer_analyse_fond = ->
+      actif = (Reglages.charger @def.nom).analyse_fond
+      actif = not actif
+      Reglages.sauver @def.nom, {analyse_fond: actif}
+      trace @def.nom, ": analyse en arrière-plan", actif
+      principal!
+      true
     principal = ->
       fermer!
       lignes = {}
@@ -904,6 +974,7 @@ BasePlateau = with InputContainer\extend
         lignes[#lignes + 1] = {{text: texte_couleur!, callback: choisir_couleur}}
         lignes[#lignes + 1] = {{text: "Niveau : #{tostring(@config.niveau or 5)}", callback: choisir_niveau}}
       lignes[#lignes + 1] = {{text: "Mouvements possibles…", callback: choisir_aide}}
+      lignes[#lignes + 1] = {{text: texte_analyse_fond!, callback: basculer_analyse_fond}} if @def.coups
       lignes[#lignes + 1] = {{text: texte_delai!, callback: choisir_delai}}
       lignes[#lignes + 1] = {{text: "Taille des icônes", callback: choisir_taille}}
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
@@ -1057,6 +1128,9 @@ BasePlateau = with InputContainer\extend
   .onCloseWidget = =>
     @def.avant_fermeture @ if @def.avant_fermeture
     @_annuler_reflexion!
+    -- L'analyse en arrière-plan s'arrête avec le plateau (évaluation annulée,
+    -- boucle déprogrammée, évaluateur refermé).
+    @fond\fermer! if @fond
     @ges_events = {}
     UIManager\setDirty nil, "full"
     true
