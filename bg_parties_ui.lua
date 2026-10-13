@@ -113,12 +113,24 @@ Parties.ouvrir = function(base)
     liste = Archive.lister(base.def.nom)
     if #liste > Parties.max_lignes then
       local nb = #liste - Parties.max_lignes
+      local s = nb > 1 and "s" or ""
       lignes[#lignes + 1] = {
         {
-          text = "… " .. tostring(nb) .. " partie" .. tostring(nb > 1 and "s" or "") .. " plus ancienne" .. tostring(nb > 1 and "s" or "") .. " non affichée" .. tostring(nb > 1 and "s" or ""),
+          text = "… " .. tostring(nb) .. " partie" .. tostring(s) .. " plus ancienne" .. tostring(s) .. " non affichée" .. tostring(s),
           callback = function() end
         }
       }
+      do
+        local _accum_0 = { }
+        local _len_0 = 1
+        for i, e in ipairs(liste) do
+          if i <= Parties.max_lignes then
+            _accum_0[_len_0] = e
+            _len_0 = _len_0 + 1
+          end
+        end
+        liste = _accum_0
+      end
     end
     for _index_0 = 1, #liste do
       local e = liste[_index_0]

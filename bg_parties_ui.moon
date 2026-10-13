@@ -116,8 +116,12 @@ Parties.ouvrir = (base) ->
     lignes = {}
     liste = Archive.lister base.def.nom
     if #liste > Parties.max_lignes
+      -- Trop de parties pour un seul dialogue : on ne montre pas les plus
+      -- anciennes et on l'annonce, plutôt que d'ouvrir une liste hors écran.
       nb = #liste - Parties.max_lignes
-      lignes[#lignes + 1] = {{text: "… #{nb} partie#{nb > 1 and "s" or ""} plus ancienne#{nb > 1 and "s" or ""} non affichée#{nb > 1 and "s" or ""}", callback: ->}}
+      s = nb > 1 and "s" or ""
+      lignes[#lignes + 1] = {{text: "… #{nb} partie#{s} plus ancienne#{s} non affichée#{s}", callback: ->}}
+      liste = [e for i, e in ipairs liste when i <= Parties.max_lignes]
     for e in *liste
       lignes[#lignes + 1] = {{text: (Parties.libelle e), callback: -> actions e}}
     lignes[#lignes + 1] = {{text: "Archiver la partie en cours", callback: -> archiver!}}
