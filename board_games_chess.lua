@@ -29,6 +29,7 @@ local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Pgn = require("bg_pgn")
+local ui_common = require("ui_common")
 local blancs, noirs = 1, 2
 local gray = Blitbuffer.COLOR_GRAY_B
 local lightgray = Blitbuffer.COLOR_GRAY_D
@@ -287,6 +288,162 @@ basculer_chronos = function()
     end
   end
 end
+local empreinte
+empreinte = function()
+  if not (jeu.plateau) then
+    return ""
+  end
+  local cellules = { }
+  local _list_0 = jeu.plateau
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local c = ligne[_index_1]
+      cellules[#cellules + 1] = c and tostring(c._let) .. tostring(c.couleur) or "."
+    end
+  end
+  return tostring(concat(cellules, '')) .. "|" .. tostring(jeu.joueur) .. "|" .. tostring(#coups_uci) .. "|" .. tostring(#(jeu.historique or { }))
+end
+local analyse_memo = {
+  cle = nil,
+  coups = nil,
+  echec = nil
+}
+local coup_legal
+coup_legal = function(piece, arrivee)
+  if not (jeu.plateau and jeu.roi) then
+    return false
+  end
+  local roi = jeu.roi[jeu.joueur]
+  if not (roi) then
+    return false
+  end
+  local ax, ay
+  ax, ay = arrivee[1], arrivee[2]
+  local depart = piece.position
+  local dx, dy
+  dx, dy = depart[1], depart[2]
+  if ax == dx and ay == dy then
+    return false
+  end
+  local valide, prise, roque = jeu:verifier_coup(arrivee, piece, true, false, jeu.sans_verification)
+  if not (valide) then
+    return false
+  end
+  if not (jeu.plateau[dy] and jeu.plateau[dy][dx] == piece) then
+    return false
+  end
+  if not (jeu.plateau[ay] and jeu.plateau[ay][ax] ~= nil) then
+    return false
+  end
+  local capturee = jeu.plateau[ay][ax]
+  local pep = nil
+  if prise and prise ~= capturee then
+    pep = prise
+    local px, py
+    do
+      local _obj_0 = pep.position
+      px, py = _obj_0[1], _obj_0[2]
+    end
+  end
+  local vulnerable = piece.vulnerable_en_passant
+  local tour_depart = roque and roque.position
+  piece:deplacer(arrivee)
+  if tour_depart then
+    roque:deplacer({
+      (ax + dx) / 2,
+      ay
+    })
+  end
+  if pep then
+    jeu.plateau[py][px] = false
+  end
+  local menace = jeu:case_menacee(roi.position)
+  if pep then
+    jeu.plateau[py][px] = pep
+  end
+  if tour_depart then
+    jeu.plateau[ay][(ax + dx) / 2] = false
+    jeu.plateau[tour_depart[2]][tour_depart[1]] = roque
+    roque.position = tour_depart
+  end
+  jeu.plateau[ay][ax] = capturee or false
+  jeu.plateau[dy][dx] = piece
+  piece.position = depart
+  piece.vulnerable_en_passant = vulnerable
+  return not menace
+end
+local a_un_coup_legal
+a_un_coup_legal = function(joueur)
+  if not (jeu.plateau) then
+    return false
+  end
+  local _list_0 = jeu.plateau
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local p = ligne[_index_1]
+      if p and p.couleur == joueur then
+        for x = 1, #jeu.plateau[1] do
+          for y = 1, #jeu.plateau do
+            if coup_legal(p, {
+              x,
+              y
+            }) then
+              return true
+            end
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+local analyser
+analyser = function()
+  if not (jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]) then
+    return false, false
+  end
+  local cle = empreinte()
+  if analyse_memo.cle == cle then
+    return analyse_memo.coups, analyse_memo.echec
+  end
+  local joueur = jeu.joueur
+  local coups = a_un_coup_legal(joueur)
+  local echec = jeu:case_menacee(jeu.roi[joueur].position) and true or false
+  analyse_memo.cle = cle
+  analyse_memo.coups = coups
+  analyse_memo.echec = echec
+  return coups, echec
+end
+local fin_de_partie
+fin_de_partie = function()
+  if not (jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]) then
+    return nil
+  end
+  if jeu.sans_verification then
+    return nil
+  end
+  local coups, echec = analyser()
+  if coups then
+    return echec and "echec" or nil
+  else
+    return echec and "mat" or "pat"
+  end
+end
+local figer_chronos
+figer_chronos = function()
+  if chrono then
+    for _index_0 = 1, #chrono do
+      local c = chrono[_index_0]
+      if not (c.en_pause) then
+        c:pause()
+      end
+    end
+    maj_chrono_texte()
+  end
+  return true
+end
 local sauver_partie
 sauver_partie = function()
   jeu.coups_uci = coups_uci
@@ -310,6 +467,7 @@ promouvoir = function(classe)
     promotion_en_attente = nil
   end
   sauver_partie()
+  figer_chronos()
   if plateau_ref then
     if plateau_ref.redessiner then
       plateau_ref:redessiner()
@@ -366,7 +524,7 @@ ouvrir_promotion = function()
 end
 local dessiner_coordonnees
 dessiner_coordonnees = function(bb, u)
-  local face = Font:getFace("scfont", max(6, floor(u * .14)))
+  local face = Font:getFace("scfont", ui_common.taille_px_vers_police(max(6, floor(u * .14))))
   for i = 1, 8 do
     local y = retourne and 9 - i or i
     local chiffre = tostring(9 - y)
@@ -559,61 +717,20 @@ local def = {
     if not (jeu.plateau) then
       return false
     end
-    local joueur = jeu.joueur
-    local _list_0 = jeu.plateau
-    for _index_0 = 1, #_list_0 do
-      local ligne = _list_0[_index_0]
-      for _index_1 = 1, #ligne do
-        local p = ligne[_index_1]
-        if p and p.couleur == joueur then
-          for x = 1, #jeu.plateau[1] do
-            for y = 1, #jeu.plateau do
-              if jeu:verifier_coup({
-                x,
-                y
-              }, p, false, false, jeu.sans_verification) then
-                return false
-              end
-            end
-          end
-        end
-      end
-    end
-    return true
+    return not a_un_coup_legal(jeu.joueur)
   end,
   resultat_partie = function()
     if not (jeu.plateau) then
       return nil
     end
-    local joueur = jeu.joueur
-    local _list_0 = jeu.plateau
-    for _index_0 = 1, #_list_0 do
-      local ligne = _list_0[_index_0]
-      for _index_1 = 1, #ligne do
-        local p = ligne[_index_1]
-        if p and p.couleur == joueur then
-          for x = 1, #jeu.plateau[1] do
-            for y = 1, #jeu.plateau do
-              if jeu:verifier_coup({
-                x,
-                y
-              }, p, false, false, jeu.sans_verification) then
-                return nil
-              end
-            end
-          end
-        end
-      end
-    end
-    local roi_pos = jeu.roi[joueur].position
-    local menace = jeu:case_menacee(roi_pos)
-    if menace then
-      if joueur == 1 then
+    local etat = fin_de_partie()
+    if etat == "mat" then
+      if jeu.joueur == blancs then
         return "0-1"
       else
         return "1-0"
       end
-    else
+    elseif etat == "pat" then
       return "1/2-1/2"
     end
   end,
@@ -660,7 +777,7 @@ local def = {
   end,
   dessiner = function(bb, u, ctx)
     bb:setRotation(0)
-    local face = Font:getFace("scfont", max(8, floor(u * .9)))
+    local face = Font:getFace("scfont", ui_common.taille_px_vers_police(max(8, floor(u * .9))))
     for cy = 1, 8 do
       for cx = 1, 8 do
         local x, y
@@ -750,6 +867,7 @@ local def = {
       end
       basculer_chronos()
       maj_chrono_texte()
+      figer_chronos()
       trace("coup", px, py)
       return true
     else
@@ -758,6 +876,20 @@ local def = {
   end,
   texte_statut = function()
     local lignes = { }
+    local etat = fin_de_partie()
+    if etat == "mat" then
+      local gagnant
+      if jeu.joueur == blancs then
+        gagnant = "noirs"
+      else
+        gagnant = "blancs"
+      end
+      lignes[#lignes + 1] = "Échec et mat : les " .. tostring(gagnant) .. " gagnent."
+    elseif etat == "pat" then
+      lignes[#lignes + 1] = "Pat : partie nulle."
+    elseif etat == "echec" then
+      lignes[#lignes + 1] = "Échec !"
+    end
     if jeu.message and jeu.message ~= "" then
       lignes[#lignes + 1] = jeu.message
     end
@@ -779,7 +911,7 @@ local def = {
     return jeu.joueur == (cfg and cfg.joueur or blancs)
   end,
   a_la_machine = function(cfg)
-    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente and not machine_bloquee
+    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente and not machine_bloquee and a_un_coup_legal(jeu.joueur)
   end,
   position_ia = function()
     return {
@@ -822,6 +954,7 @@ local def = {
     coups_uci[#coups_uci + 1] = coup
     basculer_chronos()
     maj_chrono_texte()
+    figer_chronos()
     trace("coup machine", coup)
     return true
   end,

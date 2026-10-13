@@ -21,6 +21,7 @@ local Moteur = require("ai_rithmomachia")
 local V = require("victoires_ui")
 local BG = require("bg_ouverture")
 local BasePlateau = require("bg_plateau").BasePlateau
+local ui_common = require("ui_common")
 local Notation = require("bg_notation")
 local BLANC, NOIR = V.BLANC, V.NOIR
 local ROWS, COLS = V.ROWS, V.COLS
@@ -711,7 +712,7 @@ local def = {
     return "Dernier coup : " .. tostring(camp) .. " " .. tostring(S.journal[n])
   end,
   dessiner = function(bb, u, ctx)
-    S.font = S.font or Font:getFace("scfont", max(8, floor(u * 0.28)))
+    S.font = S.font or Font:getFace("scfont", ui_common.taille_px_vers_police(max(8, floor(u * 0.28))))
     if S.sprite_u ~= u then
       S.sprites = { }
       S.sprite_u = u

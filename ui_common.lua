@@ -44,8 +44,19 @@ setup_tap_gesture = function(offset_x, offset_y, board_size)
     }
   }
 end
+local taille_px_vers_police
+taille_px_vers_police = function(px)
+  local Device = require("device")
+  local Screen = Device.screen
+  if Screen.scaleBySize then
+    return max(1, floor(px * 100 / Screen:scaleBySize(100) + 0.5))
+  else
+    return max(1, px)
+  end
+end
 return {
   calculate_board_dimensions = calculate_board_dimensions,
   create_board_buffer = create_board_buffer,
-  setup_tap_gesture = setup_tap_gesture
+  setup_tap_gesture = setup_tap_gesture,
+  taille_px_vers_police = taille_px_vers_police
 }

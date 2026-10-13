@@ -33,6 +33,7 @@ CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
 BasePlateau = require("bg_plateau").BasePlateau
 Pgn = require"bg_pgn"
+ui_common = require"ui_common"
 
 blancs, noirs = 1, 2
 gray = Blitbuffer.COLOR_GRAY_B
@@ -219,6 +220,133 @@ basculer_chronos = ->
   if chrono
     c\pause! for c in *chrono
 
+-- ==========================================================================
+-- Fin de partie (echec, echec et mat, pat).
+--
+-- `verifier_coup` du moteur ne teste QUE la pseudo-legalite d'un coup : il ne
+-- dit pas si le coup laisse son propre roi en echec (c'est `deplacer` qui le
+-- fait, en modifiant l'etat). Une boucle sur `verifier_coup` seule croit donc
+-- qu'un camp maté a encore des coups : d'où la SIMULATION de chaque coup
+-- candidat (`coup_legal`), qui remet rigoureusement la position en place.
+--
+-- Le résultat complet est MEMOÏSÉ sur la position (empreinte du plateau, trait
+-- et longueur du journal) : la base contrôle la fin de partie à chaque
+-- redessin (toutes les 10 s, via `_archiver_si_finie`), et un redessin ne
+-- doit rien recalculer. Tout ce qui change la position change la clef :
+-- nouvelle partie, annulation (l'instantané ramène un journal plus court),
+-- rejeu d'une archive, reprise d'une sauvegarde.
+-- ==========================================================================
+
+-- Empreinte de la position courante : clef de memoiïsation. Le plateau à lui
+-- seul suffit à distinguer deux parties différentes jouées le même nombre de
+-- coups (le trait et le journal complètent pour les états internes).
+empreinte = ->
+  return "" unless jeu.plateau
+  cellules = {}
+  for ligne in *jeu.plateau
+    for c in *ligne
+      cellules[#cellules + 1] = c and "#{c._let}#{c.couleur}" or "."
+  "#{concat cellules, ''}|#{jeu.joueur}|#{#coups_uci}|#{#(jeu.historique or {})}"
+
+analyse_memo = {cle: nil, coups: nil, echec: nil}
+
+-- Coup candidat REELLEMENT légal ? On simule le déplacement (comme le fait
+-- `deplacer`, mais sans historique, sans message et sans bascule de trait),
+-- on interroge `case_menacee` sur le propre roi, puis on remet tout en place.
+-- La position est STRICTEMENT inchangée au retour.
+coup_legal = (piece, arrivee) ->
+  return false unless jeu.plateau and jeu.roi
+  roi = jeu.roi[jeu.joueur]
+  return false unless roi
+  {ax, ay} = arrivee
+  depart = piece.position
+  {dx, dy} = depart
+  return false if ax == dx and ay == dy
+  valide, prise, roque = jeu\verifier_coup arrivee, piece, true, false, jeu.sans_verification
+  return false unless valide
+  return false unless jeu.plateau[dy] and jeu.plateau[dy][dx] == piece
+  return false unless jeu.plateau[ay] and jeu.plateau[ay][ax] ~= nil
+  capturee = jeu.plateau[ay][ax]
+  -- Prise en passant : la pièce capturée n'est PAS sur la case d'arrivée.
+  pep = nil
+  if prise and prise ~= capturee
+    pep = prise
+    {px, py} = pep.position
+  vulnerable = piece.vulnerable_en_passant
+  tour_depart = roque and roque.position
+  piece\deplacer arrivee
+  if tour_depart
+    roque\deplacer {(ax + dx) / 2, ay}
+  jeu.plateau[py][px] = false if pep
+  menace = jeu\case_menacee roi.position
+  -- Remise en état exacte (inverse du déplacement simulé).
+  jeu.plateau[py][px] = pep if pep
+  if tour_depart
+    jeu.plateau[ay][(ax + dx) / 2] = false
+    jeu.plateau[tour_depart[2]][tour_depart[1]] = roque
+    roque.position = tour_depart
+  jeu.plateau[ay][ax] = capturee or false
+  jeu.plateau[dy][dx] = piece
+  piece.position = depart
+  piece.vulnerable_en_passant = vulnerable
+  not menace
+
+-- Le joueur donné a-t-il au moins un coup réellement légal ? Même boucle que
+-- l'ancien `est_finie` : toutes les pièces du camp, toutes les cases du
+-- plateau. Factorisée ici pour ne pas la dupliquer (l'annonce de fin de
+-- partie et `def.est_finie` s'en servent toutes les deux).
+a_un_coup_legal = (joueur) ->
+  return false unless jeu.plateau
+  for ligne in *jeu.plateau
+    for p in *ligne
+      if p and p.couleur == joueur
+        for x = 1, #jeu.plateau[1]
+          for y = 1, #jeu.plateau
+            return true if coup_legal p, {x, y}
+  false
+
+-- Analyse complète de la position du joueur au trait, MEMOÏSÉE : rend
+-- (coups, echec) — a-t-il au moins un coup légal, son roi est-il en échec.
+analyser = ->
+  return false, false unless jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]
+  cle = empreinte!
+  if analyse_memo.cle == cle
+    return analyse_memo.coups, analyse_memo.echec
+  joueur = jeu.joueur
+  coups = a_un_coup_legal joueur
+  echec = jeu\case_menacee(jeu.roi[joueur].position) and true or false
+  analyse_memo.cle = cle
+  analyse_memo.coups = coups
+  analyse_memo.echec = echec
+  coups, echec
+
+-- État de fin de partie du joueur au trait :
+--   "echec"  roi en échec mais au moins un coup légal (la partie continue) ;
+--   "mat"    échec sans aucun coup légal : l'AUTRE camp gagne ;
+--   "pat"    pas d'échec et aucun coup légal : partie nulle ;
+--   nil      partie en cours.
+-- Ne répond RIEN (nil) quand les vérifications sont désactivées : les règles
+-- ne s'appliquent plus, aucun résultat ne peut être annoncé.
+fin_de_partie = ->
+  return nil unless jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]
+  return nil if jeu.sans_verification
+  coups, echec = analyser!
+  if coups
+    echec and "echec" or nil
+  else
+    echec and "mat" or "pat"
+
+-- Fin de partie : les chronomètres s'arrêtent. Le camp au trait n'a plus de
+-- coup à jouer, son temps ne doit plus courir. On met en pause les compteurs
+-- qui tournent encore SANS relancer les autres ; l'annulation, elle, restaure
+-- l'état exact depuis l'instantané.
+figer_chronos = ->
+  if chrono
+    for c in *chrono
+      c\pause! unless c.en_pause
+    maj_chrono_texte!
+  true
+
 -- Ecriture de chess.sav : le journal UCI du module accompagne la partie.
 sauver_partie = ->
   jeu.coups_uci = coups_uci
@@ -238,6 +366,7 @@ promouvoir = (classe) ->
     coups_uci[#coups_uci+1] = CoupsUci.vers_uci d, a, classe
     promotion_en_attente = nil
   sauver_partie!
+  figer_chronos!
   if plateau_ref
     plateau_ref\redessiner! if plateau_ref.redessiner
     plateau_ref\tour! if plateau_ref.tour
@@ -267,7 +396,7 @@ ouvrir_promotion = ->
 -- police dans le coin de la case : jamais au centre, donc jamais sur le glyphe
 -- de la piece (voir rect_etiquette, qui garantit le hors-disque central).
 dessiner_coordonnees = (bb, u) ->
-  face = Font\getFace "scfont", max(6, floor(u * .14))
+  face = Font\getFace "scfont", ui_common.taille_px_vers_police(max(6, floor(u * .14)))
   for i = 1, 8
     y = retourne and 9 - i or i
     chiffre = tostring 9 - y
@@ -393,38 +522,21 @@ def = {
     maj_chrono_texte!
     true
 
-  -- Mat ou pat : le joueur au trait n'a plus aucun coup legal.
+  -- Fin de partie : le joueur au trait n'a plus aucun coup légal (mat ou
+  -- pat). Chaque coup candidat est simulé, car `verifier_coup` seul ne voit
+  -- pas les coups qui laissent son propre roi en échec.
   est_finie: ->
     return false unless jeu.plateau
-    joueur = jeu.joueur
-    for ligne in *jeu.plateau
-      for p in *ligne
-        if p and p.couleur == joueur
-          for x = 1, #jeu.plateau[1]
-            for y = 1, #jeu.plateau
-              if jeu\verifier_coup {x, y}, p, false, false, jeu.sans_verification
-                return false
-    true
-  -- Resultat d'une partie finie. Le joueur au trait est mat (pas de coup
-  -- legal et roi en echec) -> l'autre gagne ; sinon pat -> nulle.
+    not a_un_coup_legal jeu.joueur
+
+  -- Résultat d'une partie finie. Le joueur au trait est mat (pas de coup
+  -- légal ET roi en échec) -> l'autre gagne ; sinon pat -> nulle.
   resultat_partie: ->
     return nil unless jeu.plateau
-    joueur = jeu.joueur
-    -- joueur au trait sans coup legal ?
-    for ligne in *jeu.plateau
-      for p in *ligne
-        if p and p.couleur == joueur
-          for x = 1, #jeu.plateau[1]
-            for y = 1, #jeu.plateau
-              if jeu\verifier_coup {x, y}, p, false, false, jeu.sans_verification
-                return nil   -- pas finie (ne devrait pas arriver)
-    -- finie : mat si le roi du joueur au trait est menace
-    roi_pos = jeu.roi[joueur].position
-    menace = jeu\case_menacee roi_pos
-    if menace
-      -- joueur au trait est mat : l'autre gagne
-      if joueur == 1 then "0-1" else "1-0"
-    else
+    etat = fin_de_partie!
+    if etat == "mat"
+      if jeu.joueur == blancs then "0-1" else "1-0"
+    elseif etat == "pat"
       "1/2-1/2"
 
   coups_joues: -> #(jeu.historique or {})
@@ -461,7 +573,7 @@ def = {
   -- Dessine l'echiquier, les pieces et les coordonnees dans le tampon (8x8).
   dessiner: (bb, u, ctx) ->
     bb\setRotation 0
-    face = Font\getFace "scfont", max(8, floor(u * .9))
+    face = Font\getFace "scfont", ui_common.taille_px_vers_police(max(8, floor(u * .9)))
     for cy = 1, 8
       for cx = 1, 8
         {x, y} = CoupsUci.ecran_vers_jeu cx, cy, retourne
@@ -523,16 +635,29 @@ def = {
         coups_uci[#coups_uci+1] = CoupsUci.vers_uci(depart_avant, {px, py})
       basculer_chronos!
       maj_chrono_texte!
+      figer_chronos!
       trace "coup", px, py
       true
     else
       false
 
-  -- Texte d'etat : message du moteur, etat des verifications, chronometres.
+  -- Texte d'etat : annonce de fin de partie (échec, mat, pat) EN PREMIÈRE
+  -- ligne, puis message du moteur, etat des verifications, chronometres.
   -- Le libelle reflète l'ETAT REEL : « activées » (coups illegaux refuses) ou
   -- « désactivées » ; le defaut d'une nouvelle partie est actives.
   texte_statut: ->
     lignes = {}
+    -- L'annonce de fin de partie passe AVANT le message du moteur : c'est
+    -- l'information la plus importante de la position. Le joueur au trait est
+    -- mat -> c'est l' AUTRE camp qui gagne.
+    etat = fin_de_partie!
+    if etat == "mat"
+      gagnant = if jeu.joueur == blancs then "noirs" else "blancs"
+      lignes[#lignes + 1] = "Échec et mat : les #{gagnant} gagnent."
+    elseif etat == "pat"
+      lignes[#lignes + 1] = "Pat : partie nulle."
+    elseif etat == "echec"
+      lignes[#lignes + 1] = "Échec !"
     lignes[#lignes+1] = jeu.message if jeu.message and jeu.message != ""
     if sans_verification
       lignes[#lignes+1] = "Vérifications désactivées"
@@ -546,9 +671,12 @@ def = {
     lignes
 
   cote_humain: (cfg) -> jeu.joueur == (cfg and cfg.joueur or blancs)
+  -- Au tour de la machine, SAUF si la partie est finie : sur une position de
+  -- mat ou de pat il n'y a aucun coup à jouer, le moteur rendrait « Le moteur
+  -- n'a pas répondu » (faux) au lieu de laisser la partie tranquille.
   a_la_machine: (cfg) ->
     cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and
-      not promotion_en_attente and not machine_bloquee
+      not promotion_en_attente and not machine_bloquee and a_un_coup_legal(jeu.joueur)
 
     -- Position pour le moteur UCI.
   position_ia: -> {coups_uci: coups_uci, fen: nil}
@@ -585,6 +713,7 @@ def = {
     coups_uci[#coups_uci+1] = coup
     basculer_chronos!
     maj_chrono_texte!
+    figer_chronos!
     trace "coup machine", coup
     true
 
