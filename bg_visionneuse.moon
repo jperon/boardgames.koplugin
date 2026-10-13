@@ -193,14 +193,18 @@ contient_classe = (liste, valeur) ->
   false
 
 -- Lignes « Coups critiques » : « 14. blancs — gaffe — d4c5 », dans l'ordre de
--- la partie. Seules les classes d'Analyse.CRITIQUES sont retenues.
+-- la partie. Chaque entrée est {numero_de_coup, texte} où numero_de_coup = a.k + 1
+-- (pour sauter à la bonne position quand on clique). Seules les classes
+-- d'Analyse.CRITIQUES sont retenues.
 critique_lignes = (analyse) ->
   Analyse = require "bg_analyse"
   lignes = {}
   for a in *((analyse or {}).annotations or {})
     continue unless a.classe and a.k and contient_classe(Analyse.CRITIQUES, a.classe)
     -- Numéro du coup = a.k + 1 ; camp par parité du NUMÉRO de coup.
-    lignes[#lignes + 1] = "#{a.k + 1}. #{PAR_CAMP[a.k % 2 + 1]} — #{CLASSE_FR[a.classe] or a.classe} — #{a.coup or '?'}"
+    numero = a.k + 1
+    texte = "#{numero}. #{PAR_CAMP[a.k % 2 + 1]} — #{CLASSE_FR[a.classe] or a.classe} — #{a.coup or '?'}"
+    lignes[#lignes + 1] = {numero, texte}
   lignes
 
 
@@ -252,7 +256,6 @@ CourbeEcran = with InputContainer\extend
     k = Courbe.case_depuis_x x, @largeur, n
     v = @visionneuse
     v\_allouer (k + 1) if v
-    @fermer! if @fermer
     UIManager\close @
     true
 
@@ -260,6 +263,35 @@ CourbeEcran = with InputContainer\extend
     true
 
 
+
+-- Dialogue paginé des coups critiques. Les lignes sont bornées à
+-- CourbeEcran.MAX (12) et le reste est annoncé (« … N autres ») plutôt que de
+-- déborder de l'écran. Un tap saute à la position concernée (le numéro de coup
+-- affiché EST la position) puis referme la liste.
+dialogue_critiques = (v) ->
+  ButtonDialog = require "ui/widget/buttondialog"
+  MAX = CourbeEcran.MAX
+  lignes = {}
+  tous = critique_lignes v.analyse
+  local dialog
+  -- Saut à la position indiquée, puis ferme la liste (qui est modale, donc au-dessus).
+  choisir = (numero) ->
+    v\_allouer numero
+    UIManager\close dialog
+  for i = 1, #tous
+    break if i > MAX
+    entry = tous[i]
+    lignes[#lignes + 1] = {{text: entry[2], callback: -> choisir entry[1]}}
+  reste = #tous - MAX
+  if reste > 0
+    lignes[#lignes + 1] = {{text: "… #{reste} autres", callback: ->}}
+  dialog = ButtonDialog\new {
+    title: "Coups critiques"
+    modal: true
+    buttons: lignes
+  }
+  UIManager\show dialog
+  dialog
 
 Visionneuse = with InputContainer\extend
   modal: true
@@ -441,6 +473,9 @@ Visionneuse = with InputContainer\extend
   -- Plein écran : la courbe de domination dans un tampon de la taille du
   -- plateau, curseur sur la position courante. Un tap sur la courbe saute à la
   -- position correspondante (l'indice du point + 1) puis referme l'écran.
+  -- L'écran ne restitue PAS la partie en cours : ce n'est que le plateau (et sa
+  -- propre fermeture) qui le fait (def.importer snap). Restituer ici poserait
+  -- @restaure à vrai, bloquant la restitution réelle à la fermeture.
   .ecran_courbe = =>
     analyse = @analyse
     ecran = CourbeEcran\new {
@@ -452,7 +487,6 @@ Visionneuse = with InputContainer\extend
       domination: analyse.domination or {}
       points: points_analyse analyse
       k_courant: @k - 1
-      fermer: -> @_restaurer!
     }
     UIManager\show ecran
     true
@@ -462,22 +496,7 @@ Visionneuse = with InputContainer\extend
   -- sur une ligne referme la liste et saute à la position concernée.
   .ecran_critiques = =>
     ButtonDialog = require "ui/widget/buttondialog"
-    analyse = @analyse
-    tous = critique_lignes analyse
-    MAX = CourbeEcran.MAX
-    lignes = {}
-    for i, l in ipairs tous
-      break if i > MAX
-      lignes[#lignes + 1] = {{text: l, callback: -> @_allouer(i)}}
-    reste = #tous - MAX
-    if reste > 0
-      lignes[#lignes + 1] = {{text: "… #{reste} autres", callback: ->}}
-    dialog = ButtonDialog\new {
-      title: "Coups critiques"
-      modal: true
-      buttons: lignes
-    }
-    UIManager\show dialog
+    dialogue_critiques @
     true
 
   -- -- Interaction ----------------------------------------------------------

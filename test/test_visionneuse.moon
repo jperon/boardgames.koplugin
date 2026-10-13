@@ -670,7 +670,7 @@ push helpers.runTest "analyse : la partie en cours est restituée à la fermetur
   helpers.assertEqual v.k, 5, "saut par la liste des critiques"
   v\fermer!
   helpers.assertEqual def.exporter!, snap, "def.exporter! identique après fermeture"
-  helpers.assertEqual #journal, 4, "la partie en cours a 4 coups (inchangée)"
+  helpers.assertEqual #journal, 1, "la partie en cours est restituée (1 coup : c2)"
   -- L'état de la partie en cours restitué est celui du plateau, pas celui de
   -- l'archive : la visionneuse ne laisse rien derrière elle.
   helpers.assertEqual def.exporter!, snap, "état du jeu identique après navigation"

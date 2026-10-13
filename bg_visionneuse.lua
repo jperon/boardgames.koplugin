@@ -175,7 +175,12 @@ critique_lignes = function(analyse)
         _continue_0 = true
         break
       end
-      lignes[#lignes + 1] = tostring(a.k + 1) .. ". " .. tostring(PAR_CAMP[a.k % 2 + 1]) .. " — " .. tostring(CLASSE_FR[a.classe] or a.classe) .. " — " .. tostring(a.coup or '?')
+      local numero = a.k + 1
+      local texte = tostring(numero) .. ". " .. tostring(PAR_CAMP[a.k % 2 + 1]) .. " — " .. tostring(CLASSE_FR[a.classe] or a.classe) .. " — " .. tostring(a.coup or '?')
+      lignes[#lignes + 1] = {
+        numero,
+        texte
+      }
       _continue_0 = true
     until true
     if not _continue_0 then
@@ -237,9 +242,6 @@ do
     if v then
       v:_allouer((k + 1))
     end
-    if self.fermer then
-      self:fermer()
-    end
     UIManager:close(self)
     return true
   end
@@ -247,6 +249,49 @@ do
     return true
   end
   CourbeEcran = _with_0
+end
+local dialogue_critiques
+dialogue_critiques = function(v)
+  local ButtonDialog = require("ui/widget/buttondialog")
+  local MAX = CourbeEcran.MAX
+  local lignes = { }
+  local tous = critique_lignes(v.analyse)
+  local dialog
+  local choisir
+  choisir = function(numero)
+    v:_allouer(numero)
+    return UIManager:close(dialog)
+  end
+  for i = 1, #tous do
+    if i > MAX then
+      break
+    end
+    local entry = tous[i]
+    lignes[#lignes + 1] = {
+      {
+        text = entry[2],
+        callback = function()
+          return choisir(entry[1])
+        end
+      }
+    }
+  end
+  local reste = #tous - MAX
+  if reste > 0 then
+    lignes[#lignes + 1] = {
+      {
+        text = "… " .. tostring(reste) .. " autres",
+        callback = function() end
+      }
+    }
+  end
+  dialog = ButtonDialog:new({
+    title = "Coups critiques",
+    modal = true,
+    buttons = lignes
+  })
+  UIManager:show(dialog)
+  return dialog
 end
 local Visionneuse
 do
@@ -519,48 +564,14 @@ do
       fond = self:_fond(),
       domination = analyse.domination or { },
       points = points_analyse(analyse),
-      k_courant = self.k - 1,
-      fermer = function()
-        return self:_restaurer()
-      end
+      k_courant = self.k - 1
     })
     UIManager:show(ecran)
     return true
   end
   _with_0.ecran_critiques = function(self)
     local ButtonDialog = require("ui/widget/buttondialog")
-    local analyse = self.analyse
-    local tous = critique_lignes(analyse)
-    local MAX = CourbeEcran.MAX
-    local lignes = { }
-    for i, l in ipairs(tous) do
-      if i > MAX then
-        break
-      end
-      lignes[#lignes + 1] = {
-        {
-          text = l,
-          callback = function()
-            return self:_allouer(i)
-          end
-        }
-      }
-    end
-    local reste = #tous - MAX
-    if reste > 0 then
-      lignes[#lignes + 1] = {
-        {
-          text = "… " .. tostring(reste) .. " autres",
-          callback = function() end
-        }
-      }
-    end
-    local dialog = ButtonDialog:new({
-      title = "Coups critiques",
-      modal = true,
-      buttons = lignes
-    })
-    UIManager:show(dialog)
+    dialogue_critiques(self)
     return true
   end
   _with_0.onTap = function(self, _, g)
