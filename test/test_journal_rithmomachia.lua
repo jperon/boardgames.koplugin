@@ -791,6 +791,64 @@ push(helpers.runTest("orientation : tap via la base, clic haut-gauche = case mot
   end
   return helpers.assertEqual(tostring(c2) .. "," .. tostring(r2), "1,1", "coin bas-droit = case moteur (1,1)")
 end))
+local trouver
+trouver = function(x0, y0, x1, y1)
+  local _list_0 = S.jeu:coups_complets()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if c.type == "mouvement" and c.depart[1] == x0 and c.depart[2] == y0 and c.arrivee[1] == x1 and c.arrivee[2] == y1 then
+      return c
+    end
+  end
+  return nil
+end
+push(helpers.runTest("resultat_partie : rithmomachia — BLANC gagne (1-0)", function()
+  partie_neuve()
+  S.jeu = Moteur.vide()
+  S.jeu:placer("rond", B, 5, 3, 3)
+  S.jeu:placer("rond", N, 5, 5, 5)
+  S.jeu.trait = B
+  S.jeu.victoires = {
+    bonis = {
+      seuil = 5
+    }
+  }
+  local c = trouver(3, 3, 4, 4)
+  helpers.assertTrue(c, "coup 3,3->4,4 trouvé")
+  def.appliquer_coup_machine(c, nil)
+  helpers.assertTrue(def.est_finie(), "partie finie")
+  helpers.assertEqual(S.jeu._gagnant, B, "_gagnant = BLANC")
+  return helpers.assertEqual(def.resultat_partie(), "1-0")
+end))
+push(helpers.runTest("resultat_partie : rithmomachia — NOIR gagne (0-1)", function()
+  partie_neuve()
+  S.jeu = Moteur.vide()
+  S.jeu:placer("rond", B, 5, 3, 3)
+  S.jeu:placer("rond", N, 5, 5, 5)
+  S.jeu.trait = N
+  S.jeu.victoires = {
+    bonis = {
+      seuil = 5
+    }
+  }
+  local c = trouver(5, 5, 4, 4)
+  helpers.assertTrue(c, "coup 5,5->4,4 trouvé")
+  def.appliquer_coup_machine(c, nil)
+  helpers.assertTrue(def.est_finie(), "partie finie")
+  helpers.assertEqual(S.jeu._gagnant, N, "_gagnant = NOIR")
+  return helpers.assertEqual(def.resultat_partie(), "0-1")
+end))
+push(helpers.runTest("resultat_partie : rithmomachia — nul (1/2-1/2)", function()
+  partie_neuve()
+  S.jeu.sans_progres = S.jeu.nul_apres
+  helpers.assertTrue(def.est_finie(), "partie nulle")
+  return helpers.assertEqual(def.resultat_partie(), "1/2-1/2")
+end))
+push(helpers.runTest("resultat_partie : rithmomachia — nil si pas finie", function()
+  partie_neuve()
+  helpers.assertFalse(def.est_finie(), "partie neuve pas finie")
+  return helpers.assertEqual(def.resultat_partie(), nil, "nil si pas finie")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
