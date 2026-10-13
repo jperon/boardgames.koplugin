@@ -8,6 +8,7 @@ local DataStorage = require("datastorage")
 local floor
 floor = math.floor
 local CheckersEngine = require("bg_checkers")
+local Notation = require("bg_notation")
 local AiCheckers = require("ai_checkers")
 local BasePlateau = require("bg_plateau").BasePlateau
 local trace
@@ -102,15 +103,7 @@ def_dames = function(taille)
   end
   local exporter
   exporter = function()
-    local lignes = jeu:serialize()
-    lignes[#lignes + 1] = "0"
-    local ap = jeu.active_piece
-    if ap then
-      lignes[#lignes + 1] = tostring(ap[1]) .. "," .. tostring(ap[2])
-    else
-      lignes[#lignes + 1] = ""
-    end
-    return table.concat(lignes, "\n")
+    return table.concat(jeu:serialize(), "\n")
   end
   local importer
   importer = function(s)
@@ -134,19 +127,10 @@ def_dames = function(taille)
     if taille_sauv and taille_sauv ~= taille then
       return false
     end
+    if #lignes < taille + 7 then
+      return false
+    end
     jeu:deserialize(lignes)
-    local chaine_active = lignes[taille + 6]
-    jeu.active_piece = nil
-    if chaine_active and chaine_active ~= "" then
-      local xs, ys = chaine_active:match("^([%d]+),([%d]+)$")
-      if xs then
-        jeu.active_piece = jeu:get_piece(tonumber(xs), tonumber(ys))
-      end
-    end
-    jeu:calculate_valid_moves()
-    if jeu.active_piece then
-      jeu.selected = jeu.active_piece
-    end
     return true
   end
   local sauver_sauvegarde
@@ -161,23 +145,6 @@ def_dames = function(taille)
     end
     return true
   end
-  local migrer_ancienne
-  migrer_ancienne = function()
-    local vieux = tostring(DataStorage:getDataDir()) .. "/checkers_game.sav"
-    local f = io.open(vieux, "r")
-    if f then
-      local contenu = f:read("*a")
-      f:close()
-      local premiere = contenu:match("^([%d]+)")
-      if tonumber(premiere) == taille then
-        if importer(contenu) then
-          sauver_sauvegarde()
-          trace(nom, ": migration depuis checkers_game.sav")
-          return true
-        end
-      end
-    end
-  end
   local charger_sauvegarde
   charger_sauvegarde = function()
     local chemin = tostring(DataStorage:getDataDir()) .. "/" .. tostring(nom) .. ".sav"
@@ -187,8 +154,6 @@ def_dames = function(taille)
         local contenu = f:read("*a")
         f:close()
         importer(contenu)
-      else
-        migrer_ancienne()
       end
     end
     return true
@@ -205,6 +170,70 @@ def_dames = function(taille)
     sauver_sauvegarde = sauver_sauvegarde,
     exporter = exporter,
     importer = importer,
+    orientation = function(cfg)
+      return cfg.machine and cfg.joueur == 2
+    end,
+    coups = function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = jeu.journal
+      for _index_0 = 1, #_list_0 do
+        local c = _list_0[_index_0]
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end,
+    rejouer = function(liste)
+      jeu:reset()
+      local _list_0 = liste or { }
+      for _index_0 = 1, #_list_0 do
+        local coup = _list_0[_index_0]
+        local cases
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for c in (coup or ""):gmatch("%S+") do
+            _accum_0[_len_0] = c
+            _len_0 = _len_0 + 1
+          end
+          cases = _accum_0
+        end
+        if #cases < 2 then
+          return false
+        end
+        local x, y = Notation.case(cases[1], taille, taille, false)
+        if not (x) then
+          return false
+        end
+        if not (jeu:select_piece(x, y)) then
+          return false
+        end
+        for i = 2, #cases do
+          x, y = Notation.case(cases[i], taille, taille, false)
+          if not (x) then
+            return false
+          end
+          if not (jeu:move(x, y)) then
+            return false
+          end
+        end
+      end
+      return true
+    end,
+    noter_dernier = function()
+      local n = #jeu.journal
+      if n == 0 then
+        return nil
+      end
+      local camp
+      if n % 2 == 1 then
+        camp = "blancs"
+      else
+        camp = "noirs"
+      end
+      return "Dernier coup : " .. tostring(camp) .. " " .. tostring(jeu.journal[n]:gsub(' ', '-'))
+    end,
     est_finie = function()
       return jeu.winner ~= nil
     end,
@@ -235,10 +264,19 @@ def_dames = function(taille)
         sprite_nuit = ctx.nuit
       end
       local s = sprites
+      local vers_ecran
+      vers_ecran = function(x, y)
+        if ctx.orientation then
+          return Notation.pivoter(x, y, taille, taille)
+        else
+          return x, y
+        end
+      end
       for y = 1, taille do
         for x = 1, taille do
           if (x + y) % 2 == 1 then
-            bb:paintRect((x - 1) * u, (y - 1) * u, u, u, case_sombre)
+            local ex, ey = vers_ecran(x, y)
+            bb:paintRect((ex - 1) * u, (ey - 1) * u, u, u, case_sombre)
           end
         end
       end
@@ -248,7 +286,8 @@ def_dames = function(taille)
           local _obj_0 = jeu.selected
           sx, sy = _obj_0[1], _obj_0[2]
         end
-        bb:paintRect((sx - 1) * u, (sy - 1) * u, u, u, Blitbuffer.COLOR_GRAY_5)
+        local ex, ey = vers_ecran(sx, sy)
+        bb:paintRect((ex - 1) * u, (ey - 1) * u, u, u, Blitbuffer.COLOR_GRAY_5)
       end
       if ctx.aide then
         local _list_0 = jeu:get_possible_moves_for_selected()
@@ -259,8 +298,9 @@ def_dames = function(taille)
             local _obj_0 = m.dest
             dx, dy = _obj_0[1], _obj_0[2]
           end
-          local cx = floor((dx - 1) * u + u / 2)
-          local cy = floor((dy - 1) * u + u / 2)
+          local ex, ey = vers_ecran(dx, dy)
+          local cx = floor((ex - 1) * u + u / 2)
+          local cy = floor((ey - 1) * u + u / 2)
           bb:alphablitFrom(s.point_coup, cx - (s.hr + 1), cy - (s.hr + 1))
         end
       end
@@ -268,8 +308,9 @@ def_dames = function(taille)
         for x = 1, taille do
           local piece = jeu:get_piece(x, y)
           if piece then
-            local cx = floor((x - 1) * u + u / 2)
-            local cy = floor((y - 1) * u + u / 2)
+            local ex, ey = vers_ecran(x, y)
+            local cx = floor((ex - 1) * u + u / 2)
+            local cy = floor((ey - 1) * u + u / 2)
             local sprite
             if piece:is_white() then
               if piece:is_king() then

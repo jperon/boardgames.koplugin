@@ -18,14 +18,10 @@
 -- de machine, annulation, réglages, sauvegarde/reprise, fermeture) est fourni
 -- par `bg_plateau.BasePlateau.etendre def`.
 --
--- Anciennes sauvegardes : l'ancien fichier checkers_game.sav contenait la
--- taille de la partie en première ligne. À la première ouverture d'une
--- variante, si <nom>.sav n'existe pas et que checkers_game.sav porte la taille
--- de la variante, il est migré vers <nom>.sav (taille 8 -> « checkers »,
--- taille 10 -> « dames ») sans rien perdre. Le format du fichier de partie est
--- l'ancien sérialisé (taille, plateau, tour, sélection, vainqueur, affichage
--- des coups) AUQUEL on ajoute une ligne finale pour la pièce active (enchaînement
--- de prises) : l'ancien fichier, sans cette ligne, se lit toujours.
+-- Anciennes sauvegardes : le format de sauvegarde est celui de
+-- `Checkers.serialize` (taille, plateau, trait, sélection, vainqueur, pièce
+-- active, parcours, journal). Aucune lecture d'un format antérieur : une
+-- sauvegarde illisible vaut nouvelle partie.
 
 Blitbuffer = require "ffi/blitbuffer"
 Device = require "device"
@@ -36,6 +32,7 @@ InfoMessage = require "ui/widget/infomessage"
 DataStorage = require "datastorage"
 import floor from math
 CheckersEngine = require "bg_checkers"
+Notation = require "bg_notation"
 AiCheckers = require "ai_checkers"
 BasePlateau = require("bg_plateau").BasePlateau
 
@@ -105,17 +102,10 @@ def_dames = (taille) ->
     UIManager\show InfoMessage\new {text: texte, timeout: 3, modal: true}
     true
 
-  -- Instantané complet : taille, plateau, tour, sélection, vainqueur,
-  -- place de l'ancien champ « affiche_coups » (écrit « 0 », ignoré à la
-  -- lecture : l'option vient du réglage commun), pièce active (prises).
+  -- Instantané complet : c'est l'état sérialisé du moteur (taille, plateau,
+  -- trait, sélection, vainqueur, pièce active, parcours, journal).
   exporter = ->
-    lignes = jeu\serialize!
-    -- Champ « affiche_coups » conservé pour la COMPATIBILITE du format de
-    -- sauvegarde : toujours écrit, jamais lu (l'option vient de ctx.aide).
-    lignes[#lignes + 1] = "0"
-    ap = jeu.active_piece
-    lignes[#lignes + 1] = if ap then "#{ap[1]},#{ap[2]}" else ""
-    table.concat lignes, "\n"
+    table.concat jeu\serialize!, "\n"
 
   importer = (s) ->
     return false unless s and s != ""
@@ -123,15 +113,8 @@ def_dames = (taille) ->
     return false if #lignes == 0
     taille_sauv = tonumber lignes[1]
     return false if taille_sauv and taille_sauv != taille
+    return false if #lignes < taille + 7
     jeu\deserialize lignes
-    -- L'ancien champ « affiche_coups » (ligne taille + 5) est ignore.
-    chaine_active = lignes[taille + 6]
-    jeu.active_piece = nil
-    if chaine_active and chaine_active != ""
-      xs, ys = chaine_active\match "^([%d]+),([%d]+)$"
-      jeu.active_piece = jeu\get_piece tonumber(xs), tonumber(ys) if xs
-    jeu\calculate_valid_moves!
-    jeu.selected = jeu.active_piece if jeu.active_piece
     true
 
   sauver_sauvegarde = ->
@@ -141,29 +124,12 @@ def_dames = (taille) ->
       f\close!
     true
 
-  -- Migration : à la première ouverture, l'ancien checkers_game.sav (avec la
-  -- taille en première ligne) est repris pour la bonne variante.
-  migrer_ancienne = ->
-    vieux = "#{DataStorage\getDataDir!}/checkers_game.sav"
-    f = io.open vieux, "r"
-    if f
-      contenu = f\read "*a"
-      f\close!
-      premiere = contenu\match "^([%d]+)"
-      if tonumber(premiere) == taille
-        if importer contenu
-          sauver_sauvegarde!
-          trace nom, ": migration depuis checkers_game.sav"
-          true
-
   charger_sauvegarde = ->
     chemin = "#{DataStorage\getDataDir!}/#{nom}.sav"
     if f = io.open chemin, "r"
       contenu = f\read "*a"
       f\close!
       importer contenu
-    else
-      migrer_ancienne!
     true
 
   def = {
@@ -179,6 +145,34 @@ def_dames = (taille) ->
     exporter: exporter
     importer: importer
 
+    -- Le plateau n'est retourne que pour l'humain qui joue les noirs contre la
+    -- machine ; la notation, elle, reste celle du camp des blancs.
+    orientation: (cfg) -> cfg.machine and cfg.joueur == 2
+
+    coups: -> [c for c in *jeu.journal]
+
+    -- Rejoue une liste de coups ("c3 e5 g7") depuis la position de depart.
+    rejouer: (liste) ->
+      jeu\reset!
+      for coup in *liste or {}
+        cases = [c for c in (coup or "")\gmatch "%S+"]
+        return false if #cases < 2
+        x, y = Notation.case cases[1], taille, taille, false
+        return false unless x
+        return false unless jeu\select_piece x, y
+        for i = 2, #cases
+          x, y = Notation.case cases[i], taille, taille, false
+          return false unless x
+          return false unless jeu\move x, y
+      true
+
+    noter_dernier: ->
+      n = #jeu.journal
+      return nil if n == 0
+      -- Les camps alternent toujours aux Dames : coup impair = blancs.
+      camp = if n % 2 == 1 then "blancs" else "noirs"
+      "Dernier coup : #{camp} #{jeu.journal[n]\gsub ' ', '-'}"
+
     est_finie: -> jeu.winner != nil
     coups_joues: ->
       frais = CheckersEngine {
@@ -192,7 +186,10 @@ def_dames = (taille) ->
       return 1 if cur[taille + 2] != ref[taille + 2]
       0
 
-    -- Dessine plateau + pièces dans le tampon (taille de case `u`).
+    -- Dessine plateau + pièces dans le tampon (taille de case `u`). Quand le
+    -- plateau est retourne, chaque piece, selection ou point de coup passe par
+    -- Notation.pivoter ; le damier, lui, se calcule sur les coordonnées
+    -- moteur (la rotation de 180° conserve l'alternance des cases sombres).
     dessiner: (bb, u, ctx) ->
       fond = ctx.nuit and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
       case_sombre = ctx.nuit and Blitbuffer.COLOR_GRAY_5 or Blitbuffer.COLOR_GRAY_9
@@ -202,25 +199,34 @@ def_dames = (taille) ->
         sprite_u = u
         sprite_nuit = ctx.nuit
       s = sprites
+      vers_ecran = (x, y) ->
+        if ctx.orientation
+          Notation.pivoter x, y, taille, taille
+        else
+          x, y
       for y = 1, taille
         for x = 1, taille
           if (x + y) % 2 == 1
-            bb\paintRect (x - 1) * u, (y - 1) * u, u, u, case_sombre
+            ex, ey = vers_ecran x, y
+            bb\paintRect (ex - 1) * u, (ey - 1) * u, u, u, case_sombre
       if jeu.selected
         {sx, sy} = jeu.selected
-        bb\paintRect (sx - 1) * u, (sy - 1) * u, u, u, Blitbuffer.COLOR_GRAY_5
+        ex, ey = vers_ecran sx, sy
+        bb\paintRect (ex - 1) * u, (ey - 1) * u, u, u, Blitbuffer.COLOR_GRAY_5
       if ctx.aide
         for m in *jeu\get_possible_moves_for_selected!
           {dx, dy} = m.dest
-          cx = floor((dx - 1) * u + u / 2)
-          cy = floor((dy - 1) * u + u / 2)
+          ex, ey = vers_ecran dx, dy
+          cx = floor((ex - 1) * u + u / 2)
+          cy = floor((ey - 1) * u + u / 2)
           bb\alphablitFrom s.point_coup, cx - (s.hr + 1), cy - (s.hr + 1)
       for y = 1, taille
         for x = 1, taille
           piece = jeu\get_piece x, y
           if piece
-            cx = floor((x - 1) * u + u / 2)
-            cy = floor((y - 1) * u + u / 2)
+            ex, ey = vers_ecran x, y
+            cx = floor((ex - 1) * u + u / 2)
+            cy = floor((ey - 1) * u + u / 2)
             sprite = if piece\is_white!
               if piece\is_king! then s.p_dame_blanche else s.p_homme_blanc
             else
