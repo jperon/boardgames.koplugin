@@ -535,10 +535,12 @@ push helpers.runTest "analyser : module absent -> « Analyse indisponible »", -
   horloge 1
   archiver_faux {"c1", "c2"}, "1-0"
   package.loaded["bg_analyse_ui"] = nil
+  package.preload["bg_analyse_ui"] = -> error "module absent"
   a = ouvrir_actions o, "20261013-142501 · Humain · 1-0 · 2 coups"
   cliquer a, "Analyser"
   m = message_recent "indisponible"
   helpers.assertTrue m.text ~= nil
+  package.preload["bg_analyse_ui"] = nil
   package.loaded["bg_analyse_ui"] = nil
 
 push helpers.runTest "liste : « Analyser la partie en cours » avant « Archiver »", ->
