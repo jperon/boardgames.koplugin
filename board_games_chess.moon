@@ -32,6 +32,7 @@ AdversaireUci = require"adversaire_uci"
 CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
 BasePlateau = require("bg_plateau").BasePlateau
+Pgn = require"bg_pgn"
 
 blancs, noirs = 1, 2
 gray = Blitbuffer.COLOR_GRAY_B
@@ -577,6 +578,42 @@ def = {
       stub.annuler = => nil
       stub.fermer = => nil
       stub
+
+  -- Formats d'echange (taskes 13-15) : PGN via `bg_pgn`, module pur qui joue
+-- sur une instance NEUVE du moteur : la partie en cours n'est jamais touchee
+-- (verifie par test_pgn).
+--   def.convertir_export format, partie -> texte   ; `partie` est la table de
+--   bg_partie ({coups, resultat, date, blancs, noirs, config}).
+--   def.convertir_import format, texte   -> table partie, ou nil + message.
+
+  formats_echange: -> {{id: "pgn", extension: "pgn", libelle: "PGN"}}
+
+  convertir_export: (format, p) ->
+    return nil, "format d'échange inconnu : #{tostring format}" unless format == "pgn"
+    unless type(p) == "table"
+      return nil, "partie inexportable"
+    Pgn.exporter p.coups or {}, {
+      Event: "Partie"
+      Site: "KOReader"
+      Date: p.date or "????.??.??"
+      White: p.blancs or "?"
+      Black: p.noirs or "?"
+      Result: p.resultat or "*"
+    }
+
+  convertir_import: (format, texte) ->
+    return nil, "format d'échange inconnu : #{tostring format}" unless format == "pgn"
+    r, err = Pgn.importer texte
+    return nil, err unless r
+    {
+      jeu: "chess"
+      coups: r.coups
+      date: r.entetes.Date
+      blancs: r.entetes.White or ""
+      noirs: r.entetes.Black or ""
+      resultat: r.entetes.Result or "*"
+      config: {}
+    }
 
   -- Bouton a bascule « Sans vérification » (extras de la barre).
   boutons_extra: (p) ->
