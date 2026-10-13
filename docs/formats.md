@@ -140,3 +140,184 @@ Le plan de référence est
 `docs/superpowers/plans/2026-10-13-lot1-journal-dernier-coup-orientation.md`
 et la spec `docs/superpowers/specs/2026-10-13-parties-et-analyse-design.md`
 (Lot 1).
+
+## 5. Archive — format `.bgp`
+
+Une partie archivée est une table `bg_partie` sérialisée par `Partie.serialiser`
+dans `bg_partie.moon` : des en-têtes `[Cle "valeur"]` (chaque champ sur sa
+ligne), puis une ligne `Coups a|b|c` (séparateur `Notation.joindre`). Les
+en-têtes reconnus sont `[Jeu "…"]`, `[Date "AAAAMMJJ-HHMMSS"]`, `[Blancs]`,
+`[Noirs]`, `[Resultat]`, `[Machine]`, `[Joueur]`, `[Niveau]` ; les autres
+en-têtes sont ignorés à la lecture. Un fichier sans en-tête
+`[Jeu]` est refusé. Les trois valeurs de configuration (Machine, Joueur,
+Niveau) sont optionnelles : présentes seulement si `config` les définit.
+
+```
+[Jeu "chess"]
+[Date "20261013-145201"]
+[Blancs "Humain"]
+[Noirs "Machine"]
+[Resultat "1-0"]
+[Niveau "5"]
+Coups e2e4 e7e5 g1f3 b8c6
+```
+
+**Dossier** : `<datadir>/bg_parties/<jeu>/` (`Archive.dossier` dans
+`bg_archive.moon`, où `<datadir>` vient de KOReader `DataStorage`). **Nom de
+fichier** : `AAAAMMJJ-HHMMSS.bgp` (`Archive.nom_fichier`) ; le suffixe `-2`,
+`-3`… est ajouté en cas de collision (deux parties archivées dans la même
+seconde). La liste des archives (du plus récent au plus ancien) est fournie par
+`Archive.lister`, qui trie par horodatage puis rang.
+
+**Archivage automatique** : `bg_plateau.moon` `_archiver_si_finie` (appelé par
+`redessiner` à chaque affichage) archive la partie en cours une seule fois,
+dès que `def.est_finie!` devient vrai. L'archivage manuel (bouton « Archiver la
+partie en cours ») passe par `bg_parties_ui.moon` `archiver`, qui appelle
+`Archive.sauver`.
+
+## 6. Formats d'échange
+
+Les conversions passent par le contrat du `def` de chaque jeu :
+`def.formats_echange!` (liste `{{id, extension, libelle}}`),
+`def.convertir_export format, partie` (→ texte) et
+`def.convertir_import format, texte` (→ table `bg_partie`). Les modules purs
+`bg_pgn`, `bg_pdn` et `bg_f5` rejouent la partie sur une instance neuve du
+moteur : la partie en cours n'est jamais modifiée.
+
+**PGN (échecs)** — `bg_pgn.moon` : notation SAN complète (pièce,
+désambiguïsation minimale, prise, promotion `=Q`, roque `O-O`/`O-O-O`,
+suffixes `+` et `#`). Export depuis `board_games_chess.moon`. Exemple réel
+extrait de `test/test_pgn.moon` :
+
+```
+[Event "Partie"]
+[White "Humain"]
+[Black "Machine"]
+[Result "1-0"]
+
+1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0
+```
+
+**PDN (Dames 10×10 et Checkers 8×8)** — `bg_pdn.moon` : numérotation des
+cases sombres (`x + y` impair, `y = 1` en haut), `n = (y - 1) * (taille/2) +
+ceil(x/2)`. Les blancs portent les numéros 31–50 (10×10) ou 21–32 (8×8). Le
+`GameType` vaut `"20"` pour les dames 10×10, `"21"` pour les checkers 8×8.
+Un coup s'écrit `32-28` (déplacement) ou `23x32` (prise, chaîne complète des
+cases). Import accepte la forme abrégée (`20x38`). Module pur
+(`bg_pdn`), le format `def` vit dans `board_games_checkers.moon`. Exemple réel
+extrait de `test/test_pdn.moon` :
+
+```
+[Event "Dames 10×10"]
+[White "Humain"]
+[Black "Machine"]
+[Result "*"]
+[GameType "20"]
+
+1. 32-28 18-23 2. 34-30 23x32 3. 37x28 12-18
+```
+
+**Suite `f5d6…` (Othello)** — `bg_f5.moon` : concaténation sans séparateur
+des noms de cases (`Notation.nom` avec `depuis_haut = true`). L'import ignore
+les espaces/retours à la ligne et la casse, refuse les noms hors plateau (`z9`,
+`a9`, `i1`). La légalité n'est pas vérifiée par `bg_f5` : c'est le `def` qui
+rejoue avant d'accepter. Exemple réel extrait de `test/test_f5.moon` :
+
+```
+f5d6c5
+```
+
+**Latrunculorum et Rithmomachie** : aucun format d'échange standard connu,
+aucune conversion disponible.
+
+Les fichiers d'échange sont écrits dans `<datadir>/bg_export/`
+(`Parties.dossier_export` dans `bg_parties_ui.moon`), nommés
+`<jeu>-<horodatage>.<ext>` (`Parties.nom_export`).
+
+## 7. Évaluation et classes de coups
+
+Chaque position `k` de la partie est évaluée par un évaluateur respectant le
+contrat de `bg_analyse.moon` : `wp` (probabilité de gain du joueur au trait,
+`[0,1]`), `meilleur` (meilleur coup brut, nil si terminal), `second_wp`
+(wp du second meilleur coup, nil s'il n'existe pas).
+
+**Conversion score → wp** — `Analyse.wp_depuis_cp` / `Analyse.wp_depuis_score`
+dans `bg_analyse.moon` :
+
+- `wp_depuis_cp(cp) = 1 / (1 + exp(-0.00368208 * cp))` — formule Lichess, pour
+  Stockfish UCI aux échecs (`bg_eval_uci.moon`).
+- `wp_depuis_score(score, K) = 1 / (1 + exp(-score / K))` — logistique, pour
+  le moteur de recherche (`bg_eval_search.moon` + `bg_search.moon`). L'échelle
+  `K` (`def.echelle_analyse`, calibrée) vaut : Dames 10×10 = 12, Checkers 8×8 =
+  110, Othello = 31, Latrunculorum = 9, Rithmomachie = 267. Aux échecs,
+  l'échelle n'est pas utilisée : Stockfish fournit `cp` ou `mate` directement.
+
+**Perte** — `Analyse.classer` (`bg_analyse.moon` ligne 109) :
+
+```
+perte_k = max(0, wp_k + wp_{k+1} - 1)
+```
+
+où `wp_k` est la probabilité de gain du joueur au trait dans la position
+avant son coup, `wp_{k+1}` celle de son adversaire dans la position d'après.
+Un coup qui donne mat a une perte nulle (`wp_{k+1} = 0`).
+
+**Seuils** (`Analyse.SEUILS`, `bg_analyse.moon`) :
+
+| Clé | Valeur |
+| --- | --- |
+| excellent | 0.02 |
+| bon | 0.05 |
+| imprecision | 0.10 |
+| erreur | 0.20 |
+| grand_ecart | 0.15 |
+
+**Classes** (`Analyse.CLASSES`, 9 classes) et règles (`Analyse.classer`,
+`bg_analyse.moon`) :
+
+1. **brillant** — sacrifice net : le matériel du joueur baisse d'au moins 2 points entre
+   la position `k` et `k+2` (deux demi-coups plus tard), `wp_avant < 0.90`, et
+   `1 - wp_apres ≥ 0.45` (position non perdante). Nécessite `def.materiel`.
+2. **grand_coup** — le meilleur coup, avec un écart (`wp_avant - second_wp`)
+   ≥ 0.15 par rapport au second.
+3. **meilleur** — le meilleur coup, sans grand écart.
+4. **excellent** — perte < 0.02.
+5. **bon** — 0.02 ≤ perte < 0.05.
+6. **imprécision** — 0.05 ≤ perte < 0.10.
+7. **erreur** — 0.10 ≤ perte < 0.20.
+8. **gaffe** — perte ≥ 0.20.
+9. **occasion manquée** — le coup précédent de l'adversaire était une erreur ou
+   gaffe (classe de base), et ce coup est une imprécision/erreur/gaffe avec
+   `wp_avant ≥ 0.75` et `perte ≥ 0.10`.
+
+Les coups critiques (écran « Critiques ») sont les classes `Analyse.CRITIQUES` :
+brillant, grand_coup, occasion_manquee, erreur, gaffe.
+
+**Profondeur d'analyse** (`bg_analyse_ui.moon` ligne 158) : 4 demi-coups par
+défaut (`def.profondeur_analyse or 4`). La rithmomachie impose
+`profondeur_analyse: 2`. Aux échecs, Stockfish 11, profondeur 16 (PROFONDEUR_DEFAUT
+= 16 dans `bg_eval_uci.moon`) ou, si `opts.temps` est fourni, `go movetime` en
+millisecondes.
+
+## 8. Cache d'analyse
+
+Le résultat d'analyse est mis en cache pour éviter de le recalculer. Deux
+fichiers sont écrits à côté de l'archive analysée (`bg_analyse_ui.moon`) :
+
+- `<archive>.analyse` — résultat sérialisé par `Analyse.serialiser` dans
+  `bg_analyse.moon` : ligne 1 = `bg-analyse 1`, ligne `domination v|v|…` (valeurs
+  à 4 décimales, séparées par `|`), ligne(s) `coup k|classe|perte|wp_avant|
+  wp_apres|coup|meilleur` (7 champs, champs `coup` et `meilleur` vides si nil).
+- `<archive>.analyse.sig` — signature `bg-analyse-sig 1 <nb_coups> <hash>`
+  (en-tête fixe, nombre de coups, puis un hash 31-itératif modulo 2 147 483 647
+  de la liste des coups joints par `|`).
+
+Pour une **partie en cours** (sans archive), le cache est
+`<datadir>/bg_parties/<jeu>/en_cours.analyse` +
+`en_cours.analyse.sig` (`AnalyseUi.chemin_cache` dans `bg_analyse_ui.moon`).
+
+Le cache n'est relu que si **les deux fichiers** (`.analyse` et `.analyse.sig`)
+sont présents et lisibles, **et** que la signature correspond exactement à la
+liste des coups. Un journal modifié, un cache tronqué ou dans un autre format
+invalide la reprise : l'analyse est refaite. `Analyse.parser` rend `nil` (cache
+absent) pour tout fichier illisible, jamais une erreur fatale.
