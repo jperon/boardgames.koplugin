@@ -171,6 +171,25 @@ pieces = {char(9811+i), creer(p, couleur) for i, {p, couleur} in ipairs {
 pieces["□"] = -> false
 pieces[" "] = -> false
 
+-- Prise en passant : `cible` n'est capturable par `piece` (un pion) allant de
+-- `depart` vers `arrivee` que si les trois cases sont alignees au sens strict :
+-- la cible et la case d'arrivee sur la MEME COLONNE (l'arrivee est la case
+-- « derriere » le pion pris), la cible et le pion qui prend sur la MEME RANGEE,
+-- et les deux pions ADJACENTS en colonne. L'ecart de rangee (l'arrivee est une
+-- rangee plus loin dans le sens de marche du pion qui prend) complete le tout.
+-- Sans la verification de colonne, un pion blanc en d5 « prend en passant » un
+-- pion noir en a5 en jouant simplement d5-c6 (position du plantage signale
+-- depuis la liseuse) : une seule fonction partagee evite d'avoir deux copies
+-- de cette regle (`verifier_coup` et la capture effective de `deplacer`).
+passage_valide = (cible, piece, depart, arrivee) ->
+  return false unless cible and piece and piece._let == "P"
+  return false unless cible ~= piece and cible.position and depart and arrivee
+  {xc, yc} = cible.position
+  {xd, yd} = depart
+  {xa, ya} = arrivee
+  return false unless xc == xa and yc == yd and abs(xd - xc) == 1
+  Mouvement(cible.position, arrivee, piece.couleur)[2] == 1
+
 
 -- Lecture de chess.sav : joueur, « coups=… », historique, plateau. Renvoie
 -- faux (sans lever) des que le contenu est illisible ; `plateau` du jeu n'est
@@ -311,11 +330,11 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
         if roque
           roque\deplacer roque.position_initiale
         return
-      if prise and @prise_en_passant and @piece._let == "P"
+      if prise and @prise_en_passant and
+         passage_valide(@prise_en_passant, @piece, @depart, pos)
         {xp, yp} = @prise_en_passant.position
-        if Mouvement(@piece.position, @prise_en_passant.position, @piece.couleur)[2] == -1
-          @plateau[yp][xp] = false
-          @prise_en_passant = nil
+        @plateau[yp][xp] = false
+        @prise_en_passant = nil
       @prise_en_passant = nil
       if @piece._let == "P"
         if (y == 1 or y == #@plateau)
@@ -363,8 +382,8 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
   .verifier_coup = (arrivee, piece=@piece, roque=false, check_attack=false, ignorer_passage=false) =>
     {x2, y2} = arrivee
     prise = @plateau[y2][x2] or (
-      @prise_en_passant and not ignorer_passage and piece._let == "P" and @prise_en_passant ~= piece and
-      Mouvement(@prise_en_passant.position, arrivee, piece.couleur)[2] == 1 and
+      not ignorer_passage and
+      passage_valide(@prise_en_passant, piece, piece.position, arrivee) and
       @prise_en_passant
     )
     return nil, "Couleur identique : #{piece.couleur}, #{prise.couleur}" if prise and prise.couleur == piece.couleur

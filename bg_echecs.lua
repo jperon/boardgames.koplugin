@@ -628,6 +628,28 @@ end
 pieces[" "] = function()
   return false
 end
+local passage_valide
+passage_valide = function(cible, piece, depart, arrivee)
+  if not (cible and piece and piece._let == "P") then
+    return false
+  end
+  if not (cible ~= piece and cible.position and depart and arrivee) then
+    return false
+  end
+  local xc, yc
+  do
+    local _obj_0 = cible.position
+    xc, yc = _obj_0[1], _obj_0[2]
+  end
+  local xd, yd
+  xd, yd = depart[1], depart[2]
+  local xa, ya
+  xa, ya = arrivee[1], arrivee[2]
+  if not (xc == xa and yc == yd and abs(xd - xc) == 1) then
+    return false
+  end
+  return Mouvement(cible.position, arrivee, piece.couleur)[2] == 1
+end
 local lire_charge
 lire_charge = function(jeu, f)
   local joueur = tonumber(f:read())
@@ -908,16 +930,14 @@ do
         end
         return 
       end
-      if prise and self.prise_en_passant and self.piece._let == "P" then
+      if prise and self.prise_en_passant and passage_valide(self.prise_en_passant, self.piece, self.depart, pos) then
         local xp, yp
         do
           local _obj_0 = self.prise_en_passant.position
           xp, yp = _obj_0[1], _obj_0[2]
         end
-        if Mouvement(self.piece.position, self.prise_en_passant.position, self.piece.couleur)[2] == -1 then
-          self.plateau[yp][xp] = false
-          self.prise_en_passant = nil
-        end
+        self.plateau[yp][xp] = false
+        self.prise_en_passant = nil
       end
       self.prise_en_passant = nil
       if self.piece._let == "P" then
@@ -1001,7 +1021,7 @@ do
     end
     local x2, y2
     x2, y2 = arrivee[1], arrivee[2]
-    local prise = self.plateau[y2][x2] or (self.prise_en_passant and not ignorer_passage and piece._let == "P" and self.prise_en_passant ~= piece and Mouvement(self.prise_en_passant.position, arrivee, piece.couleur)[2] == 1 and self.prise_en_passant)
+    local prise = self.plateau[y2][x2] or (not ignorer_passage and passage_valide(self.prise_en_passant, piece, piece.position, arrivee) and self.prise_en_passant)
     if prise and prise.couleur == piece.couleur then
       return nil, "Couleur identique : " .. tostring(piece.couleur) .. ", " .. tostring(prise.couleur)
     end
