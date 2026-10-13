@@ -28,6 +28,7 @@ local AdversaireUci = require("adversaire_uci")
 local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")
 local BasePlateau = require("bg_plateau").BasePlateau
+local Pgn = require("bg_pgn")
 local blancs, noirs = 1, 2
 local gray = Blitbuffer.COLOR_GRAY_B
 local lightgray = Blitbuffer.COLOR_GRAY_D
@@ -784,6 +785,49 @@ local def = {
       end
       return stub
     end
+  end,
+  formats_echange = function()
+    return {
+      {
+        id = "pgn",
+        extension = "pgn",
+        libelle = "PGN"
+      }
+    }
+  end,
+  convertir_export = function(format, p)
+    if not (format == "pgn") then
+      return nil, "format d'échange inconnu : " .. tostring(tostring(format))
+    end
+    if not (type(p) == "table") then
+      return nil, "partie inexportable"
+    end
+    return Pgn.exporter(p.coups or { }, {
+      Event = "Partie",
+      Site = "KOReader",
+      Date = p.date or "????.??.??",
+      White = p.blancs or "?",
+      Black = p.noirs or "?",
+      Result = p.resultat or "*"
+    })
+  end,
+  convertir_import = function(format, texte)
+    if not (format == "pgn") then
+      return nil, "format d'échange inconnu : " .. tostring(tostring(format))
+    end
+    local r, err = Pgn.importer(texte)
+    if not (r) then
+      return nil, err
+    end
+    return {
+      jeu = "chess",
+      coups = r.coups,
+      date = r.entetes.Date,
+      blancs = r.entetes.White or "",
+      noirs = r.entetes.Black or "",
+      resultat = r.entetes.Result or "*",
+      config = { }
+    }
   end,
   boutons_extra = function(p)
     return {
