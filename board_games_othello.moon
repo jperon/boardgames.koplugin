@@ -8,9 +8,11 @@
 -- annulation, reglages, sauvegarde/reprise, fermeture) est fourni par
 -- `bg_plateau.BasePlateau.etendre def`.
 --
--- La sauvegarde et la config restent sur les memes fichiers que l'ancien
--- module (<nom>.sav et <nom>_config.sav) pour que les anciennes parties
--- restent lisibles.
+-- L'othello tient un journal des coups (case jouee + camp) : il est expose au
+-- contrat commun par `coups`, `rejouer` et `noter_dernier`, et il entre dans
+-- l'instantane d'annulation et dans le .sav (ligne 2). Pas d'orientation : le
+-- plateau n'est jamais retourne. Aucune compatibilite avec les anciennes
+-- sauvegardes : le format du .sav a change.
 
 Blitbuffer = require"ffi/blitbuffer"
 Device = require"device"
@@ -24,6 +26,7 @@ _ = require"gettext"
 jeu = require"bg_othello"
 joueurs = {'blancs', 'noirs'}
 BasePlateau = require("bg_plateau").BasePlateau
+Notation = require "bg_notation"
 
 def = {
   nom: "othello"
@@ -35,19 +38,36 @@ def = {
   charger_sauvegarde: -> jeu\charger!
   sauver_sauvegarde: -> jeu\sauver!
 
-  -- Instantane complet (tour + plateau), pour l'annulation.
-  exporter: -> "#{jeu.joueur}\n#{jeu\afficher!}"
+  -- Instantane complet (tour + journal + plateau), pour l'annulation. Le
+  -- journal est la ligne 2 ; aucun ancien format n'est lu.
+  exporter: -> "#{jeu.joueur}\n#{jeu\texte_journal!}\n#{jeu\afficher!}"
   importer: (s) ->
     if s
-      tete, corps = s\match "^([^\n]+)\n(.*)$"
-      if tete and corps
+      tete, journal, corps = s\match "^([^\n]*)\n([^\n]*)\n(.*)$"
+      if tete and journal and corps
         jeu.joueur = tonumber tete
+        jeu\lire_journal journal
         jeu.plateau = [ [ tonumber(ligne\sub i, i) for i = 1, #ligne ] for ligne in corps\gmatch "[^\n]+" ]
         true
       else
         false
     else
       false
+
+  -- Journal des coups (noms de cases, rangee = y) expose au contrat commun.
+  coups: -> jeu\coups!
+  rejouer: (liste) ->
+    jeu\commencer!
+    for nom in *liste
+      x, y = Notation.case nom, 8, 8, true
+      return false unless x
+      jeu\passer! unless jeu\coup_possible!
+      return false unless jeu\verifier_coup x, y
+      jeu\placer x, y
+    true
+  noter_dernier: ->
+    return nil unless #jeu.journal > 0
+    "Dernier coup : #{joueurs[jeu.camps[#jeu.camps]]} #{jeu.journal[#jeu.journal]}"
 
   est_finie: -> (select 2, jeu\coup_possible!)
   coups_joues: ->

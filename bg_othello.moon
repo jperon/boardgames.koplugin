@@ -1,6 +1,7 @@
 import open from io
 import concat from table
 DataStorage = require"datastorage"
+Notation = require "bg_notation"
 SAV = "#{DataStorage\getDataDir!}/othello.sav"
 
 with {}
@@ -9,15 +10,38 @@ with {}
   .afficher = =>
     concat [ concat(ligne) for ligne in *@plateau ], "\n"
 
+  -- Journal des coups joues : liste des noms de cases ("f5") et, dans une table
+  -- parallele, le joueur correspondant (1 blancs, 2 noirs). Un passage n'est
+  -- pas un coup : passer! n'ecrit rien.
+  .coups = => [nom for nom in *@journal]
+
+  -- Serialisation du journal : "f5:2|d6:1" (le camp suit le nom de la case).
+  .texte_journal = =>
+    _texte = {}
+    for i, nom in ipairs @journal
+      _texte[#_texte + 1] = "#{nom}:#{@camps[i]}"
+    Notation.joindre _texte
+
+  .lire_journal = (texte) =>
+    @journal, @camps = {}, {}
+    for entree in *Notation.separer texte
+      nom, camp = entree\match "^([%a%d]+):(%d)$"
+      if nom and (camp == '1' or camp == '2')
+        @journal[#@journal + 1] = nom
+        @camps[#@camps + 1] = tonumber camp
+
   .charger = =>
+    @plateau = nil
     if f = open SAV
       @joueur = tonumber f\read!
+      @lire_journal f\read"*l"
       data = f\read"*a"
       f\close!
       @plateau = [ [ tonumber(ligne\sub i, i) for i = 1, #ligne ] for ligne in data\gmatch"[^\n]+" ]
-    @commencer! if not @plateau
+    @commencer! if not @plateau or #@plateau ~= 8
 
   .commencer = =>
+    @journal, @camps = {}, {}
     @plateau = {
       {0, 0, 0, 0, 0, 0, 0, 0,}
       {0, 0, 0, 0, 0, 0, 0, 0,}
@@ -51,12 +75,15 @@ with {}
       for rangee in *rangees
         for {_x, _y} in *rangee
           plateau[_y][_x] = @joueur
+      @journal[#@journal + 1] = Notation.nom x, y, 8, true
+      @camps[#@camps + 1] = @joueur
       @joueur = autre_joueur
     @joueur
 
   .sauver = =>
     if f = open SAV, "w"
       f\write "#{@joueur}\n"
+      f\write "#{@texte_journal!}\n"
       f\write @afficher!
       f\close!
 
