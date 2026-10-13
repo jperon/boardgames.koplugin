@@ -797,6 +797,10 @@ local def = {
   position_ia = function()
     return S.jeu
   end,
+  coup_vers_brut = function(coup)
+    return codage_coup(coup)
+  end,
+  echelle_analyse = 267,
   appliquer_coup_machine = function(coup, position)
     if coup then
       S.journal = S.journal or { }

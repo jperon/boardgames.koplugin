@@ -183,6 +183,23 @@ def = {
       jeu\passer!
 
   machine_possible: true
+
+  -- Crochets d'analyse (tâche 20, lot 3) : un coup du moteur (index de case)
+  -- rendu dans le format BRUT du journal, c'est-à-dire le NOM de la case
+  -- jouée (notation standard, rangée 1 en haut — cf. docs/formats.md).
+  -- Un PASSAGE (coup 0) ne s'écrit pas dans le journal : nil.
+  coup_vers_brut: (coup, position) ->
+    x, y = position\vers_xy coup
+    return nil unless x
+    Notation.nom x, y, 8, 8, true
+
+  -- Échelle logistique K de l'analyse (wp = 1/(1 + exp(-score/K))) :
+  -- CALIBRÉE par mesure — 3 parties machine contre machine (bg_search
+  -- niveau 2, évaluation à profondeur 4, graines 20261013/14/15), 90
+  -- positions ; médiane de |score| du meilleur coup = 31,0. K est cette
+  -- médiane, arrondie, de sorte que la position médiane vaille wp ≈ 0,73
+  -- (le seuil « position nettement favorable » de bg_analyse).
+  echelle_analyse: 31
 }
 
 Plateau = BasePlateau.etendre def

@@ -613,7 +613,11 @@ local def = {
       trace("machine sans coup")
     end
     return true
-  end
+  end,
+  coup_vers_brut = function(coup)
+    return Logique.codage(coup)
+  end,
+  echelle_analyse = 9
 }
 local Plateau = BasePlateau.etendre(def)
 return {

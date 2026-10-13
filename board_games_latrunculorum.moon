@@ -477,6 +477,20 @@ def = {
       message_actuel = _("La machine n'a pas trouvé de coup.")
       trace "machine sans coup"
     true
+
+  -- Crochets d'analyse (tâche 20, lot 3) : un coup du MOTEUR rendu dans le
+  -- format BRUT du journal, c'est-à-dire exactement `Logique.codage`
+  -- (pose, tour, retrait — cf. docs/formats.md). C'est le seul codeur, donc
+  -- le couplage ne peut pas diverger.
+  coup_vers_brut: (coup) -> Logique.codage coup
+
+  -- Échelle logistique K de l'analyse (wp = 1/(1 + exp(-score/K))) :
+  -- CALIBRÉE par mesure — 3 parties machine contre machine (bg_search
+  -- niveau 2, évaluation à profondeur 4, graines 20261013/14/15), 90
+  -- positions ; médiane de |score| du meilleur coup = 9,0. K est cette
+  -- médiane, de sorte que la position médiane vaille wp ≈ 0,73 (le seuil
+  -- « position nettement favorable » de bg_analyse).
+  echelle_analyse: 9
 }
 
 Plateau = BasePlateau.etendre def

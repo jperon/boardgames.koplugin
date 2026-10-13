@@ -112,6 +112,70 @@ push(helpers.runTest("horloge murale : l'échéance borne le temps réel", funct
   local ecoule = horloge() - t0
   return helpers.assertTrue(ecoule <= 100 + 100, "temps réel " .. tostring(ecoule) .. " ms <= budget + marge")
 end))
+push(helpers.runTest("scores_racine : un score par coup légal, position intacte", function()
+  local j = Morpion.nouveau("X...O....")
+  local avant = { }
+  for i = 1, 9 do
+    avant[i] = j.c[i]
+  end
+  local scores = Recherche.scores_racine(j, {
+    profondeur = 3
+  })
+  helpers.assertEqual(#scores, #j:coups(), "un score par coup légal")
+  local vus = { }
+  for _index_0 = 1, #scores do
+    local s = scores[_index_0]
+    helpers.assertFalse(vus[s.coup], "coup dupliqué")
+    vus[s.coup] = true
+    helpers.assertTrue(type(s.score) == "number", "score numérique")
+  end
+  for i = 1, 9 do
+    helpers.assertEqual(j.c[i], avant[i], "case " .. tostring(i) .. " inchangée")
+  end
+end))
+push(helpers.runTest("scores_racine : le meilleur vaut meilleur_coup à profondeur égale", function()
+  local positions = {
+    "X...O....",
+    "XX.OO....",
+    "XOX.OO.X.",
+    "..OXX.XO.",
+    "OO.X..X.."
+  }
+  for _index_0 = 1, #positions do
+    local cases = positions[_index_0]
+    local j1 = Morpion.nouveau(cases)
+    local j2 = Morpion.nouveau(cases)
+    local scores = Recherche.scores_racine(j1, {
+      profondeur = 4
+    })
+    local meilleur, meilleur_score = nil, nil
+    for _index_1 = 1, #scores do
+      local s = scores[_index_1]
+      if meilleur == nil or s.score > meilleur_score then
+        meilleur, meilleur_score = s.coup, s.score
+      end
+    end
+    local attendu = Recherche.meilleur_coup(j2, {
+      profondeur = 4,
+      temps = 5000
+    })
+    helpers.assertEqual(meilleur, attendu, "position " .. tostring(cases))
+  end
+end))
+push(helpers.runTest("scores_racine : rendu par tranches", function()
+  local j = Morpion.nouveau(".........")
+  local r = Recherche.scores_nouveau(j, {
+    profondeur = 12
+  })
+  local fini = r:avancer_scores(1)
+  helpers.assertFalse(fini, "doit rendre la main après 1 ms")
+  fini = false
+  local scores = nil
+  while not fini do
+    fini, scores = r:avancer_scores(50)
+  end
+  return helpers.assertEqual(#scores, 9, "les 9 cases vides sont scores")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
