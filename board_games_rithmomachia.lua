@@ -21,6 +21,7 @@ local Moteur = require("ai_rithmomachia")
 local V = require("victoires_ui")
 local BG = require("bg_ouverture")
 local BasePlateau = require("bg_plateau").BasePlateau
+local Notation = require("bg_notation")
 local BLANC, NOIR = V.BLANC, V.NOIR
 local ROWS, COLS = V.ROWS, V.COLS
 local ok_ds, DataStorage = pcall(require, "datastorage")
@@ -107,6 +108,58 @@ estimer_coups = function(jeu)
   end
   return 0
 end
+local case_nom
+case_nom = function(x, y)
+  return Notation.nom(x, y, ROWS, true)
+end
+local LETTRE = {
+  rond = "R",
+  triangle = "T",
+  carre = "C",
+  pyramide = "P"
+}
+local cle_reserve
+cle_reserve = function(p)
+  if p.forme == "pyramide" then
+    local etages
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = p.etages
+      for _index_0 = 1, #_list_0 do
+        local e = _list_0[_index_0]
+        _accum_0[_len_0] = tostring(LETTRE[e.forme]) .. tostring(e.valeur)
+        _len_0 = _len_0 + 1
+      end
+      etages = _accum_0
+    end
+    table.sort(etages)
+    return (tostring(p.couleur) .. "P{") .. table.concat(etages, "+") .. "}"
+  else
+    return tostring(p.couleur) .. tostring(LETTRE[p.forme]) .. tostring(p.valeur)
+  end
+end
+local codage_coup
+codage_coup = function(c)
+  if c.type == "retour" then
+    return "+" .. tostring(case_nom(c.arrivee[1], c.arrivee[2])) .. "=" .. tostring(cle_reserve(c.choix.entry))
+  end
+  local base = tostring(case_nom(c.depart[1], c.depart[2])) .. tostring(case_nom(c.arrivee[1], c.arrivee[2]))
+  if #c.victimes == 0 then
+    return base
+  end
+  local vs = { }
+  local _list_0 = c.victimes
+  for _index_0 = 1, #_list_0 do
+    local v = _list_0[_index_0]
+    local s = case_nom(v.pos[1], v.pos[2])
+    if v.etage then
+      s = s .. ":" .. tostring(v.etage)
+    end
+    vs[#vs + 1] = s
+  end
+  return base .. "x" .. table.concat(vs, ",")
+end
 local victoires_memorisees
 victoires_memorisees = function()
   local ok, r = pcall(BG.Reglages.charger, "rithmomachia")
@@ -183,6 +236,7 @@ local S = {
   vsel = nil,
   nul_apres = 100,
   coups_joues = 0,
+  journal = { },
   selection = nil,
   dests = nil,
   reserve_selection = nil,
@@ -206,8 +260,10 @@ vider_selection = function()
 end
 local jouer_coup
 jouer_coup = function(c)
+  S.journal = S.journal or { }
   S.jeu:jouer(c)
   S.coups_joues = (S.coups_joues or 0) + 1
+  S.journal[#S.journal + 1] = codage_coup(c)
   vider_selection()
   return true
 end
@@ -510,7 +566,15 @@ show_rules = function()
 end
 local exporter
 exporter = function()
-  return S.jeu:exporter() .. "\ncoups=" .. tostring(S.coups_joues or 0)
+  return S.jeu:exporter() .. ("\ncoups=" .. tostring(S.coups_joues or 0)) .. "\njournal=" .. tostring(Notation.joindre(S.journal or { }))
+end
+local lire_journal
+lire_journal = function(txt)
+  local ligne = nil
+  for l in (txt or ""):gmatch("[^\n]+") do
+    ligne = (l:match("^journal=(.*)$")) or ligne
+  end
+  return Notation.separer(ligne)
 end
 local cfg_ecriture
 cfg_ecriture = function()
@@ -529,7 +593,7 @@ local def = {
   machine_possible = true,
   orientation = function(cfg)
     S.cfg_actuel = cfg
-    return false
+    return cfg.machine and cfg.joueur == NOIR or false
   end,
   nouvelle_partie_humaine = function()
     local v = S.victoires_attente or S.victoires or V.defaut()
@@ -541,6 +605,7 @@ local def = {
       nul_apres = S.nul_apres or 100
     })
     S.coups_joues = 0
+    S.journal = { }
     S.sauvegarde_finie = false
     S.cfg_partie = nil
     vider_selection()
@@ -569,6 +634,7 @@ local def = {
       S.vsel = V.selection_depuis_config(S.victoires)
       S.nul_apres = j.nul_apres or 100
       S.coups_joues = tonumber(txt:match("coups=(%d+)")) or estimer_coups(j)
+      S.journal = lire_journal(txt)
       S.sauvegarde_finie = (txt:match("finie=(%d)")) == "1"
       vider_selection()
       local ligne = txt:match("cfg=([^\n]+)")
@@ -621,6 +687,7 @@ local def = {
       S.victoires = j.victoires or S.victoires
       S.nul_apres = j.nul_apres or S.nul_apres
       S.coups_joues = tonumber(s:match("coups=(%d+)")) or estimer_coups(j)
+      S.journal = lire_journal(s)
       S.sauvegarde_finie = j:vainqueur() ~= nil
       vider_selection()
       return true
@@ -634,6 +701,58 @@ local def = {
   coups_joues = function()
     return S.coups_joues or 0
   end,
+  coups = function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = (S.journal or { })
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end,
+  rejouer = function(liste)
+    local v = S.victoires or V.defaut()
+    S.jeu = Moteur.nouveau({
+      victoires = v,
+      nul_apres = S.nul_apres or 100
+    })
+    S.victoires = v
+    S.journal = { }
+    S.coups_joues = 0
+    S.sauvegarde_finie = false
+    vider_selection()
+    local _list_0 = (liste or { })
+    for _index_0 = 1, #_list_0 do
+      local codage = _list_0[_index_0]
+      local trouve = nil
+      local _list_1 = S.jeu:coups_complets()
+      for _index_1 = 1, #_list_1 do
+        local c = _list_1[_index_1]
+        if (codage_coup(c)) == codage then
+          trouve = c
+          break
+        end
+      end
+      if not (trouve) then
+        return false
+      end
+      S.jeu:jouer(trouve)
+      S.journal[#S.journal + 1] = codage
+      S.coups_joues = S.coups_joues + 1
+      vider_selection()
+    end
+    return true
+  end,
+  noter_dernier = function()
+    local n = #(S.journal or { })
+    if n == 0 then
+      return nil
+    end
+    local camp = n % 2 == 1 and "noirs" or "blancs"
+    return "Dernier coup : " .. tostring(camp) .. " " .. tostring(S.journal[n])
+  end,
   dessiner = function(bb, u, ctx)
     S.font = S.font or Font:getFace("scfont", max(8, floor(u * 0.28)))
     if S.sprite_u ~= u then
@@ -642,6 +761,15 @@ local def = {
     end
     bb:fill(Blitbuffer.COLOR_WHITE)
     local black = Blitbuffer.COLOR_BLACK
+    local pivot = ctx.orientation and true or false
+    local vers_ecran
+    vers_ecran = function(x, y)
+      if pivot then
+        return Notation.pivoter(x, y, COLS, ROWS)
+      else
+        return x, y
+      end
+    end
     for x = 1, COLS do
       bb:paintRect(x * u, 0, 1, ROWS * u, black)
     end
@@ -665,6 +793,7 @@ local def = {
         local _obj_0 = S.selection
         sx, sy = _obj_0[1], _obj_0[2]
       end
+      sx, sy = vers_ecran(sx, sy)
       bb:paintRect((sx - 1) * u, (sy - 1) * u, u, 3, Blitbuffer.COLOR_GRAY_A)
       bb:paintRect((sx - 1) * u, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A)
       bb:paintRect((sx - 1) * u + u - 3, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A)
@@ -673,10 +802,11 @@ local def = {
     local _list_0 = (ctx.aide and S.dests or { })
     for _index_0 = 1, #_list_0 do
       local d = _list_0[_index_0]
-      local cx = floor((d.x - 1) * u + u / 2)
-      local cy = floor((d.y - 1) * u + u / 2)
+      local dx, dy = vers_ecran(d.x, d.y)
+      local cx = floor((dx - 1) * u + u / 2)
+      local cy = floor((dy - 1) * u + u / 2)
       if d.capture then
-        bb:paintRect(floor((d.x - 1) * u + 1), floor((d.y - 1) * u + 1), u - 2, u - 2, Blitbuffer.COLOR_GRAY_A)
+        bb:paintRect(floor((dx - 1) * u + 1), floor((dy - 1) * u + 1), u - 2, u - 2, Blitbuffer.COLOR_GRAY_A)
         bb:paintCircle(cx, cy, floor(u / 4), Blitbuffer.COLOR_BLACK, 2)
       else
         bb:paintCircle(cx, cy, floor(u / 6), Blitbuffer.COLOR_GRAY_8)
@@ -691,7 +821,8 @@ local def = {
             sp = construire_sprite(p, u, S.font)
             S.sprites[p] = sp
           end
-          sp.draw(bb, floor((x - 1) * u + u / 2), floor((y - 1) * u + u / 2))
+          local px, py = vers_ecran(x, y)
+          sp.draw(bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2))
         end
       end
     end
@@ -724,8 +855,10 @@ local def = {
   end,
   appliquer_coup_machine = function(coup, position)
     if coup then
+      S.journal = S.journal or { }
       S.jeu:jouer(coup)
       S.coups_joues = (S.coups_joues or 0) + 1
+      S.journal[#(S.journal or { }) + 1] = codage_coup(coup)
       vider_selection()
       trace("coup machine joué")
       return true
@@ -800,6 +933,8 @@ local UI = {
   ouvrir_choix = ouvrir_choix,
   mode_reintroduction = mode_reintroduction,
   show_rules = show_rules,
+  codage_coup = codage_coup,
+  case_nom = case_nom,
   selectionner = selectionner,
   tenter_retour = tenter_retour,
   jouer_coup = jouer_coup
