@@ -55,7 +55,8 @@ Reglages.defauts = {
     j2 = false
   },
   un_joueur = false,
-  couleur = "blancs"
+  couleur = "blancs",
+  analyse_fond = true
 }
 Reglages.couleur_propre = function(c)
   if c == "noirs" or c == "hasard" then
@@ -93,7 +94,8 @@ Reglages.charger = function(nom_jeu)
     "delai",
     "aide",
     "un_joueur",
-    "couleur"
+    "couleur",
+    "analyse_fond"
   }
   for _index_0 = 1, #_list_0 do
     local cle = _list_0[_index_0]
@@ -113,6 +115,7 @@ Reglages.charger = function(nom_jeu)
     r.un_joueur = false
   end
   r.couleur = Reglages.couleur_propre(r.couleur)
+  r.analyse_fond = Reglages.analyse_fond_propre(r.analyse_fond)
   return r
 end
 Reglages.aide_propre = function(a)
@@ -126,6 +129,13 @@ Reglages.aide_propre = function(a)
       j1 = false,
       j2 = false
     }
+  end
+end
+Reglages.analyse_fond_propre = function(a)
+  if a == false then
+    return false
+  else
+    return true
   end
 end
 Reglages.sauver = function(nom_jeu, valeurs)

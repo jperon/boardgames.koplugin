@@ -249,6 +249,39 @@ push(helpers.runTest("aide : la table retournée est neuve (pas de partage)", fu
   local b = Reglages.charger("latrunculorum")
   return helpers.assertEqual(b.aide.j1, false, "la modification ne s'écrit pas dans le défaut")
 end))
+push(helpers.runTest("analyse_fond : défaut VRAI (contrairement à un_joueur)", function()
+  local r = Reglages.charger("jeu_sans_analyse_fond")
+  helpers.assertEqual(r.analyse_fond, true, "activée par défaut")
+  return helpers.assertEqual(Reglages.defauts.analyse_fond, true, "défaut du module")
+end))
+push(helpers.runTest("analyse_fond : sauver faux puis charger -> faux", function()
+  Reglages.sauver("dames_af", {
+    analyse_fond = false
+  })
+  helpers.assertEqual(Reglages.charger("dames_af").analyse_fond, false, "désactivée mémorisée")
+  Reglages.sauver("dames_af", {
+    analyse_fond = true
+  })
+  return helpers.assertEqual(Reglages.charger("dames_af").analyse_fond, true, "réactivée mémorisée")
+end))
+push(helpers.runTest("analyse_fond : valeur absente ou non booléenne -> vrai", function()
+  faux_stores[Reglages.chemin("jeu_af_absent")] = {
+    niveau = 3
+  }
+  helpers.assertEqual(Reglages.charger("jeu_af_absent").analyse_fond, true, "absente -> vrai")
+  faux_stores[Reglages.chemin("jeu_af_chaine")] = {
+    analyse_fond = "bof"
+  }
+  helpers.assertEqual(Reglages.charger("jeu_af_chaine").analyse_fond, true, "chaîne -> vrai")
+  faux_stores[Reglages.chemin("jeu_af_zero")] = {
+    analyse_fond = 0
+  }
+  helpers.assertEqual(Reglages.charger("jeu_af_zero").analyse_fond, true, "0 -> vrai")
+  faux_stores[Reglages.chemin("jeu_af_table")] = {
+    analyse_fond = { }
+  }
+  return helpers.assertEqual(Reglages.charger("jeu_af_table").analyse_fond, true, "table -> vrai")
+end))
 require("test.faux_koreader")
 push(helpers.runTest("bouton_nouvelle_partie : texte et rappel transmis", function()
   local appele = false

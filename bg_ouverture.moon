@@ -13,7 +13,7 @@
 --     -> {mode: "nouvelle_humaine", config: {machine: false, joueur: 1, niveau: …}}
 --   Ouverture.camp_depuis_couleur couleur [, tirage] -> 1|2
 --   Ouverture.doit_confirmer {coups_joues, finie} -> vrai si >0 coups et non finie
---   Reglages.charger nom_jeu -> {niveau, joueur, victoires?}
+--   Reglages.charger nom_jeu -> {niveau, joueur, victoires?, analyse_fond}
 --   Reglages.sauver nom_jeu, table
 --   Ouverture.bouton_nouvelle_partie {texte, rappel} -> Button KOReader
 
@@ -81,12 +81,16 @@ Reglages = {}
 -- `un_joueur` : vrai si l'humain joue contre la machine (par defaut NON :
 -- ces jeux sont sociaux, on joue a deux). `couleur` : camp de l'humain
 -- ("blancs" | "noirs" | "hasard", tire au debut de chaque nouvelle partie).
+-- `analyse_fond` : vrai si l'analyse en arrière-plan de la partie en cours est
+-- active (par defaut OUI, contrairement a `un_joueur` : seule une valeur FAUSSE
+-- explicite la desactive, une valeur absente ou non booleenne valant vrai).
 Reglages.defauts = {
   niveau: 5
   joueur: 1
   aide: {j1: false, j2: false}
   un_joueur: false
   couleur: "blancs"
+  analyse_fond: true
 }
 
 -- Normalise la couleur memorisee : "noirs" | "hasard" | sinon "blancs".
@@ -117,7 +121,7 @@ Reglages.ouvrir = (nom_jeu) ->
 Reglages.charger = (nom_jeu) ->
   s = Reglages.ouvrir nom_jeu
   r = {}
-  for cle in *{"niveau", "joueur", "victoires", "delai", "aide", "un_joueur", "couleur"}
+  for cle in *{"niveau", "joueur", "victoires", "delai", "aide", "un_joueur", "couleur", "analyse_fond"}
     v = s\readSetting cle
     r[cle] = v if v != nil
   r.niveau = Reglages.defauts.niveau if r.niveau == nil
@@ -125,6 +129,7 @@ Reglages.charger = (nom_jeu) ->
   r.aide = Reglages.aide_propre r.aide
   r.un_joueur = false unless r.un_joueur == true
   r.couleur = Reglages.couleur_propre r.couleur
+  r.analyse_fond = Reglages.analyse_fond_propre r.analyse_fond
   r
 
 -- Normalise l'option « mouvements possibles » en {j1, j2} booleens : copie
@@ -135,6 +140,12 @@ Reglages.aide_propre = (a) ->
     {j1: a.j1 and true or false, j2: a.j2 and true or false}
   else
     {j1: false, j2: false}
+
+-- Normalise l'option « analyse en arrière-plan » : DÉFAUT VRAI. Seule une
+-- valeur FAUSSE explicite la désactive ; une valeur absente, ou qui n'est pas
+-- le booléen faux (chaîne, nombre, table…), vaut vrai.
+Reglages.analyse_fond_propre = (a) ->
+  if a == false then false else true
 
 Reglages.sauver = (nom_jeu, valeurs) ->
   s = Reglages.ouvrir nom_jeu
