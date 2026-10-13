@@ -566,7 +566,35 @@ push helpers.runTest "courbe : écran plein écran, tap = saut à la position k 
   e\onTap nil, {pos: {x: -5, y: -5}}
   helpers.assertEqual #faux.UIManager.fermetures, 0, "hors courbe : rien"
 
-push helpers.runTest "critiques : liste paginée (12 max) et seules classes critiques", ->
+push helpers.runTest "critiques : liste paginée (12 max) — 14 critiques → 12 + « … 2 autres »", ->
+  base = construire_base!
+  -- 14 annotations TOUTES de classe « gaffe » (critique) → 12 lignes + « … 2 autres ».
+  annotations = {}
+  for i = 1, 14
+    annotations[#annotations + 1] = {
+      k: i - 1
+      coup: "c#{(i - 1) % 6 + 1}"
+      meilleur: "c9"
+      perte: 0.5
+      classe: "gaffe"
+      wp_avant: 0.6
+      wp_apres: 0.1
+    }
+  analyse = {annotations: annotations, domination: [0.5 for _ = 1, 14]}
+  v = ouvrir base, PARTIE6, {analyse: analyse, points: [{k: i - 1, classe: "gaffe"} for i = 1, 14]}
+  faux.UIManager.affichages = {}
+  taper v, "critiques"
+  d = dernier!
+  helpers.assertTrue d.modal, "liste modale (au-dessus de la visionneuse)"
+  helpers.assertEqual n_boutons(d), 13, "12 critiques + l'indication des autres"
+  textes = {}
+  for ligne in *d.buttons
+    for b in *ligne
+      textes[#textes + 1] = b.text
+  helpers.assertEqual textes[1], "1. blancs — gaffe — c1", "ligne lisible (#{textes[1]})"
+  helpers.assertEqual textes[13], "… 2 autres", "indication des autres critiques"
+
+push helpers.runTest "critiques : 12 critiques + 2 non-critiques → 12 lignes, pas d’indication", ->
   base = construire_base!
   annotations = {}
   for i = 1, 14
@@ -580,20 +608,19 @@ push helpers.runTest "critiques : liste paginée (12 max) et seules classes crit
       wp_apres: 0.1
     }
   analyse = {annotations: annotations, domination: [0.5 for _ = 1, 14]}
-  v = ouvrir base, PARTIE6, {analyse: analyse, points: [{k: i - 1, classe: "gaffe"} for i = 1, 12]}
+  v = ouvrir base, PARTIE6, {analyse: analyse}
   faux.UIManager.affichages = {}
   taper v, "critiques"
   d = dernier!
-  helpers.assertTrue d.modal, "liste modale (au-dessus de la visionneuse)"
-  helpers.assertEqual n_boutons(d), 13, "12 critiques + l'indication des autres"
+  helpers.assertEqual n_boutons(d), 12, "12 critiques seulement, pas d'indication"
   textes = {}
   for ligne in *d.buttons
     for b in *ligne
       textes[#textes + 1] = b.text
-  helpers.assertEqual textes[1], "1. blancs — gaffe — c1", "ligne lisible (#{textes[1]})"
   for _, t in ipairs textes
     helpers.assertEqual t\find("excellent", 1, true), nil, "pas de coup non critique : #{t}"
-  helpers.assertEqual textes[13], "… 2 autres", "indication des autres critiques"
+    helpers.assertEqual t\find("… ", 1, true), nil, "pas de ligne « autres »"
+  helpers.assertEqual textes[1], "1. blancs — gaffe — c1", "première ligne"
 
 push helpers.runTest "critiques : un tap saute à la position concernée", ->
   base = construire_base!

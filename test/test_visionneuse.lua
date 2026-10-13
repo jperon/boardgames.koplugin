@@ -849,7 +849,65 @@ push(helpers.runTest("courbe : écran plein écran, tap = saut à la position k 
   })
   return helpers.assertEqual(#faux.UIManager.fermetures, 0, "hors courbe : rien")
 end))
-push(helpers.runTest("critiques : liste paginée (12 max) et seules classes critiques", function()
+push(helpers.runTest("critiques : liste paginée (12 max) — 14 critiques → 12 + « … 2 autres »", function()
+  local base = construire_base()
+  local annotations = { }
+  for i = 1, 14 do
+    annotations[#annotations + 1] = {
+      k = i - 1,
+      coup = "c" .. tostring((i - 1) % 6 + 1),
+      meilleur = "c9",
+      perte = 0.5,
+      classe = "gaffe",
+      wp_avant = 0.6,
+      wp_apres = 0.1
+    }
+  end
+  local analyse = {
+    annotations = annotations,
+    domination = (function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _ = 1, 14 do
+        _accum_0[_len_0] = 0.5
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)()
+  }
+  local v = ouvrir(base, PARTIE6, {
+    analyse = analyse,
+    points = (function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      for i = 1, 14 do
+        _accum_0[_len_0] = {
+          k = i - 1,
+          classe = "gaffe"
+        }
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)()
+  })
+  faux.UIManager.affichages = { }
+  taper(v, "critiques")
+  local d = dernier()
+  helpers.assertTrue(d.modal, "liste modale (au-dessus de la visionneuse)")
+  helpers.assertEqual(n_boutons(d), 13, "12 critiques + l'indication des autres")
+  local textes = { }
+  local _list_0 = d.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      textes[#textes + 1] = b.text
+    end
+  end
+  helpers.assertEqual(textes[1], "1. blancs — gaffe — c1", "ligne lisible (" .. tostring(textes[1]) .. ")")
+  return helpers.assertEqual(textes[13], "… 2 autres", "indication des autres critiques")
+end))
+push(helpers.runTest("critiques : 12 critiques + 2 non-critiques → 12 lignes, pas d’indication", function()
   local base = construire_base()
   local annotations = { }
   for i = 1, 14 do
@@ -882,25 +940,12 @@ push(helpers.runTest("critiques : liste paginée (12 max) et seules classes crit
     end)()
   }
   local v = ouvrir(base, PARTIE6, {
-    analyse = analyse,
-    points = (function()
-      local _accum_0 = { }
-      local _len_0 = 1
-      for i = 1, 12 do
-        _accum_0[_len_0] = {
-          k = i - 1,
-          classe = "gaffe"
-        }
-        _len_0 = _len_0 + 1
-      end
-      return _accum_0
-    end)()
+    analyse = analyse
   })
   faux.UIManager.affichages = { }
   taper(v, "critiques")
   local d = dernier()
-  helpers.assertTrue(d.modal, "liste modale (au-dessus de la visionneuse)")
-  helpers.assertEqual(n_boutons(d), 13, "12 critiques + l'indication des autres")
+  helpers.assertEqual(n_boutons(d), 12, "12 critiques seulement, pas d'indication")
   local textes = { }
   local _list_0 = d.buttons
   for _index_0 = 1, #_list_0 do
@@ -910,11 +955,11 @@ push(helpers.runTest("critiques : liste paginée (12 max) et seules classes crit
       textes[#textes + 1] = b.text
     end
   end
-  helpers.assertEqual(textes[1], "1. blancs — gaffe — c1", "ligne lisible (" .. tostring(textes[1]) .. ")")
   for _, t in ipairs(textes) do
     helpers.assertEqual(t:find("excellent", 1, true), nil, "pas de coup non critique : " .. tostring(t))
+    helpers.assertEqual(t:find("… ", 1, true), nil, "pas de ligne « autres »")
   end
-  return helpers.assertEqual(textes[13], "… 2 autres", "indication des autres critiques")
+  return helpers.assertEqual(textes[1], "1. blancs — gaffe — c1", "première ligne")
 end))
 push(helpers.runTest("critiques : un tap saute à la position concernée", function()
   local base = construire_base()
