@@ -181,9 +181,16 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
   .afficher = =>
     concat([ concat(["#{x or ' '}" for x in *ligne]) for _, ligne in rpairs @plateau ], "\n")
 
+  -- `coups_uci` : journal des coups en notation UCI. Il est écrit par
+  -- l'interface (board_games_chess) qui le tient a jour ; le moteur ne fait
+  -- que le conserver dans la sauvegarde. Ligne dediee « coups=… » : aucun
+  -- ancien format n'est lu.
   .charger = =>
     if f = open SAV
       @joueur = tonumber f\read!
+      ligne_coups = f\read! or ""
+      restants = ligne_coups\match"^coups=(.*)$"
+      @coups_uci = restants and [c for c in restants\gmatch"%S+"] or {}
       @historique = [ [c for c in coup\gmatch"%S+" ] for coup in f\read!\gmatch"[^,]+"]
       data = f\read"*a"\gsub "\n+$", ""
       f\close!
@@ -193,6 +200,7 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
   .sauver = =>
     if f = open SAV, "w"
       f\write "#{@joueur}\n"
+      f\write "coups=#{concat(@coups_uci or {}, ' ')}\n"
       f\write concat([concat h, ' ' for h in *@historique], ',').."\n"
       f\write @afficher!
       f\close!
@@ -212,6 +220,7 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
   .commencer = =>
     @joueur = blanc
     @historique = {}
+    @coups_uci = {}
     @piece = nil
     @message = ""
     @clics_piece = 0

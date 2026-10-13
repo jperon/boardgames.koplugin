@@ -286,6 +286,12 @@ basculer_chronos = function()
     end
   end
 end
+local sauver_partie
+sauver_partie = function()
+  jeu.coups_uci = coups_uci
+  jeu:sauver()
+  return true
+end
 local promouvoir
 promouvoir = function(classe)
   if dialogue_promotion then
@@ -302,7 +308,7 @@ promouvoir = function(classe)
     coups_uci[#coups_uci + 1] = CoupsUci.vers_uci(d, a, classe)
     promotion_en_attente = nil
   end
-  jeu:sauver()
+  sauver_partie()
   if plateau_ref then
     if plateau_ref.redessiner then
       plateau_ref:redessiner()
@@ -383,10 +389,23 @@ local def = {
     return Uci.localiser_binaire() ~= nil
   end,
   charger_sauvegarde = function()
-    return jeu:charger()
+    jeu:charger()
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = jeu.coups_uci or { }
+      for _index_0 = 1, #_list_0 do
+        local c = _list_0[_index_0]
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+      coups_uci = _accum_0
+    end
+    promotion_en_attente = nil
+    return true
   end,
   sauver_sauvegarde = function()
-    return jeu:sauver()
+    return sauver_partie()
   end,
   nouvelle_partie_humaine = function(cfg)
     jeu:commencer()
@@ -556,6 +575,44 @@ local def = {
   end,
   coups_joues = function()
     return #(jeu.historique or { })
+  end,
+  coups = function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #coups_uci do
+      local c = coups_uci[_index_0]
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end,
+  noter_dernier = function()
+    if #coups_uci == 0 then
+      return nil
+    end
+    return "Dernier coup : " .. tostring(#coups_uci % 2 == 1 and 'blancs' or 'noirs') .. " " .. tostring(coups_uci[#coups_uci])
+  end,
+  rejouer = function(liste)
+    if not (type(liste) == "table") then
+      return false
+    end
+    jeu:commencer()
+    coups_uci = { }
+    promotion_en_attente = nil
+    machine_bloquee = false
+    sans_verification = false
+    jeu.sans_verification = false
+    for _index_0 = 1, #liste do
+      local c = liste[_index_0]
+      if not (CoupsUci.appliquer(jeu, c)) then
+        trace("rejeu refuse", c)
+        return false
+      end
+      coups_uci[#coups_uci + 1] = c
+    end
+    init_chrono(true, jeu.joueur)
+    maj_chrono_texte()
+    return true
   end,
   dessiner = function(bb, u, ctx)
     bb:setRotation(0)

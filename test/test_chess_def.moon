@@ -124,6 +124,9 @@ push helpers.runTest "exporter/importer : aller-retour apres un coup", ->
   helpers.assertEqual piece_en("e4"), "P", "pion e4 restaure"
   helpers.assertFalse piece_en("e5"), "case e5 vide restauree"
   helpers.assertEqual #jeu.historique, 1, "historique restaure"
+  -- Coups joues par le moteur directement (hors contrat du `def`) : le journal
+  -- UCI reste vide et l'instantane le restitue tel quel.
+  helpers.assertEqual concat(def.coups!, ","), "", "journal UCI restaure (vide)"
 
 push helpers.runTest "exporter/importer : instantane identique apres retour", ->
   def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
@@ -179,6 +182,8 @@ push helpers.runTest "promotion : dialogue modal puis dame", ->
   dlg.buttons[1][1].callback!
   helpers.assertEqual piece_en("e8"), "D", "pion promu en dame"
   helpers.assertFalse jeu.a_promouvoir, "promotion consommee"
+  helpers.assertEqual(concat(def.coups!, ","), "e7e8q", "coup promu journalise")
+  helpers.assertEqual def.noter_dernier!, "Dernier coup : blancs e7e8q"
 
 -- --------------------------------------------------------------------------
 -- Machine

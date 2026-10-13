@@ -671,6 +671,17 @@ do
       local f = open(SAV)
       if f then
         self.joueur = tonumber(f:read())
+        local ligne_coups = f:read() or ""
+        local restants = ligne_coups:match("^coups=(.*)$")
+        self.coups_uci = restants and (function()
+          local _accum_0 = { }
+          local _len_0 = 1
+          for c in restants:gmatch("%S+") do
+            _accum_0[_len_0] = c
+            _len_0 = _len_0 + 1
+          end
+          return _accum_0
+        end)() or { }
         do
           local _accum_0 = { }
           local _len_0 = 1
@@ -710,6 +721,7 @@ do
       local f = open(SAV, "w")
       if f then
         f:write(tostring(self.joueur) .. "\n")
+        f:write("coups=" .. tostring(concat(self.coups_uci or { }, ' ')) .. "\n")
         f:write(concat((function()
           local _accum_0 = { }
           local _len_0 = 1
@@ -769,6 +781,7 @@ do
   _with_0.commencer = function(self)
     self.joueur = blanc
     self.historique = { }
+    self.coups_uci = { }
     self.piece = nil
     self.message = ""
     self.clics_piece = 0
