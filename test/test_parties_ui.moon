@@ -362,8 +362,8 @@ push helpers.runTest "liste : au-delà de 25 archives, la liste le dit au lieu d
   faux.UIManager.affichages = {}
   o\ouvrir_parties!
   d = dernier!
-  -- ligne d'information + 25 parties + « Archiver » + « Importer »
-  helpers.assertEqual #d.buttons, 28
+  -- ligne d'information + 25 parties + « Analyser » + « Archiver » + « Importer »
+  helpers.assertEqual #d.buttons, 29
   helpers.assertTrue d.buttons[1][1].text\find("3 parties plus anciennes non affichées", 1, true) ~= nil,
     "décompte annoncé : #{d.buttons[1][1].text}"
   nettoyer_archives!
@@ -389,9 +389,10 @@ push helpers.runTest "liste : sans archives, la liste n'affiche que les deux ent
   faux.UIManager.affichages = {}
   o\ouvrir_parties!
   d = dernier!
-  helpers.assertEqual #d.buttons, 2, "archivage + import"
-  helpers.assertEqual d.buttons[1][1].text, "Archiver la partie en cours"
-  helpers.assertEqual d.buttons[2][1].text, "Importer…"
+  helpers.assertEqual #d.buttons, 3, "analyse + archivage + import"
+  helpers.assertEqual d.buttons[1][1].text, "Analyser la partie en cours"
+  helpers.assertEqual d.buttons[2][1].text, "Archiver la partie en cours"
+  helpers.assertEqual d.buttons[3][1].text, "Importer…"
 
 -- ==========================================================================
 -- Actions d'une partie : reprendre, rejouer, exporter, supprimer
@@ -484,7 +485,7 @@ push helpers.runTest "rejouer : sans module de visionneuse -> « Bientôt dispon
   o = construire {machine: false, joueur: 1, niveau: 5}
   horloge 1
   archiver_faux {"c1", "c2"}, "1-0"
-  package.loaded["bg_visionneuse"] = nil
+  package.loaded["bg_visionneuse"] = {ouvrir: nil}
   a = ouvrir_actions o, "20261013-142501 · Humain · 1-0 · 2 coups"
   cliquer a, "Rejouer"
   m = message_recent "bientôt disponible"
@@ -504,6 +505,58 @@ push helpers.runTest "rejouer : la visionneuse reçoit la base et la partie", ->
   helpers.assertEqual recu[2].coups[1], "c1"
   helpers.assertEqual recu[2].coups[2], "c2"
   package.loaded["bg_visionneuse"] = nil
+
+push helpers.runTest "analyser : ligne « Analyser » présente dans les actions", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  horloge 1
+  archiver_faux {"c1", "c2"}, "1-0"
+  a = ouvrir_actions o, "20261013-142501 · Humain · 1-0 · 2 coups"
+  helpers.assertTrue bouton(a, "Analyser") ~= nil, "ligne « Analyser » présente"
+
+push helpers.runTest "analyser : appelle AnalyseUi.lancer avec la bonne partie", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  horloge 1
+  archiver_faux {"c1", "c2"}, "1-0"
+  recu = nil
+  package.loaded["bg_analyse_ui"] = {lancer: (base, partie) -> recu = {base, partie}}
+  a = ouvrir_actions o, "20261013-142501 · Humain · 1-0 · 2 coups"
+  cliquer a, "Analyser"
+  helpers.assertTrue recu ~= nil, "AnalyseUi.lancer appelée"
+  helpers.assertTrue recu[1] == o, "la base est transmise"
+  helpers.assertEqual recu[2].coups[1], "c1"
+  helpers.assertEqual recu[2].coups[2], "c2"
+  package.loaded["bg_analyse_ui"] = nil
+
+push helpers.runTest "analyser : module absent -> « Analyse indisponible »", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  horloge 1
+  archiver_faux {"c1", "c2"}, "1-0"
+  package.loaded["bg_analyse_ui"] = nil
+  a = ouvrir_actions o, "20261013-142501 · Humain · 1-0 · 2 coups"
+  cliquer a, "Analyser"
+  m = message_recent "indisponible"
+  helpers.assertTrue m.text ~= nil
+  package.loaded["bg_analyse_ui"] = nil
+
+push helpers.runTest "liste : « Analyser la partie en cours » avant « Archiver »", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  jouer 1
+  faux.UIManager.affichages = {}
+  o\ouvrir_parties!
+  d = dernier!
+  idx_analyser = nil
+  idx_archiver = nil
+  for i, ligne in ipairs d.buttons
+    for b in *ligne
+      if b.text == "Analyser la partie en cours" then idx_analyser = i
+      if b.text == "Archiver la partie en cours" then idx_archiver = i
+  helpers.assertTrue idx_analyser ~= nil, "ligne « Analyser la partie en cours » présente"
+  helpers.assertTrue idx_archiver ~= nil, "ligne « Archiver la partie en cours » présente"
+  helpers.assertTrue idx_analyser < idx_archiver, "analyser avant archiver"
 
 -- -- Exporter --------------------------------------------------------------
 
