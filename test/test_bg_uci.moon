@@ -162,6 +162,151 @@ push helpers.runTest "arreter! : envoie quit puis ferme (idempotent)", ->
   u\arreter!
   helpers.assertEqual #m.envoyees, 3, "arreter! deux fois = un seul quit"
 
+-- --------------------------------------------------------------------------
+-- Analyse des lignes `info` et MultiPV (Lot 3, analyse de parties).
+-- Lignes COPIEES d'une exécution réelle de Stockfish 11 avec
+-- « setoption name MultiPV value 2 » (1.e4 e5, profondeur 10).
+-- --------------------------------------------------------------------------
+
+INFO_1 = "info depth 10 seldepth 14 multipv 1 score cp 123 nodes 35404 nps 823348 tbhits 0 time 43 pv b1c3 g8f6 g1f3 d8e7 d2d3 b8c6 f1e2"
+INFO_2 = "info depth 10 seldepth 15 multipv 2 score cp 112 nodes 35404 nps 823348 tbhits 0 time 43 pv g1f3 g8f6 b1c3 d8e7 f1e2 c7c6 d2d4 d7d5 e4d5"
+INFO_SANS_MULTIPV = "info depth 8 seldepth 11 score cp 86 nodes 15487 nps 703954 tbhits 0 time 22 pv g1f3 b8c6 d2d4 e5d4"
+
+push helpers.runTest "multipv : envoie setoption MultiPV et garde la valeur", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  helpers.assertEqual u.nb_multipv, 1, "MultiPV vaut 1 par défaut"
+  u\multipv 2
+  helpers.assertEqual derniere(m), "setoption name MultiPV value 2"
+  helpers.assertEqual u.nb_multipv, 2, "valeur mémorisée"
+  u\multipv 3
+  helpers.assertEqual derniere(m), "setoption name MultiPV value 3"
+
+push helpers.runTest "chercher_profondeur : go depth d, sans toucher a chercher", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\chercher_profondeur 8
+  helpers.assertEqual derniere(m), "go depth 8"
+  u\chercher_profondeur 14
+  helpers.assertEqual derniere(m), "go depth 14"
+  u\chercher_profondeur!
+  helpers.assertEqual derniere(m), "go movetime 1000", "sans profondeur : movetime par défaut"
+  helpers.assertEqual u.movetime, 1000, "chercher_profondeur ne change pas movetime"
+
+push helpers.runTest "infos! : dernière info de chaque multipv (cp + pv)", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {"e2e4", "e7e5"}
+  u\chercher_profondeur 10
+  for l in *{INFO_1, INFO_2, "bestmove b1c3 ponder g8f6"}
+    m\pousser l
+  helpers.assertEqual u\sonder!, "b1c3"
+  i = u\infos!
+  helpers.assertEqual i[1].cp, 123
+  helpers.assertEqual i[1].pv[1], "b1c3"
+  helpers.assertEqual #i[1].pv, 7, "pv complet"
+  helpers.assertEqual i[2].cp, 112
+  helpers.assertEqual i[2].pv[1], "g1f3"
+  helpers.assertEqual i[3], nil, "aucun multipv 3 demandé"
+
+push helpers.runTest "infos! : la dernière ligne d'un multipv remplace la précédente", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {"e2e4", "e7e5"}
+  u\chercher_profondeur 8
+  m\pousser "info depth 8 seldepth 11 multipv 1 score cp 86 nodes 15487 nps 1 tbhits 0 time 22 pv g1f3 b8c6"
+  m\pousser "info depth 9 seldepth 12 multipv 1 score cp 78 nodes 23514 nps 1 tbhits 0 time 31 pv b1c3 b8c6 g1f3"
+  m\pousser "bestmove b1c3 ponder b8c6"
+  helpers.assertEqual u\sonder!, "b1c3"
+  i = u\infos!
+  helpers.assertEqual i[1].cp, 78, "la profondeur 9 écrase la 8"
+  helpers.assertEqual i[1].pv[1], "b1c3"
+
+push helpers.runTest "infos! : ligne sans multipv = multipv 1", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {"e2e4", "e7e5"}
+  u\chercher_profondeur 8
+  m\pousser INFO_SANS_MULTIPV
+  m\pousser "bestmove g1f3 ponder b8c6"
+  helpers.assertEqual u\sonder!, "g1f3"
+  i = u\infos!
+  helpers.assertEqual i[1].cp, 86
+  helpers.assertEqual i[1].pv[1], "g1f3"
+  helpers.assertEqual i[2], nil
+
+push helpers.runTest "infos! : scores de mat (positif et négatif)", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {"e2e4"}
+  u\chercher_profondeur 12
+  m\pousser "info depth 12 seldepth 3 multipv 1 score mate -1 nodes 30 nps 1 tbhits 0 time 0 pv g8h8 f7g7"
+  m\pousser "info depth 8 seldepth 12 multipv 1 score mate 3 nodes 1489 nps 1 tbhits 0 time 2 pv a1a8 h7h5"
+  m\pousser "bestmove a1a8 ponder h7h5"
+  u\sonder!
+  helpers.assertEqual u\infos![1].mat, 3, "mate 3 (le mat remplace le cp du multipv 1)"
+  helpers.assertEqual u\infos![1].cp, nil, "pas de cp concurrent"
+  helpers.assertEqual u\infos![1].pv[1], "a1a8"
+
+push helpers.runTest "fin! : mat (score mate 0) puis bestmove (none)", ->
+  m = FauxMoteur.nouveau {meilleur_coup: "(none)"}
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {"f2f3", "e7e5", "g2g4", "d8h4"}
+  u\chercher_profondeur 8
+  m\pousser "info depth 0 score mate 0"
+  m\pousser "bestmove (none)"
+  helpers.assertEqual u\sonder!, nil, "bestmove (none) : aucun coup"
+  helpers.assertEqual u\fin!, "mate", "mat détecté"
+  helpers.assertEqual u\infos![1].mat, 0
+
+push helpers.runTest "fin! : pat (score cp 0) puis bestmove (none)", ->
+  m = FauxMoteur.nouveau {meilleur_coup: "(none)"}
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {}, "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"
+  u\chercher_profondeur 8
+  m\pousser "info depth 0 score cp 0"
+  m\pousser "bestmove (none)"
+  helpers.assertEqual u\sonder!, nil
+  helpers.assertEqual u\fin!, "pat", "pat détecté"
+
+push helpers.runTest "fin! : position normale -> nil, et remis à nil au coup suivant", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {"e2e4"}
+  u\chercher_profondeur 10
+  helpers.assertEqual u\fin!, nil, "aucune recherche terminée : nil"
+  m\pousser INFO_1
+  m\pousser "bestmove b1c3 ponder g8f6"
+  helpers.assertEqual u\sonder!, "b1c3"
+  helpers.assertEqual u\fin!, nil, "position normale : fin nil"
+  helpers.assertEqual #u\infos!, 1, "les infos de la recherche précédente sont conservées"
+  u\position {"d2d4"}
+  helpers.assertEqual #u\infos!, 0, "position : remise à zéro des infos"
+  helpers.assertEqual u\fin!, nil
+
+push helpers.runTest "lignes parasites (info string, options) : ignorées sans erreur", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\position {"e2e4"}
+  u\chercher_profondeur 8
+  m\pousser "id name Stockfish 11"
+  m\pousser "info string NNUE evaluation using nn-62ef826d1a6d.nnue enabled"
+  m\pousser "option name MultiPV type spin default 1 min 1 max 500"
+  m\pousser "info depth 1 score cp 0 nodes 1 pv e2e4"
+  m\pousser "bestmove e2e4 ponder e7e5"
+  helpers.assertEqual u\sonder!, "e2e4"
+  helpers.assertEqual u\infos![1].pv[1], "e2e4", "la seule ligne info utile est retenue"
+
 push helpers.runTest "localiser_binaire : un chemin ou nil, sans erreur", ->
   b = Uci.localiser_binaire!
   helpers.assertTrue b == nil or type(b) == "string", "attendu chemin ou nil, obtenu #{type b}"

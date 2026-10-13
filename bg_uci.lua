@@ -102,7 +102,11 @@ Uci.nouveau = function(transport)
     bestmove = nil,
     movetime = 1000,
     skill = nil,
-    arrete = false
+    arrete = false,
+    nb_multipv = 1,
+    infos_courant = { },
+    fin_recherche = nil,
+    score_terminal = nil
   }
   setmetatable(u, {
     __index = Uci.methodes
@@ -162,13 +166,74 @@ Uci.methodes = {
       self.uciok = true
     elseif l == "readyok" then
       self.readyok = true
+    elseif l:match("^info%s") then
+      return self:analyser_info(l)
     else
       local coup = ligne:match("^bestmove%s+(%S+)")
       if coup then
         self.bestmove = coup
-        return journal("bestmove " .. tostring(coup))
+        self.fin_recherche = (coup == "(none)") and (self.score_terminal or "pat") or nil
+        self.score_terminal = nil
+        journal("bestmove " .. tostring(coup))
+        if self.fin_recherche then
+          return journal("position finie : " .. tostring(self.fin_recherche))
+        end
       end
     end
+  end,
+  analyser_info = function(self, l)
+    local m = tonumber(l:match("multipv%s+(%d+)")) or 1
+    local d = tonumber(l:match("^info%s+depth%s+(%d+)%s"))
+    local cp = tonumber(l:match("score%s+cp%s+(-?%d+)"))
+    local mat = tonumber(l:match("score%smate%s+(-?%d+)"))
+    local info = self.infos_courant[m] or { }
+    self.infos_courant[m] = info
+    if cp then
+      info.cp = cp
+      info.mat = nil
+    end
+    if mat then
+      info.mat = mat
+      info.cp = nil
+    end
+    if d == 0 then
+      if mat == 0 then
+        self.score_terminal = "mate"
+      elseif cp == 0 then
+        self.score_terminal = "pat"
+      end
+    end
+    local pv = l:match("%spv%s+(.*)$")
+    if pv and pv ~= "" then
+      do
+        local _accum_0 = { }
+        local _len_0 = 1
+        for c in pv:gmatch("%S+") do
+          _accum_0[_len_0] = c
+          _len_0 = _len_0 + 1
+        end
+        info.pv = _accum_0
+      end
+    end
+    return true
+  end,
+  infos = function(self)
+    return self.infos_courant
+  end,
+  fin = function(self)
+    return self.fin_recherche
+  end,
+  multipv = function(self, n)
+    n = math.floor(n)
+    if n < 1 then
+      n = 1
+    end
+    if n > 64 then
+      n = 64
+    end
+    self.nb_multipv = n
+    self.transport:ecrire("setoption name MultiPV value " .. tostring(n))
+    return n
   end,
   niveau = function(self, n)
     n = math.floor(n)
@@ -202,12 +267,30 @@ Uci.methodes = {
     if chaine ~= "" then
       commande = commande .. " moves " .. tostring(chaine)
     end
-    return self.transport:ecrire(commande)
+    self.transport:ecrire(commande)
+    self.infos_courant = { }
+    self.fin_recherche = nil
+    self.score_terminal = nil
   end,
   chercher = function(self)
     self.transport:lire()
     self.bestmove = nil
+    self.infos_courant = { }
+    self.fin_recherche = nil
+    self.score_terminal = nil
     return self.transport:ecrire("go movetime " .. tostring(self.movetime))
+  end,
+  chercher_profondeur = function(self, d)
+    self.transport:lire()
+    self.bestmove = nil
+    self.infos_courant = { }
+    self.fin_recherche = nil
+    self.score_terminal = nil
+    if d then
+      return self.transport:ecrire("go depth " .. tostring(math.floor(d)))
+    else
+      return self.transport:ecrire("go movetime " .. tostring(self.movetime))
+    end
   end,
   arreter = function(self)
     if not self.arrete then

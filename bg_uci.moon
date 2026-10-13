@@ -109,6 +109,17 @@ Uci.nouveau = (transport) ->
     movetime: 1000
     skill: nil
     arrete: false
+    -- Nombre de variantes demandées au moteur (MultiPV, cf. `multipv`).
+    nb_multipv: 1
+    -- Dernière `info` connue pour chaque multipv : {cp = n} ou {mat = n},
+    -- plus `pv` (liste de coups UCI depuis la racine). Vidé par `position` et
+    -- par `chercher`/`chercher_profondeur` (chaque `go` commence une recherche).
+    infos_courant: {}
+    -- "mate" / "pat" quand le dernier `bestmove` était `(none)` ; nil sinon.
+    fin_recherche: nil
+    -- Nature de la DERNIÈRE ligne `info` de profondeur 0 (mate ou pat) : sert
+    -- à distinguer un mat d'un pat, tous deux rendus par `bestmove (none)`.
+    score_terminal: nil
   }
   setmetatable u, __index: Uci.methodes
   u
@@ -150,19 +161,72 @@ Uci.methodes = {
       return coup
     nil
 
-  -- Une ligne : uciok/readyok sont suivis, tout le reste (id, option, info,
-  -- bestmove partiel ou lignes inconnues) est ignoré s'il n'est pas reconnu.
+  -- Une ligne : uciok/readyok sont suivis, `info` est analysée, `bestmove`
+  -- est mémorisé, tout le reste (id, option, lignes inconnues) est ignoré.
   analyser: (ligne) =>
     l = (ligne\match "^%s*(.-)%s*$") or ""
     if l == "uciok"
       @uciok = true
     elseif l == "readyok"
       @readyok = true
+    elseif l\match "^info%s"
+      @analyser_info l
     else
       coup = ligne\match "^bestmove%s+(%S+)"
       if coup
         @bestmove = coup
+        -- `bestmove (none)` = position terminale : la dernière ligne `info`
+        -- (profondeur 0) dit si c'est un mat (`score mate 0`) ou un pat
+        -- (`score cp 0`). Sans cette ligne, on suppose le pat (jamais d'erreur).
+        @fin_recherche = (coup == "(none)") and (@score_terminal or "pat") or nil
+        @score_terminal = nil
         journal "bestmove #{coup}"
+        journal "position finie : #{@fin_recherche}" if @fin_recherche
+
+  -- Une ligne `info … [multipv M] score cp X | mate Y … pv …`. `M` absent = 1.
+  -- Seule la DERNIÈRE ligne de chaque multipv est conservée ; un `mate`
+  -- remplace un `cp` antérieur du même multipv (et réciproquement) : les deux
+  -- ne sont jamais concomitants pour un même multipv à une même profondeur.
+  analyser_info: (l) =>
+    -- « info string … » (banner NNUE, message de sortie) : aucune notion de score.
+    m = tonumber(l\match "multipv%s+(%d+)") or 1
+    d = tonumber(l\match "^info%s+depth%s+(%d+)%s")
+    cp = tonumber l\match "score%s+cp%s+(-?%d+)"
+    mat = tonumber l\match "score%smate%s+(-?%d+)"
+    info = @infos_courant[m] or {}
+    @infos_courant[m] = info
+    if cp
+      info.cp = cp
+      info.mat = nil
+    if mat
+      info.mat = mat
+      info.cp = nil
+    -- Profondeur 0 : le moteur ne cherche plus, il constate le résultat.
+    if d == 0
+      if mat == 0
+        @score_terminal = "mate"
+      elseif cp == 0
+        @score_terminal = "pat"
+    pv = l\match "%spv%s+(.*)$"
+    if pv and pv != ""
+      info.pv = [c for c in pv\gmatch "%S+"]
+    true
+
+  -- Dernière `info` connue pour chaque multipv : {[1] = {cp|mat, pv}, …}.
+  infos: => @infos_courant
+
+  -- "mate" / "pat" si la DERNIÈRE recherche s'est terminée sans coup, nil sinon.
+  fin: => @fin_recherche
+
+  -- n : nombre de variantes rendues par `go` (1 par défaut). Le moteur
+  -- restitue alors n lignes `info … multipv k` par profondeur.
+  multipv: (n) =>
+    n = math.floor n
+    n = 1 if n < 1
+    n = 64 if n > 64
+    @nb_multipv = n
+    @transport\ecrire "setoption name MultiPV value #{n}"
+    n
 
   -- n = 1..10 : Skill Level = ⌊(n-1)*20/9⌋ (0 à 20), movetime = 100*n ms.
   niveau: (n) =>
@@ -195,13 +259,35 @@ Uci.methodes = {
     if chaine != ""
       commande ..= " moves #{chaine}"
     @transport\ecrire commande
+    -- Nouvelle position : les `info` et l'issue de la recherche précédente
+    -- (mat/pat) ne concernent plus rien.
+    @infos_courant = {}
+    @fin_recherche = nil
+    @score_terminal = nil
 
   chercher: =>
     -- Écarte les réponses de la recherche précédente encore en attente :
     -- un `bestmove` non consommé ne doit pas être rendu pour cette recherche.
     @transport\lire!
     @bestmove = nil
+    @infos_courant = {}
+    @fin_recherche = nil
+    @score_terminal = nil
     @transport\ecrire "go movetime #{@movetime}"
+
+  -- `go depth d` (ou `go movetime @movetime` si d est absent). NE MODIFIE PAS
+  -- `chercher`, qui reste la recherche de l'adversaire (`go movetime`) : les
+  -- deux peuvent cohabiter sur le même client.
+  chercher_profondeur: (d) =>
+    @transport\lire!
+    @bestmove = nil
+    @infos_courant = {}
+    @fin_recherche = nil
+    @score_terminal = nil
+    if d
+      @transport\ecrire "go depth #{math.floor d}"
+    else
+      @transport\ecrire "go movetime #{@movetime}"
 
   -- quit puis fermeture du transport (spec l.48-50) ; sans effet répété.
   arreter: =>
