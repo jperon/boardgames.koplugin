@@ -19,6 +19,8 @@ local Disposition = require("bg_disposition").Disposition
 local Barre = require("bg_barre").Barre
 local Historique = require("bg_historique").Historique
 local Notation = require("bg_notation")
+local Archive = require("bg_archive")
+local Partie = require("bg_partie")
 local Reglages = bg_ouverture.Reglages
 local Ouverture = bg_ouverture.Ouverture
 local floor, max, min
@@ -50,6 +52,7 @@ do
     self.adversaire = nil
     self.position_ai = nil
     self.orien = false
+    self._archive_faite = false
     self.historique = Historique.nouveau()
     local nom_partie = self.def.fichier_partie or (self.def.nom .. ".sav")
     local nom_config = self.def.fichier_config or (self.def.nom .. "_config.sav")
@@ -192,7 +195,21 @@ do
     if type(e) == "function" then
       e = e(self)
     end
-    return e or { }
+    e = e or { }
+    local liste = {
+      {
+        icone = Barre.icone_parties,
+        nom = Barre.PARTIES,
+        rappel = function()
+          return self:ouvrir_parties()
+        end
+      }
+    }
+    for _index_0 = 1, #e do
+      local x = e[_index_0]
+      liste[#liste + 1] = x
+    end
+    return liste
   end
   _with_0.init_gestes = function(self)
     self.ges_events = { }
@@ -365,6 +382,7 @@ do
     self.orien = self.def.orientation and self.def.orientation(self.config) or false
     if reset then
       self.historique = Historique.nouveau()
+      self._archive_faite = false
       self.def.nouvelle_partie_humaine(self.config)
     end
     self:sauver()
@@ -380,6 +398,138 @@ do
     })
     self:appliquer_config(cfg, true)
     return trace(self.def.nom, ": nouvelle partie")
+  end
+  _with_0._horodatage = function(self)
+    local t = (Archive.maintenant or os.date)("*t")
+    local deux
+    deux = function(champ)
+      local s = tostring(t[champ])
+      if #s < 2 then
+        return "0" .. tostring(s)
+      else
+        return s
+      end
+    end
+    return tostring(deux("year")) .. tostring(deux("month")) .. tostring(deux("day")) .. "-" .. tostring(deux("hour")) .. tostring(deux("min")) .. tostring(deux("sec"))
+  end
+  _with_0.entetes_partie = function(self)
+    if self.def.entetes_partie then
+      return self.def.entetes_partie()
+    end
+    local cfg = self.config or { }
+    local machine = "Machine (niveau " .. tostring(cfg.niveau or 5) .. ")"
+    if cfg.machine then
+      if cfg.joueur == 2 then
+        return {
+          blancs = machine,
+          noirs = "Humain"
+        }
+      else
+        return {
+          blancs = "Humain",
+          noirs = machine
+        }
+      end
+    else
+      return {
+        blancs = "Humain",
+        noirs = "Humain"
+      }
+    end
+  end
+  _with_0.partie_courante = function(self)
+    local cfg = self.config or { }
+    local resultat = "*"
+    if self.def.est_finie() then
+      local r
+      if type(self.def.resultat_partie) == "function" then
+        r = self.def.resultat_partie()
+      else
+        r = nil
+      end
+      resultat = r or "1/2-1/2"
+    end
+    local entetes = self:entetes_partie()
+    return Partie.nouvelle({
+      jeu = self.def.nom,
+      date = self:_horodatage(),
+      blancs = entetes.blancs,
+      noirs = entetes.noirs,
+      resultat = resultat,
+      config = {
+        machine = cfg.machine and true or false,
+        joueur = cfg.joueur,
+        niveau = cfg.niveau
+      },
+      coups = self.def.coups() or { }
+    })
+  end
+  _with_0.archiver = function(self)
+    local chemin, err = Archive.sauver(self:partie_courante())
+    if chemin then
+      trace(self.def.nom, ": partie archivée", chemin)
+    else
+      trace(self.def.nom, ": archivage impossible", tostring(err))
+    end
+    return chemin or nil, err
+  end
+  _with_0._archiver_si_finie = function(self)
+    if self._archive_faite then
+      return false
+    end
+    if not (self.config) then
+      return false
+    end
+    if not (self.def.est_finie()) then
+      return false
+    end
+    self._archive_faite = true
+    return self:archiver() ~= nil
+  end
+  _with_0.config_de_partie = function(self, partie)
+    local cfg = (partie and partie.config) or { }
+    local courant = self.config or { }
+    return {
+      machine = cfg.machine and true or false,
+      joueur = cfg.joueur or courant.joueur or 1,
+      niveau = cfg.niveau or courant.niveau or 5
+    }
+  end
+  _with_0.reprendre = function(self, partie)
+    if not (type(partie) == "table" and type(partie.coups) == "table") then
+      return false, "partie illisible"
+    end
+    if not (self.def.rejouer) then
+      return false, "ce jeu ne sait pas rejouer une partie archivée"
+    end
+    if not (self.def.rejouer(partie.coups)) then
+      return false, "coup illégal dans la partie archivée"
+    end
+    self.historique = Historique.nouveau()
+    self.machine_reflechit = false
+    local cfg = self:config_de_partie(partie)
+    Reglages.sauver(self.def.nom, {
+      un_joueur = cfg.machine and true or false,
+      couleur = cfg.joueur == 2 and "noirs" or "blancs"
+    })
+    self:appliquer_config(cfg, false)
+    if self.def.est_finie() then
+      self._archive_faite = true
+    end
+    return true
+  end
+  _with_0.ouvrir_parties = function(self)
+    local ok, Parties = pcall(require, "bg_parties_ui")
+    if ok and Parties and Parties.ouvrir then
+      Parties.ouvrir(self)
+      return true
+    end
+    local InfoMessage = require("ui/widget/infomessage")
+    UIManager:show(InfoMessage:new({
+      text = "Parties indisponibles",
+      modal = true
+    }))
+    return false
   end
   _with_0.ouvrir_nouvelle_partie = function(self)
     if not (self.def.est_finie()) then
@@ -949,6 +1099,7 @@ do
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
+    self:_archiver_si_finie()
     return true
   end
   _with_0._maj_barre = function(self)
@@ -1051,6 +1202,8 @@ do
       self:ouvrir_reglages()
     elseif "regles" == _exp_0 then
       self:ouvrir_regles()
+    elseif "parties" == _exp_0 then
+      self:ouvrir_parties()
     elseif "quitter" == _exp_0 then
       UIManager:close(self)
     end

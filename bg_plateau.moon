@@ -98,6 +98,17 @@
 --   def.a_la_machine! config -> est-ce au tour de la machine ?
 --   def.position_ia!         -> objet position pour le controleur
 --   def.appliquer_coup_machine! coup, position
+--   def.entetes_partie!      (option) -> {blancs, noirs, resultat} : en-têtes
+--                            d'archive ; par defaut « Humain » / « Machine
+--                            (niveau N) » d'après la config en cours
+--   def.resultat_partie!     (option) -> "1-0" | "0-1" | "1/2-1/2" | nil :
+--                            resultat d'une partie FINIE ; par defaut nul
+--                            (aucun jeu ne le publie pour l'instant)
+--   def.formats_echange!     (option) -> {{id, extension, libelle}} : formats
+--                            d'échange du jeu (PGN, PDN, suite f5d6…) ;
+--                            sans eux, ni export ni import
+--   def.convertir_export!    (option) (format, partie) -> texte | nil, err
+--   def.convertir_import!    (option) (format, texte) -> partie | nil, err
 --   def.controleur           (option) (niveau, delai_ms) -> controleur ;
 --                            par defaut Adversaire.nouveau
 --   def.orientation          (option) config -> vrai si plateau retourne, c'est-
@@ -108,7 +119,8 @@
 --
 -- La base ecrit tout le reste : disposition, tampon, zones tactiles, barre
 -- d'icones (bg_barre), ouverture (bg_ouverture), tour de machine, annulation
--- (bg_historique), reglages, sauvegarde/reprise, fermeture propre.
+-- (bg_historique), reglages, sauvegarde/reprise, fermeture propre, et l'archive
+-- des parties (partie_courante / archiver / reprendre, voir bg_parties_ui).
 --
 -- =========================================================================
 -- Exemple d'adoption (Othello)
@@ -141,6 +153,8 @@ Disposition = require("bg_disposition").Disposition
 Barre = require("bg_barre").Barre
 Historique = require("bg_historique").Historique
 Notation = require "bg_notation"
+Archive = require "bg_archive"
+Partie = require "bg_partie"
 Reglages = bg_ouverture.Reglages
 Ouverture = bg_ouverture.Ouverture
 import floor, max, min from math
@@ -171,6 +185,9 @@ BasePlateau = with InputContainer\extend
     @adversaire = nil
     @position_ai = nil
     @orien = false
+    -- Une partie terminée est archivée AUTOMATIQUEMENT, une seule fois : le
+    -- drapeau est armé à chaque nouvelle partie (appliquer_config avec reset).
+    @_archive_faite = false
     @historique = Historique.nouveau!
     nom_partie = @def.fichier_partie or (@def.nom .. ".sav")
     nom_config = @def.fichier_config or (@def.nom .. "_config.sav")
@@ -280,12 +297,18 @@ BasePlateau = with InputContainer\extend
     @redessiner!
     true
 
-  -- Liste des boutons extra du jeu, reevaluee si def.boutons_extra est une
-  -- fonction de l'instance (bouton a bascule).
+  -- Liste des boutons extra : d'abord le bouton « Parties » de la BASE
+  -- (présent dans la barre de TOUS les jeux), puis les extras propres au jeu,
+  -- reévalués si def.boutons_extra est une fonction de l'instance (bouton à
+  -- bascule).
   ._extras = =>
     e = @def.boutons_extra
     e = e @ if type(e) == "function"
-    e or {}
+    e or= {}
+    liste = {{icone: Barre.icone_parties, nom: Barre.PARTIES, rappel: -> @ouvrir_parties!}}
+    for x in *e
+      liste[#liste + 1] = x
+    liste
 
   -- Zones tactiles : le plateau + un range tap/hold par bouton de la barre.
   -- Ranges tous sous les clefs Tap / Hold : onTap/onHold routent le point
@@ -407,6 +430,8 @@ BasePlateau = with InputContainer\extend
     @orien = @def.orientation and @def.orientation(@config) or false
     if reset
       @historique = Historique.nouveau!
+      -- Nouvelle partie : l'archivage automatique repart à zéro.
+      @_archive_faite = false
       @def.nouvelle_partie_humaine @config
     @sauver!
     @_maj_barre!
@@ -417,6 +442,118 @@ BasePlateau = with InputContainer\extend
     Reglages.sauver @def.nom, {niveau: cfg.niveau, joueur: cfg.joueur, delai: @config.delai or 0.3}
     @appliquer_config cfg, true
     trace @def.nom, ": nouvelle partie"
+
+  -- -- Parties archivées ----------------------------------------------------
+  -- Horodatage AAAAMMJJ-HHMMSS : même format que le nom d'une archive
+  -- (bg_archive). L'horloge de test est celle de bg_archive.
+  ._horodatage = =>
+    t = (Archive.maintenant or os.date) "*t"
+    deux = (champ) ->
+      s = tostring(t[champ])
+      if #s < 2 then "0#{s}" else s
+    "#{deux "year"}#{deux "month"}#{deux "day"}-#{deux "hour"}#{deux "min"}#{deux "sec"}"
+
+  -- En-têtes d'archive : ceux du jeu s'il en fournit
+  -- (def.entetes_partie), sinon « Humain » et « Machine (niveau N) » d'après la
+  -- configuration en cours.
+  .entetes_partie = =>
+    if @def.entetes_partie
+      return @def.entetes_partie!
+    cfg = @config or {}
+    machine = "Machine (niveau #{cfg.niveau or 5})"
+    if cfg.machine
+      if cfg.joueur == 2
+        {blancs: machine, noirs: "Humain"}
+      else
+        {blancs: "Humain", noirs: machine}
+    else
+      {blancs: "Humain", noirs: "Humain"}
+
+  -- La partie en cours, sous la forme d'une table `bg_partie` (format brut
+  -- d'archive) : jeu, date, en-têtes, résultat et journal des coups bruts
+  -- (def.coups).
+  .partie_courante = =>
+    cfg = @config or {}
+    resultat = "*"
+    if @def.est_finie!
+      -- def.resultat_partie, si le jeu publie le vainqueur ; sinon nul.
+      r = if type(@def.resultat_partie) == "function" then @def.resultat_partie! else nil
+      resultat = r or "1/2-1/2"
+    entetes = @entetes_partie!
+    Partie.nouvelle {
+      jeu: @def.nom
+      date: @_horodatage!
+      blancs: entetes.blancs
+      noirs: entetes.noirs
+      resultat: resultat
+      config: {machine: cfg.machine and true or false, joueur: cfg.joueur, niveau: cfg.niveau}
+      coups: @def.coups! or {}
+    }
+
+  -- Archive la partie en cours (bouton « Archiver la partie en cours » de la
+  -- liste) : chemin | nil, erreur.
+  .archiver = =>
+    chemin, err = Archive.sauver @partie_courante!
+    if chemin
+      trace @def.nom, ": partie archivée", chemin
+    else
+      trace @def.nom, ": archivage impossible", tostring err
+    chemin or nil, err
+
+  -- Archivage AUTOMATIQUE : dès qu'une partie est finie, une fois par partie.
+  ._archiver_si_finie = =>
+    return false if @_archive_faite
+    return false unless @config
+    return false unless @def.est_finie!
+    @_archive_faite = true
+    @archiver! ~= nil
+
+  -- Config à appliquer pour retrouver une partie archivée (machine, camp de
+  -- l'humain, niveau) ; le délai reste celui des réglages.
+  .config_de_partie = (partie) =>
+    cfg = (partie and partie.config) or {}
+    courant = @config or {}
+    {
+      machine: cfg.machine and true or false
+      joueur: cfg.joueur or courant.joueur or 1
+      niveau: cfg.niveau or courant.niveau or 5
+    }
+
+  -- Reprend une partie archivée : `def.rejouer` rejoue ses coups bruts depuis
+  -- la position initiale, puis la config de la partie est appliquée (sans
+  -- reset : la position rejouée EST la nouvelle position de départ). Après
+  -- cela l'annulation et la sauvegarde repartent de la position rejouée.
+  -- vrai | faux, erreur.
+  .reprendre = (partie) =>
+    return false, "partie illisible" unless type(partie) == "table" and type(partie.coups) == "table"
+    unless @def.rejouer
+      return false, "ce jeu ne sait pas rejouer une partie archivée"
+    unless @def.rejouer partie.coups
+      return false, "coup illégal dans la partie archivée"
+    @historique = Historique.nouveau!
+    @machine_reflechit = false
+    cfg = @config_de_partie partie
+    -- Les réglages suivent la partie reprise (comme à l'ouverture d'une
+    -- partie sauvegardée).
+    Reglages.sauver @def.nom, {
+      un_joueur: cfg.machine and true or false
+      couleur: cfg.joueur == 2 and "noirs" or "blancs"
+    }
+    @appliquer_config cfg, false
+    -- Une partie reprise déjà finie n'est pas réarchivée aussitôt.
+    @_archive_faite = true if @def.est_finie!
+    true
+
+  -- Bouton « Parties » : la liste des archives et leurs actions. Le module
+  -- d'interface est optionnel (require protégé) : sans lui, un message.
+  .ouvrir_parties = =>
+    ok, Parties = pcall require, "bg_parties_ui"
+    if ok and Parties and Parties.ouvrir
+      Parties.ouvrir @
+      return true
+    InfoMessage = require "ui/widget/infomessage"
+    UIManager\show InfoMessage\new text: "Parties indisponibles", modal: true
+    false
 
   -- -- Nouvelle partie -----------------------------------------------------
   -- Le bouton « Nouvelle partie » ne demande RIEN : la partie démarre
@@ -770,6 +907,8 @@ BasePlateau = with InputContainer\extend
     @def.dessiner @bb, @u, @ctx!
     @texte\setText @statut!
     UIManager\setDirty @, -> "ui", @[1][1].dimen
+    -- Une partie finie est archivée une fois pour toutes, dès qu'elle s'affiche.
+    @_archiver_si_finie!
     true
 
   ._maj_barre = =>
@@ -841,6 +980,7 @@ BasePlateau = with InputContainer\extend
       when "annuler" then @annuler! if @peut_annuler!
       when "reglages" then @ouvrir_reglages!
       when "regles" then @ouvrir_regles!
+      when "parties" then @ouvrir_parties!
       when "quitter" then UIManager\close @
     true
 

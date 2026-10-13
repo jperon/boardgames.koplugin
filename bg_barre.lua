@@ -27,6 +27,8 @@ Barre.standard = {
     action = "quitter"
   }
 }
+Barre.PARTIES = "Parties"
+Barre.icone_parties = "appbar.menu"
 Barre.new_icon = function(nom, taille)
   return (require("ui/widget/iconwidget")):new({
     icon = nom,
@@ -65,10 +67,16 @@ Barre.construire = function(opts)
   local _list_1 = (opts.extras or { })
   for _index_0 = 1, #_list_1 do
     local e = _list_1[_index_0]
+    local action
+    if e.nom == Barre.PARTIES then
+      action = "parties"
+    else
+      action = "extra"
+    end
     boutons[#boutons + 1] = {
       icone = e.icone,
       nom = e.nom,
-      action = "extra",
+      action = action,
       rappel = e.rappel,
       actif = e.actif ~= false
     }
