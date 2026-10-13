@@ -555,7 +555,8 @@ Visionneuse.ouvrir = (base, partie, opts={}) ->
   v
 
 {
-  :Visionneuse
+  Visionneuse: Visionneuse
+  ouvrir: Visionneuse.ouvrir
   :CourbeEcran
   :CLASSE_FR
   :annotation

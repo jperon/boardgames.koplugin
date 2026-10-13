@@ -654,6 +654,7 @@ Visionneuse.ouvrir = function(base, partie, opts)
 end
 return {
   Visionneuse = Visionneuse,
+  ouvrir = Visionneuse.ouvrir,
   CourbeEcran = CourbeEcran,
   CLASSE_FR = CLASSE_FR,
   annotation = annotation,

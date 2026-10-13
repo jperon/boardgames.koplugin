@@ -688,5 +688,11 @@ push helpers.runTest "sans analyse : 5 boutons et état inchangé", ->
   taper v, "suivant"
   helpers.assertEqual #faux.UIManager.affichages, 0, "aucun écran d'analyse ouvert"
 
+push helpers.runTest "contrat du module : ouvrir exposé comme fonction, Visionneuse présent", ->
+  M = require "bg_visionneuse"
+  helpers.assertTrue type(M.ouvrir) == "function", "require(...).ouvrir est une fonction"
+  helpers.assertTrue type(M.Visionneuse) == "table", ".Visionneuse existe toujours"
+  helpers.assertTrue M.Visionneuse.ouvrir == M.ouvrir, "ouvrir pointe sur Visionneuse.ouvrir"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

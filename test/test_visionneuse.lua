@@ -1060,6 +1060,12 @@ push(helpers.runTest("sans analyse : 5 boutons et état inchangé", function()
   taper(v, "suivant")
   return helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun écran d'analyse ouvert")
 end))
+push(helpers.runTest("contrat du module : ouvrir exposé comme fonction, Visionneuse présent", function()
+  local M = require("bg_visionneuse")
+  helpers.assertTrue(type(M.ouvrir) == "function", "require(...).ouvrir est une fonction")
+  helpers.assertTrue(type(M.Visionneuse) == "table", ".Visionneuse existe toujours")
+  return helpers.assertTrue(M.Visionneuse.ouvrir == M.ouvrir, "ouvrir pointe sur Visionneuse.ouvrir")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
