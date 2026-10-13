@@ -65,9 +65,7 @@ local Visionneuse
 do
   local _with_0 = InputContainer:extend({
     modal = true,
-    parent = nil,
-    width = Device.screen:getWidth(),
-    height = Device.screen:getHeight()
+    parent = nil
   })
   _with_0._fond = function(self)
     if Device.screen.night_mode then
@@ -77,6 +75,8 @@ do
     end
   end
   _with_0.init = function(self)
+    self.width = Device.screen:getWidth()
+    self.height = Device.screen:getHeight()
     self.opts = self.opts or { }
     self.base = self.base or self.opts.base
     self.partie = self.partie or self.opts.partie or { }
@@ -372,6 +372,64 @@ do
     self:_restaurer()
     self.ges_events = { }
     UIManager:setDirty(nil, "full")
+    return true
+  end
+  _with_0.onSetRotationMode = function(self, mode)
+    if not mode then
+      return false
+    end
+    self.width = Device.screen:getWidth()
+    self.height = Device.screen:getHeight()
+    self.disposition = Disposition.calculer({
+      ecran_w = self.width,
+      ecran_h = self.height,
+      colonnes = self.base.def.colonnes,
+      lignes = self.base.def.lignes,
+      nb_boutons = #BOUTONS,
+      taille_min_icone = self.taille_min_icone,
+      taille_max_icone = self.taille_max_icone,
+      marge = self.marge
+    })
+    self.u = self.disposition.plateau.u
+    local p = self.disposition.plateau
+    self.bb = Blitbuffer.new(p.w, p.h)
+    self.bb:fill(self:_fond())
+    self.plateau_img = ImageWidget:new({
+      image = self.bb
+    })
+    self.plateau_img.overlap_offset = {
+      p.x,
+      p.y
+    }
+    self.texte = TextBoxWidget:new({
+      width = self.disposition.texte.w,
+      height = self.disposition.texte.h > 0 and self.disposition.texte.h or nil,
+      face = Font:getFace("scfont", 20),
+      text = ""
+    })
+    self.texte.overlap_offset = {
+      self.disposition.texte.x,
+      self.disposition.texte.y
+    }
+    self.barre = construire_barre(self.disposition)
+    local groupe = OverlapGroup:new({ })
+    groupe[#groupe + 1] = self.plateau_img
+    groupe[#groupe + 1] = self.texte
+    groupe[#groupe + 1] = Barre.widget(self.barre)
+    self.groupe = groupe
+    self[1] = FrameContainer:new({
+      background = self:_fond(),
+      WidgetContainer:new({
+        dimen = Geom:new({
+          w = self.width,
+          h = self.height
+        }),
+        groupe
+      })
+    })
+    self:init_gestes()
+    self:_maj_barre()
+    self:_position()
     return true
   end
   Visionneuse = _with_0

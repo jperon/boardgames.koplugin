@@ -174,8 +174,10 @@ trace = (prefixe, ...) ->
 BasePlateau = with InputContainer\extend
   modal: true
   parent: nil
-  width: Device.screen\getWidth!
-  height: Device.screen\getHeight!
+  -- width/height NE sont PAS posés au niveau de la classe : ils y seraient
+  -- évalués UNE fois, au chargement du module, et figés sur l'orientation de la
+  -- première ouverture (bug : en paysage, la barre restait sous le plateau).
+  -- Ils sont lus dans init (et relus sur changement d'orientation).
 
   -- -- Etat initial commun -------------------------------------------------
   ._etats_initial = =>
@@ -205,6 +207,10 @@ BasePlateau = with InputContainer\extend
   -- -- Cycle de vie --------------------------------------------------------
   .init = =>
     return if not Device\isTouchDevice!
+    -- Taille de l'écran LUE À L'INSTANCIATION : un plateau ouvert en paysage
+    -- après une première ouverture en portrait doit suivre la nouvelle taille.
+    @width = Device.screen\getWidth!
+    @height = Device.screen\getHeight!
     @_etats_initial!
     @charger_config!
     @def.charger_sauvegarde! if @def.charger_sauvegarde
@@ -216,6 +222,23 @@ BasePlateau = with InputContainer\extend
     @demarrer_ouverture!
     @def.attacher @ if @def.attacher
     @
+
+  -- -- Changement de taille d'écran (orientation) ---------------------------
+  -- KOReader notifie le changement d'orientation au widget du dessus via
+  -- `onSetRotationMode` (ex. InputDialog:onSetRotationMode -> reinit,
+  -- Menu:onSetRotationMode -> rouvre). Le plateau est une fenêtre modale qui
+  -- occupe tout l'écran : on relit la nouvelle taille, on recalcule la
+  -- disposition et on redessine. Le widget du dessus stoppe la propagation de
+  -- l'événement (valeur de retour vraie).
+  .onSetRotationMode = (mode) =>
+    return false if not mode
+    @width = Device.screen\getWidth!
+    @height = Device.screen\getHeight!
+    @_recalculer!
+    @init_gestes!
+    @_maj_barre!
+    @redessiner!
+    true
 
   -- Echelle dp -> px (independante de la densite) ; identite si l'ecran ne
   -- l'expose pas (tests purs).
