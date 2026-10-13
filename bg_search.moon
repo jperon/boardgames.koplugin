@@ -98,6 +98,63 @@ Recherche.verifier = =>
   elseif t >= @fin_tranche
     yield!
 
+-- ---------------------------------------------------------------------------
+-- Scores de TOUS les coups de la racine (analyse de partie)
+-- ---------------------------------------------------------------------------
+-- Profondeur FIXE, sans élagage entre coups de la racine : chaque coup est
+-- joué puis évalué en fenêtre pleine (`-negamax(prof-1, -INF, INF)`), ce qui
+-- donne le score de CHAQUE coup légal et pas seulement le meilleur. Le
+-- score est celui du joueur AU TRAIT (comme `Recherche.racine`).
+--
+-- Complément STRICTEMENT additif : la recherche normale (`nouveau` /
+-- `avancer` / `meilleur_coup`) n'est pas touchée — instance et coroutine
+-- dédiés, et `jouer`/`annuler` sont équilibrés coup par coup comme dans
+-- `racine`.
+Recherche.scores_nouveau = (jeu, opts={}) ->
+  prof = opts.profondeur or Recherche.NIVEAUX[opts.niveau or 5].profondeur
+  r = Recherche.nouveau jeu, {
+    profondeur: prof
+    temps: opts.temps or huge
+    bruit: 0
+    horloge: opts.horloge
+  }
+  r.scores = {}
+  r.fini_scores = false
+  r.co_scores = create -> r\_scores!
+  r
+
+Recherche._scores = =>
+  prof = @profondeur_max
+  for coup in *@jeu\coups!
+    @noeuds += 1
+    @verifier!
+    break if @stop
+    @jeu\jouer coup
+    s = -@negamax prof - 1, -INF, INF, 1
+    @jeu\annuler!
+    break if @stop
+    @scores[#@scores + 1] = {coup: coup, score: s}
+  @scores
+
+-- Une tranche de calcul ; vrai (et la liste des scores) quand c'est fini.
+Recherche.avancer_scores = (ms) =>
+  return true, @scores if @fini_scores
+  @debut or= (@horloge)!
+  @echeance or= @debut + @temps
+  @fin_tranche = (@horloge)! + ms
+  ok, err = resume @co_scores
+  error err if not ok
+  @fini_scores = status(@co_scores) == "dead"
+  return true, @scores if @fini_scores
+  false
+
+-- Version bloquante (tests, arène) : toute la liste des scores.
+Recherche.scores_racine = (jeu, opts) ->
+  r = Recherche.scores_nouveau jeu, opts
+  while true
+    fini, scores = r\avancer_scores 1e9
+    return scores if fini
+
 Recherche.ordonner = (coups, coup_tt, ply) =>
   sans_ordre = not @jeu.ordre
   ks = @killers[ply or 1]

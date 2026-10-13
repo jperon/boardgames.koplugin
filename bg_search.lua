@@ -142,6 +142,73 @@ Recherche.verifier = function(self)
     return yield()
   end
 end
+Recherche.scores_nouveau = function(jeu, opts)
+  if opts == nil then
+    opts = { }
+  end
+  local prof = opts.profondeur or Recherche.NIVEAUX[opts.niveau or 5].profondeur
+  local r = Recherche.nouveau(jeu, {
+    profondeur = prof,
+    temps = opts.temps or huge,
+    bruit = 0,
+    horloge = opts.horloge
+  })
+  r.scores = { }
+  r.fini_scores = false
+  r.co_scores = create(function()
+    return r:_scores()
+  end)
+  return r
+end
+Recherche._scores = function(self)
+  local prof = self.profondeur_max
+  local _list_0 = self.jeu:coups()
+  for _index_0 = 1, #_list_0 do
+    local coup = _list_0[_index_0]
+    self.noeuds = self.noeuds + 1
+    self:verifier()
+    if self.stop then
+      break
+    end
+    self.jeu:jouer(coup)
+    local s = -self:negamax(prof - 1, -INF, INF, 1)
+    self.jeu:annuler()
+    if self.stop then
+      break
+    end
+    self.scores[#self.scores + 1] = {
+      coup = coup,
+      score = s
+    }
+  end
+  return self.scores
+end
+Recherche.avancer_scores = function(self, ms)
+  if self.fini_scores then
+    return true, self.scores
+  end
+  self.debut = self.debut or (self.horloge)()
+  self.echeance = self.echeance or (self.debut + self.temps)
+  self.fin_tranche = (self.horloge)() + ms
+  local ok, err = resume(self.co_scores)
+  if not ok then
+    error(err)
+  end
+  self.fini_scores = status(self.co_scores) == "dead"
+  if self.fini_scores then
+    return true, self.scores
+  end
+  return false
+end
+Recherche.scores_racine = function(jeu, opts)
+  local r = Recherche.scores_nouveau(jeu, opts)
+  while true do
+    local fini, scores = r:avancer_scores(1e9)
+    if fini then
+      return scores
+    end
+  end
+end
 Recherche.ordonner = function(self, coups, coup_tt, ply)
   local sans_ordre = not self.jeu.ordre
   local ks = self.killers[ply or 1]

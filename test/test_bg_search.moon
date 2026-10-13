@@ -82,5 +82,59 @@ push helpers.runTest "horloge murale : l'échéance borne le temps réel", ->
   ecoule = horloge! - t0
   helpers.assertTrue ecoule <= 100 + 100, "temps réel #{ecoule} ms <= budget + marge"
 
+-- ===========================================================================
+-- scores_racine : un score par coup légal, à profondeur fixe (analyse)
+-- ===========================================================================
+-- Nombre de scores = nombre de coups légaux, et la position est rendue
+-- INTACTE (jouer/annuler équilibrés comme dans la recherche normale).
+push helpers.runTest "scores_racine : un score par coup légal, position intacte", ->
+  j = Morpion.nouveau "X...O...."
+  avant = {}
+  for i = 1, 9
+    avant[i] = j.c[i]
+  scores = Recherche.scores_racine j, profondeur: 3
+  helpers.assertEqual #scores, #j\coups!, "un score par coup légal"
+  vus = {}
+  for s in *scores
+    helpers.assertFalse vus[s.coup], "coup dupliqué"
+    vus[s.coup] = true
+    helpers.assertTrue type(s.score) == "number", "score numérique"
+  for i = 1, 9
+    helpers.assertEqual j.c[i], avant[i], "case #{i} inchangée"
+
+-- Le coup de plus haut score est celui que la recherche normale retient à
+-- profondeur identique.
+push helpers.runTest "scores_racine : le meilleur vaut meilleur_coup à profondeur égale", ->
+  positions = {
+    "X...O...."
+    "XX.OO...."
+    "XOX.OO.X."
+    "..OXX.XO."
+    "OO.X..X.."
+  }
+  for cases in *positions
+    j1 = Morpion.nouveau cases
+    j2 = Morpion.nouveau cases
+    scores = Recherche.scores_racine j1, profondeur: 4
+    meilleur, meilleur_score = nil, nil
+    for s in *scores
+      if meilleur == nil or s.score > meilleur_score
+        meilleur, meilleur_score = s.coup, s.score
+    attendu = Recherche.meilleur_coup j2, profondeur: 4, temps: 5000
+    helpers.assertEqual meilleur, attendu, "position #{cases}"
+
+-- Par tranches : scores_racine n'a pas de boucle infinie et rend la main
+-- avant la fin sur une position lourde.
+push helpers.runTest "scores_racine : rendu par tranches", ->
+  j = Morpion.nouveau "........."
+  r = Recherche.scores_nouveau j, profondeur: 12
+  fini = r\avancer_scores 1
+  helpers.assertFalse fini, "doit rendre la main après 1 ms"
+  fini = false
+  scores = nil
+  while not fini
+    fini, scores = r\avancer_scores 50
+  helpers.assertEqual #scores, 9, "les 9 cases vides sont scores"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
