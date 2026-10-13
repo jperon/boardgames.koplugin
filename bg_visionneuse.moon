@@ -172,6 +172,9 @@ Visionneuse = with InputContainer\extend
       return false
     liste = [c for i, c in ipairs @coups when i <= k]
     unless @base.def.rejouer liste
+      -- Le rejeu a échoué : le moteur est peut-être dans un état intermédiaire.
+      -- On ne REDESSINE donc pas — le tampon conserve l'image de k — et
+      -- @k reste sur le dernier coup valide ; seul le texte change.
       @erreur = "Coup n°#{k} illégal : #{coup}"
       @_maj_barre!
       @texte\setText @statut!

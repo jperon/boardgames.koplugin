@@ -300,8 +300,10 @@ push helpers.runTest "coup illégal dans l'archive : message et arrêt propre", 
   taper v, "suivant"
   helpers.assertEqual v.k, 1, "le premier coup passe"
   taper v, "suivant"
+  avant = #dessins
   taper v, "suivant"
   helpers.assertEqual v.k, 2, "le coup illégal n'avance pas"
+  helpers.assertEqual #dessins, avant, "aucun redessin : l'image reste celle du coup valide"
   helpers.assertTrue v.erreur, "erreur mémorisée"
   l = lignes v
   helpers.assertTrue l[#l]\match("Coup n°3"), "message lisible : #{l[#l]}"
