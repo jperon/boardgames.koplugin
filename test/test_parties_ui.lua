@@ -378,7 +378,7 @@ push(helpers.runTest("partie_courante : contre la machine, l'adversaire porte le
   helpers.assertEqual(p.noirs, "Humain")
   return helpers.assertEqual(p.config.machine, true)
 end))
-push(helpers.runTest("partie_courante : partie finie -> résultat non nul (nul par défaut)", function()
+push(helpers.runTest("partie_courante : partie finie sans def.resultat_partie -> « * », jamais une nulle inventee", function()
   nettoyer_archives()
   local o = construire({
     machine = false,
@@ -388,7 +388,7 @@ push(helpers.runTest("partie_courante : partie finie -> résultat non nul (nul p
   jouer(3)
   local est_finie = (o.def).est_finie
   helpers.assertTrue(est_finie(), "partie finie")
-  helpers.assertEqual((o:partie_courante()).resultat, "1/2-1/2", "nul : le def ne dit pas qui gagne")
+  helpers.assertEqual((o:partie_courante()).resultat, "*", "le def ne dit pas qui gagne")
   def.resultat_partie = function()
     return "1-0"
   end
@@ -431,7 +431,7 @@ push(helpers.runTest("archivage automatique : une partie finie est archivée", f
   o:redessiner()
   local liste = Archive.lister("fauxjeu")
   helpers.assertEqual(#liste, 1, "partie finie archivée")
-  helpers.assertEqual(liste[1].partie.resultat, "1/2-1/2")
+  helpers.assertEqual(liste[1].partie.resultat, "*", "le faux def ne publie pas de vainqueur")
   return helpers.assertEqual(#liste[1].partie.coups, 2)
 end))
 push(helpers.runTest("archivage automatique : une seule fois par partie", function()
@@ -839,6 +839,53 @@ ecrire_export = function(nom, contenu)
   end
   return true
 end
+push(helpers.runTest("importer : un fichier sans extension n'est ni listé ni fatal", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  ecrire_export("README", "notes de l'utilisateur")
+  ecrire_export("externe-sans-ext.txt", "c7 c8")
+  local liste = Parties.lister_echanges(o)
+  helpers.assertEqual(#liste, 1, "seul le fichier au bon format est listé")
+  helpers.assertEqual(liste[1].nom, "externe-sans-ext.txt")
+  helpers.assertEqual(liste[1].format.id, "f5")
+  faux.UIManager.affichages = { }
+  o:ouvrir_parties()
+  local d = dernier()
+  cliquer(d, "Importer…")
+  local f = dernier()
+  helpers.assertEqual(bouton(f, "README"), nil, "le fichier sans extension n'est pas proposé")
+  return helpers.assertTrue(bouton(f, "externe-sans-ext.txt"), "le fichier du format est proposé")
+end))
+push(helpers.runTest("formats d'échange : une table est acceptée comme une fonction", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local vrai = def.formats_echange
+  def.formats_echange = {
+    {
+      id = "f5",
+      extension = "txt",
+      libelle = "Suite de coups"
+    }
+  }
+  ecrire_export("en-table.txt", "c7 c8")
+  local liste = Parties.lister_echanges(o)
+  helpers.assertEqual(#liste, 1, "la table est bien lue")
+  helpers.assertEqual(liste[1].nom, "en-table.txt")
+  helpers.assertEqual(liste[1].format.id, "f5")
+  faux.UIManager.affichages = { }
+  o:ouvrir_parties()
+  local d = dernier()
+  helpers.assertTrue(bouton(d, "Importer…"), "l'entrée d'import reste proposée")
+  def.formats_echange = vrai
+end))
 push(helpers.runTest("importer : un fichier du bon format crée une archive", function()
   nettoyer_archives()
   local o = construire({

@@ -298,6 +298,72 @@ push(helpers.runTest("journal latrunculorum : importer sans ligne journal = jour
   helpers.assertEqual(#def.coups(), 0, "journal vide")
   return helpers.assertEqual(def.noter_dernier(), nil, "aucun dernier coup")
 end))
+push(helpers.runTest("resultat_partie : latrunculorum — blancs gagnent (1-0)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      1,
+      2,
+      1
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1).jeu
+  helpers.assertTrue(def.importer(tostring(j:exporter()) .. "\njournal="), "import blancs gagnent")
+  helpers.assertTrue(def.est_finie(), "partie finie")
+  return helpers.assertEqual(def.resultat_partie(), "1-0")
+end))
+push(helpers.runTest("resultat_partie : latrunculorum — noirs gagnent (0-1)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      2
+    },
+    {
+      2,
+      2,
+      2
+    },
+    {
+      8,
+      8,
+      1
+    }
+  }, 2).jeu
+  helpers.assertTrue(def.importer(tostring(j:exporter()) .. "\njournal="), "import noirs gagnent")
+  helpers.assertTrue(def.est_finie(), "partie finie")
+  return helpers.assertEqual(def.resultat_partie(), "0-1")
+end))
+push(helpers.runTest("resultat_partie : latrunculorum — nul (1/2-1/2)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1).jeu
+  helpers.assertTrue(def.importer(tostring(j:exporter()) .. "\njournal="), "import nul")
+  helpers.assertTrue(def.est_finie(), "partie finie")
+  return helpers.assertEqual(def.resultat_partie(), "1/2-1/2")
+end))
+push(helpers.runTest("resultat_partie : latrunculorum — nil si pas finie", function()
+  def.nouvelle_partie_humaine()
+  helpers.assertFalse(def.est_finie(), "partie neuve pas finie")
+  return helpers.assertEqual(def.resultat_partie(), nil, "nil si pas finie")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

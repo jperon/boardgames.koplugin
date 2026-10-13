@@ -539,5 +539,60 @@ push helpers.runTest "orientation : tap via la base, clic haut-gauche = case mot
   {c2, r2} = o\vers_case p.x + p.w - 0.5 * o.u, p.y + p.h - 0.5 * o.u
   helpers.assertEqual "#{c2},#{r2}", "1,1", "coin bas-droit = case moteur (1,1)"
 
+-- ==========================================================================
+-- resultat_partie! : le vainqueur du moteur (BLANC=1, NOIR=2, "nul").
+-- ==========================================================================
+
+-- Trouve un mouvement depart->arrivee parmi les coups legaux du moteur.
+trouver = (x0, y0, x1, y1) ->
+  for c in *S.jeu\coups_complets!
+    if c.type == "mouvement" and c.depart[1] == x0 and c.depart[2] == y0 and
+       c.arrivee[1] == x1 and c.arrivee[2] == y1
+      return c
+  nil
+
+push helpers.runTest "resultat_partie : rithmomachia — BLANC gagne (1-0)", ->
+  -- Moteur vide, seuil bonis bas : capturer une piece de valeur >= seuil fait
+  -- gagner le joueur qui vient de jouer (BLANC).
+  partie_neuve!
+  S.jeu = Moteur.vide!
+  S.jeu\placer "rond", B, 5, 3, 3
+  S.jeu\placer "rond", N, 5, 5, 5
+  S.jeu.trait = B
+  S.jeu.victoires = {bonis: {seuil: 5}}
+  c = trouver 3, 3, 4, 4
+  helpers.assertTrue c, "coup 3,3->4,4 trouvé"
+  def.appliquer_coup_machine c, nil
+  helpers.assertTrue def.est_finie!, "partie finie"
+  helpers.assertEqual S.jeu._gagnant, B, "_gagnant = BLANC"
+  helpers.assertEqual def.resultat_partie!, "1-0"
+
+push helpers.runTest "resultat_partie : rithmomachia — NOIR gagne (0-1)", ->
+  partie_neuve!
+  S.jeu = Moteur.vide!
+  S.jeu\placer "rond", B, 5, 3, 3
+  S.jeu\placer "rond", N, 5, 5, 5
+  S.jeu.trait = N
+  S.jeu.victoires = {bonis: {seuil: 5}}
+  c = trouver 5, 5, 4, 4
+  helpers.assertTrue c, "coup 5,5->4,4 trouvé"
+  def.appliquer_coup_machine c, nil
+  helpers.assertTrue def.est_finie!, "partie finie"
+  helpers.assertEqual S.jeu._gagnant, N, "_gagnant = NOIR"
+  helpers.assertEqual def.resultat_partie!, "0-1"
+
+push helpers.runTest "resultat_partie : rithmomachia — nul (1/2-1/2)", ->
+  -- Contre l'absence de _gagnant, le compteur de demi-coups sans progrès
+  -- atteint le seuil : nulle.
+  partie_neuve!
+  S.jeu.sans_progres = S.jeu.nul_apres
+  helpers.assertTrue def.est_finie!, "partie nulle"
+  helpers.assertEqual def.resultat_partie!, "1/2-1/2"
+
+push helpers.runTest "resultat_partie : rithmomachia — nil si pas finie", ->
+  partie_neuve!
+  helpers.assertFalse def.est_finie!, "partie neuve pas finie"
+  helpers.assertEqual def.resultat_partie!, nil, "nil si pas finie"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

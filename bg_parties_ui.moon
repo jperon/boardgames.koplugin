@@ -47,10 +47,15 @@ Parties.dossier_export = -> "#{Archive.repertoire!}/bg_export"
 Parties.nom_export = (jeu, horodatage, extension) ->
   "#{jeu}-#{horodatage}.#{extension}"
 
--- Formats d'échange du jeu (liste vide si le jeu n'en a pas).
+-- Formats d'échange du jeu (liste vide si le jeu n'en a pas). Le contrat de
+-- `bg_plateau` est une FONCTION (`def.formats_echange!`) ; une table déjà
+-- construite est aussi acceptee (les jeux l'ecrivent ainsi).
 formats_de = (base) ->
-  if base.def.formats_echange
-    base.def.formats_echange! or {}
+  f = base.def.formats_echange
+  if type(f) == "function"
+    f() or {}
+  elseif type(f) == "table"
+    f
   else
     {}
 
@@ -86,7 +91,9 @@ Parties.lister_echanges = (base) ->
   liste = {}
   for nom in brut\gmatch "[^\n]+"
     ext = nom\match "%.([%w]+)$"
-    next unless ext
+    -- `continue` et non `next` : en MoonScript, `next` est la fonction GLOBALE
+    -- de Lua (appelée sans argument), pas le mot-clé de saut de boucle.
+    continue unless ext
     for f in *formats
       if f.extension == ext
         liste[#liste + 1] = {nom: nom, chemin: "#{dossier}/#{nom}", format: f}

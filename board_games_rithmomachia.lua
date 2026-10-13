@@ -642,6 +642,19 @@ local def = {
   est_finie = function()
     return S.jeu:vainqueur() ~= nil or S.sauvegarde_finie
   end,
+  resultat_partie = function()
+    local v = S.jeu:vainqueur()
+    if not (v) then
+      return nil
+    end
+    if v == "nul" then
+      return "1/2-1/2"
+    elseif v == 1 then
+      return "1-0"
+    else
+      return "0-1"
+    end
+  end,
   coups_joues = function()
     return S.coups_joues or 0
   end,

@@ -322,5 +322,41 @@ push helpers.runTest "aucune migration : l'ancien checkers_game.sav est ignore",
   cree\close! if cree
   os.execute "rm -f ./tests/tmp/checkers_game.sav"
 
+-- Position finale serialisée (tableau vide + vainqueur sur une ligne dédiée).
+-- Le trait est mis au perdant : l'absence de coup légal du camp au trait doit
+-- confirmer le vainqueur (sinon calculate_valid_moves l'écraserait).
+position_finie = (taille, gagnant) ->
+  lignes = {"#{taille}"}
+  for _ = 1, taille
+    lignes[#lignes + 1] = string.rep("0", taille)
+  tour = gagnant == 1 and 2 or 1
+  lignes[#lignes + 1] = "#{tour}"     -- trait = camp qui vient de perdre
+  lignes[#lignes + 1] = ""            -- sélection
+  lignes[#lignes + 1] = "#{gagnant}"  -- vainqueur
+  lignes[#lignes + 1] = ""            -- pièce active
+  lignes[#lignes + 1] = ""            -- parcours
+  lignes[#lignes + 1] = ""            -- journal
+  concat lignes, "\n"
+
+push helpers.runTest "resultat_partie : dames 8x8 et 10x10 — blancs gagnent (1-0)", ->
+  for taille in *{8, 10}
+    d = CheckersModule.def_dames taille
+    helpers.assertTrue d.importer(position_finie(taille, 1)), "import gagnant 1"
+    helpers.assertTrue d.est_finie!, "partie finie (winner=1)"
+    helpers.assertEqual d.resultat_partie!, "1-0", "#{taille}x#{taille} : 1-0"
+
+push helpers.runTest "resultat_partie : dames 8x8 et 10x10 — noirs gagnent (0-1)", ->
+  for taille in *{8, 10}
+    d = CheckersModule.def_dames taille
+    helpers.assertTrue d.importer(position_finie(taille, 2)), "import gagnant 2"
+    helpers.assertTrue d.est_finie!, "partie finie (winner=2)"
+    helpers.assertEqual d.resultat_partie!, "0-1", "#{taille}x#{taille} : 0-1"
+
+push helpers.runTest "resultat_partie : nil tant que la partie n'est pas finie", ->
+  d = CheckersModule.def_dames 8
+  d.nouvelle_partie_humaine!
+  helpers.assertFalse d.est_finie!, "partie non finie au départ"
+  helpers.assertEqual d.resultat_partie!, nil, "nil si pas finie"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

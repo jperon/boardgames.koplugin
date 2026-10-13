@@ -333,6 +333,45 @@ push(helpers.runTest("othello : sauver/charger conserve le journal", function()
   helpers.assertEqual(Oth.joueur, joueur_attendu)
   return os.remove(SAV)
 end))
+local remplir
+remplir = function(c1, c2, nb1)
+  Oth:commencer()
+  for y = 1, 8 do
+    for x = 1, 8 do
+      Oth.plateau[y][x] = c1
+    end
+  end
+  local k = 0
+  for y = 1, 8 do
+    for x = 1, 8 do
+      if k < nb1 then
+        Oth.plateau[y][x] = c2
+        k = k + 1
+      end
+    end
+  end
+  return true
+end
+push(helpers.runTest("othello : resultat_partie — blancs plus nombreux (1-0)", function()
+  remplir(2, 1, 33)
+  helpers.assertTrue((select(2, Oth:coup_possible())), "plateau plein = finie")
+  return helpers.assertEqual(def.resultat_partie(), "1-0")
+end))
+push(helpers.runTest("othello : resultat_partie — noirs plus nombreux (0-1)", function()
+  remplir(1, 2, 33)
+  helpers.assertTrue((select(2, Oth:coup_possible())), "plateau plein = finie")
+  return helpers.assertEqual(def.resultat_partie(), "0-1")
+end))
+push(helpers.runTest("othello : resultat_partie — égalité (1/2-1/2)", function()
+  remplir(1, 2, 32)
+  helpers.assertTrue((select(2, Oth:coup_possible())), "plateau plein = finie")
+  return helpers.assertEqual(def.resultat_partie(), "1/2-1/2")
+end))
+push(helpers.runTest("othello : resultat_partie — nil si la partie n'est pas finie", function()
+  Oth:commencer()
+  helpers.assertFalse((select(2, Oth:coup_possible())), "partie en cours")
+  return helpers.assertEqual(def.resultat_partie(), nil, "nil tant que non finie")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

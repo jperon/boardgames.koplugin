@@ -25,8 +25,11 @@ Parties.nom_export = function(jeu, horodatage, extension)
 end
 local formats_de
 formats_de = function(base)
-  if base.def.formats_echange then
-    return base.def.formats_echange() or { }
+  local f = base.def.formats_echange
+  if type(f) == "function" then
+    return f() or { }
+  elseif type(f) == "table" then
+    return f
   else
     return { }
   end
@@ -66,19 +69,27 @@ Parties.lister_echanges = function(base)
   end
   local liste = { }
   for nom in brut:gmatch("[^\n]+") do
-    local ext = nom:match("%.([%w]+)$")
-    if not (ext) then
-      local _scrap_0 = next
-    end
-    for _index_0 = 1, #formats do
-      local f = formats[_index_0]
-      if f.extension == ext then
-        liste[#liste + 1] = {
-          nom = nom,
-          chemin = tostring(dossier) .. "/" .. tostring(nom),
-          format = f
-        }
+    local _continue_0 = false
+    repeat
+      local ext = nom:match("%.([%w]+)$")
+      if not (ext) then
+        _continue_0 = true
+        break
       end
+      for _index_0 = 1, #formats do
+        local f = formats[_index_0]
+        if f.extension == ext then
+          liste[#liste + 1] = {
+            nom = nom,
+            chemin = tostring(dossier) .. "/" .. tostring(nom),
+            format = f
+          }
+        end
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
     end
   end
   return liste

@@ -176,6 +176,12 @@ def_dames = (taille) ->
       "Dernier coup : #{camp} #{jeu.journal[n]\gsub ' ', '-'}"
 
     est_finie: -> jeu.winner != nil
+    -- Resultat d'une partie finie, pour l'archive et l'export PDN. Le moteur
+    -- ne fait pas de nulle : un camp qui n'a plus aucun coup legal perd
+    -- (`bg_checkers` : winner = 3 - trait). Joueur 1 = blancs.
+    resultat_partie: ->
+      return nil unless jeu.winner
+      if jeu.winner == 1 then "1-0" else "0-1"
     coups_joues: ->
       frais = CheckersEngine {
         board_size: taille
@@ -285,16 +291,17 @@ def_dames = (taille) ->
     -- Échange de parties au format PDN. Les deux conversions rejouent la
     -- partie sur un moteur neuf (celui de `bg_pdn`) : la partie en cours n'est
     -- jamais modifiée, ni à l'export ni à l'import.
-    formats_echange: {
-      {id: "pdn", extension: "pdn", libelle: "PDN (dames)"}
-    }
+    formats_echange: ->
+      {
+        {id: "pdn", extension: "pdn", libelle: "PDN (dames)"}
+      }
 
     convertir_export: (format, partie) ->
       return nil, "format d'échange inconnu : #{format}" if format != "pdn"
       partie = partie or {}
       Pdn.exporter partie.coups or {}, taille, {
         Event: titre
-        Date: partie.date
+        Date: (if partie.date and partie.date\match "^%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$" then "#{partie.date\sub 1, 4}.#{partie.date\sub 5, 6}.#{partie.date\sub 7, 8}" elseif partie.date then "????.??.??" else nil)
         White: partie.blancs
         Black: partie.noirs
         Result: partie.resultat
@@ -307,7 +314,7 @@ def_dames = (taille) ->
       entetes = lue.entetes or {}
       {
         jeu: nom
-        date: entetes.Date
+        date: (if entetes.Date and entetes.Date\match "^%d%d%d%d%.%d%d%.%d%d$" then "#{entetes.Date\sub 1, 4}#{entetes.Date\sub 6, 7}#{entetes.Date\sub 9, 10}-000000" else nil)
         blancs: entetes.White
         noirs: entetes.Black
         resultat: entetes.Result or "*"

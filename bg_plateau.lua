@@ -453,7 +453,7 @@ do
       else
         r = nil
       end
-      resultat = r or "1/2-1/2"
+      resultat = r or "*"
     end
     local entetes = self:entetes_partie()
     return Partie.nouvelle({

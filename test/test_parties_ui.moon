@@ -244,13 +244,13 @@ push helpers.runTest "partie_courante : contre la machine, l'adversaire porte le
   helpers.assertEqual p.noirs, "Humain"
   helpers.assertEqual p.config.machine, true
 
-push helpers.runTest "partie_courante : partie finie -> résultat non nul (nul par défaut)", ->
+push helpers.runTest "partie_courante : partie finie sans def.resultat_partie -> « * », jamais une nulle inventee", ->
   nettoyer_archives!
   o = construire {machine: false, joueur: 1, niveau: 5}
   jouer 3
   est_finie = (o.def).est_finie
   helpers.assertTrue est_finie!, "partie finie"
-  helpers.assertEqual (o\partie_courante!).resultat, "1/2-1/2", "nul : le def ne dit pas qui gagne"
+  helpers.assertEqual (o\partie_courante!).resultat, "*", "le def ne dit pas qui gagne"
   def.resultat_partie = -> "1-0"
   helpers.assertEqual (o\partie_courante!).resultat, "1-0", "def.resultat_partie prioritaire"
   def.resultat_partie = nil
@@ -281,7 +281,7 @@ push helpers.runTest "archivage automatique : une partie finie est archivée", -
   o\redessiner!
   liste = Archive.lister "fauxjeu"
   helpers.assertEqual #liste, 1, "partie finie archivée"
-  helpers.assertEqual liste[1].partie.resultat, "1/2-1/2"
+  helpers.assertEqual liste[1].partie.resultat, "*", "le faux def ne publie pas de vainqueur"
   helpers.assertEqual #liste[1].partie.coups, 2
 
 push helpers.runTest "archivage automatique : une seule fois par partie", ->
@@ -565,6 +565,45 @@ ecrire_export = (nom, contenu) ->
     f\write contenu
     f\close!
   true
+
+-- Un fichier SANS extension dans bg_export ne doit pas faire planter la liste
+-- des échanges (le `next` de la version fautive appelait le `next` global de
+-- Lua sans argument).
+push helpers.runTest "importer : un fichier sans extension n'est ni listé ni fatal", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  ecrire_export "README", "notes de l'utilisateur"
+  ecrire_export "externe-sans-ext.txt", "c7 c8"
+  liste = Parties.lister_echanges o
+  helpers.assertEqual #liste, 1, "seul le fichier au bon format est listé"
+  helpers.assertEqual liste[1].nom, "externe-sans-ext.txt"
+  helpers.assertEqual liste[1].format.id, "f5"
+  faux.UIManager.affichages = {}
+  o\ouvrir_parties!
+  d = dernier!
+  cliquer d, "Importer…"
+  f = dernier!
+  helpers.assertEqual bouton(f, "README"), nil, "le fichier sans extension n'est pas proposé"
+  helpers.assertTrue bouton(f, "externe-sans-ext.txt"), "le fichier du format est proposé"
+
+-- `def.formats_echange` peut être une FONCTION (contrat documenté par
+-- bg_plateau) ou, par tolérance, une TABLE déjà construite : les deux formes
+-- doivent donner la même liste de formats.
+push helpers.runTest "formats d'échange : une table est acceptée comme une fonction", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  vrai = def.formats_echange
+  def.formats_echange = { {id: "f5", extension: "txt", libelle: "Suite de coups"} }
+  ecrire_export "en-table.txt", "c7 c8"
+  liste = Parties.lister_echanges o
+  helpers.assertEqual #liste, 1, "la table est bien lue"
+  helpers.assertEqual liste[1].nom, "en-table.txt"
+  helpers.assertEqual liste[1].format.id, "f5"
+  faux.UIManager.affichages = {}
+  o\ouvrir_parties!
+  d = dernier!
+  helpers.assertTrue bouton(d, "Importer…"), "l'entrée d'import reste proposée"
+  def.formats_echange = vrai
 
 push helpers.runTest "importer : un fichier du bon format crée une archive", ->
   nettoyer_archives!

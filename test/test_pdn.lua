@@ -572,7 +572,7 @@ push(helpers.runTest("def : formats_echange et conversion PDN des deux variantes
       taille, cle, coups, mouvements = _obj_0[1], _obj_0[2], _obj_0[3], _obj_0[4]
     end
     local d = CheckersModule.def_dames(taille)
-    local fmts = d.formats_echange
+    local fmts = d.formats_echange()
     helpers.assertEqual(#fmts, 1, "un seul format d'échange (" .. tostring(taille) .. ")")
     helpers.assertEqual(fmts[1].id, "pdn", "identifiant pdn (" .. tostring(taille) .. ")")
     helpers.assertEqual(fmts[1].extension, "pdn", "extension pdn (" .. tostring(taille) .. ")")

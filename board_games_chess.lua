@@ -581,6 +581,42 @@ local def = {
     end
     return true
   end,
+  resultat_partie = function()
+    if not (jeu.plateau) then
+      return nil
+    end
+    local joueur = jeu.joueur
+    local _list_0 = jeu.plateau
+    for _index_0 = 1, #_list_0 do
+      local ligne = _list_0[_index_0]
+      for _index_1 = 1, #ligne do
+        local p = ligne[_index_1]
+        if p and p.couleur == joueur then
+          for x = 1, #jeu.plateau[1] do
+            for y = 1, #jeu.plateau do
+              if jeu:verifier_coup({
+                x,
+                y
+              }, p, false, false, jeu.sans_verification) then
+                return nil
+              end
+            end
+          end
+        end
+      end
+    end
+    local roi_pos = jeu.roi[joueur].position
+    local menace = jeu:case_menacee(roi_pos)
+    if menace then
+      if joueur == 1 then
+        return "0-1"
+      else
+        return "1-0"
+      end
+    else
+      return "1/2-1/2"
+    end
+  end,
   coups_joues = function()
     return #(jeu.historique or { })
   end,
@@ -830,7 +866,13 @@ local def = {
     return Pgn.exporter(p.coups or { }, {
       Event = "Partie",
       Site = "KOReader",
-      Date = p.date or "????.??.??",
+      Date = ((function()
+        if p.date and p.date:match("^%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$") then
+          return tostring(p.date:sub(1, 4)) .. "." .. tostring(p.date:sub(5, 6)) .. "." .. tostring(p.date:sub(7, 8))
+        else
+          return (p.date or "????.??.??")
+        end
+      end)()),
       White = p.blancs or "?",
       Black = p.noirs or "?",
       Result = p.resultat or "*"
@@ -847,7 +889,13 @@ local def = {
     return {
       jeu = "chess",
       coups = r.coups,
-      date = r.entetes.Date,
+      date = ((function()
+        if r.entetes.Date and r.entetes.Date:match("^%d%d%d%d%.%d%d%.%d%d$") then
+          return tostring(r.entetes.Date:sub(1, 4)) .. tostring(r.entetes.Date:sub(6, 7)) .. tostring(r.entetes.Date:sub(9, 10)) .. "-000000"
+        else
+          return nil
+        end
+      end)()),
       blancs = r.entetes.White or "",
       noirs = r.entetes.Black or "",
       resultat = r.entetes.Result or "*",

@@ -503,6 +503,19 @@ local def = {
   est_finie = function()
     return jeu:vainqueur() ~= nil
   end,
+  resultat_partie = function()
+    local v = jeu:vainqueur()
+    if not (v) then
+      return nil
+    end
+    if v == "nul" then
+      return "1/2-1/2"
+    elseif v == 1 then
+      return "1-0"
+    else
+      return "0-1"
+    end
+  end,
   coups_joues = function()
     return #jeu.pile
   end,
