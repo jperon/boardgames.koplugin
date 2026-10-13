@@ -287,6 +287,32 @@ push(helpers.runTest("othello : rejouer! renvoie faux au premier coup illegal", 
   }, "le meme coup deux fois"))
   return helpers.assertTrue(#def.coups() <= 1)
 end))
+push(helpers.runTest("othello : l'export d'instantane est inchange par une conversion f5", function()
+  Oth:commencer()
+  jouer("f5")
+  jouer("d6")
+  local aide = def.exporter()
+  local F5 = require("bg_f5")
+  local Partie = require("bg_partie")
+  helpers.assertEqual(def.convertir_export("f5", Partie.nouvelle({
+    jeu = "othello",
+    coups = def.coups()
+  })), "f5d6")
+  local partie = def.convertir_import("f5", "F5 D6 C3")
+  helpers.assertTrue(partie ~= nil)
+  helpers.assertEqual(def.exporter(), aide, "l'import f5 laisse la partie en cours intacte")
+  helpers.assertEqual(#def.coups(), 2)
+  local illegale = def.convertir_import("f5", "f5d6a1")
+  helpers.assertEqual(illegale, nil)
+  helpers.assertEqual(def.exporter(), aide, "un echec d'import laisse aussi la partie intacte")
+  helpers.assertTrue(def.rejouer({
+    "f5",
+    "d6",
+    "c3"
+  }))
+  helpers.assertEqual(table.concat(def.coups(), ","), "f5,d6,c3")
+  return helpers.assertEqual(def.noter_dernier(), "Dernier coup : noirs c3")
+end))
 push(helpers.runTest("othello : pas d'orientation (le plateau ne se retourne pas)", function()
   return helpers.assertEqual(def.orientation, nil)
 end))

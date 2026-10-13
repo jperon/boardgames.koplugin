@@ -27,6 +27,42 @@ jeu = require"bg_othello"
 joueurs = {'blancs', 'noirs'}
 BasePlateau = require("bg_plateau").BasePlateau
 Notation = require "bg_notation"
+F5 = require "bg_f5"
+Partie = require "bg_partie"
+
+-- Rejoue une liste de noms de cases depuis la position initiale, en gerant les
+-- passages automatiques. Renvoie vrai, ou nil et une erreur lisible situant le
+-- coup fautif. Utilise par `def.rejouer` et par la verification de legalite de
+-- `def.convertir_import` (toujours sur une copie : l'appelant restaure).
+rejouer_coups = (liste) ->
+  jeu\commencer!
+  for i, nom in ipairs liste
+    x, y = Notation.case nom, 8, 8, true
+    return nil, "nom de case invalide : #{nom}" unless x
+    jeu\passer! unless jeu\coup_possible!
+    unless jeu\verifier_coup x, y
+      return nil, "coup illégal n°#{i} : #{nom}"
+    jeu\placer x, y
+  true, nil
+
+-- Instantane complet (tour + journal + plateau), pour l'annulation. Le
+-- journal est la ligne 2 ; aucun ancien format n'est lu. Ce sont des fonctions
+-- de module, et non des entrees de `def` : une closure ne peut pas se
+-- refermer sur la table qu'elle construit.
+exporter = -> "#{jeu.joueur}\n#{jeu\texte_journal!}\n#{jeu\afficher!}"
+
+importer = (s) ->
+  if s
+    tete, journal, corps = s\match "^([^\n]*)\n([^\n]*)\n(.*)$"
+    if tete and journal and corps
+      jeu.joueur = tonumber tete
+      jeu\lire_journal journal
+      jeu.plateau = [ [ tonumber(ligne\sub i, i) for i = 1, #ligne] for ligne in corps\gmatch "[^\n]+" ]
+      true
+    else
+      false
+  else
+    false
 
 def = {
   nom: "othello"
@@ -38,33 +74,34 @@ def = {
   charger_sauvegarde: -> jeu\charger!
   sauver_sauvegarde: -> jeu\sauver!
 
-  -- Instantane complet (tour + journal + plateau), pour l'annulation. Le
-  -- journal est la ligne 2 ; aucun ancien format n'est lu.
-  exporter: -> "#{jeu.joueur}\n#{jeu\texte_journal!}\n#{jeu\afficher!}"
-  importer: (s) ->
-    if s
-      tete, journal, corps = s\match "^([^\n]*)\n([^\n]*)\n(.*)$"
-      if tete and journal and corps
-        jeu.joueur = tonumber tete
-        jeu\lire_journal journal
-        jeu.plateau = [ [ tonumber(ligne\sub i, i) for i = 1, #ligne ] for ligne in corps\gmatch "[^\n]+" ]
-        true
-      else
-        false
-    else
-      false
+  exporter: -> exporter!
+  importer: (s) -> importer s
 
   -- Journal des coups (noms de cases, rangee = y) expose au contrat commun.
   coups: -> jeu\coups!
   rejouer: (liste) ->
-    jeu\commencer!
-    for nom in *liste
-      x, y = Notation.case nom, 8, 8, true
-      return false unless x
-      jeu\passer! unless jeu\coup_possible!
-      return false unless jeu\verifier_coup x, y
-      jeu\placer x, y
-    true
+    ok = rejouer_coups liste
+    ok or false
+
+  -- Format d'echange : la suite `f5d6c3…` (seul standard de l'othello).
+  formats_echange: ->
+    {{id: "f5", extension: "txt", libelle: "Suite de coups (f5d6…)"}}
+  convertir_export: (format, partie) ->
+    return nil, "format inconnu : #{format}" unless format == "f5"
+    F5.exporter partie.coups
+  -- La legaleite est verifiee en rejouant la suite depuis la position initiale,
+  -- sur une COPIE : l'instantane pris avant est toujours restaure, la partie en
+  -- cours ne change donc jamais. Les passages automatiques sont geres par
+  -- `rejouer_coups` et ne laissent pas de trace dans le journal.
+  convertir_import: (format, texte) ->
+    return nil, "format inconnu : #{format}" unless format == "f5"
+    coups, erreur = F5.importer texte
+    return nil, erreur unless coups
+    aide = exporter!
+    ok, erreur = rejouer_coups coups
+    importer aide
+    return nil, erreur unless ok
+    Partie.nouvelle {jeu: "othello", coups: coups, resultat: "*", config: {}}
   noter_dernier: ->
     return nil unless #jeu.journal > 0
     "Dernier coup : #{joueurs[jeu.camps[#jeu.camps]]} #{jeu.journal[#jeu.journal]}"
