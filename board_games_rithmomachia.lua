@@ -814,6 +814,7 @@ local def = {
     return codage_coup(coup)
   end,
   echelle_analyse = 267,
+  profondeur_analyse = 2,
   appliquer_coup_machine = function(coup, position)
     if coup then
       S.journal = S.journal or { }
