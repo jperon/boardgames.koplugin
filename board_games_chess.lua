@@ -312,6 +312,7 @@ local analyse_memo = {
 local coup_legal
 coup_legal = function(piece, arrivee)
   local depart = piece.position
+  local px, py = nil, nil
   if not (depart and depart[1] and depart[2]) then
     return (jeu:verifier_coup(arrivee, piece, true, false, jeu.sans_verification)) and true or false
   end
@@ -341,9 +342,9 @@ coup_legal = function(piece, arrivee)
   end
   local capturee = jeu.plateau[ay][ax]
   local pep = nil
-  if prise and prise ~= capturee then
-    pep = prise
-    local px, py
+  local cible = jeu.prise_en_passant
+  if (prise and prise ~= capturee and cible and cible == prise and cible ~= piece and cible.position and cible.position[1] == ax and cible.position[2] == dy) then
+    pep = cible
     do
       local _obj_0 = pep.position
       px, py = _obj_0[1], _obj_0[2]
@@ -434,12 +435,35 @@ fin_de_partie = function()
     return echec and "mat" or "pat"
   end
 end
+local fin_de_partie_protegee
+fin_de_partie_protegee = function()
+  local ok, etat = pcall(fin_de_partie)
+  if ok then
+    return etat
+  end
+  trace("détection de fin de partie en erreur", etat)
+  return nil
+end
+local a_un_coup_legal_protege
+a_un_coup_legal_protege = function(joueur)
+  local ok, res = pcall(a_un_coup_legal, joueur)
+  if ok then
+    return res
+  end
+  trace("calcul des coups légaux en erreur", res)
+  return true
+end
 local partie_terminee
 partie_terminee = function()
   if not (jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]) then
     return false
   end
-  return not analyser()
+  local ok, coups = pcall(analyser)
+  if not (ok) then
+    trace("analyse de fin de partie en erreur", coups)
+    return false
+  end
+  return not coups
 end
 local figer_chronos
 figer_chronos = function()
@@ -727,13 +751,13 @@ local def = {
     if not (jeu.plateau) then
       return false
     end
-    return not a_un_coup_legal(jeu.joueur)
+    return not a_un_coup_legal_protege(jeu.joueur)
   end,
   resultat_partie = function()
     if not (jeu.plateau) then
       return nil
     end
-    local etat = fin_de_partie()
+    local etat = fin_de_partie_protegee()
     if etat == "mat" then
       if jeu.joueur == blancs then
         return "0-1"
@@ -886,7 +910,7 @@ local def = {
   end,
   texte_statut = function()
     local lignes = { }
-    local etat = fin_de_partie()
+    local etat = fin_de_partie_protegee()
     if etat == "mat" then
       local gagnant
       if jeu.joueur == blancs then
@@ -921,7 +945,7 @@ local def = {
     return jeu.joueur == (cfg and cfg.joueur or blancs)
   end,
   a_la_machine = function(cfg)
-    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente and not machine_bloquee and a_un_coup_legal(jeu.joueur)
+    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur)
   end,
   position_ia = function()
     return {

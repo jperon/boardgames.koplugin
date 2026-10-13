@@ -256,6 +256,11 @@ analyse_memo = {cle: nil, coups: nil, echec: nil}
 -- La position est STRICTEMENT inchangée au retour.
 coup_legal = (piece, arrivee) ->
   depart = piece.position
+  -- `px`/`py` sont déclarés ICI, au niveau de la fonction : une
+  -- décomposition écrite dans un `if` plus bas créerait des locales limitées à
+  -- CE bloc, et `px`/`py` vaudraient nil au moment de la remise en état
+  -- (« attempt to index a nil value »).
+  px, py = nil, nil
   -- Pièce SANS position exploitable (plateau minimal, ou partiellement
   -- construit) : on ne peut pas simuler le coup, on s'en tient donc au verdict
   -- de `verifier_coup` plutôt que de déclarer la position finie à tort.
@@ -273,9 +278,18 @@ coup_legal = (piece, arrivee) ->
   return false unless jeu.plateau[ay] and jeu.plateau[ay][ax] ~= nil
   capturee = jeu.plateau[ay][ax]
   -- Prise en passant : la pièce capturée n'est PAS sur la case d'arrivée.
+  -- `verifier_coup` désigne la cible en passant dès que l'écart de RANGÉE vaut
+  -- 1, SANS vérifier la COLONNE : un pion blanc en d5 « prend en passant » un
+  -- pion noir en a5 en jouant simplement d5-c6 (position réelle du plantage
+  -- signalé depuis la liseuse). On reverifie donc la géométrie nous-mêmes : la
+  -- pièce capturée est sur la MÊME COLONNE que la case d'arrivée et la MÊME
+  -- RANGÉE que la case de départ. Sinon, la prise signalée n'est pas une prise
+  -- en passant et le coup est simulé comme un déplacement simple.
   pep = nil
-  if prise and prise ~= capturee
-    pep = prise
+  cible = jeu.prise_en_passant
+  if (prise and prise ~= capturee and cible and cible == prise and cible ~= piece and
+      cible.position and cible.position[1] == ax and cible.position[2] == dy)
+    pep = cible
     {px, py} = pep.position
   vulnerable = piece.vulnerable_en_passant
   tour_depart = roque and roque.position
@@ -341,11 +355,37 @@ fin_de_partie = ->
   else
     echec and "mat" or "pat"
 
+-- Détection de fin de partie PROTÉGÉE. Un simple affichage de statut, une
+-- demande de tour de machine ou un arrêt de chronomètres ne doivent JAMAIS
+-- planter le jeu : si le calcul lève une erreur inattendue (état incomplet,
+-- règle qui casse), on la journalise et on retombe sur « la partie n'est pas
+-- finie ». Une annonce de fin de partie ne naît jamais d'un plantage.
+
+-- État de fin de partie, ou nil (partie en cours) si la détection échoue.
+fin_de_partie_protegee = ->
+  ok, etat = pcall fin_de_partie
+  return etat if ok
+  trace "détection de fin de partie en erreur", etat
+  nil
+
+-- Le camp a-t-il au moins un coup légal ? En cas d'erreur on répond OUI : le
+-- camp au trait peut jouer, donc la partie n'est pas finie.
+a_un_coup_legal_protege = (joueur) ->
+  ok, res = pcall a_un_coup_legal, joueur
+  return res if ok
+  trace "calcul des coups légaux en erreur", res
+  true
+
 -- Partie terminée (mat ou pat) : le joueur au trait n'a plus aucun coup
--- légal, il n'a donc plus de temps à consommer.
+-- légal, il n'a donc plus de temps à consommer. En cas d'erreur du calcul, la
+-- partie est réputée EN COURS (faux) : les chronomètres ne sont pas figés.
 partie_terminee = ->
   return false unless jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]
-  not analyser!
+  ok, coups = pcall analyser
+  unless ok
+    trace "analyse de fin de partie en erreur", coups
+    return false
+  not coups
 
 -- Fin de partie : les chronomètres s'arrêtent. On met en pause les compteurs
 -- qui tournent encore SANS relancer les autres (pendant la partie, `basculer_chronos`
@@ -538,13 +578,13 @@ def = {
   -- pas les coups qui laissent son propre roi en échec.
   est_finie: ->
     return false unless jeu.plateau
-    not a_un_coup_legal jeu.joueur
+    not a_un_coup_legal_protege jeu.joueur
 
   -- Résultat d'une partie finie. Le joueur au trait est mat (pas de coup
   -- légal ET roi en échec) -> l'autre gagne ; sinon pat -> nulle.
   resultat_partie: ->
     return nil unless jeu.plateau
-    etat = fin_de_partie!
+    etat = fin_de_partie_protegee!
     if etat == "mat"
       if jeu.joueur == blancs then "0-1" else "1-0"
     elseif etat == "pat"
@@ -660,8 +700,9 @@ def = {
     lignes = {}
     -- L'annonce de fin de partie passe AVANT le message du moteur : c'est
     -- l'information la plus importante de la position. Le joueur au trait est
-    -- mat -> c'est l' AUTRE camp qui gagne.
-    etat = fin_de_partie!
+    -- mat -> c'est l' AUTRE camp qui gagne. Détection protégée : un statut ne
+    -- plante jamais, même si le calcul de fin de partie échoue.
+    etat = fin_de_partie_protegee!
     if etat == "mat"
       gagnant = if jeu.joueur == blancs then "noirs" else "blancs"
       lignes[#lignes + 1] = "Échec et mat : les #{gagnant} gagnent."
@@ -687,7 +728,7 @@ def = {
   -- n'a pas répondu » (faux) au lieu de laisser la partie tranquille.
   a_la_machine: (cfg) ->
     cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and
-      not promotion_en_attente and not machine_bloquee and a_un_coup_legal(jeu.joueur)
+      not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur)
 
     -- Position pour le moteur UCI.
   position_ia: -> {coups_uci: coups_uci, fen: nil}

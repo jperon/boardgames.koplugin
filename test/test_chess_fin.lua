@@ -143,6 +143,107 @@ sans_annonce = function(quoi)
   helpers.assertFalse(s:find("nulle", 1, true), tostring(quoi) .. " : aucune « nulle » affichée")
   return true
 end
+local coups_candidats
+coups_candidats = function(couleur)
+  local liste = { }
+  local _list_0 = jeu.plateau
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local _continue_0 = false
+      repeat
+        local p = ligne[_index_1]
+        if not (p and p.couleur == couleur) then
+          _continue_0 = true
+          break
+        end
+        local d = CoupsUci.uci_depuis_case(p.position)
+        if not (d) then
+          _continue_0 = true
+          break
+        end
+        for x = 1, 8 do
+          for y = 1, 8 do
+            if jeu:verifier_coup({
+              x,
+              y
+            }, p, false, false, jeu.sans_verification) then
+              local a = CoupsUci.uci_depuis_case({
+                x,
+                y
+              })
+              liste[#liste + 1] = tostring(d) .. tostring(a)
+            end
+          end
+        end
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
+  end
+  return liste
+end
+local empreinte_plateau
+empreinte_plateau = function()
+  if not (jeu.plateau) then
+    return ""
+  end
+  local cellules = { }
+  local _list_0 = jeu.plateau
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local c = ligne[_index_1]
+      cellules[#cellules + 1] = c and tostring(c._let) .. tostring(c.couleur) .. tostring(c.position[1]) .. "," .. tostring(c.position[2]) or "."
+    end
+  end
+  return concat(cellules, "")
+end
+local detection
+detection = function(cfg)
+  if cfg == nil then
+    cfg = {
+      machine = true,
+      joueur = 3 - jeu.joueur
+    }
+  end
+  local _list_0 = {
+    {
+      "texte_statut",
+      function()
+        return concat(def.texte_statut(), "\n")
+      end
+    },
+    {
+      "est_finie",
+      function()
+        return def.est_finie()
+      end
+    },
+    {
+      "resultat_partie",
+      function()
+        return def.resultat_partie()
+      end
+    },
+    {
+      "a_la_machine",
+      function()
+        return def.a_la_machine(cfg)
+      end
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local quoi, appel = _list_0[_index_0]
+    local ok, err = pcall(appel)
+    if not (ok) then
+      return tostring(quoi) .. " : " .. tostring(err)
+    end
+  end
+  return nil
+end
 local berger = {
   "e2e4",
   "e7e5",

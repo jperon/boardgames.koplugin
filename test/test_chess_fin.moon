@@ -109,6 +109,46 @@ sans_annonce = (quoi) ->
   helpers.assertFalse s\find("nulle", 1, true), "#{quoi} : aucune « nulle » affichée"
   true
 
+-- Coups pseudo-legaux du camp au trait, en UCI, SANS modifier l'etat
+-- (`verifier_coup` est une lecture). Sert au fuzz de non-regression.
+coups_candidats = (couleur) ->
+  liste = {}
+  for ligne in *jeu.plateau
+    for p in *ligne
+      continue unless p and p.couleur == couleur
+      d = CoupsUci.uci_depuis_case p.position
+      continue unless d
+      for x = 1, 8
+        for y = 1, 8
+          if jeu\verifier_coup {x, y}, p, false, false, jeu.sans_verification
+            a = CoupsUci.uci_depuis_case {x, y}
+            liste[#liste+1] = "#{d}#{a}"
+  liste
+
+-- Empreinte COMPLETE de la position : chaque piece et sa place. La detection de
+-- fin de partie simule des coups puis remet tout en place : elle doit laisser la
+-- position STRICTEMENT inchangee.
+empreinte_plateau = ->
+  return "" unless jeu.plateau
+  cellules = {}
+  for ligne in *jeu.plateau
+    for c in *ligne
+      cellules[#cellules+1] = c and "#{c._let}#{c.couleur}#{c.position[1]},#{c.position[2]}" or "."
+  concat cellules, ""
+
+-- La detection de fin de partie, appelee par TOUT ce qui la declenche (statut,
+-- est_finie, resultat, tour de la machine). Rend un message d'erreur, ou nil.
+detection = (cfg = {machine: true, joueur: 3 - jeu.joueur}) ->
+  for quoi, appel in *{
+      {"texte_statut", -> concat(def.texte_statut!, "\n")}
+      {"est_finie", -> def.est_finie!}
+      {"resultat_partie", -> def.resultat_partie!}
+      {"a_la_machine", -> def.a_la_machine cfg}
+    }
+    ok, err = pcall appel
+    return "#{quoi} : #{err}" unless ok
+  nil
+
 -- Parties reelles, en notation UCI.
 berger = {"e2e4", "e7e5", "f1c4", "b8c6", "d1h5", "g8f6", "h5f7"}          -- 17.Td8# : mat
 fou = {"f2f3", "e7e5", "g2g4", "d8h4"}                                     -- mat du fou
