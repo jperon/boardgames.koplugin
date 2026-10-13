@@ -816,10 +816,14 @@ push(helpers.runTest("analyser : module absent -> « Analyse indisponible »", f
     "c2"
   }, "1-0")
   package.loaded["bg_analyse_ui"] = nil
+  package.preload["bg_analyse_ui"] = function()
+    return error("module absent")
+  end
   local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
   cliquer(a, "Analyser")
   local m = message_recent("indisponible")
   helpers.assertTrue(m.text ~= nil)
+  package.preload["bg_analyse_ui"] = nil
   package.loaded["bg_analyse_ui"] = nil
 end))
 push(helpers.runTest("liste : « Analyser la partie en cours » avant « Archiver »", function()

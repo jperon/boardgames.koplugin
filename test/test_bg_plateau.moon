@@ -1203,7 +1203,11 @@ push helpers.runTest "barre : le tap sur « Parties » ouvre la liste des archiv
   for ligne in *d.buttons
     for b in *ligne
       labels[#labels + 1] = b.text
-  helpers.assertTrue labels[1]\find("Archiver la partie en cours", 1, true) ~= nil, "entrée d'archivage"
+  archiver = nil
+  for l in *labels
+    if l\find("Archiver la partie en cours", 1, true)
+      archiver = l
+  helpers.assertTrue archiver ~= nil, "entrée d'archivage"
   vider_unjoueur!
 
 -- -- Taille de l'écran : portrait -> paysage --------------------------------

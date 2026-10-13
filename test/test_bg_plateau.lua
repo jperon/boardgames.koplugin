@@ -1855,7 +1855,14 @@ push(helpers.runTest("barre : le tap sur « Parties » ouvre la liste des archiv
       labels[#labels + 1] = b.text
     end
   end
-  helpers.assertTrue(labels[1]:find("Archiver la partie en cours", 1, true) ~= nil, "entrée d'archivage")
+  local archiver = nil
+  for _index_0 = 1, #labels do
+    local l = labels[_index_0]
+    if l:find("Archiver la partie en cours", 1, true) then
+      archiver = l
+    end
+  end
+  helpers.assertTrue(archiver ~= nil, "entrée d'archivage")
   return vider_unjoueur()
 end))
 push(helpers.runTest("taille d'écran : un second plateau suit la nouvelle orientation", function()
