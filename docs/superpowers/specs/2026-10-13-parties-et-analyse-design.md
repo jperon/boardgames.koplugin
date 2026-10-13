@@ -117,16 +117,28 @@ courbe de domination.
 - **Domination** ∈ [-1, 1], du point de vue des blancs/premier joueur :
   sigmoïde sur les centipions (échecs), normalisation bornée du score moteur
   (autres jeux).
-- **Classes** (perte = baisse du taux de gain du joueur ayant joué) :
+- **Classes**, calquées sur l'échelle de Chess.com. La mesure est la
+  **perte de points attendus** (probabilité de gain + ½ nulle, entre 0 et 1)
+  du joueur ayant joué, entre le meilleur coup et le coup joué :
 
-  | Classe | Critère (seuils indicatifs, calibrés au plan) |
+  | Classe | Critère |
   |---|---|
-  | Très bon coup | meilleur coup **et** le second meilleur perd ≥ 15 % |
   | Meilleur coup | égal au premier choix du moteur |
-  | Bon coup | perte < 3 % |
-  | Imprécision | 3–8 % |
-  | Erreur | 8–20 % |
-  | Gaffe | > 20 % |
+  | Excellent | perte 0 – 0,02 |
+  | Bon coup | perte 0,02 – 0,05 |
+  | Imprécision | perte 0,05 – 0,10 |
+  | Erreur | perte 0,10 – 0,20 |
+  | Gaffe | perte 0,20 – 1,00 |
+  | Grand coup | meilleur coup **et** coup unique : le deuxième meilleur perd ≥ 0,15 (seuil à calibrer) |
+  | Occasion manquée | le coup précédent de l'adversaire était une erreur ou une gaffe, et le joueur n'en a pas profité (perte ≥ 0,10 par rapport au meilleur coup) |
+  | Brillant | échecs seulement : meilleur coup ou excellent, qui **sacrifie du matériel** (solde matériel après la ligne principale inférieur d'au moins 2 points à l'avant-coup) sans que la position fût déjà gagnée avec une marge confortable |
+
+  Les seuils de perte sont ceux de Chess.com ; ceux de « Grand coup »,
+  d'« Occasion manquée » et de « Brillant » sont à calibrer sur de vraies
+  parties au plan. « Grand coup » et « Occasion manquée » ne dépendent que des
+  scores à la racine : hors échecs, ils n'existent que si `bg_search` expose le
+  score de plusieurs coups racine. « Brillant » exige un décompte du matériel
+  propre au jeu : réservé aux échecs.
 
 - Exécution par **tranches** (coroutine, comme `bg_search`), barre de
   progression, annulable ; jamais de blocage de l'interface.
@@ -151,5 +163,7 @@ meilleur coup alternatif.
 
 ## Hors périmètre
 Compatibilité avec les anciennes sauvegardes ; PDN pour d'autres variantes ;
-surlignage du dernier coup ; classes « brillant » (sacrifice) ; cloud ou
+surlignage du dernier coup ; classe « coup théorique » (il faudrait un
+livre d'ouvertures) ; modèle de Chess.com dépendant du classement du joueur
+(nos seuils sont fixes) ; cloud ou
 partage réseau.
