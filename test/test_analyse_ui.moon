@@ -1,0 +1,748 @@
+-- test/test_analyse_ui.moon
+-- Tâche 21 (partie « session ») : session d'analyse d'une partie.
+--
+-- Contenu :
+--   * session complète sur une partie de 7 coups : un résultat d'évaluateur
+--     fourni à la main par position, classes attendues vérifiées (les neuf
+--     seuils et cas particuliers de bg_analyse sont testés dans
+--     test_bg_analyse ; ici on vérifie que la session relie bien les
+--     positions aux coups et rend les classes attendues), points de la
+--     courbe, cache écrit, visionneuse ouverte avec les annotations ;
+--   * cache relu SANS réévaluation, et invalidé quand les coups changent ;
+--   * partie vide (0 coup : une seule évaluation, aucune annotation) ;
+--   * annulation en cours : partie restituée, évaluateur fermé ;
+--   * exception dans l'évaluateur (appel ou rappel) : partie restituée ;
+--   * échecs sans binaire Stockfish : nil + message.
+--
+-- Tests purs : faux KOReader (test/faux_koreader) + faux UIManager
+-- (test/faux_uimanager) + faux évaluateur déterministe + faux `def`.
+helpers = require "test.helpers"
+faux = require "test.faux_koreader"
+
+-- Doubles supplémentaires absents de faux_koreader (mêmes correctifs que
+-- test_visionneuse / test_parties_ui).
+package.loaded["ui/widget/overlapgroup"] = faux.widget!
+package.loaded["ui/widget/iconwidget"] = faux.widget!
+package.loaded["ui/geometry"] = {new: (_, o) -> o or {}}
+package.loaded["ui/gesturerange"] = {new: (_, o) -> o or {}}
+package.loaded["ui/widget/textboxwidget"].setText = ->
+package.loaded["ffi/blitbuffer"] = {
+  COLOR_BLACK: 0x000000
+  COLOR_WHITE: 0xFFFFFF
+  new: (l, h) -> {
+    fill: (->)
+    getWidth: -> (l or 0)
+    getHeight: -> (h or 0)
+    paintCircle: (->)
+    paintRect: (->)
+    setRotation: (->)
+  }
+}
+
+Bg = require "bg_plateau"
+Reglages = require("bg_ouverture").Reglages
+Analyse = require "bg_analyse"
+AnalyseUi = require "bg_analyse_ui"
+Archive = require "bg_archive"
+FauxUIM = require "test.faux_uimanager"
+
+import concat from table
+
+results = {}
+push = (v) -> results[#results + 1] = v
+
+presque = (a, b, msg, eps=1e-6) ->
+  helpers.assertTrue math.abs(a - b) < eps, "#{msg or ''} attendu #{b}, obtenu #{a}"
+
+-- Lecture / écriture de fichiers factices (dossier temporaire du cache).
+lire = (chemin) ->
+  f = io.open chemin, "r"
+  return nil unless f
+  t = f\read "*a"
+  f\close!
+  t
+
+ecrire = (chemin, contenu) ->
+  f = io.open chemin, "w"
+  return false unless f
+  f\write contenu
+  f\close!
+  true
+
+-- Nombre de clés d'une table (tables de relevé indexées par k).
+nb_cles = (t) ->
+  n = 0
+  for _ in pairs t
+    n += 1
+  n
+
+-- Réglages injectés (pas de LuaSettings en test pur), comme test_parties_ui.
+store = {}
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = (chemin) ->
+  store[chemin] or= {}
+  d = store[chemin]
+  {
+    readSetting: (_, cle) -> d[cle]
+    saveSetting: (_, cle, v) -> d[cle] = v
+    flush: -> true
+    close: -> true
+  }
+os.execute "mkdir -p tests/tmp"
+
+-- Dossier des archives factices (le cache est écrit à côté du .bgp).
+BASE = "./tests/tmp/analyse_ui"
+Archive.data_dir = BASE
+
+-- ==========================================================================
+-- Faux jeu 3x3 : journal de coups bruts.
+--   « c<i> » pose une pièce du joueur au trait sur la case i (libre)
+--   « s<i> » SACRIFIE sa propre pièce de la case i (matériel : -3)
+-- Chaque pièce vaut 3 points, ce qui rend le calcul du matériel trivial et
+-- vérifiable à la main (indispensable à la classe « brillant »).
+-- ==========================================================================
+grille = {0, 0, 0, 0, 0, 0, 0, 0, 0}
+trait = 1
+journal = {}
+VALEUR = 3
+
+-- Relevé des appels aux crochets d'analyse (k transmis par la session).
+releve = {materiel: {}}
+
+remise = ->
+  grille = {0, 0, 0, 0, 0, 0, 0, 0, 0}
+  trait = 1
+  journal = {}
+
+remise!
+
+-- Applique un coup brut ; faux (et rien ne change) s'il est illégal.
+appliquer = (brut) ->
+  lettre, num = tostring(brut)\match "^(%a)(%d)$"
+  i = tonumber num
+  return false unless i and i >= 1 and i <= 9
+  if lettre == "c"
+    return false unless grille[i] == 0
+    grille[i] = trait
+  elseif lettre == "s"
+    return false unless grille[i] == trait
+    grille[i] = 0
+  else
+    return false
+  journal[#journal + 1] = brut
+  trait = 3 - trait
+  true
+
+def = {
+  nom: "fauxjeu"
+  titre: "Faux jeu"
+  colonnes: 3
+  lignes: 3
+  taille_min_icone: 40
+  machine_possible: false
+  nouvelle_partie_humaine: -> remise!
+  exporter: -> "#{trait}:#{concat grille, ''}:#{concat journal, ';'}"
+  importer: (s) ->
+    t, cells, moves = s\match "^(%d+):(%d*):?(.*)$"
+    trait = tonumber t
+    for i = 1, 9
+      grille[i] = tonumber cells\sub i, i
+    journal = {}
+    for c in (moves or "")\gmatch "[^;]+"
+      journal[#journal + 1] = c
+    true
+  est_finie: -> false
+  coups_joues: -> #journal
+  dessiner: (->)
+  tap: (x, y) -> true
+  texte_statut: -> {"statut"}
+  cote_humain: (cfg) -> trait == (cfg and cfg.joueur or 1)
+  a_la_machine: (cfg) -> false
+  position_ia: -> {faux: true, trait: trait}
+  appliquer_coup_machine: (coup, pos) -> true
+
+  -- Contrat du journal (Lot 1).
+  coups: -> [c for c in *journal]
+  rejouer: (liste) ->
+    avant = {grille: [v for v in *grille], journal: [c for c in *journal], trait: trait}
+    remise!
+    for c in *liste
+      unless appliquer c
+        grille, journal, trait = avant.grille, avant.journal, avant.trait
+        return false
+    true
+
+  -- Crochets d'analyse (Lots 1 et 3).
+  joueur_au_trait: -> trait
+  materiel: (k, joueur) ->
+    releve.materiel[k] = true
+    total = 0
+    for v in *grille
+      total += VALEUR if v == joueur
+    total
+  echelle_analyse: 31
+  coup_vers_brut: (coup) -> coup
+}
+
+Plateau = Bg.BasePlateau.etendre def
+
+SAV = "./tests/tmp/fauxjeu_analyse.sav"
+CSAV = "./tests/tmp/fauxjeu_analyse_config.sav"
+
+construire = ->
+  os.remove SAV
+  os.remove CSAV
+  store[Reglages.chemin "fauxjeu"] = {}
+  remise!
+  o = Plateau\new parent: nil
+  o\appliquer_config {machine: false, joueur: 1, niveau: 5}, true
+  o
+
+-- ==========================================================================
+-- Partie analysée : 7 coups. Le coup n°5 (k = 4) est un SACRIFICE du joueur
+-- au trait : c'est lui qui doit être classé « brillant ».
+--   positions :  0     1     2     3     4     5     6     7
+--   wp        : 0.55  0.80  0.35  0.68  0.85  0.50  0.62  0.53
+--   pertes    : 0.35  0.15  0.03   —     —     —    0.15
+-- ==========================================================================
+PARTIE = {
+  jeu: "fauxjeu"
+  date: "2026-10-13"
+  blancs: "Alice"
+  noirs: "Bob"
+  resultat: "*"
+  chemin: "#{BASE}/20261013-142501.bgp"
+  coups: {"c1", "c2", "c3", "c4", "s1", "c5", "c6"}
+}
+
+-- Résultats d'évaluateur fournis à la main (un par position, k = 0..7).
+RESULTATS = {
+  {meilleur: "zz9", wp: 0.55, second_wp: nil, terminale: false}
+  {meilleur: "c8", wp: 0.80, second_wp: nil, terminale: false}
+  {meilleur: "x1", wp: 0.35, second_wp: nil, terminale: false}
+  {meilleur: "c4", wp: 0.68, second_wp: nil, terminale: false}
+  {meilleur: "s1", wp: 0.85, second_wp: nil, terminale: false}
+  {meilleur: "c5", wp: 0.50, second_wp: 0.30, terminale: false}
+  {meilleur: "c9", wp: 0.62, second_wp: nil, terminale: false}
+  {meilleur: nil, wp: 0.53, second_wp: nil, terminale: true}
+}
+
+CLASSES_ATTENDUES = "gaffe,occasion_manquee,bon,meilleur,brillant,grand_coup,erreur"
+
+-- ==========================================================================
+-- Faux évaluateur (contrat commun de bg_analyse) : déterministe, il rend les
+-- résultats de `RESULTATS` dans l'ordre. Jamais bloquant : en mode `auto`, la
+-- réponse est replanifiée dans le faux UIManager par `scheduleIn` — le test
+-- pilote donc tout par `avancer!`. `limite` borne le nombre de réponses
+-- automatiques (au-delà, l'évaluateur se taît et attend `repondre!`) : c'est
+-- ce qui permet de tester l'annulation en cours de route.
+-- ==========================================================================
+FauxEval = {}
+FauxEval.__index = FauxEval
+
+FauxEval.nouveau = (resultats) ->
+  setmetatable {
+    resultats: resultats or {}
+    appels: 0
+    fermes: 0
+    annules: 0
+    demandes: {}
+    attente: {}
+    auto: true
+    limite: math.huge
+    planter: false
+    uim: nil
+  }, FauxEval
+
+FauxEval.evaluer = (demande, rappel) =>
+  @appels += 1
+  @demandes[#@demandes + 1] = demande
+  error "évaluateur en panne" if @planter
+  resultat = @resultats[@appels]
+  if @auto and @appels <= @limite
+    @uim\scheduleIn 0, -> rappel resultat
+  else
+    @attente[#@attente + 1] = {rappel: rappel, resultat: resultat}
+  true
+
+FauxEval.attentes = => #@attente
+
+FauxEval.repondre = =>
+  a = table.remove @attente, 1
+  return false unless a
+  a.rappel a.resultat
+  true
+
+FauxEval.annuler = =>
+  @annules += 1
+  @attente = {}
+  true
+
+FauxEval.fermer = =>
+  @fermes += 1
+  true
+
+-- ==========================================================================
+-- Observation de la visionneuse (requise de façon protégée par le module).
+-- ==========================================================================
+visionneuse = {appels: 0, dernier: nil}
+package.loaded["bg_visionneuse"] = {
+  ouvrir: (base, partie, opts) ->
+    visionneuse.appels += 1
+    visionneuse.dernier = {base: base, partie: partie, opts: opts}
+}
+
+-- Faux UIManager instrumenté : `show`/`close` manquent à test/faux_uimanager,
+-- on les ajoute sur l'instance (le module s'en sert pour la progression).
+nouvel_uim = ->
+  uim = FauxUIM.nouveau!
+  uim.dialogues = {}
+  uim.fermes = {}
+  uim.show = (_, w) ->
+    uim.dialogues[#uim.dialogues + 1] = w
+    true
+  uim.close = (_, w) ->
+    uim.fermes[#uim.fermes + 1] = w
+    true
+  uim
+
+dernier_dialogue = (uim) -> uim.dialogues[#uim.dialogues]
+
+-- Dernier titre de dialogue refermé (message d'échec lisible).
+dernier_titre_ferme = (uim) ->
+  w = uim.fermes[#uim.fermes]
+  w and tostring(w.title) or "aucun"
+
+-- Lance une session et vide la boucle de l'UIManager jusqu'à la fin (ou
+-- jusqu'à ce que la session attende l'évaluateur).
+lancer_et_vider = (base, partie, opts) ->
+  session = AnalyseUi.lancer base, partie, opts
+  return session unless session
+  uim = opts.uimanager
+  tours = 0
+  while not session.fini and tours < 500
+    break unless uim and uim\pending! > 0
+    uim\avancer!
+    tours += 1
+  session
+
+raz = ->
+  os.execute "rm -rf #{BASE}"
+  os.execute "mkdir -p #{BASE}"
+  releve.materiel = {}
+  visionneuse.appels = 0
+  visionneuse.dernier = nil
+
+classes_de = (annotations) -> concat [a.classe for a in *annotations], ","
+
+-- ==========================================================================
+push helpers.runTest "session complète : 7 coups, classes, points, cache, visionneuse", ->
+  raz!
+  base = construire!
+  snap = def.exporter!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  vus = {}
+  fins = {}
+  session = AnalyseUi.lancer base, PARTIE, {
+    evaluateur: ev
+    uimanager: uim
+    progression: (k, n) -> vus[#vus + 1] = "#{k}/#{n}"
+    fin: (r, e) -> fins[#fins + 1] = {r, e}
+  }
+  helpers.assertTrue session ~= nil, "session créée"
+  helpers.assertEqual ev.appels, 0, "rien n'est évalué avant la boucle"
+  helpers.assertEqual def.exporter!, snap, "la partie n'a pas bougé au lancement"
+
+  tours = 0
+  while not session.fini and tours < 500
+    break unless uim\pending! > 0
+    uim\avancer!
+    tours += 1
+  helpers.assertTrue session.fini, "session terminée par la boucle (#{tours} tours)"
+  helpers.assertEqual session.erreur, nil, "aucune erreur"
+
+  -- Une évaluation par position (k = 0..N), dans l'ordre.
+  helpers.assertEqual ev.appels, 8, "8 positions évaluées (position initiale comprise)"
+  for i = 1, 8
+    helpers.assertEqual ev.demandes[i].k, i - 1, "demande #{i} : position k"
+    helpers.assertEqual #ev.demandes[i].coups_uci, i - 1, "demande #{i} : préfixe de k coups"
+    helpers.assertTrue ev.demandes[i].position ~= nil, "demande #{i} : position_ia fournie"
+  helpers.assertEqual concat(ev.demandes[3].coups_uci, ","), "c1,c2", "préfixe de 2 coups"
+  helpers.assertEqual ev.demandes[8].coups_uci[7], "c6"
+
+  -- Progression « Analyse… k / N » pour chaque position, fenêtre MODALE avec
+  -- un bouton Annuler (même règle que bg_parties_ui).
+  helpers.assertEqual concat(vus, ","), "0/7,1/7,2/7,3/7,4/7,5/7,6/7,7/7", "progression (k, n)"
+  d = dernier_dialogue uim
+  helpers.assertTrue d ~= nil, "un dialogue de progression a été affiché"
+  helpers.assertTrue d.modal, "dialogue modal"
+  helpers.assertEqual d.buttons[1][1].text, "Annuler", "bouton d'annulation"
+  helpers.assertTrue (d.title\match "Analyse"), "titre : #{d.title}"
+  helpers.assertTrue #uim.fermes >= 8, "chaque dialogue est refermé (#{dernier_titre_ferme uim})"
+
+  -- Classes attendues (perte, occasion manquée, meilleur, brillant, grand coup).
+  anns = session.resultat.annotations
+  helpers.assertEqual #anns, 7, "une annotation par coup"
+  helpers.assertEqual classes_de(anns), CLASSES_ATTENDUES, "classes des 7 coups"
+  presque anns[1].perte, 0.35, "perte du coup 1"
+  presque anns[3].perte, 0.03, "perte du coup 3"
+  presque anns[7].perte, 0.15, "perte du coup 7"
+  helpers.assertEqual anns[5].meilleur, "s1", "le coup jugé meilleur est cité"
+  helpers.assertEqual anns[5].coup, "s1", "le coup joué est cité"
+  helpers.assertEqual anns[1].wp_avant, 0.55
+  helpers.assertEqual anns[1].wp_apres, 0.80
+
+  -- Matériel relevé aux bonnes positions (crochet appelé par la session, pas
+  -- après coup, quand le jeu est déjà restitué).
+  helpers.assertEqual nb_cles(releve.materiel), 8, "matériel relevé aux 8 positions"
+
+  -- Points de la courbe : le point d'un coup est la position APRÈS le coup.
+  points = session.resultat.points
+  helpers.assertEqual #points, 7, "un point par coup"
+  helpers.assertEqual concat([tostring(p.k) for p in *points], ","), "1,2,3,4,5,6,7", "indices de point"
+  helpers.assertEqual points[5].classe, "brillant", "classe portée par le point"
+
+  -- Domination, du point de vue du joueur 1 quel que soit le trait.
+  dom = session.resultat.domination
+  helpers.assertEqual #dom, 8, "une valeur par position"
+  presque dom[1], 0.1, "position 0 (trait 1, wp 0,55)"
+  presque dom[2], -0.6, "position 1 (trait 2, wp 0,80)"
+  presque dom[4], -0.36, "position 3 (trait 2, wp 0,68)"
+  presque dom[5], 0.7, "position 4 (trait 1, wp 0,85)"
+
+  -- La partie en cours est restituée EXACTEMENT (ici : la partie vierge du
+  -- début de test, pas la partie analysée).
+  helpers.assertEqual def.exporter!, snap, "partie en cours intacte"
+  helpers.assertEqual concat(journal, ";"), "", "journal vidé par la restitution"
+  helpers.assertEqual trait, 1, "trait restitué"
+
+  -- Un seul rapport de fin, avec le résultat.
+  helpers.assertEqual #fins, 1, "opts.fin appelé une fois"
+  helpers.assertTrue fins[1][1] ~= nil, "résultat transmis"
+  helpers.assertEqual fins[1][2], nil, "pas d'erreur"
+
+  -- Cache écrit à côté de l'archive (résultat + signature du journal).
+  cache = "#{PARTIE.chemin}.analyse"
+  helpers.assertTrue lire(cache) ~= nil, "cache écrit à côté de l'archive"
+  sig = lire "#{cache}.sig"
+  helpers.assertTrue sig ~= nil, "signature écrite"
+  helpers.assertEqual sig\gsub("%s+$", ""), AnalyseUi.signature(PARTIE.coups), "signature du journal"
+
+  -- La visionneuse est ouverte avec les annotations ET la domination.
+  helpers.assertEqual visionneuse.appels, 1, "visionneuse ouverte une fois"
+  o = visionneuse.dernier.opts
+  helpers.assertTrue o ~= nil and o.analyse ~= nil, "opts.analyse fourni"
+  helpers.assertEqual classes_de(o.analyse.annotations), CLASSES_ATTENDUES, "annotations transmises"
+  helpers.assertEqual #o.analyse.domination, 8, "domination transmise"
+  helpers.assertTrue visionneuse.dernier.base == base, "la base est transmise"
+  helpers.assertEqual concat(visionneuse.dernier.partie.coups, ","), "c1,c2,c3,c4,s1,c5,c6", "partie transmise"
+
+push helpers.runTest "cache : relu SANS réévaluation si le journal est le même", ->
+  -- Le cache de la session complète précédente est sur le disque.
+  visionneuse.appels = 0
+  base = construire!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  fins = {}
+  session = lancer_et_vider base, PARTIE, {
+    evaluateur: ev
+    uimanager: uim
+    fin: (r, e) -> fins[#fins + 1] = {r, e}
+  }
+  helpers.assertTrue session.fini
+  helpers.assertEqual ev.appels, 0, "AUCUNE évaluation : le cache est relu"
+  helpers.assertEqual #session.resultat.annotations, 7, "annotations venues du cache"
+  helpers.assertEqual classes_de(session.resultat.annotations), CLASSES_ATTENDUES
+  helpers.assertEqual #session.resultat.points, 7, "points recomputés depuis les annotations"
+  helpers.assertEqual #session.resultat.domination, 8, "domination venue du cache"
+  helpers.assertEqual visionneuse.appels, 1, "la visionneuse s'ouvre quand même"
+  helpers.assertEqual #fins, 1, "opts.fin appelé une fois"
+  helpers.assertTrue fins[1][1] ~= nil
+
+push helpers.runTest "cache : invalidé quand la liste des coups change", ->
+  raz!
+  base = construire!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual ev.appels, 8, "première passe : 8 évaluations"
+  -- Même archive (même chemin), journal différent : le cache ne sert plus.
+  autre = {
+    jeu: "fauxjeu"
+    date: "2026-10-13"
+    resultat: "*"
+    chemin: PARTIE.chemin
+    coups: {"c1", "c9", "c3", "c4", "s1", "c5", "c6"}
+  }
+  base2 = construire!
+  ev2 = FauxEval.nouveau RESULTATS
+  uim2 = nouvel_uim!
+  ev2.uim = uim2
+  s2 = lancer_et_vider base2, autre, {evaluateur: ev2, uimanager: uim2}
+  helpers.assertEqual ev2.appels, 8, "analyse refaite : 8 évaluations"
+  helpers.assertEqual s2.resultat.annotations[1].coup, "c1"
+  helpers.assertEqual s2.erreur, nil
+  -- Le nouveau résultat a remplacé l'ancien cache, avec sa signature.
+  relu = Analyse.parser lire "#{PARTIE.chemin}.analyse"
+  helpers.assertEqual #relu.annotations, 7, "cache réécrit"
+  helpers.assertEqual lire("#{PARTIE.chemin}.analyse.sig")\gsub("%s+$", ""),
+    AnalyseUi.signature(autre.coups), "signature du nouveau journal"
+
+push helpers.runTest "cache : un fichier illisible ne fait pas échouer l'analyse", ->
+  raz!
+  ecrire "#{PARTIE.chemin}.analyse", "ceci n'est pas une analyse\n"
+  ecrire "#{PARTIE.chemin}.analyse.sig", AnalyseUi.signature(PARTIE.coups)
+  base = construire!
+  snap = def.exporter!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  session = lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual ev.appels, 8, "analyse refaite malgré le cache présent"
+  helpers.assertEqual session.erreur, nil, "aucune erreur remontée"
+  helpers.assertEqual classes_de(session.resultat.annotations), CLASSES_ATTENDUES
+  helpers.assertEqual def.exporter!, snap, "partie restituée"
+
+push helpers.runTest "partie vide : une seule évaluation, aucune annotation", ->
+  raz!
+  base = construire!
+  snap = def.exporter!
+  ev = FauxEval.nouveau {{meilleur: nil, wp: 0.5, second_wp: nil, terminale: false}}
+  uim = nouvel_uim!
+  ev.uim = uim
+  fins = {}
+  -- Sans `chemin` : le cache va dans <datadir>/bg_parties/<jeu>/en_cours.analyse
+  vide = {jeu: "fauxjeu", date: "2026-10-13", resultat: "*", coups: {}}
+  session = lancer_et_vider base, vide, {
+    evaluateur: ev
+    uimanager: uim
+    fin: (r, e) -> fins[#fins + 1] = {r, e}
+  }
+  helpers.assertEqual ev.appels, 1, "une seule position (k = 0)"
+  helpers.assertEqual ev.demandes[1].k, 0
+  helpers.assertEqual #ev.demandes[1].coups_uci, 0, "aucun coup dans la demande"
+  helpers.assertEqual #session.resultat.annotations, 0, "aucune annotation"
+  helpers.assertEqual #session.resultat.points, 0, "aucun point"
+  helpers.assertEqual #session.resultat.domination, 1, "la position initiale est évaluée"
+  helpers.assertEqual session.erreur, nil
+  helpers.assertEqual def.exporter!, snap, "partie restituée"
+  helpers.assertEqual visionneuse.appels, 1, "visionneuse ouverte"
+  -- Cache de la partie en cours, dans le dossier du jeu.
+  en_cours = "#{BASE}/bg_parties/fauxjeu/en_cours.analyse"
+  helpers.assertTrue lire(en_cours) ~= nil, "cache en_cours écrit : #{en_cours}"
+  -- Une seconde session relit ce cache sans réévaluer.
+  base2 = construire!
+  ev2 = FauxEval.nouveau RESULTATS
+  uim2 = nouvel_uim!
+  ev2.uim = uim2
+  s2 = lancer_et_vider base2, vide, {evaluateur: ev2, uimanager: uim2}
+  helpers.assertEqual ev2.appels, 0, "cache de la partie en cours relu sans réévaluation"
+  helpers.assertEqual #s2.resultat.annotations, 0
+
+push helpers.runTest "annulation en cours : partie restituée, évaluateur fermé", ->
+  raz!
+  base = construire!
+  snap = def.exporter!
+  ev = FauxEval.nouveau RESULTATS
+  ev.limite = 2 -- deux réponses automatiques, puis l'évaluateur se taît
+  uim = nouvel_uim!
+  ev.uim = uim
+  fins = {}
+  session = AnalyseUi.lancer base, PARTIE, {
+    evaluateur: ev
+    uimanager: uim
+    fin: (r, e) -> fins[#fins + 1] = {r, e}
+  }
+  while not session.fini and uim\pending! > 0
+    uim\avancer!
+  helpers.assertFalse session.fini, "l'analyse attend l'évaluateur"
+  helpers.assertEqual ev.appels, 3, "trois positions demandées"
+  helpers.assertEqual ev\attentes!, 1, "une évaluation en attente"
+  -- Le bouton Annuler du dialogue de progression.
+  d = dernier_dialogue uim
+  helpers.assertTrue d ~= nil, "dialogue de progression affiché"
+  helpers.assertTrue d.title\match("Analyse… 2 / 7"), "progression figée : #{d.title}"
+  d.buttons[1][1].callback!
+  helpers.assertTrue session.annule, "session annulée"
+  helpers.assertTrue session.fini, "session terminée"
+  helpers.assertEqual session.resultat, nil, "aucun résultat"
+  helpers.assertEqual ev.fermes, 1, "évaluateur fermé"
+  helpers.assertEqual ev.annules, 1, "évaluation en cours annulée"
+  helpers.assertEqual ev\attentes!, 0, "plus aucune évaluation en attente"
+  helpers.assertEqual #fins, 1, "opts.fin appelé une fois"
+  helpers.assertEqual fins[1][1], nil, "pas de résultat"
+  helpers.assertEqual fins[1][2], nil, "pas d'erreur non plus (annulation)"
+  helpers.assertEqual def.exporter!, snap, "partie en cours EXACTEMENT restituée"
+
+push helpers.runTest "annulation : une session finie ne se réannule pas", ->
+  raz!
+  base = construire!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  session = lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertTrue session.fini
+  ev.fermes = 0
+  session\annuler!
+  helpers.assertEqual ev.fermes, 0, "l'évaluateur déjà fermé n'est pas refermé"
+  helpers.assertEqual session.resultat.annotations[1].classe, "gaffe", "résultat intact"
+
+push helpers.runTest "exception dans l'évaluateur (evaluer) : partie restituée", ->
+  raz!
+  base = construire!
+  snap = def.exporter!
+  ev = FauxEval.nouveau RESULTATS
+  ev.planter = true
+  uim = nouvel_uim!
+  ev.uim = uim
+  fins = {}
+  session = AnalyseUi.lancer base, PARTIE, {
+    evaluateur: ev
+    uimanager: uim
+    fin: (r, e) -> fins[#fins + 1] = {r, e}
+  }
+  uim\avancer!
+  helpers.assertTrue session.fini, "session terminée"
+  helpers.assertFalse session.annule, "ce n'est pas une annulation"
+  helpers.assertTrue session.erreur ~= nil, "erreur mémorisée"
+  helpers.assertTrue session.erreur\match("panne", 1, true), "message lisible : #{session.erreur}"
+  helpers.assertEqual ev.fermes, 1, "évaluateur fermé"
+  helpers.assertEqual #fins, 1
+  helpers.assertEqual fins[1][1], nil, "pas de résultat"
+  helpers.assertTrue fins[1][2]\match("panne", 1, true), "erreur transmise"
+  helpers.assertEqual def.exporter!, snap, "partie en cours EXACTEMENT restituée"
+  helpers.assertEqual visionneuse.appels, 0, "la visionneuse ne s'ouvre pas"
+
+push helpers.runTest "exception APRÈS le rappel de l'évaluateur : partie restituée", ->
+  raz!
+  base = construire!
+  snap = def.exporter!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  fins = {}
+  session = AnalyseUi.lancer base, PARTIE, {
+    evaluateur: ev
+    uimanager: uim
+    fin: (r, e) -> fins[#fins + 1] = {r, e}
+  }
+  -- La suite de la session (planification) lève : le pcall posé autour de
+  -- l'appel au rappel doit le capter, sans laisser la partie rejouée.
+  session.planifier = -> error "planification impossible"
+  uim\avancer!
+  helpers.assertTrue session.fini, "session terminée malgré l'exception"
+  helpers.assertTrue session.erreur ~= nil, "erreur mémorisée"
+  helpers.assertTrue session.erreur\match("planification", 1, true), "message : #{session.erreur}"
+  helpers.assertEqual ev.fermes, 1, "évaluateur fermé"
+  helpers.assertEqual def.exporter!, snap, "partie en cours EXACTEMENT restituée"
+  helpers.assertEqual visionneuse.appels, 0, "la visionneuse ne s'ouvre pas"
+
+push helpers.runTest "coup illégal dans la partie : erreur lisible, partie restituée", ->
+  raz!
+  base = construire!
+  snap = def.exporter!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  fins = {}
+  -- c1 puis c1 : le second coup est illégal (case déjà prise).
+  session = lancer_et_vider base, {
+    jeu: "fauxjeu", date: "2026-10-13", resultat: "*", coups: {"c1", "c1"}
+  }, {evaluateur: ev, uimanager: uim, fin: (r, e) -> fins[#fins + 1] = {r, e}}
+  helpers.assertTrue session.fini
+  helpers.assertTrue session.erreur\match("illégal", 1, true), "message : #{session.erreur}"
+  helpers.assertEqual ev.appels, 2, "seules les positions 0 et 1 sont évaluées"
+  helpers.assertEqual def.exporter!, snap, "partie en cours intacte"
+  helpers.assertEqual visionneuse.appels, 0
+
+push helpers.runTest "échecs sans binaire Stockfish : nil + message, rien d'ouvert", ->
+  raz!
+  Uci = require "bg_uci"
+  helpers.assertEqual Uci.localiser_binaire!, nil, "aucun binaire dans l'environnement de test"
+  base = construire!
+  def.nom = "chess"
+  snap = def.exporter!
+  fins = {}
+  session, err = AnalyseUi.lancer base, PARTIE, {fin: (r, e) -> fins[#fins + 1] = {r, e}}
+  helpers.assertEqual session, nil, "aucune session"
+  helpers.assertTrue err\match("Stockfish introuvable"), "message : #{err}"
+  helpers.assertEqual #fins, 1, "opts.fin prévenu"
+  helpers.assertEqual fins[1][2], "Stockfish introuvable"
+  helpers.assertEqual def.exporter!, snap, "partie intacte"
+  helpers.assertEqual visionneuse.appels, 0, "rien d'ouvert"
+  def.nom = "fauxjeu"
+
+push helpers.runTest "évaluateur : une fabrique est appelée, une instance prise telle quelle", ->
+  raz!
+  base = construire!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  -- Instance : prise telle quelle.
+  s1 = lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual s1.evals[1].wp, 0.55, "le faux évaluateur a servi"
+  -- Fabrique : elle reçoit la base et les options et rend l'évaluateur.
+  ev3 = FauxEval.nouveau RESULTATS
+  ev3.uim = uim
+  vus_fabrique = {}
+  lancer_et_vider base, PARTIE, {
+    evaluateur: (b, o) ->
+      vus_fabrique = {base: b, opts: o}
+      ev3
+    uimanager: uim
+    forcer: true
+  }
+  helpers.assertEqual ev3.appels, 8, "8 évaluations de plus (forcé, cache ignoré)"
+  helpers.assertTrue vus_fabrique.base == base, "la fabrique reçoit la base"
+  helpers.assertEqual vus_fabrique.opts.forcer, true, "la fabrique reçoit les options"
+
+push helpers.runTest "cache ignoré quand opts.forcer est vrai", ->
+  raz!
+  base = construire!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  lancer_et_vider base, PARTIE, {evaluateur: ev, uimanager: uim}
+  helpers.assertEqual ev.appels, 8
+  ev2 = FauxEval.nouveau RESULTATS
+  uim2 = nouvel_uim!
+  ev2.uim = uim2
+  lancer_et_vider base, PARTIE, {evaluateur: ev2, uimanager: uim2, forcer: true}
+  helpers.assertEqual ev2.appels, 8, "le cache est ignoré"
+
+push helpers.runTest "évaluateur par défaut : EvalSearch des crochets du jeu", ->
+  raz!
+  vrai = package.loaded["bg_eval_search"]
+  recu = nil
+  package.loaded["bg_eval_search"] = {
+    nouveau: (opts) ->
+      recu = opts
+      e = FauxEval.nouveau RESULTATS
+      e.uim = opts.uimanager
+      e
+  }
+  base = construire!
+  uim = nouvel_uim!
+  session = lancer_et_vider base, PARTIE, {uimanager: uim}
+  helpers.assertEqual recu.echelle, 31, "échelle du def (echelle_analyse)"
+  helpers.assertEqual recu.profondeur, 4, "profondeur par défaut"
+  helpers.assertTrue recu.coup_vers_brut == def.coup_vers_brut, "crochet coup_vers_brut du def"
+  helpers.assertTrue recu.uimanager == uim, "uimanager transmis à l'évaluateur"
+  helpers.assertEqual classes_de(session.resultat.annotations), CLASSES_ATTENDUES
+  -- def.profondeur_analyse (rithmomachie) est prise en compte.
+  def.profondeur_analyse = 2
+  raz!
+  base2 = construire!
+  uim2 = nouvel_uim!
+  lancer_et_vider base2, PARTIE, {uimanager: uim2, forcer: true}
+  helpers.assertEqual recu.profondeur, 2, "profondeur du def (profondeur_analyse)"
+  def.profondeur_analyse = nil
+  package.loaded["bg_eval_search"] = vrai
+
+os.execute "rm -rf #{BASE}"
+os.exit 1 if not helpers.report results
+print "All tests passed"

@@ -1,0 +1,474 @@
+-- bg_analyse_ui.moon
+-- Session d'analyse d'une partie (lot 3, tâche 21) : la partie est rejouée
+-- position par position sous instantané, chaque position est confiée à un
+-- évaluateur asynchrone, puis les coups sont classés, la courbe de domination
+-- tracée, et la visionneuse s'ouvre sur les annotations.
+--
+-- =========================================================================
+-- API
+-- =========================================================================
+--   session = AnalyseUi.lancer base, partie, opts  -> session | nil, erreur
+--     base   : instance de plateau (bg_plateau) ; seuls `base.def` et ses
+--              crochets sont utilisés (contrat de bg_plateau).
+--     partie : table bg_partie ; `partie.coups` (coups BRUTS, cf.
+--              docs/formats.md) est la liste analysée. `partie.chemin`
+--              (option) est le chemin de l'archive : le cache d'analyse est
+--              alors écrit à côté.
+--     opts.evaluateur  (option) : instance respectant le contrat commun de
+--              bg_analyse (`evaluer`, `annuler`, `fermer`), ou FABRIQUE
+--              (fonction -> évaluateur). Sans lui le choix est automatique :
+--              Stockfish aux échecs (`EvalUci`), notre moteur de recherche
+--              ailleurs (`EvalSearch`).
+--     opts.uimanager   (option) : UIManager injectable (test/faux_uimanager).
+--              Tout passe par `scheduleIn` : jamais d'appel bloquant.
+--     opts.progression (option) : fonction (k, n) appelée à chaque position.
+--     opts.fin         (option) : fonction (resultat|nil, erreur), appelée
+--              une seule fois en sortie (résultat, annulation ou erreur) ;
+--              les deux arguments à nil signifient « annulé ».
+--     opts.forcer      (option) : ignore le cache et réévalue tout.
+--
+-- La session rend la main IMMÉDIATEMENT : chaque position est replanifiée
+-- dans la boucle de l'UIManager et l'évaluateur rend son résultat par un
+-- rappel. `session\annuler!` interrompt l'analyse en cours.
+--
+--   session.resultat : {annotations = [...], domination = [...], points = ...}
+--              `points` est la liste des indices de POINT de la courbe : le
+--              point d'un coup est la position APRÈS ce coup, donc k + 1.
+--   session.evals    : résultats bruts de l'évaluateur (une entrée par
+--              position, base 1) ; session.k le nombre de positions évaluées.
+--
+-- La partie en cours est restituée EXACTEMENT (`def.importer` de l'instantané
+-- pris au lancement) dans TOUS les cas : fin, annulation, erreur, exception
+-- capturée par pcall.
+--
+-- =========================================================================
+-- Cache d'analyse
+-- =========================================================================
+-- Deux fichiers à côté de l'archive (ou dans le dossier du jeu pour une partie
+-- en cours) :
+--   <X>.analyse      le résultat sérialisé (`Analyse.serialiser`, bg_analyse)
+--   <X>.analyse.sig  la signature du journal analysé
+-- Le cache n'est relu que si les DEUX sont lisibles et que la signature
+-- correspond exactement à la liste des coups : un journal modifié (ou un
+-- cache tronqué, corrompu, d'un autre format) invalide la reprise.
+import concat from table
+
+Analyse = require "bg_analyse"
+Archive = require "bg_archive"
+
+AnalyseUi = {}
+
+AnalyseUi.suffixe_cache = ".analyse"
+AnalyseUi.suffixe_signature = ".sig"
+AnalyseUi.entete_signature = "bg-analyse-sig 1"
+
+-- Chemin du cache d'une partie : à côté de l'archive si la partie en possède
+-- un (`partie.chemin`, rempli par Archive.lister), sinon dans le dossier du
+-- jeu (<datadir>/bg_parties/<jeu>/en_cours.analyse) pour la partie en cours.
+AnalyseUi.chemin_cache = (partie) ->
+  chemin = partie and partie.chemin
+  if chemin and #tostring(chemin) > 0
+    "#{chemin}#{AnalyseUi.suffixe_cache}"
+  else
+    "#{Archive.dossier (partie and partie.jeu) or "inconnu"}/en_cours#{AnalyseUi.suffixe_cache}"
+
+AnalyseUi.chemin_signature = (partie) ->
+  "#{AnalyseUi.chemin_cache partie}#{AnalyseUi.suffixe_signature}"
+
+-- Signature du journal : empreinte de la liste des coups bruts jointe. Elle
+-- change dès qu'un coup est ajouté, retiré ou modifié.
+AnalyseUi.signature = (coups) ->
+  liste = coups or {}
+  texte = concat [tostring c for c in *liste], "|"
+  h = 0
+  for i = 1, #texte
+    h = (h * 31 + texte\byte(i)) % 2147483647
+  "#{AnalyseUi.entete_signature} #{#liste} #{h}"
+
+lire_fichier = (chemin) ->
+  f = io.open chemin, "r"
+  return nil unless f
+  texte = f\read "*a"
+  f\close!
+  texte
+
+ecrire_fichier = (chemin, texte) ->
+  dossier = chemin\match "^(.*)/[^/]*$"
+  os.execute "mkdir -p \"#{dossier}\"" if dossier and #dossier > 0
+  f, err = io.open chemin, "w"
+  return nil, tostring(err or "écriture impossible") unless f
+  f\write texte
+  f\close!
+  true
+
+-- Résultat en cache, ou nil + raison (absent, illisible, journal différent).
+-- Le texte est relu par `Analyse.parser` : un fichier tronqué ou d'un autre
+-- format vaut « cache absent », jamais une erreur fatale.
+AnalyseUi.cache_lire = (partie, coups) ->
+  texte = lire_fichier AnalyseUi.chemin_cache partie
+  return nil, "aucun cache" unless texte and #texte > 0
+  resultat = Analyse.parser texte
+  return nil, "cache illisible" unless resultat
+  trouvee = lire_fichier AnalyseUi.chemin_signature partie
+  return nil, "signature absente" unless trouvee
+  trouvee = trouvee\gsub "%s+$", ""
+  return nil, "journal modifié" if trouvee ~= AnalyseUi.signature(coups)
+  resultat
+
+-- Écrit le résultat et sa signature. Renvoie le chemin du cache, ou nil + erreur.
+AnalyseUi.cache_ecrire = (partie, coups, resultat) ->
+  chemin = AnalyseUi.chemin_cache partie
+  ok, err = ecrire_fichier chemin, Analyse.serialiser resultat
+  return nil, err unless ok
+  ecrire_fichier (AnalyseUi.chemin_signature partie), AnalyseUi.signature(coups)
+  chemin
+
+-- Points de la courbe : le point d'un coup est la position APRÈS ce coup.
+points_de = (annotations) ->
+  [{k: a.k + 1, classe: a.classe} for a in *(annotations or {})]
+
+-- =========================================================================
+-- Choix de l'évaluateur
+-- =========================================================================
+-- Aux échecs : Stockfish. Sans binaire, aucune analyse n'est possible et on
+-- le dit (l'appelant n'ouvre rien). Partout ailleurs : notre moteur de
+-- recherche, à l'échelle et à la profondeur calibrées du jeu.
+AnalyseUi.creer_evaluateur = (base, opts) ->
+  opts or= {}
+  def = (base and base.def) or {}
+  injecte = opts.evaluateur
+  if injecte ~= nil
+    -- Une instance est prise telle quelle ; une fabrique est appelée (elle
+    -- reçoit la base et les options, comme les vrais constructeurs).
+    return injecte if type(injecte) ~= "function"
+    ok, ev = pcall injecte, base, opts
+    return ev if ok and ev
+    return nil, "évaluateur indisponible"
+  if def.nom == "chess"
+    Uci = require "bg_uci"
+    return nil, "Stockfish introuvable" unless Uci.localiser_binaire!
+    EvalUci = require "bg_eval_uci"
+    EvalUci.nouveau {uimanager: opts.uimanager}
+  else
+    EvalSearch = require "bg_eval_search"
+    EvalSearch.nouveau {
+      uimanager: opts.uimanager
+      echelle: def.echelle_analyse
+      coup_vers_brut: def.coup_vers_brut
+      profondeur: def.profondeur_analyse or 4
+    }
+
+-- UIManager injectable, sinon le module de KOReader, sinon nil.
+resoudre_uim = (opts) ->
+  return opts.uimanager if opts and opts.uimanager
+  ok, u = pcall require, "ui/uimanager"
+  (ok and u) or nil
+
+-- =========================================================================
+-- Session
+-- =========================================================================
+Session = {}
+Session.__index = Session
+
+-- Trait par défaut (un jeu sans crochet `joueur_au_trait`) : alternance.
+trait_par_defaut = (k) -> if k % 2 == 0 then 1 else 2
+
+Session.nouveau = (champs) ->
+  partie = champs.partie or {}
+  materiaux = if champs.avec_materiel then {} else nil
+  s = {
+    base: champs.base
+    def: champs.def
+    partie: partie
+    -- Liste recopiée : l'analyse ne modifie jamais la partie reçue.
+    coups: [c for c in *(partie.coups or {})]
+    opts: champs.opts or {}
+    evaluateur: champs.evaluateur
+    uim: champs.uim
+    snap: champs.snap
+    en_cache: champs.en_cache or false
+    n: #(partie.coups or {})
+    k: 0
+    evals: {}
+    -- Trait et matériel sont CAPTURÉS pendant le rejeu : après la restitution
+    -- de la partie en cours, le jeu ne sait plus répondre pour la position k.
+    traits: {}
+    materiaux: materiaux
+    casse_materiel: false
+    tache: nil
+    dialog: nil
+    fini: false
+    annule: false
+    restaure: false
+    erreur: nil
+    resultat: nil
+  }
+  setmetatable s, Session
+  s
+
+-- Replanifie l'étape suivante dans la boucle de l'UIManager (délai nul : la
+-- session avance au prochain rendu, l'interface reste réactive).
+Session.planifier = =>
+  @deprogrammer!
+  @tache = -> @etape!
+  @uim\scheduleIn 0, @tache if @uim
+  true
+
+Session.deprogrammer = =>
+  if @tache and @uim and @uim.unschedule
+    @uim\unschedule @tache
+  @tache = nil
+  true
+
+-- Message de progression « Analyse… k / N » (fenêtre MODALE, comme
+-- bg_parties_ui) avec un bouton Annuler. Le dialogue précédent est fermé avant
+-- d'ouvrir le suivant.
+Session.afficher_progression = =>
+  session = @
+  @fermer_progression!
+  ok, ButtonDialog = pcall require, "ui/widget/buttondialog"
+  if ok and ButtonDialog
+    @dialog = ButtonDialog\new {
+      title: "Analyse… #{@k} / #{@n}"
+      modal: true
+      -- Une LIGNE de boutons (boutons = liste de lignes, cf. bg_parties_ui).
+      buttons: {
+        {{text: "Annuler", callback: -> session\annuler!}}
+      }
+    }
+    @uim\show @dialog if @uim and @uim.show
+  if @opts.progression
+    pcall @opts.progression, @k, @n
+  true
+
+Session.fermer_progression = =>
+  if @dialog and @uim and @uim.close
+    @uim\close @dialog
+  @dialog = nil
+  true
+
+-- -- Boucle d'analyse --------------------------------------------------------
+Session.demarrer = =>
+  @planifier!
+  true
+
+-- Une position : rejeu du préfixe, lecture des crochets, évaluation, puis
+-- attente du rappel (qui reprogramme l'étape suivante).
+Session.etape = =>
+  @tache = nil
+  return true if @fini or @annule
+  if @k > @n
+    @terminer!
+    return true
+  unless @def.rejouer
+    @abandonner "Analyse interrompue : rejeu coup par coup indisponible pour ce jeu"
+    return false
+  prefixe = [c for i, c in ipairs @coups when i <= @k]
+  ok, rejoue = pcall (-> @def.rejouer prefixe)
+  unless ok
+    @abandonner "Analyse interrompue : rejeu impossible (#{tostring rejoue})"
+    return false
+  if rejoue == false
+    coup = if @k > 0 then @coups[@k] else nil
+    @abandonner "Analyse interrompue : coup n°#{@k} illégal (#{tostring coup})"
+    return false
+  @capturer_etat!
+  @afficher_progression!
+  position = if @def.position_ia then @def.position_ia! else nil
+  demande = {k: @k, coups_uci: prefixe, position: position}
+  -- Rappel en flèche FINE : l'évaluateur l'appelle en fonction simple, et la
+  -- session est capturée dans la fermeture ( jamais de `=>` ici ).
+  session = @
+  repondre = (r) ->
+    ok_r, err_r = pcall (-> session\recevoir r)
+    session\abandonner "Analyse interrompue : #{tostring err_r}" unless ok_r
+  ok_e, rendu, err_e = pcall (-> @evaluateur\evaluer demande, repondre)
+  unless ok_e
+    @abandonner "Analyse interrompue : #{tostring rendu}"
+    return false
+  if rendu == false or (rendu == nil and err_e ~= nil)
+    @abandonner "Évaluation impossible : #{err_e or "l'évaluateur n'a pas démarré"}"
+    return false
+  -- On attend le rappel : rien n'est fait ici, la suite est reprogrammée.
+  true
+
+-- Traits et matériel de la position courante (k coups alloués), tant que les
+-- crochets existent et répondent.
+Session.capturer_etat = =>
+  @traits[@k + 1] = if @def.joueur_au_trait then @def.joueur_au_trait! else trait_par_defaut @k
+  if @def.materiel and @materiaux and not @casse_materiel
+    ok1, v1 = pcall (-> @def.materiel @k, 1)
+    ok2, v2 = pcall (-> @def.materiel @k, 2)
+    if ok1 and ok2
+      -- Joueur 1 en case 1, joueur 2 en case 2 : (k, joueur) suffit.
+      @materiaux[@k + 1] = {v1, v2}
+    else
+      -- Crochet cassé : on renonce au matériel plutôt qu'à l'analyse.
+      @casse_materiel = true
+      @materiaux = nil
+  true
+
+-- Rappel de l'évaluateur : mémorise le résultat et fait avancer la session.
+Session.recevoir = (resultat) =>
+  return true if @fini or @annule
+  @evals[@k + 1] = resultat
+  @k += 1
+  @planifier!
+  true
+
+-- -- Sorties -----------------------------------------------------------------
+Session.terminer = =>
+  @fini = true
+  @deprogrammer!
+  @fermer_evaluateur!
+  -- Résultat déjà connu (cache relu) : rien à recalculer.
+  @classer! unless @resultat
+  unless @en_cache
+    pcall (-> AnalyseUi.cache_ecrire @partie, @coups, @resultat)
+  @fermer_progression!
+  @restaurer!
+  @notifier @resultat, nil
+  @ouvrir_visionneuse!
+  true
+
+-- Classification, courbe et points de la courbe, à partir des évaluations.
+-- Les crochets `trait` et `materiel` relisent ce qui a été capturé pendant le
+-- rejeu : la partie en cours est déjà restituée à ce moment.
+Session.classer = =>
+  traits = @traits
+  trait = (k) -> traits[k + 1] or trait_par_defaut k
+  materiel = nil
+  if @materiaux
+    captures = @materiaux
+    materiel = (k, joueur) -> (captures[k + 1] or {})[joueur] or 0
+  annotations = Analyse.classer @evals, @coups, {trait: trait, materiel: materiel}
+  @resultat = {
+    annotations: annotations
+    domination: Analyse.domination @evals, trait
+    points: points_de annotations
+  }
+  true
+
+-- Sortie en erreur : la partie est restituée et `opts.fin` prévenu.
+Session.abandonner = (message) =>
+  return true if @fini
+  @fini = true
+  @erreur = message
+  @deprogrammer!
+  @fermer_evaluateur!
+  @fermer_progression!
+  @restaurer!
+  @notifier nil, message
+  true
+
+-- Annulation par l'utilisateur (bouton du dialogue de progression) : ni
+-- résultat ni erreur, les deux champs de `opts.fin` sont nil.
+Session.annuler = =>
+  return true if @fini
+  @annule = true
+  @fini = true
+  @deprogrammer!
+  @fermer_evaluateur!
+  @fermer_progression!
+  @restaurer!
+  @notifier nil, nil
+  true
+
+-- Ferme l'évaluateur (et annule une évaluation en cours) : aucun processus
+-- moteur ne survit à la session, quelle qu'en soit la sortie.
+Session.fermer_evaluateur = =>
+  e = @evaluateur
+  return true unless e
+  pcall (-> e\annuler!) if e.annuler
+  pcall (-> e\fermer!) if e.fermer
+  @evaluateur = nil
+  true
+
+-- Restitue EXACTEMENT la partie en cours (instantané pris au lancement).
+Session.restaurer = =>
+  return true if @restaure
+  @restaure = true
+  if @snap and @def.importer
+    pcall (-> @def.importer @snap)
+  true
+
+Session.notifier = (resultat, erreur) =>
+  f = @opts.fin
+  return true unless f
+  pcall f, resultat, erreur
+  true
+
+-- Ouvre la visionneuse sur la partie analysée, annotations en main. Le module
+-- est requis de façon protégée : il est modifié en parallèle (lot 3) et son
+-- absence ne doit pas annuler l'analyse.
+Session.ouvrir_visionneuse = =>
+  ok, Visionneuse = pcall require, "bg_visionneuse"
+  return false unless ok and Visionneuse and Visionneuse.ouvrir
+  analyse = nil
+  if @resultat
+    analyse = {annotations: @resultat.annotations, domination: @resultat.domination}
+  pcall (-> Visionneuse.ouvrir @base, @partie, {analyse: analyse})
+  true
+
+-- =========================================================================
+-- Lancement
+-- =========================================================================
+AnalyseUi.lancer = (base, partie, opts) ->
+  opts or= {}
+  def = (base and base.def) or {}
+  partie = partie or {}
+  coups = partie.coups or {}
+  n = #coups
+
+  -- Instantané de la partie en cours, pris AVANT tout rejeu : c'est lui qui
+  -- sera restitué, quelle que soit la sortie.
+  snap = nil
+  if def.exporter
+    ok, s = pcall (-> def.exporter!)
+    snap = s if ok and s
+
+  -- 1. Cache : relu SANS réévaluation si le journal n'a pas changé.
+  unless opts.forcer
+    cache = nil
+    ok_cache, c = pcall (-> AnalyseUi.cache_lire partie, coups)
+    cache = c if ok_cache and c
+    if cache
+      cache.points = points_de cache.annotations
+      session = Session.nouveau {
+        base: base, def: def, partie: partie, opts: opts
+        uim: resoudre_uim(opts), snap: snap, en_cache: true
+      }
+      session.resultat = cache
+      session\terminer!
+      return session
+
+  -- 2. Évaluateur (injecté, ou choisi selon le jeu).
+  evaluateur, err_eval = AnalyseUi.creer_evaluateur base, opts
+  unless evaluateur
+    -- Rien n'a bougé, mais l'instantané est restitué par sécurité.
+    session = Session.nouveau {
+      base: base, def: def, partie: partie, opts: opts
+      uim: resoudre_uim(opts), snap: snap
+    }
+    session\restaurer!
+    session\notifier nil, err_eval
+    return nil, err_eval
+
+  uim = resoudre_uim opts
+  unless uim
+    -- L'évaluateur vient d'être créé : on le referme avant de renoncer.
+    e = evaluateur
+    pcall (-> e\fermer!) if e and e.fermer
+    return nil, "UIManager indisponible : analyse impossible"
+
+  -- 3. Session : le matériel n'est capturé que si le jeu en publie un (seuls
+  --    les échecs en ont besoin, pour la classe « brillant »).
+  session = Session.nouveau {
+    base: base, def: def, partie: partie, opts: opts
+    uim: uim, snap: snap, evaluateur: evaluateur
+    avec_materiel: def.materiel ~= nil
+  }
+  session\demarrer!
+  session
+
+AnalyseUi

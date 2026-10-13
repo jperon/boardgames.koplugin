@@ -670,6 +670,13 @@ def = {
   -- seuil « position nettement favorable » de bg_analyse).
   echelle_analyse: 267
 
+  -- Profondeur de la recherche utilisée par l'analyse de parties (lot 3) :
+  -- la rithmomachie (plateau 8x16) est beaucoup trop lente à la profondeur
+  -- par défaut de bg_eval_search (4) — même sur cette machine, une position
+  -- dépasse largement le temps utile. Le calibrage ci-dessus a d'ailleurs été
+  -- mesuré en profondeur 2 : on s'y tient pour l'analyse.
+  profondeur_analyse: 2
+
   appliquer_coup_machine: (coup, position) ->
     if coup
       S.journal or= {}
