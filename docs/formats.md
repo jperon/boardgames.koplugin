@@ -321,3 +321,8 @@ sont présents et lisibles, **et** que la signature correspond exactement à la
 liste des coups. Un journal modifié, un cache tronqué ou dans un autre format
 invalide la reprise : l'analyse est refaite. `Analyse.parser` rend `nil` (cache
 absent) pour tout fichier illisible, jamais une erreur fatale.
+## 9. Nulles automatiques (échecs)
+
+Trois règles terminent la partie sur un résultat `1/2-1/2`, dans cet ordre de priorité après le mat et le pat : **matériel insuffisant** (roi seul, roi + fou ou cavalier contre roi, fous de même couleur de case), **triple répétition** (même placement, même trait, mêmes droits de roque, même case de prise en passant), **règle des 50 coups** (100 demi-coups sans prise ni coup de pion).
+
+Rien n'est stocké en plus du journal UCI : `bg_nulles_historique` le rejoue sur un moteur de travail isolé, de façon incrémentale (un journal qui prolonge le précédent n'applique que les nouveaux coups ; sinon on repart de zéro), et alimente le suivi pur de `bg_nulles`. Le statut affiche en première ligne « Nulle : matériel insuffisant. », « Nulle : triple répétition de la position. » ou « Nulle : règle des 50 coups. » ; `est_finie` est vrai, la machine ne joue plus, les chronomètres s'arrêtent. Rien n'est détecté avec les vérifications désactivées. Écart avec la FIDE : la case de prise en passant compte dès un double pas de pion, même si aucun pion adverse ne peut prendre.

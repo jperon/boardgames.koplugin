@@ -33,6 +33,7 @@ CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
 BasePlateau = require("bg_plateau").BasePlateau
 Pgn = require"bg_pgn"
+{:Historique} = require"bg_nulles_historique"
 ui_common = require"ui_common"
 
 blancs, noirs = 1, 2
@@ -339,10 +340,20 @@ analyser = ->
   analyse_memo.echec = echec
   coups, echec
 
+-- Nulles automatiques (matériel insuffisant, triple répétition, règle des 50
+-- coups) : verdict calculé à partir du seul journal UCI par un rejeu
+-- incrémental sur un moteur de travail (bg_nulles_historique). Priorité :
+-- mat > pat > matériel insuffisant > triple répétition > 50 coups.
+nulles_historique = nil
+verdict_nulle = ->
+  nulles_historique or= Historique.nouveau!
+  Historique.verdict nulles_historique, coups_uci
+
 -- État de fin de partie du joueur au trait :
 --   "echec"  roi en échec mais au moins un coup légal (la partie continue) ;
 --   "mat"    échec sans aucun coup légal : l'AUTRE camp gagne ;
 --   "pat"    pas d'échec et aucun coup légal : partie nulle ;
+--   "nulle_materiel" / "nulle_triple" / "nulle_cinquante" : nulle automatique ;
 --   nil      partie en cours.
 -- Ne répond RIEN (nil) quand les vérifications sont désactivées : les règles
 -- ne s'appliquent plus, aucun résultat ne peut être annoncé.
@@ -351,7 +362,11 @@ fin_de_partie = ->
   return nil if jeu.sans_verification
   coups, echec = analyser!
   if coups
-    echec and "echec" or nil
+    nulle = verdict_nulle!
+    if nulle
+      "nulle_#{nulle}"
+    else
+      echec and "echec" or nil
   else
     echec and "mat" or "pat"
 
@@ -367,6 +382,11 @@ fin_de_partie_protegee = ->
   return etat if ok
   trace "détection de fin de partie en erreur", etat
   nil
+
+-- La partie est-elle nulle par une règle automatique (matériel, répétition, 50
+-- coups) ?
+nulle_automatique = ->
+  (fin_de_partie_protegee! or "")\sub(1, 6) == "nulle_"
 
 -- Le camp a-t-il au moins un coup légal ? En cas d'erreur on répond OUI : le
 -- camp au trait peut jouer, donc la partie n'est pas finie.
@@ -385,7 +405,8 @@ partie_terminee = ->
   unless ok
     trace "analyse de fin de partie en erreur", coups
     return false
-  not coups
+  return true unless coups
+  not jeu.sans_verification and verdict_nulle! != nil
 
 -- Fin de partie : les chronomètres s'arrêtent. On met en pause les compteurs
 -- qui tournent encore SANS relancer les autres (pendant la partie, `basculer_chronos`
@@ -578,7 +599,8 @@ def = {
   -- pas les coups qui laissent son propre roi en échec.
   est_finie: ->
     return false unless jeu.plateau
-    not a_un_coup_legal_protege jeu.joueur
+    return true unless a_un_coup_legal_protege jeu.joueur
+    nulle_automatique!
 
   -- Résultat d'une partie finie. Le joueur au trait est mat (pas de coup
   -- légal ET roi en échec) -> l'autre gagne ; sinon pat -> nulle.
@@ -587,7 +609,7 @@ def = {
     etat = fin_de_partie_protegee!
     if etat == "mat"
       if jeu.joueur == blancs then "0-1" else "1-0"
-    elseif etat == "pat"
+    elseif etat == "pat" or (etat or "")\sub(1, 6) == "nulle_"
       "1/2-1/2"
 
   coups_joues: -> #(jeu.historique or {})
@@ -708,6 +730,12 @@ def = {
       lignes[#lignes + 1] = "Échec et mat : les #{gagnant} gagnent."
     elseif etat == "pat"
       lignes[#lignes + 1] = "Pat : partie nulle."
+    elseif etat == "nulle_materiel"
+      lignes[#lignes + 1] = "Nulle : matériel insuffisant."
+    elseif etat == "nulle_triple"
+      lignes[#lignes + 1] = "Nulle : triple répétition de la position."
+    elseif etat == "nulle_cinquante"
+      lignes[#lignes + 1] = "Nulle : règle des 50 coups."
     elseif etat == "echec"
       lignes[#lignes + 1] = "Échec !"
     lignes[#lignes+1] = jeu.message if jeu.message and jeu.message != ""
@@ -728,7 +756,8 @@ def = {
   -- n'a pas répondu » (faux) au lieu de laisser la partie tranquille.
   a_la_machine: (cfg) ->
     cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and
-      not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur)
+      not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur) and
+      not nulle_automatique!
 
     -- Position pour le moteur UCI.
   position_ia: -> {coups_uci: coups_uci, fen: nil}

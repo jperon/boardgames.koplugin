@@ -29,6 +29,8 @@ local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Pgn = require("bg_pgn")
+local Historique
+Historique = require("bg_nulles_historique").Historique
 local ui_common = require("ui_common")
 local blancs, noirs = 1, 2
 local gray = Blitbuffer.COLOR_GRAY_B
@@ -420,6 +422,12 @@ analyser = function()
   analyse_memo.echec = echec
   return coups, echec
 end
+local nulles_historique = nil
+local verdict_nulle
+verdict_nulle = function()
+  nulles_historique = nulles_historique or Historique.nouveau()
+  return Historique.verdict(nulles_historique, coups_uci)
+end
 local fin_de_partie
 fin_de_partie = function()
   if not (jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]) then
@@ -430,7 +438,12 @@ fin_de_partie = function()
   end
   local coups, echec = analyser()
   if coups then
-    return echec and "echec" or nil
+    local nulle = verdict_nulle()
+    if nulle then
+      return "nulle_" .. tostring(nulle)
+    else
+      return echec and "echec" or nil
+    end
   else
     return echec and "mat" or "pat"
   end
@@ -443,6 +456,10 @@ fin_de_partie_protegee = function()
   end
   trace("détection de fin de partie en erreur", etat)
   return nil
+end
+local nulle_automatique
+nulle_automatique = function()
+  return (fin_de_partie_protegee() or ""):sub(1, 6) == "nulle_"
 end
 local a_un_coup_legal_protege
 a_un_coup_legal_protege = function(joueur)
@@ -463,7 +480,10 @@ partie_terminee = function()
     trace("analyse de fin de partie en erreur", coups)
     return false
   end
-  return not coups
+  if not (coups) then
+    return true
+  end
+  return not jeu.sans_verification and verdict_nulle() ~= nil
 end
 local figer_chronos
 figer_chronos = function()
@@ -751,7 +771,10 @@ local def = {
     if not (jeu.plateau) then
       return false
     end
-    return not a_un_coup_legal_protege(jeu.joueur)
+    if not (a_un_coup_legal_protege(jeu.joueur)) then
+      return true
+    end
+    return nulle_automatique()
   end,
   resultat_partie = function()
     if not (jeu.plateau) then
@@ -764,7 +787,7 @@ local def = {
       else
         return "1-0"
       end
-    elseif etat == "pat" then
+    elseif etat == "pat" or (etat or ""):sub(1, 6) == "nulle_" then
       return "1/2-1/2"
     end
   end,
@@ -921,6 +944,12 @@ local def = {
       lignes[#lignes + 1] = "Échec et mat : les " .. tostring(gagnant) .. " gagnent."
     elseif etat == "pat" then
       lignes[#lignes + 1] = "Pat : partie nulle."
+    elseif etat == "nulle_materiel" then
+      lignes[#lignes + 1] = "Nulle : matériel insuffisant."
+    elseif etat == "nulle_triple" then
+      lignes[#lignes + 1] = "Nulle : triple répétition de la position."
+    elseif etat == "nulle_cinquante" then
+      lignes[#lignes + 1] = "Nulle : règle des 50 coups."
     elseif etat == "echec" then
       lignes[#lignes + 1] = "Échec !"
     end
@@ -945,7 +974,7 @@ local def = {
     return jeu.joueur == (cfg and cfg.joueur or blancs)
   end,
   a_la_machine = function(cfg)
-    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur)
+    return cfg and cfg.machine and jeu.joueur == (3 - (cfg.joueur or blancs)) and not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur) and not nulle_automatique()
   end,
   position_ia = function()
     return {
