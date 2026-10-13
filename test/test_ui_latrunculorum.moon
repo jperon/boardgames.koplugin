@@ -4,8 +4,8 @@
 -- forcee), refus explicites, retrait §4bis (une piece retiree par tour, au
 -- choix du joueur parmi ses pieces marquees valides), absence du bouton
 -- « Terminer », rechargement de la vraie sauvegarde de l'utilisateur,
--- message de fin, retournement du plateau (convention bg_plateau : inversion
--- des lignes), table pure joueur→couleur des pions, disposition du plateau.
+-- message de fin, absence de retournement du plateau, table pure
+-- joueur→couleur des pions, disposition du plateau.
 --
 -- Depuis la migration sur bg_plateau, le module d'interface chargé déclenche
 -- aussi `require "bg_plateau"` : les doubles KOReader sont fournis par
@@ -192,24 +192,13 @@ push helpers.runTest "ui latrunculorum : message de fin (vainqueur + raison)", -
   etat2 = construire {{1, 1, 1}, {8, 1, 1}, {1, 8, 2}, {8, 8, 2}}, 1, {nul_apres: 2}
   helpers.assertEqual etat2.jeu\fin!, nil, "pas encore fin"
 
--- 8. Retournement du plateau (vue noire) : meme convention que
---    bg_plateau.vers_case (inversion des LIGNES seulement), aller-retour.
-push helpers.runTest "ui latrunculorum : retournement du plateau (vers_jeu/vers_ecran)", ->
-  je, ec = Logique.vers_jeu(1, 1, false), Logique.vers_ecran(1, 1, false)
-  helpers.assertEqual je[1], 1, "(1,1) non retourné"
-  helpers.assertEqual je[2], 1, "(1,1) non retourné y"
-  dr, dc = Logique.vers_jeu(1, 1, true), Logique.vers_ecran(1, 1, true)
-  helpers.assertEqual dr[1], 1, "colonne conservée en vue retournée"
-  helpers.assertEqual dr[2], 8, "ligne inversée en vue retournée"
-  helpers.assertEqual dc[1], 1, "colonne conservée au dessin"
-  helpers.assertEqual dc[2], 8, "ligne inversée au dessin"
-  -- aller-retour
-  for x = 1, 8
-    for y = 1, 8
-      {sx, sy} = Logique.vers_ecran x, y, true
-      {jx, jy} = Logique.vers_jeu sx, sy, true
-      helpers.assertEqual jx, x, "aller-retour x (#{x},#{y})"
-      helpers.assertEqual jy, y, "aller-retour y (#{x},#{y})"
+-- 8. Le plateau n'est JAMAIS retourne : ni orientation dans le `def`, ni
+--    conversion ecran <-> moteur dans la Logique (le journal des coups, lui, se
+--    trouve dans test_journal_latrunculorum).
+push helpers.runTest "ui latrunculorum : aucun retournement du plateau", ->
+  helpers.assertEqual Ui.def.orientation, nil, "def.orientation absent"
+  helpers.assertEqual Logique.vers_jeu, nil, "Logique.vers_jeu absent"
+  helpers.assertEqual Logique.vers_ecran, nil, "Logique.vers_ecran absent"
 
 -- 8bis. Table pure joueur -> couleurs du pion (bug corrigé : un pion blanc
 --       s'affichait noir car le contour remplissait le disque interieur). En
@@ -307,7 +296,7 @@ push helpers.runTest "def.latrunculorum : un pion blanc se dessine blanc (anneau
   }
   j = Latrunculorum.nouveau!
   j\jouer {type: "placement", x: 1, y: 1}
-  def.importer j\exporter!
+  def.importer "#{j\exporter!}\njournal="
   u = 100
   def.dessiner bb_faux, u, {nuit: false, orientation: false, u: u}
   cx, cy, r = 50, 50, 34
@@ -340,7 +329,7 @@ push helpers.runTest "def.latrunculorum : les pièces retirables sont surlignée
   j.b[idx(3, 5)] = 3
   j.trait = 1
   j\recalculer_hachage!
-  helpers.assertTrue def.importer(j\exporter!), "position importée"
+  helpers.assertTrue def.importer("#{j\exporter!}\njournal="), "position importée"
   rects = {}
   u = 100
   def.dessiner bb_faux, u, {nuit: false, orientation: false, u: u}
@@ -378,7 +367,7 @@ push helpers.runTest "def.latrunculorum : destinations dessinees seulement si ct
     j.b[idx(s[1], s[2])] = s[3]
   j.trait = 1
   j\recalculer_hachage!
-  helpers.assertTrue def.importer(j\exporter!), "position importée"
+  helpers.assertTrue def.importer("#{j\exporter!}\njournal="), "position importée"
   helpers.assertFalse def.est_finie(), "partie en cours"
   def.tap 1, 1
   u = 100
@@ -467,7 +456,7 @@ s 1 1 1 1 1 1 1 1 1 0 0 0 2 2 0 1 1 0 2 2 2 2 0 1 1 2 0 2 0 2 0 1 1 2 0 0 0 2 2 
 push helpers.runTest "ui latrunculorum : vraie sauvegarde de l'utilisateur rejouée au tap", ->
   def = Ui.def
   def.nouvelle_partie_humaine!
-  helpers.assertTrue def.importer(SAV_UTILISATEUR), "sauvegarde réelle importée"
+  helpers.assertTrue def.importer(SAV_UTILISATEUR .. "\njournal="), "sauvegarde réelle importée"
   helpers.assertFalse def.est_finie!, "partie non finie"
   avant = def.coups_joues!
   r1 = def.tap 8, 4

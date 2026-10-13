@@ -9,6 +9,7 @@ end
 local open
 open = io.open
 local Latrunculorum = require("ai_latrunculorum")
+local Notation = require("bg_notation")
 local BasePlateau = require("bg_plateau").BasePlateau
 local joueurs = {
   'blancs',
@@ -43,8 +44,31 @@ do
     return {
       jeu = Latrunculorum.nouveau(opts),
       depart = nil,
-      chemin = { }
+      chemin = { },
+      journal = { },
+      camps = { }
     }
+  end
+  _with_0.nom = function(x, y)
+    return Notation.nom(x, y, 8, false)
+  end
+  _with_0.codage = function(c)
+    if c.type == "placement" then
+      return Notation.nom(c.x, c.y, 8, false)
+    end
+    if c.type == "retrait" then
+      return "x" .. tostring(Notation.nom(c.x, c.y, 8, false))
+    end
+    local a = c.chemin[#c.chemin]
+    return tostring(Notation.nom(c.depart[1], c.depart[2], 8, false)) .. tostring(Notation.nom(a[1], a[2], 8, false))
+  end
+  _with_0.jouer = function(etat, coup)
+    etat.journal = etat.journal or { }
+    etat.camps = etat.camps or { }
+    etat.journal[#etat.journal + 1] = Logique.codage(coup)
+    etat.camps[#etat.camps + 1] = etat.jeu.trait
+    etat.jeu:jouer(coup)
+    return true
   end
   _with_0.coups_depart = function(etat)
     local d = etat.depart
@@ -140,7 +164,7 @@ do
       for _index_0 = 1, #_list_0 do
         local c = _list_0[_index_0]
         if c.x == bx and c.y == by then
-          jeu:jouer(c)
+          Logique.jouer(etat, c)
           return {
             message = nil,
             joue = true
@@ -158,7 +182,7 @@ do
       for _index_0 = 1, #retraits do
         local c = retraits[_index_0]
         if c.x == bx and c.y == by then
-          jeu:jouer(c)
+          Logique.jouer(etat, c)
           deselectionner(etat)
           return {
             message = nil,
@@ -198,7 +222,7 @@ do
     end
     local coup = Logique.coup_pour(etat, bx, by)
     if coup then
-      jeu:jouer(coup)
+      Logique.jouer(etat, coup)
       deselectionner(etat)
       return {
         message = nil,
@@ -289,30 +313,6 @@ do
     end
     return txt
   end
-  _with_0.vers_jeu = function(cx, cy, retourne)
-    if retourne then
-      return {
-        cx,
-        9 - cy
-      }
-    end
-    return {
-      cx,
-      cy
-    }
-  end
-  _with_0.vers_ecran = function(x, y, retourne)
-    if retourne then
-      return {
-        x,
-        9 - y
-      }
-    end
-    return {
-      x,
-      y
-    }
-  end
   Logique = _with_0
 end
 local couleur_pion
@@ -343,9 +343,69 @@ local jeu = Latrunculorum.nouveau()
 local etat = {
   jeu = jeu,
   depart = nil,
-  chemin = { }
+  chemin = { },
+  journal = { },
+  camps = { }
 }
 local message_actuel = nil
+local journal_ligne
+journal_ligne = function(etat)
+  local _accum_0 = { }
+  local _len_0 = 1
+  for i = 1, #etat.journal do
+    _accum_0[_len_0] = tostring(etat.journal[i]) .. ":" .. tostring(etat.camps[i])
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
+end
+local separer_instantane
+separer_instantane = function(s)
+  local tete, ligne = (s or ""):match("^(.*)\njournal=([^\n]*)$")
+  if not (tete) then
+    return nil
+  end
+  local codes, camps = { }, { }
+  local _list_0 = Notation.separer(ligne)
+  for _index_0 = 1, #_list_0 do
+    local e = _list_0[_index_0]
+    local code, camp = e:match("^([^:]+):(%d+)$")
+    if code then
+      codes[#codes + 1] = code
+      camps[#camps + 1] = tonumber(camp)
+    end
+  end
+  return tete, codes, camps
+end
+local restaurer
+restaurer = function(tete, codes, camps)
+  local ok, j = pcall(Latrunculorum.importer, tete)
+  if ok and j then
+    jeu = j
+    etat = {
+      jeu = j,
+      depart = nil,
+      chemin = { },
+      journal = codes,
+      camps = camps
+    }
+    message_actuel = nil
+    return true
+  else
+    return false
+  end
+end
+local exporter
+exporter = function()
+  return tostring(jeu:exporter()) .. "\njournal=" .. tostring(Notation.joindre(journal_ligne(etat)))
+end
+local importer
+importer = function(s)
+  local tete, codes, camps = separer_instantane(s)
+  if not (tete) then
+    return false
+  end
+  return restaurer(tete, codes, camps)
+end
 local def = {
   nom = "latrunculorum",
   titre = "Latrunculorum",
@@ -354,9 +414,6 @@ local def = {
   fichier_partie = FICHIER_JEU,
   fichier_config = FICHIER_CONFIG,
   machine_possible = true,
-  orientation = function(cfg)
-    return cfg.machine and cfg.joueur == 2
-  end,
   nouvelle_partie_humaine = function()
     etat = Logique.nouvelle()
     jeu = etat.jeu
@@ -364,32 +421,69 @@ local def = {
     trace("nouvelle partie")
     return true
   end,
+  coups = function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = etat.journal
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end,
+  rejouer = function(liste)
+    etat = Logique.nouvelle()
+    jeu = etat.jeu
+    message_actuel = nil
+    for _index_0 = 1, #liste do
+      local code = liste[_index_0]
+      local coup = nil
+      local _list_0 = jeu:coups()
+      for _index_1 = 1, #_list_0 do
+        local c = _list_0[_index_1]
+        if Logique.codage(c) == code then
+          coup = c
+          break
+        end
+      end
+      if not (coup) then
+        return false
+      end
+      Logique.jouer(etat, coup)
+    end
+    return true
+  end,
+  noter_dernier = function()
+    if #etat.journal == 0 then
+      return nil
+    end
+    local prefixe = _("Dernier coup : ")
+    local camp = joueurs[etat.camps[#etat.journal]]
+    return tostring(prefixe) .. tostring(camp) .. " " .. tostring(etat.journal[#etat.journal])
+  end,
   charger_sauvegarde = function()
-    local ok, j = pcall(function()
+    local ok, s = pcall(function()
       local f = open(CHEMIN_JEU, "r")
       if not (f) then
         return nil
       end
       local txt = f:read("*a")
       f:close()
-      return Latrunculorum.importer(txt)
+      return txt
     end)
-    if ok and j then
-      jeu = j
-      etat = {
-        jeu = jeu,
-        depart = nil,
-        chemin = { }
-      }
-      message_actuel = nil
-      trace("sauvegarde chargée")
+    if ok and s then
+      local tete, codes, camps = separer_instantane(s)
+      if tete and restaurer(tete, codes, camps) then
+        trace("sauvegarde chargée")
+      end
     end
     return true
   end,
   sauver_sauvegarde = function()
     local f = open(CHEMIN_JEU, "w")
     if f then
-      f:write(jeu:exporter())
+      f:write(exporter())
       f:close()
     end
     return true
@@ -404,24 +498,8 @@ local def = {
     end
     return true
   end,
-  exporter = function()
-    return jeu:exporter()
-  end,
-  importer = function(s)
-    local ok, j = pcall(Latrunculorum.importer, s)
-    if ok and j then
-      jeu = j
-      etat = {
-        jeu = jeu,
-        depart = nil,
-        chemin = { }
-      }
-      message_actuel = nil
-      return true
-    else
-      return false
-    end
-  end,
+  exporter = exporter,
+  importer = importer,
   est_finie = function()
     return jeu:vainqueur() ~= nil
   end,
@@ -430,21 +508,15 @@ local def = {
   end,
   dessiner = function(bb, u, ctx)
     local nuit = ctx.nuit
-    local retourne = ctx.orientation
     local clair = nuit and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
     local sombre = nuit and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     local g = Blitbuffer.COLOR_GRAY
     local lg = Blitbuffer.COLOR_DARK_GRAY
     bb:fill(clair)
-    for sy = 1, 8 do
-      for sx = 1, 8 do
-        local ex, ey
-        do
-          local _obj_0 = Logique.vers_jeu(sx, sy, retourne)
-          ex, ey = _obj_0[1], _obj_0[2]
-        end
-        local couleur = (ex + ey) % 2 == 0 and g or lg
-        bb:paintRect(floor((sx - 1) * u), floor((sy - 1) * u), floor(u), floor(u), couleur)
+    for y = 1, 8 do
+      for x = 1, 8 do
+        local couleur = (x + y) % 2 == 0 and g or lg
+        bb:paintRect(floor((x - 1) * u), floor((y - 1) * u), floor(u), floor(u), couleur)
       end
     end
     for i = 0, 8 do
@@ -460,13 +532,8 @@ local def = {
             _continue_0 = true
             break
           end
-          local sx, sy
-          do
-            local _obj_0 = Logique.vers_ecran(x, y, retourne)
-            sx, sy = _obj_0[1], _obj_0[2]
-          end
-          local cx = floor((sx - 0.5) * u)
-          local cy = floor((sy - 0.5) * u)
+          local cx = floor((x - 0.5) * u)
+          local cy = floor((y - 0.5) * u)
           local r = floor(0.34 * u)
           local anneau = r > 3 and floor(r / 5) or 1
           local marquee = v == 3 or v == 4
@@ -492,34 +559,19 @@ local def = {
     end
     if etat.depart then
       local cur = Logique.position_courante(etat)
-      local sx, sy
-      do
-        local _obj_0 = Logique.vers_ecran(cur[1], cur[2], retourne)
-        sx, sy = _obj_0[1], _obj_0[2]
-      end
-      bb:paintRect(floor((sx - 1) * u + 2), floor((sy - 1) * u + 2), floor(u - 4), floor(u - 4), Blitbuffer.COLOR_GREEN)
+      bb:paintRect(floor((cur[1] - 1) * u + 2), floor((cur[2] - 1) * u + 2), floor(u - 4), floor(u - 4), Blitbuffer.COLOR_GREEN)
       if ctx.aide then
         local _list_0 = Logique.destinations(etat)
         for _index_0 = 1, #_list_0 do
           local d = _list_0[_index_0]
-          local dx, dy
-          do
-            local _obj_0 = Logique.vers_ecran(d[1], d[2], retourne)
-            dx, dy = _obj_0[1], _obj_0[2]
-          end
-          bb:paintRect(floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
+          bb:paintRect(floor((d[1] - 1) * u + u / 4), floor((d[2] - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
         end
       end
     end
     local _list_0 = Logique.retraits(etat)
     for _index_0 = 1, #_list_0 do
       local c = _list_0[_index_0]
-      local dx, dy
-      do
-        local _obj_0 = Logique.vers_ecran(c.x, c.y, retourne)
-        dx, dy = _obj_0[1], _obj_0[2]
-      end
-      bb:paintRect(floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
+      bb:paintRect(floor((c.x - 1) * u + u / 4), floor((c.y - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN)
     end
     return true
   end,
@@ -553,7 +605,7 @@ local def = {
   end,
   appliquer_coup_machine = function(coup, position)
     if coup then
-      jeu:jouer(coup)
+      Logique.jouer(etat, coup)
       message_actuel = nil
       trace("coup machine joué", coup.type)
     else
