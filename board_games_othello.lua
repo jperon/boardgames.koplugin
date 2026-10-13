@@ -19,6 +19,62 @@ local joueurs = {
 }
 local BasePlateau = require("bg_plateau").BasePlateau
 local Notation = require("bg_notation")
+local F5 = require("bg_f5")
+local Partie = require("bg_partie")
+local rejouer_coups
+rejouer_coups = function(liste)
+  jeu:commencer()
+  for i, nom in ipairs(liste) do
+    local x, y = Notation.case(nom, 8, 8, true)
+    if not (x) then
+      return nil, "nom de case invalide : " .. tostring(nom)
+    end
+    if not (jeu:coup_possible()) then
+      jeu:passer()
+    end
+    if not (jeu:verifier_coup(x, y)) then
+      return nil, "coup illégal n°" .. tostring(i) .. " : " .. tostring(nom)
+    end
+    jeu:placer(x, y)
+  end
+  return true, nil
+end
+local exporter
+exporter = function()
+  return tostring(jeu.joueur) .. "\n" .. tostring(jeu:texte_journal()) .. "\n" .. tostring(jeu:afficher())
+end
+local importer
+importer = function(s)
+  if s then
+    local tete, journal, corps = s:match("^([^\n]*)\n([^\n]*)\n(.*)$")
+    if tete and journal and corps then
+      jeu.joueur = tonumber(tete)
+      jeu:lire_journal(journal)
+      do
+        local _accum_0 = { }
+        local _len_0 = 1
+        for ligne in corps:gmatch("[^\n]+") do
+          do
+            local _accum_1 = { }
+            local _len_1 = 1
+            for i = 1, #ligne do
+              _accum_1[_len_1] = tonumber(ligne:sub(i, i))
+              _len_1 = _len_1 + 1
+            end
+            _accum_0[_len_0] = _accum_1
+          end
+          _len_0 = _len_0 + 1
+        end
+        jeu.plateau = _accum_0
+      end
+      return true
+    else
+      return false
+    end
+  else
+    return false
+  end
+end
 local def = {
   nom = "othello",
   titre = "Othello",
@@ -34,59 +90,54 @@ local def = {
     return jeu:sauver()
   end,
   exporter = function()
-    return tostring(jeu.joueur) .. "\n" .. tostring(jeu:texte_journal()) .. "\n" .. tostring(jeu:afficher())
+    return exporter()
   end,
   importer = function(s)
-    if s then
-      local tete, journal, corps = s:match("^([^\n]*)\n([^\n]*)\n(.*)$")
-      if tete and journal and corps then
-        jeu.joueur = tonumber(tete)
-        jeu:lire_journal(journal)
-        do
-          local _accum_0 = { }
-          local _len_0 = 1
-          for ligne in corps:gmatch("[^\n]+") do
-            do
-              local _accum_1 = { }
-              local _len_1 = 1
-              for i = 1, #ligne do
-                _accum_1[_len_1] = tonumber(ligne:sub(i, i))
-                _len_1 = _len_1 + 1
-              end
-              _accum_0[_len_0] = _accum_1
-            end
-            _len_0 = _len_0 + 1
-          end
-          jeu.plateau = _accum_0
-        end
-        return true
-      else
-        return false
-      end
-    else
-      return false
-    end
+    return importer(s)
   end,
   coups = function()
     return jeu:coups()
   end,
   rejouer = function(liste)
-    jeu:commencer()
-    for _index_0 = 1, #liste do
-      local nom = liste[_index_0]
-      local x, y = Notation.case(nom, 8, 8, true)
-      if not (x) then
-        return false
-      end
-      if not (jeu:coup_possible()) then
-        jeu:passer()
-      end
-      if not (jeu:verifier_coup(x, y)) then
-        return false
-      end
-      jeu:placer(x, y)
+    local ok = rejouer_coups(liste)
+    return ok or false
+  end,
+  formats_echange = function()
+    return {
+      {
+        id = "f5",
+        extension = "txt",
+        libelle = "Suite de coups (f5d6…)"
+      }
+    }
+  end,
+  convertir_export = function(format, partie)
+    if not (format == "f5") then
+      return nil, "format inconnu : " .. tostring(format)
     end
-    return true
+    return F5.exporter(partie.coups)
+  end,
+  convertir_import = function(format, texte)
+    if not (format == "f5") then
+      return nil, "format inconnu : " .. tostring(format)
+    end
+    local coups, erreur = F5.importer(texte)
+    if not (coups) then
+      return nil, erreur
+    end
+    local aide = exporter()
+    local ok
+    ok, erreur = rejouer_coups(coups)
+    importer(aide)
+    if not (ok) then
+      return nil, erreur
+    end
+    return Partie.nouvelle({
+      jeu = "othello",
+      coups = coups,
+      resultat = "*",
+      config = { }
+    })
   end,
   noter_dernier = function()
     if not (#jeu.journal > 0) then
