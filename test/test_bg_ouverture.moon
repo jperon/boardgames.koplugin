@@ -172,6 +172,29 @@ push helpers.runTest "aide : la table retournée est neuve (pas de partage)", ->
   b = Reglages.charger "latrunculorum"
   helpers.assertEqual b.aide.j1, false, "la modification ne s'écrit pas dans le défaut"
 
+-- -- Analyse en arrière-plan (clé `analyse_fond`, DÉFAUT VRAI) --------------
+
+push helpers.runTest "analyse_fond : défaut VRAI (contrairement à un_joueur)", ->
+  r = Reglages.charger "jeu_sans_analyse_fond"
+  helpers.assertEqual r.analyse_fond, true, "activée par défaut"
+  helpers.assertEqual Reglages.defauts.analyse_fond, true, "défaut du module"
+
+push helpers.runTest "analyse_fond : sauver faux puis charger -> faux", ->
+  Reglages.sauver "dames_af", {analyse_fond: false}
+  helpers.assertEqual Reglages.charger("dames_af").analyse_fond, false, "désactivée mémorisée"
+  Reglages.sauver "dames_af", {analyse_fond: true}
+  helpers.assertEqual Reglages.charger("dames_af").analyse_fond, true, "réactivée mémorisée"
+
+push helpers.runTest "analyse_fond : valeur absente ou non booléenne -> vrai", ->
+  faux_stores[Reglages.chemin "jeu_af_absent"] = {niveau: 3}
+  helpers.assertEqual Reglages.charger("jeu_af_absent").analyse_fond, true, "absente -> vrai"
+  faux_stores[Reglages.chemin "jeu_af_chaine"] = {analyse_fond: "bof"}
+  helpers.assertEqual Reglages.charger("jeu_af_chaine").analyse_fond, true, "chaîne -> vrai"
+  faux_stores[Reglages.chemin "jeu_af_zero"] = {analyse_fond: 0}
+  helpers.assertEqual Reglages.charger("jeu_af_zero").analyse_fond, true, "0 -> vrai"
+  faux_stores[Reglages.chemin "jeu_af_table"] = {analyse_fond: {}}
+  helpers.assertEqual Reglages.charger("jeu_af_table").analyse_fond, true, "table -> vrai"
+
 -- --------------------------------------------------------------------------
 -- Bouton KOReader (faux KOReader chargé seulement ici)
 -- --------------------------------------------------------------------------

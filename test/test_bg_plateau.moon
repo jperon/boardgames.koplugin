@@ -47,6 +47,27 @@ faux_regles = {
 }
 package.loaded["bg_regles"] = faux_regles
 
+-- bg_analyse_ui n'est PAS chargé pour de vrai : la fabrique d'évaluateur de la
+-- base passe par ce double. Comme un vrai moteur (bg_eval_search, bg_eval_uci),
+-- il ne répond PAS pendant `evaluer` : le résultat est rendu par un
+-- `scheduleIn`, que `pomper` (plus bas) exécute.
+demandes_eval = {}
+faux_evaluateur = {
+  evaluer: (self, demande, rappel) ->
+    demandes_eval[#demandes_eval + 1] = {k: demande.k, coups: [c for c in *(demande.coups_uci or {})]}
+    faux.UIManager\scheduleIn 0, -> rappel {meilleur: "c1", wp: 0.5, second_wp: nil, terminale: false}
+    true
+  annuler: (self) ->
+    self.annule = true
+    true
+  fermer: (self) ->
+    self.ferme = true
+    true
+}
+package.loaded["bg_analyse_ui"] = {
+  creer_evaluateur: (base, opts) -> faux_evaluateur
+}
+
 Bg = require "bg_plateau"
 B = require "bg_ouverture"
 Reglages = B.Reglages
@@ -1249,6 +1270,259 @@ push helpers.runTest "onSetRotationMode : le plateau déjà ouvert recalcule sa 
   helpers.assertEqual o.ges_events.Tap[1].range.w, o.disposition.plateau.w, "zone tactile du plateau redimensionnée"
   helpers.assertTrue dessine_appels > 0, "plateau redessiné"
   faux.fixer_taille 600, 800
+
+-- ==========================================================================
+-- Analyse en arrière-plan : le Fond (bg_analyse_fond) est créé pour tout jeu
+-- qui tient un journal (def.coups) et reçoit chaque position de la partie.
+-- ==========================================================================
+journal = {}
+rejoues = 0
+SAVF = "./tests/tmp/fauxfond.sav"
+CSAVF = "./tests/tmp/fauxfond_config.sav"
+
+-- Restaure un instantané complet (trait + grille + journal), comme un vrai jeu.
+restaurer = (s) ->
+  j, cells, moves = s\match "^(%d+):(%d*):?(.*)$"
+  joueur = tonumber j
+  for i = 1, 9
+    grille[i] = tonumber cells\sub i, i
+  journal = {}
+  for c in (moves or "")\gmatch "[^|]+"
+    journal[#journal + 1] = c
+  true
+
+def_fond = {
+  nom: "fauxfond"
+  titre: "Faux fond"
+  colonnes: 3
+  lignes: 3
+  taille_min_icone: 40
+  machine_possible: true
+  nouvelle_partie_humaine: -> reset!
+  -- Reprend la partie sauvegardée (même format qu'exporter) : la reprise d'une
+  -- partie en cours doit être vue par l'analyse de fond.
+  charger_sauvegarde: ->
+    f = io.open SAVF, "r"
+    return false unless f
+    restaurer f\read "*a"
+    f\close!
+    true
+  -- Comme les vrais jeux, l'instantané porte AUSSI le journal : l'annulation le
+  -- raccourcit d'elle-même.
+  exporter: -> "#{joueur}:#{table.concat grille, ''}:#{table.concat journal, '|'}"
+  importer: (s) -> restaurer s
+  est_finie: -> false
+  coups_joues: -> #journal
+  dessiner: (bb, u, ctx) -> dessine_appels += 1
+  tap: (x, y) ->
+    i = (y - 1) * 3 + x
+    return false if grille[i] != 0
+    grille[i] = 1
+    joueur = 3 - joueur
+    journal[#journal + 1] = "c#{i}"
+    true
+  texte_statut: -> {"statut #{joueur}"}
+  cote_humain: (cfg) -> joueur == cfg.joueur
+  a_la_machine: (cfg) -> cfg.machine and joueur == (3 - cfg.joueur)
+  position_ia: -> {coup: 1}
+  appliquer_coup_machine: (coup, pos) ->
+    grille[1] = 2
+    journal[#journal + 1] = "m1"
+    joueur = 3 - joueur
+    true
+  controleur: (niveau, delai) -> creer_adv!
+  -- Contrat du journal : c'est ce crochet qui fait créer le Fond.
+  coups: -> [c for c in *journal]
+  rejouer: (liste) ->
+    rejoues += 1
+    true
+}
+
+PlateauFond = Bg.BasePlateau.etendre def_fond
+SAVF = "./tests/tmp/fauxfond.sav"
+CSAVF = "./tests/tmp/fauxfond_config.sav"
+
+raz_fond = ->
+  reset!
+  journal = {}
+  rejoues = 0
+  demandes_eval = {}
+
+-- Réglage « analyse en arrière-plan » du faux jeu (nil = absent, donc défaut
+-- vrai). L'entrée de stockage est créée au besoin : aucun test ne la suppose.
+poser_analyse_fond = (v) ->
+  store[Reglages.chemin "fauxfond"] or= {}
+  store[Reglages.chemin "fauxfond"].analyse_fond = v
+
+vider_analyse_fond = -> poser_analyse_fond nil
+
+construire_fond = (config) ->
+  os.remove SAVF
+  os.remove CSAVF
+  raz_fond!
+  o = PlateauFond\new parent: nil
+  o\appliquer_config (config or {machine: false, joueur: 1, niveau: 5}), true
+  o
+
+-- Nombre de positions enregistrées (les clés sont 0..#coups, `#` ne veut rien
+-- dire sur une table à clé 0).
+nb_entrees = (fond) ->
+  n = 0
+  n += 1 for k in pairs fond.entrees
+  n
+
+-- Nombre de clés d'une table (les évaluations sont indexées à partir de 1, avec
+-- des trous quand une position manque : `#` ne veut alors rien dire).
+nb_cles = (t) ->
+  n = 0
+  n += 1 for k in pairs t
+  n
+
+-- Trois coups humains sur la première ligne (« c1 », « c2 », « c3 »).
+jouer_trois = (o) ->
+  for c = 1, 3
+    p = position_case o, c, 1
+    o\onTap nil, {pos: {x: p.x, y: p.y}}
+  o
+
+-- Fait avancer l'analyse de fond : le faux UIManager de faux_koreader empile les
+-- tâches planifiées SANS les exécuter, on les lance donc à la main (comme la
+-- boucle du faux gestionnaire de test/test_analyse_fond). Borné : un réglage
+-- inactif replanifie indéfiniment, `tours` fixe le nombre de passages.
+pomper = (tours=200) ->
+  n = 0
+  while n < tours and #faux.UIManager.planifies > 0
+    taches = [f for f in *faux.UIManager.planifies]
+    for t in *taches
+      t!
+    n += 1
+  n
+push helpers.runTest "fond : 3 coups -> 4 positions enregistrées et évaluées", ->
+  vider_analyse_fond!
+  o = construire_fond!
+  helpers.assertTrue o.fond ~= nil, "Fond créé (def.coups présent)"
+  helpers.assertEqual nb_entrees(o.fond), 1, "position 0 enregistrée à l'ouverture"
+  pomper!
+  helpers.assertEqual #demandes_eval, 1, "la position initiale est évaluée"
+  jouer_trois o
+  helpers.assertEqual #journal, 3, "trois coups au journal"
+  helpers.assertEqual nb_entrees(o.fond), 4, "positions 0, 1, 2 et 3 enregistrées"
+  pomper!
+  r = o.fond\evals_pour journal
+  helpers.assertTrue r.complet, "les 4 positions ont une évaluation"
+  helpers.assertEqual #r.evals, 4, "4 évaluations"
+  helpers.assertEqual #demandes_eval, 4, "4 demandes à l'évaluateur"
+  for i = 1, 4
+    helpers.assertEqual demandes_eval[i].k, i - 1, "demande #{i} : position k = #{i - 1}"
+    helpers.assertEqual #demandes_eval[i].coups, i - 1, "demande #{i} : préfixe de #{i - 1} coups"
+  -- La partie en cours n'est JAMAIS touchée par l'analyse de fond.
+  helpers.assertEqual rejoues, 0, "def.rejouer n'est jamais appelé"
+  vider_analyse_fond!
+
+push helpers.runTest "fond : réglage désactivé -> aucune évaluation, puis rattrapage", ->
+  poser_analyse_fond false
+  o = construire_fond!
+  jouer_trois o
+  helpers.assertEqual nb_entrees(o.fond), 4, "les positions sont malgré tout enregistrées"
+  pomper 2
+  r = o.fond\evals_pour journal
+  helpers.assertFalse r.complet, "réglage inactif : rien n'est évalué"
+  helpers.assertEqual #r.evals, 0, "aucune évaluation disponible"
+  helpers.assertEqual #demandes_eval, 0, "aucune demande à l'évaluateur"
+  -- Le réglage repasse à vrai (valeur absente) : tout est rattrapé.
+  vider_analyse_fond!
+  pomper!
+  helpers.assertEqual #demandes_eval, 4, "les 4 positions manquantes sont évaluées"
+  r = o.fond\evals_pour journal
+  helpers.assertTrue r.complet, "rattrapage complet"
+  vider_analyse_fond!
+
+-- Ouverture d'une partie REPRISE : le journal est déjà long, seule la position
+-- courante est connue (les précédentes n'ont jamais été vues).
+push helpers.runTest "fond : ouverture d'une partie reprise -> position courante enregistrée", ->
+  os.remove CSAVF
+  raz_fond!
+  f = io.open SAVF, "w"
+  f\write "1:100000000:c1|c2"
+  f\close!
+  o = PlateauFond\new parent: nil
+  helpers.assertEqual #journal, 2, "partie reprise à deux coups"
+  helpers.assertEqual nb_entrees(o.fond), 1, "une seule position enregistrée (la courante)"
+  pomper!
+  derniere = demandes_eval[#demandes_eval]
+  helpers.assertEqual derniere.k, 2, "la position évaluée est celle des deux coups joués"
+  r = o.fond\evals_pour journal
+  helpers.assertEqual nb_cles(r.evals), 1, "seule la position courante est évaluée"
+  helpers.assertFalse r.complet, "les positions antérieures ne sont PAS évaluées"
+  os.remove SAVF
+
+push helpers.runTest "fond : base sans def.coups -> @fond nil, aucun plantage", ->
+  o = construire!
+  helpers.assertEqual o.fond, nil, "aucun Fond sans journal de coups"
+  -- Rien ne plante : les coups, l'annulation et la fermeture passent normalement.
+  p = position_case o, 1, 1
+  o\onTap nil, {pos: {x: p.x, y: p.y}}
+  o\annuler!
+  o\onCloseWidget!
+  helpers.assertEqual #o.historique.t, 0, "annulation normale"
+
+push helpers.runTest "fond : onCloseWidget ferme le Fond", ->
+  o = construire_fond!
+  jouer_trois o
+  pomper!
+  helpers.assertEqual nb_entrees(o.fond), 4, "positions enregistrées"
+  o\onCloseWidget!
+  helpers.assertTrue o.fond.ferme, "le Fond est fermé"
+  helpers.assertEqual nb_entrees(o.fond), 0, "les entrées sont vidées"
+  helpers.assertEqual o.fond\en_attente!, 0, "plus rien en file"
+  -- Une tâche de l'évaluateur (sa réponse) peut rester empilée : ce qui compte
+  -- est que le Fond ne replanifie plus rien et ne rende aucun résultat.
+  r = o.fond\evals_pour journal
+  helpers.assertFalse r.complet, "aucune évaluation après fermeture"
+
+push helpers.runTest "fond : ligne de réglage « Analyse en arrière-plan »", ->
+  vider_analyse_fond!
+  o = construire_fond!
+  d = ouvrir_reglages o
+  helpers.assertTrue bouton(d, "[x] Analyse en arrière-plan"), "cochée par défaut"
+  helpers.assertEqual bouton(d, "[ ] Analyse en arrière-plan"), nil
+  bouton(d, "[x] Analyse en arrière-plan").callback!
+  d2 = dernier_dialogue!
+  helpers.assertTrue bouton(d2, "[ ] Analyse en arrière-plan"), "état affiché après bascule"
+  helpers.assertEqual Reglages.charger("fauxfond").analyse_fond, false, "réglage persisté à faux"
+  bouton(d2, "[ ] Analyse en arrière-plan").callback!
+  helpers.assertEqual Reglages.charger("fauxfond").analyse_fond, true, "réglage persisté à vrai"
+  vider_analyse_fond!
+
+push helpers.runTest "fond : sans def.coups, aucune ligne « Analyse en arrière-plan »", ->
+  vider_unjoueur!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  d = ouvrir_reglages o
+  helpers.assertEqual bouton(d, "[x] Analyse en arrière-plan"), nil, "pas de ligne sans journal"
+  helpers.assertEqual bouton(d, "[ ] Analyse en arrière-plan"), nil
+  vider_unjoueur!
+
+push helpers.runTest "fond : annuler un coup invalide l'entrée de la position abandonnée", ->
+  o = construire_fond!
+  jouer_trois o
+  pomper!
+  r = o.fond\evals_pour journal
+  helpers.assertTrue r.complet, "4 positions évaluées"
+  avant_annuler = #demandes_eval
+  o\annuler!
+  helpers.assertEqual #journal, 2, "un coup retiré"
+  helpers.assertEqual o.fond.entrees[3], nil, "l'entrée de la position abandonnée est invalidée"
+  pomper!
+  r = o.fond\evals_pour journal
+  helpers.assertTrue r.complet, "les positions restantes gardent leur évaluation"
+  helpers.assertEqual #r.evals, 3, "3 évaluations pour 3 positions"
+  helpers.assertEqual #demandes_eval, avant_annuler, "aucune nouvelle évaluation après l'annulation"
+  -- L'ancienne liste (3 coups) n'est plus complète : la position 3 n'existe plus.
+  r2 = o.fond\evals_pour {"c1", "c2", "c3"}
+  helpers.assertFalse r2.complet, "liste abandonnée : incomplète"
+  helpers.assertEqual r2.evals[4], nil, "la position k = 3 n'a plus d'évaluation"
+  helpers.assertTrue r2.evals[1] ~= nil, "la position initiale est réutilisée"
+  vider_analyse_fond!
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -18,6 +18,7 @@ local bg_ouverture = require("bg_ouverture")
 local Disposition = require("bg_disposition").Disposition
 local Barre = require("bg_barre").Barre
 local Historique = require("bg_historique").Historique
+local Fond = require("bg_analyse_fond")
 local Notation = require("bg_notation")
 local Archive = require("bg_archive")
 local Partie = require("bg_partie")
@@ -71,6 +72,34 @@ do
       return Blitbuffer.COLOR_WHITE
     end
   end
+  _with_0._creer_fond = function(self)
+    self.fond = nil
+    if not (self.def and self.def.coups) then
+      return nil
+    end
+    local base = self
+    self.fond = Fond.nouveau({
+      def = self.def,
+      evaluateur = function()
+        local ok, AnalyseUi = pcall(require, "bg_analyse_ui")
+        if not (ok and AnalyseUi and AnalyseUi.creer_evaluateur) then
+          return nil
+        end
+        return AnalyseUi.creer_evaluateur(base, { })
+      end,
+      uimanager = UIManager,
+      actif = function()
+        return (Reglages.charger(self.def.nom)).analyse_fond
+      end,
+      occupe = function()
+        return self.machine_reflechit
+      end
+    })
+    if (Reglages.charger(self.def.nom)).analyse_fond then
+      trace(self.def.nom, ": analyse en arrière-plan branchée")
+    end
+    return self.fond
+  end
   _with_0.init = function(self)
     if not Device:isTouchDevice() then
       return 
@@ -79,6 +108,7 @@ do
     self.height = Device.screen:getHeight()
     self:_etats_initial()
     self:charger_config()
+    self:_creer_fond()
     if self.def.charger_sauvegarde then
       self.def.charger_sauvegarde()
     end
@@ -324,6 +354,11 @@ do
       self.def.sauver_sauvegarde()
     end
     self:sauver_config()
+    if self.fond then
+      pcall((function()
+        return self.fond:enregistrer()
+      end))
+    end
     return true
   end
   _with_0.demarrer_ouverture = function(self)
@@ -735,7 +770,7 @@ do
     return true
   end
   _with_0.ouvrir_reglages = function(self)
-    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur
+    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur, basculer_analyse_fond, texte_analyse_fond
     local ButtonDialog = require("ui/widget/buttondialog")
     local etape = nil
     local fermer
@@ -1012,6 +1047,20 @@ do
       })
       return UIManager:show(etape)
     end
+    texte_analyse_fond = function()
+      local actif = (Reglages.charger(self.def.nom)).analyse_fond
+      return tostring(actif and "[x]" or "[ ]") .. " Analyse en arrière-plan"
+    end
+    basculer_analyse_fond = function()
+      local actif = (Reglages.charger(self.def.nom)).analyse_fond
+      actif = not actif
+      Reglages.sauver(self.def.nom, {
+        analyse_fond = actif
+      })
+      trace(self.def.nom, ": analyse en arrière-plan", actif)
+      principal()
+      return true
+    end
     principal = function()
       fermer()
       local lignes = { }
@@ -1049,6 +1098,14 @@ do
           callback = choisir_aide
         }
       }
+      if self.def.coups then
+        lignes[#lignes + 1] = {
+          {
+            text = texte_analyse_fond(),
+            callback = basculer_analyse_fond
+          }
+        }
+      end
       lignes[#lignes + 1] = {
         {
           text = texte_delai(),
@@ -1282,6 +1339,9 @@ do
       self.def.avant_fermeture(self)
     end
     self:_annuler_reflexion()
+    if self.fond then
+      self.fond:fermer()
+    end
     self.ges_events = { }
     UIManager:setDirty(nil, "full")
     return true
