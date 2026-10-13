@@ -248,7 +248,7 @@ push helpers.runTest "dames : export puis import préserve l'état (aller-retour
   Dames.def.importer etat
   helpers.assertEqual Dames.def.coups_joues!, coups, "état préservé par import"
 
-push helpers.runTest "dames : migration de l'ancien checkers_game.sav (taille 10)", ->
+push helpers.runTest "dames : l'ancien checkers_game.sav n'est plus migré", ->
   os.remove "./tests/tmp/dames.sav"
   os.remove "./tests/tmp/checkers_game.sav"
   Dames.def.nouvelle_partie_humaine!
@@ -258,14 +258,12 @@ push helpers.runTest "dames : migration de l'ancien checkers_game.sav (taille 10
     f\write ("0")\rep 10 .. "\n"
   f\write "1\n\n0\n1\n"
   f\close!
-  Dames.def.charger_sauvegarde!
-  helpers.assertFalse Dames.def.est_finie!, "partie migrée non terminée"
-  dames_f = io.open "./tests/tmp/dames.sav", "r"
-  helpers.assertTrue dames_f, "dames.sav créé par la migration"
-  if dames_f
-    premiere = dames_f\read!
-    dames_f\close!
-    helpers.assertEqual tonumber(premiere), 10, "étiquette de taille conservée"
+  helpers.assertTrue Dames.def.charger_sauvegarde!, "chargement sans erreur"
+  helpers.assertFalse io.open("./tests/tmp/dames.sav", "r"),
+    "checkers_game.sav ignoré : aucun dames.sav créé"
+  helpers.assertEqual Dames.def.coups_joues!, 0, "partie neuve"
+  helpers.assertFalse Dames.def.est_finie!, "partie neuve non finie"
+  helpers.assertEqual #Dames.def.coups!, 0, "journal vide"
   os.remove "./tests/tmp/checkers_game.sav"
   os.remove "./tests/tmp/dames.sav"
 
