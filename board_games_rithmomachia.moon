@@ -561,8 +561,9 @@ def = {
     true
 
   -- Ligne de dernier coup. Les Noirs commencent et les camps alternent a
-  -- chaque coup (mouvement comme reintroduction) : le camp du dernier coup est
-  -- donc l'oppose du trait courant.
+  -- chaque coup (mouvement comme reintroduction, le trait change toujours) :
+  -- le camp du dernier coup est donc donne par la parite de la longueur du
+  -- journal (impair = les Noirs).
   noter_dernier: ->
     n = #(S.journal or {})
     return nil if n == 0
