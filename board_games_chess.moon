@@ -255,11 +255,16 @@ analyse_memo = {cle: nil, coups: nil, echec: nil}
 -- on interroge `case_menacee` sur le propre roi, puis on remet tout en place.
 -- La position est STRICTEMENT inchangée au retour.
 coup_legal = (piece, arrivee) ->
+  depart = piece.position
+  -- Pièce SANS position exploitable (plateau minimal, ou partiellement
+  -- construit) : on ne peut pas simuler le coup, on s'en tient donc au verdict
+  -- de `verifier_coup` plutôt que de déclarer la position finie à tort.
+  unless depart and depart[1] and depart[2]
+    return (jeu\verifier_coup arrivee, piece, true, false, jeu.sans_verification) and true or false
   return false unless jeu.plateau and jeu.roi
   roi = jeu.roi[jeu.joueur]
   return false unless roi
   {ax, ay} = arrivee
-  depart = piece.position
   {dx, dy} = depart
   return false if ax == dx and ay == dy
   valide, prise, roque = jeu\verifier_coup arrivee, piece, true, false, jeu.sans_verification
@@ -336,12 +341,18 @@ fin_de_partie = ->
   else
     echec and "mat" or "pat"
 
--- Fin de partie : les chronomètres s'arrêtent. Le camp au trait n'a plus de
--- coup à jouer, son temps ne doit plus courir. On met en pause les compteurs
--- qui tournent encore SANS relancer les autres ; l'annulation, elle, restaure
+-- Partie terminée (mat ou pat) : le joueur au trait n'a plus aucun coup
+-- légal, il n'a donc plus de temps à consommer.
+partie_terminee = ->
+  return false unless jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]
+  not analyser!
+
+-- Fin de partie : les chronomètres s'arrêtent. On met en pause les compteurs
+-- qui tournent encore SANS relancer les autres (pendant la partie, `basculer_chronos`
+-- garde exactement un compteur en marche) ; l'annulation, elle, restaure
 -- l'état exact depuis l'instantané.
 figer_chronos = ->
-  if chrono
+  if chrono and partie_terminee!
     for c in *chrono
       c\pause! unless c.en_pause
     maj_chrono_texte!

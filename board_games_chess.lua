@@ -311,6 +311,10 @@ local analyse_memo = {
 }
 local coup_legal
 coup_legal = function(piece, arrivee)
+  local depart = piece.position
+  if not (depart and depart[1] and depart[2]) then
+    return (jeu:verifier_coup(arrivee, piece, true, false, jeu.sans_verification)) and true or false
+  end
   if not (jeu.plateau and jeu.roi) then
     return false
   end
@@ -320,7 +324,6 @@ coup_legal = function(piece, arrivee)
   end
   local ax, ay
   ax, ay = arrivee[1], arrivee[2]
-  local depart = piece.position
   local dx, dy
   dx, dy = depart[1], depart[2]
   if ax == dx and ay == dy then
@@ -431,9 +434,16 @@ fin_de_partie = function()
     return echec and "mat" or "pat"
   end
 end
+local partie_terminee
+partie_terminee = function()
+  if not (jeu.plateau and jeu.roi and jeu.roi[jeu.joueur]) then
+    return false
+  end
+  return not analyser()
+end
 local figer_chronos
 figer_chronos = function()
-  if chrono then
+  if chrono and partie_terminee() then
     for _index_0 = 1, #chrono do
       local c = chrono[_index_0]
       if not (c.en_pause) then
