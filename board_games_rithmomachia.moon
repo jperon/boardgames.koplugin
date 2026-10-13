@@ -16,11 +16,11 @@
 -- machine, annulation, reglages, sauvegarde/reprise, fermeture) est fourni par
 -- la base.
 --
--- Sauvegardes : on garde le NOM et le FORMAT d'avant la base --
--- <datadir>/rithmomachia_partie.sav = export moteur + cfg= (adversaire, couleur,
--- niveau) + coups= + finie= -- pour que les anciennes parties restent
--- lisibles. La config y etant stockee, le `def` l'expose via config_partie
--- (bg_plateau) en plus de <datadir>/rithmomachia_config.sav.
+-- Sauvegardes : <datadir>/rithmomachia_partie.sav = export moteur + cfg=
+-- (adversaire, couleur, niveau) + coups= + finie= + journal= (codages des
+-- coups, cf. « Codage d'un coup » plus bas). La config y etant stockee, le
+-- `def` l'expose via config_partie (bg_plateau) en plus de
+-- <datadir>/rithmomachia_config.sav.
 
 Blitbuffer = require "ffi/blitbuffer"
 Device = require "device"
@@ -40,6 +40,7 @@ Moteur = require "ai_rithmomachia"
 V = require "victoires_ui"
 BG = require "bg_ouverture"
 BasePlateau = require("bg_plateau").BasePlateau
+Notation = require "bg_notation"
 BLANC, NOIR = V.BLANC, V.NOIR
 ROWS, COLS = V.ROWS, V.COLS
 
@@ -72,32 +73,54 @@ valeur_de = (p) ->
   s += e.valeur for e in *p.etages
   s
 
--- Deux pieces strictement identiques (forme, couleur, valeur/etages) ?
-meme_piece = (a, b) ->
-  return false if (a == nil) != (b == nil)
-  return true if a == nil
-  return false unless a.forme == b.forme and a.couleur == b.couleur
-  if a.forme == "pyramide"
-    return false unless a.etages and b.etages and #a.etages == #b.etages
-    for i = 1, #a.etages
-      ea, eb = a.etages[i], b.etages[i]
-      return false unless ea.forme == eb.forme and ea.valeur == eb.valeur
-    return true
-  a.valeur == b.valeur
+-- ===========================================================================
+-- Codage d'un coup (journal) et notation des cases
+-- ===========================================================================
+--
+-- NOTATION. Les cases sont nommees depuis le camp des BLANCS, et la case
+-- basse-gauche des Blancs (dans la VUE DES BLANCS, c'est-a-dire le plateau
+-- retourne de 180 degres) vaut toujours « a1 ». Or cette vue est exactement
+-- celle de `def.orientation` : la colonne de gauche a l'ecran est x = COLS du
+-- moteur et la rangee du bas est y = 1. D'ou, en notation : colonne
+-- inversee (COLS + 1 - x), rangee = y moteur (`depuis_haut = true`).
+-- Concretement : moteur (8,1) = « a1 », (1,1) = « h1 », (8,16) = « a16 ».
+-- La notation ne depend JAMAIS de l'orientation d'affichage : un plateau non
+-- retourne nomme ses cases de la meme facon.
+case_nom = (x, y) -> Notation.nom COLS + 1 - x, y, ROWS, true
 
--- Nombre de coups « au moins joues » d'apres la position seule : les
--- sauvegardes anciennes peuvent ne pas porter le compteur (ligne coups=), et
--- la confirmation d'abandon n'a besoin que de savoir si UN coup a ete joue.
-estimer_coups = (jeu) ->
-  ref = Moteur.nouveau {victoires: jeu.victoires, nul_apres: jeu.nul_apres}
-  return 1 if jeu.trait != ref.trait
-  for j in *{BLANC, NOIR}
-    return 1 if #(jeu.reserve[j] or {}) != #(ref.reserve[j] or {})
-    return 1 if #(jeu.capturees[j] or {}) != #(ref.capturees[j] or {})
-  for y = 1, ROWS
-    for x = 1, COLS
-      return 1 unless meme_piece ref\piece(x, y), jeu\piece(x, y)
-  0
+-- Cle d'une piece de reserve (couleur + forme + valeurs, etages tries) :
+-- meme convention que la deduplication des retours cote moteur
+-- (ai_rithmomachia.cle_piece), de sorte que deux entrees de reserve
+-- identiques n'ont jamais le meme codage de retour.
+LETTRE = {rond: "R", triangle: "T", carre: "C", pyramide: "P"}
+
+cle_reserve = (p) ->
+  if p.forme == "pyramide"
+    etages = ["#{LETTRE[e.forme]}#{e.valeur}" for e in *p.etages]
+    table.sort etages
+    "#{p.couleur}P{" .. table.concat(etages, "+") .. "}"
+  else
+    "#{p.couleur}#{LETTRE[p.forme]}#{p.valeur}"
+
+-- Codage brut d'un coup du moteur :
+--   * mouvement  : "d1e3" ; avec prises, les victimes suivent l'arrivee
+--     apres un « x », separees par des virgules ; `:N` designe l'etage d'une
+--     pyramide capturee ("d1e3xe4,f5:2") ;
+--   * reintroduction : "+e3=<cle de la piece de reserve>".
+-- Ce codage est INJECTIF sur les coups legaux d'une position : c'est lui que
+-- def.rejouer! retrouve parmi jeu\coups_complets! (verifie par test sur 200
+-- positions).
+codage_coup = (c) ->
+  if c.type == "retour"
+    return "+#{case_nom c.arrivee[1], c.arrivee[2]}=#{cle_reserve c.choix.entry}"
+  base = "#{case_nom c.depart[1], c.depart[2]}#{case_nom c.arrivee[1], c.arrivee[2]}"
+  return base if #c.victimes == 0
+  vs = {}
+  for v in *c.victimes
+    s = case_nom v.pos[1], v.pos[2]
+    s ..= ":#{v.etage}" if v.etage
+    vs[#vs + 1] = s
+  base .. "x" .. table.concat(vs, ",")
 
 -- Conditions de victoire memorisees (Reglages), validees ; defaut sinon.
 victoires_memorisees = ->
@@ -165,6 +188,10 @@ S = {
   vsel: nil
   nul_apres: 100
   coups_joues: 0
+  -- Journal des coups joues depuis le debut de la partie : liste de codages
+  -- bruts (codage_coup). Il fait partie de l'etat : exporte/importe avec la
+  -- partie et le fichier de sauvegarde, donc l'annulation le raccourcit.
+  journal: {}
   selection: nil
   dests: nil
   reserve_selection: nil
@@ -190,10 +217,13 @@ vider_selection = ->
 -- Interaction (fermetures partageant l'etat S)
 -- ===========================================================================
 
--- Joue un coup deja valide par le moteur (mouvement ou retour) ; vrai.
+-- Joue un coup deja valide par le moteur (mouvement ou retour), en
+-- l'enregistrant dans le journal ; vrai. Seul chemin de jeu « humain ».
 jouer_coup = (c) ->
+  S.journal or= {}
   S.jeu\jouer c
   S.coups_joues = (S.coups_joues or 0) + 1
+  S.journal[#S.journal + 1] = codage_coup c
   vider_selection!
   true
 
@@ -389,7 +419,15 @@ show_rules = ->
 -- Instantane complet (export moteur + compteur de coups), pour l'annulation ET
 -- le fichier de partie. Fonction locale (les champs du `def` ne peuvent pas
 -- s'appeler entre eux par un nom nu).
-exporter = -> S.jeu\exporter! .. "\ncoups=#{S.coups_joues or 0}"
+exporter = -> S.jeu\exporter! .. "\ncoups=#{S.coups_joues or 0}" ..
+                   "\njournal=#{Notation.joindre S.journal or {}}"
+
+-- Journal d'un texte « journal=... » (dernier ligne gagne si plusieurs).
+lire_journal = (txt) ->
+  ligne = nil
+  for l in (txt or "")\gmatch "[^\n]+"
+    ligne = (l\match "^journal=(.*)$") or ligne
+  Notation.separer ligne
 
 -- Ligne cfg= de la sauvegarde (ancien format : machine,joueur,niveau,nul).
 cfg_ecriture = ->
@@ -410,12 +448,15 @@ def = {
   taille_max_icone: 44
   machine_possible: true
 
-  -- Rithmomachie : le plateau n'est jamais retourne. Cette fonction est aussi
-  -- le point ou la base nous transmet la config appliquee (adversaire, couleur,
+  -- Rithmomachie : le plateau n'est retourne que pour que l'humain VOIE SES
+  -- PIECES EN BAS. Le plateau non retourne a les Noirs (y = 9..16) en bas
+  -- (DISPOSITION, ai_rithmomachia) ; il faut donc le retourner (rotation de
+  -- 180 degres) quand l'humain joue les Blancs. Cette fonction est aussi le
+  -- point ou la base nous transmet la config appliquee (adversaire, couleur,
   -- niveau) : on la memorise pour la ligne cfg= et la garde des taps.
   orientation: (cfg) ->
     S.cfg_actuel = cfg
-    false
+    cfg.machine and cfg.joueur == BLANC or false
 
   nouvelle_partie_humaine: ->
     v = S.victoires_attente or S.victoires or V.defaut!
@@ -424,6 +465,7 @@ def = {
     S.vsel = V.selection_depuis_config v
     S.jeu = Moteur.nouveau {victoires: v, nul_apres: S.nul_apres or 100}
     S.coups_joues = 0
+    S.journal = {}
     S.sauvegarde_finie = false
     S.cfg_partie = nil
     vider_selection!
@@ -447,7 +489,10 @@ def = {
       S.victoires = j.victoires or S.victoires
       S.vsel = V.selection_depuis_config S.victoires
       S.nul_apres = j.nul_apres or 100
-      S.coups_joues = tonumber(txt\match "coups=(%d+)") or estimer_coups j
+      -- Le journal est l'etat : il fait foi. `coups=` n'est ecrit que pour
+      -- l'information (aucune estimation depuis la position n'est faite).
+      S.journal = lire_journal txt
+      S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(txt\match "coups=(%d+)") or 0)
       -- Le marqueur finie= (ancien format) prime sur l'absence de gagnant dans
       -- le moteur importe : une partie marquee terminee ne doit pas etre reprise.
       S.sauvegarde_finie = (txt\match "finie=(%d)") == "1"
@@ -481,7 +526,8 @@ def = {
       S.jeu = j
       S.victoires = j.victoires or S.victoires
       S.nul_apres = j.nul_apres or S.nul_apres
-      S.coups_joues = tonumber(s\match "coups=(%d+)") or estimer_coups j
+      S.journal = lire_journal s
+      S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(s\match "coups=(%d+)") or 0)
       S.sauvegarde_finie = j\vainqueur! != nil
       vider_selection!
       true
@@ -491,7 +537,48 @@ def = {
   est_finie: -> S.jeu\vainqueur! != nil or S.sauvegarde_finie
   coups_joues: -> S.coups_joues or 0
 
+  -- Journal des coups bruts (copie defensive) ; cf. codage_coup.
+  coups: -> [c for c in *(S.journal or {})]
+
+  -- Rejoue une liste de codages depuis la position initiale. `rejouer!` est
+  -- aussi le point d'entree de l'analyse : il reconstruit l'etat sans passer
+  -- par la base (ni historique, ni sauvegarde).
+  rejouer: (liste) ->
+    v = S.victoires or V.defaut!
+    S.jeu = Moteur.nouveau {victoires: v, nul_apres: S.nul_apres or 100}
+    S.victoires = v
+    S.journal = {}
+    S.coups_joues = 0
+    S.sauvegarde_finie = false
+    vider_selection!
+    for codage in *(liste or {})
+      trouve = nil
+      for c in *S.jeu\coups_complets!
+        if (codage_coup c) == codage
+          trouve = c
+          break
+      return false unless trouve
+      S.jeu\jouer trouve
+      S.journal[#S.journal + 1] = codage
+      S.coups_joues += 1
+      vider_selection!
+    true
+
+  -- Ligne de dernier coup. Les Noirs commencent et les camps alternent a
+  -- chaque coup (mouvement comme reintroduction, le trait change toujours) :
+  -- le camp du dernier coup est donc donne par la parite de la longueur du
+  -- journal (impair = les Noirs).
+  noter_dernier: ->
+    n = #(S.journal or {})
+    return nil if n == 0
+    camp = n % 2 == 1 and "noirs" or "blancs"
+    "Dernier coup : #{camp} #{S.journal[n]}"
+
   -- Dessin du plateau et des pieces (tampon de la taille exacte du plateau).
+  -- Quand le plateau est retourne (ctx.orientation), cases, pieces, selection
+  -- et points d'aide passent par Notation.pivoter ; le damier garde sa
+  -- parite MOTEUR (calculee avant la rotation) et le TEXTE des pieces reste a
+  -- sa place (seule la case bouge, jamais le glyphe).
   dessiner: (bb, u, ctx) ->
     S.font or= Font\getFace "scfont", max(8, floor(u * 0.28))
     if S.sprite_u != u
@@ -499,6 +586,13 @@ def = {
       S.sprite_u = u
     bb\fill Blitbuffer.COLOR_WHITE
     black = Blitbuffer.COLOR_BLACK
+    pivot = ctx.orientation and true or false
+    -- Case moteur (x, y) -> case ecran (ex, ey).
+    vers_ecran = (x, y) ->
+      if pivot
+        Notation.pivoter x, y, COLS, ROWS
+      else
+        x, y
     -- Damier + grille.
     for x = 1, COLS
       bb\paintRect x * u, 0, 1, ROWS * u, black
@@ -513,6 +607,7 @@ def = {
     -- Selection.
     if S.selection
       {sx, sy} = S.selection
+      sx, sy = vers_ecran sx, sy
       bb\paintRect (sx - 1) * u, (sy - 1) * u, u, 3, Blitbuffer.COLOR_GRAY_A
       bb\paintRect (sx - 1) * u, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A
       bb\paintRect (sx - 1) * u + u - 3, (sy - 1) * u, 3, u, Blitbuffer.COLOR_GRAY_A
@@ -521,10 +616,11 @@ def = {
     -- mouvements possibles » est activee pour le joueur qui interagit. La
     -- surbrillance de la selection reste, elle, toujours dessinee.
     for d in *(ctx.aide and S.dests or {})
-      cx = floor (d.x - 1) * u + u / 2
-      cy = floor (d.y - 1) * u + u / 2
+      dx, dy = vers_ecran d.x, d.y
+      cx = floor (dx - 1) * u + u / 2
+      cy = floor (dy - 1) * u + u / 2
       if d.capture
-        bb\paintRect floor((d.x - 1) * u + 1), floor((d.y - 1) * u + 1), u - 2, u - 2, Blitbuffer.COLOR_GRAY_A
+        bb\paintRect floor((dx - 1) * u + 1), floor((dy - 1) * u + 1), u - 2, u - 2, Blitbuffer.COLOR_GRAY_A
         bb\paintCircle cx, cy, floor(u / 4), Blitbuffer.COLOR_BLACK, 2
       else
         bb\paintCircle cx, cy, floor(u / 6), Blitbuffer.COLOR_GRAY_8
@@ -537,7 +633,8 @@ def = {
           unless sp
             sp = construire_sprite p, u, S.font
             S.sprites[p] = sp
-          sp.draw bb, floor((x - 1) * u + u / 2), floor((y - 1) * u + u / 2)
+          px, py = vers_ecran x, y
+          sp.draw bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2)
     true
 
   texte_statut: ->
@@ -554,8 +651,10 @@ def = {
   position_ia: -> S.jeu
   appliquer_coup_machine: (coup, position) ->
     if coup
+      S.journal or= {}
       S.jeu\jouer coup
       S.coups_joues = (S.coups_joues or 0) + 1
+      S.journal[#(S.journal or {}) + 1] = codage_coup coup
       vider_selection!
       trace "coup machine joué"
       true
@@ -615,6 +714,8 @@ UI = {
   :ouvrir_choix
   :mode_reintroduction
   :show_rules
+  :codage_coup
+  :case_nom
   :selectionner
   :tenter_retour
   :jouer_coup

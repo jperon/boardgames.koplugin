@@ -114,6 +114,26 @@ push(helpers.runTest("rithmomachie : aide false -> la selection reste soulignee"
   })
   return helpers.assertTrue(rects > 4, "les 4 barres de surbrillance sont dessinées")
 end))
+push(helpers.runTest("rithmomachie : l'aide est aussi dessinee quand le plateau est retourne", function()
+  position_temoin()
+  local orien = Rith.def.orientation({
+    machine = true,
+    joueur = 1
+  })
+  helpers.assertTrue(orien, "plateau retourne quand l'humain joue les Blancs")
+  local n = 0
+  local bb = BB.new(320, 320)
+  bb.paintCircle = function()
+    n = n + 1
+  end
+  Rith.def.dessiner(bb, U, {
+    nuit = false,
+    orientation = orien,
+    u = U,
+    aide = true
+  })
+  return helpers.assertEqual(n, cercles_par_dessin(true, "meme nombre de disques, plateau retourne"))
+end))
 push(helpers.runTest("rithmomachie : conseil_destination intact apres un dessin sans aide", function()
   position_temoin()
   Rith.def.dessiner(BB.new(320, 320), U, {
