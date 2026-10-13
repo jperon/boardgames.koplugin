@@ -113,12 +113,16 @@ push(helpers.runTest("interface : contrat du journal (coups / rejouer / noter_de
   helpers.assertEqual(#def.coups(), 0, "coups! renvoie une copie, ne modifie rien")
   helpers.assertFalse(def.orientation({
     machine = false,
-    joueur = 2
+    joueur = 1
   }, "deux joueurs : plateau non retourne"))
-  return helpers.assertTrue(def.orientation({
+  helpers.assertFalse(def.orientation({
     machine = true,
     joueur = 2
-  }, "humain noir : plateau retourne"))
+  }, "humain noir : plateau non retourne"))
+  return helpers.assertTrue(def.orientation({
+    machine = true,
+    joueur = 1
+  }, "humain blanc : plateau retourne"))
 end))
 push(helpers.runTest("rappel : appelé en fonction simple, l'argument est reçu", function()
   local fige = {

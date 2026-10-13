@@ -54,7 +54,7 @@ valeur_de = function(p)
 end
 local case_nom
 case_nom = function(x, y)
-  return Notation.nom(x, y, ROWS, true)
+  return Notation.nom(COLS + 1 - x, y, ROWS, true)
 end
 local LETTRE = {
   rond = "R",
@@ -537,7 +537,7 @@ local def = {
   machine_possible = true,
   orientation = function(cfg)
     S.cfg_actuel = cfg
-    return cfg.machine and cfg.joueur == NOIR or false
+    return cfg.machine and cfg.joueur == BLANC or false
   end,
   nouvelle_partie_humaine = function()
     local v = S.victoires_attente or S.victoires or V.defaut()

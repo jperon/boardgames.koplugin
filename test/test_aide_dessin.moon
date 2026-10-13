@@ -115,15 +115,18 @@ push helpers.runTest "rithmomachie : aide false -> la selection reste soulignee"
 -- `conseil_destination` (message d'erreur sur destination invalide) doit rester
 -- alimente par S.dests meme quand l'aide est desactivee : le dessin ne doit pas
 -- avoir vide l'etat.
--- Le dessin retourne (plateau a l'envers, humain noir) doit montrer AUTANT de
--- marqueurs de coups possibles : c'est la rotation des points d'aide, pas leur
--- suppression, qui change.
+-- Le dessin retourne doit montrer AUTANT de marqueurs de coups possibles :
+-- c'est la rotation des points d'aide, pas leur suppression, qui change.
+-- `orientation` est pris sur def.orientation (machine + Blancs), afin que ce
+-- test ne puisse pas diverger du vrai contrat de la base.
 push helpers.runTest "rithmomachie : l'aide est aussi dessinee quand le plateau est retourne", ->
   position_temoin!
+  orien = Rith.def.orientation {machine: true, joueur: 1}
+  helpers.assertTrue orien, "plateau retourne quand l'humain joue les Blancs"
   n = 0
   bb = BB.new 320, 320
   bb.paintCircle = -> n += 1
-  Rith.def.dessiner bb, U, {nuit: false, orientation: true, u: U, aide: true}
+  Rith.def.dessiner bb, U, {nuit: false, orientation: orien, u: U, aide: true}
   helpers.assertEqual n, cercles_par_dessin true, "meme nombre de disques, plateau retourne"
 
 push helpers.runTest "rithmomachie : conseil_destination intact apres un dessin sans aide", ->

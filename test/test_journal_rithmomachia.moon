@@ -6,13 +6,16 @@
 --   * mouvement  : "d1e3" ; avec prises : "d1e3xe4,f5" (victimes dans
 --     l'ordre du moteur, `:2` pour le deuxieme etage d'une pyramide) ;
 --   * reintroduction (retour) : "+e3=<cle de la piece de reserve>".
--- Les cases sont nommees depuis le camp des BLANCS : dans la disposition
--- initiale (ai_rithmomachia.DISPOSITION) le camp blanc occupe y = 1..8, donc
--- la rangee 1 notationnelle est y = 1 (fond de camp blanc) : on utilise
--- Notation.nom avec `depuis_haut = true` (rangee = y moteur).
+-- Les cases sont nommees depuis le camp des BLANCS, et la case basse-gauche
+-- des Blancs — dans la vue des Blancs, c'est-a-dire le plateau RETOURNE de
+-- 180 degres — vaut toujours « a1 ». Cette vue a pour colonne de gauche
+-- x = COLS du moteur et pour rangee du bas y = 1 : d'ou, en notation,
+-- colonne inversee (COLS + 1 - x) et rangee = y moteur (`depuis_haut`).
+-- Moteur (8,1) = « a1 », (1,1) = « h1 », (8,16) = « a16 ».
 helpers = require "test.helpers"
 faux = require "test.faux_koreader"
 
+import char, byte from string
 import floor, random from math
 
 -- Doubles supplementaires necessaires a bg_plateau et au dessin des sprites.
@@ -142,26 +145,39 @@ push helpers.runTest "codage : mouvement simple = depart + arrivee", ->
   partie_neuve!
   c = premier_coup "mouvement"
   helpers.assertTrue c, "un mouvement legal existe au depart"
-  attendu = "#{Notation.nom c.depart[1], c.depart[2], ROWS, true}" ..
-            "#{Notation.nom c.arrivee[1], c.arrivee[2], ROWS, true}"
+  attendu = "#{UI.case_nom c.depart[1], c.depart[2]}#{UI.case_nom c.arrivee[1], c.arrivee[2]}"
   helpers.assertEqual UI.codage_coup(c), attendu
   -- La rangee peut atteindre deux chiffres (plateau 8x16) : le codage est
   -- exactement la concatenation des deux noms de case, rien de plus.
-  cx1, cy1 = Notation.case(Notation.nom(c.depart[1], c.depart[2], ROWS, true), COLS, ROWS, true)
-  helpers.assertEqual cx1, c.depart[1]
-  helpers.assertEqual cy1, c.depart[2]
+  nom = UI.case_nom c.depart[1], c.depart[2]
+  lettre, rang = nom\match "^(%a)(%d+)$"
+  helpers.assertEqual lettre, char(96 + COLS + 1 - c.depart[1]), "colonne inversee"
+  helpers.assertEqual tonumber(rang), c.depart[2], "rangee = y moteur"
 
--- La notation est celle du camp des blancs : y = 1..8 est le camp blanc, donc
--- les rangees 1..8 lui appartiennent (independamment de l'affichage).
-push helpers.runTest "codage : rangees 1..8 = camp blanc, 9..16 = camp noir", ->
-  helpers.assertEqual Notation.nom(1, 1, ROWS, true), "a1"
-  helpers.assertEqual Notation.nom(8, 8, ROWS, true), "h8"
-  helpers.assertEqual Notation.nom(1, 9, ROWS, true), "a9"
-  helpers.assertEqual Notation.nom(8, 16, ROWS, true), "h16"
+-- Notation depuis le camp des BLANCS : la case basse-gauche de la vue des
+-- Blancs (plateau retourne : colonne de gauche = x = COLS, rangee du bas =
+-- y = 1) vaut « a1 ». Independent de l'affichage.
+push helpers.runTest "notation : a1 = moteur (COLS,1), h1 = (1,1), a16 = (COLS,16)", ->
+  helpers.assertEqual UI.case_nom(COLS, 1), "a1", "coin bas-gauche des Blancs"
+  helpers.assertEqual UI.case_nom(1, 1), "h1", "colonne inversee"
+  helpers.assertEqual UI.case_nom(COLS, ROWS), "a16", "rangée 16, colonne a"
+  helpers.assertEqual UI.case_nom(1, ROWS), "h16", "rangée 16, colonne h"
+  helpers.assertEqual UI.case_nom(COLS, 8), "a8", "derniere rangee du camp blanc"
+  helpers.assertEqual UI.case_nom(1, 9), "h9", "premiere rangee du camp noir"
+  -- La colonne « a » est toujours celle des Blancs a gauche, la rangee vaut y.
+  for y = 1, ROWS
+    helpers.assertEqual UI.case_nom(COLS, y), "a#{y}", "colonne a, rangee #{y}"
+  -- Notation.case est une primitive « colonne = lettre, rangee = y » : c'est
+  -- case_nom qui inverse la colonne. L'aller-retour se fait donc par case_nom.
   cx, cy = Notation.case "a1", COLS, ROWS, true
-  helpers.assertEqual "#{cx},#{cy}", "1,1", "aller-retour a1"
-  dx, dy = Notation.case "h16", COLS, ROWS, true
-  helpers.assertEqual "#{dx},#{dy}", "8,16", "aller-retour h16"
+  helpers.assertEqual "#{cx},#{cy}", "1,1", "a1 = colonne 1, rangee 1"
+  helpers.assertEqual UI.case_nom(cx, cy), "h1", "moteur (1,1) se nomme h1"
+  -- Aller-retour sur tout le plateau.
+  for y = 1, ROWS
+    for x = 1, COLS
+      nom = UI.case_nom x, y
+      lx, ly = Notation.case nom, COLS, ROWS, true
+      helpers.assertEqual "#{lx},#{ly}", "#{COLS + 1 - x},#{y}", "aller-retour #{nom}"
 
 -- Prise : les victimes suivent l'arrivee, apres un « x », separees par des
 -- virgules ; `:N` designe l'etage d'une pyramide capturee.
@@ -179,7 +195,7 @@ push helpers.runTest "codage : prise = arrivee + x + victimes, etages distincts"
     vus[UI.codage_coup c] = true if #c.victimes > 0 and c.arrivee[1] == 5 and c.arrivee[2] == 5
   noms = [k for k in pairs vus]
   table.sort noms
-  prefixe = "#{Notation.nom 4, 4, ROWS, true}#{Notation.nom 5, 5, ROWS, true}x"
+  prefixe = "#{UI.case_nom 4, 4}#{UI.case_nom 5, 5}x"
   with_etage = 0
   for k in *noms
     helpers.assertTrue k\match("^" .. prefixe .. "%a%d"), "codage #{k} : prefixe puis victime en case"
@@ -434,11 +450,15 @@ push helpers.runTest "annulation : apres un coup machine (deux instantanes)", ->
 -- 6) Orientation (rotation de 180 degres)
 -- ==========================================================================
 
-push helpers.runTest "orientation : vrai seulement contre la machine, en Noirs", ->
+-- Le but est que l'humain VOIE SES PIECES EN BAS : le plateau non retourne a
+-- les Noirs en bas (DISPOSITION), il faut donc le retourner quand l'humain
+-- joue les Blancs.
+push helpers.runTest "orientation : vrai seulement contre la machine, en Blancs", ->
+  helpers.assertFalse def.orientation {machine: false, joueur: 1}, "deux joueurs : jamais retourne"
   helpers.assertFalse def.orientation {machine: false, joueur: 2}, "deux joueurs : jamais retourne"
-  helpers.assertFalse def.orientation {machine: true, joueur: 1}, "humain blanc : non retourne"
-  helpers.assertTrue def.orientation {machine: true, joueur: 2}, "humain noir : retourne"
-  cfg = {machine: true, joueur: 2, niveau: 4}
+  helpers.assertFalse def.orientation {machine: true, joueur: 2}, "humain noir : pieces deja en bas"
+  helpers.assertTrue def.orientation {machine: true, joueur: 1}, "humain blanc : ses pieces remontent"
+  cfg = {machine: true, joueur: 1, niveau: 4}
   def.orientation cfg
   helpers.assertEqual S.cfg_actuel, cfg, "effet de bord conserve : cfg_actuel"
 
@@ -511,8 +531,8 @@ push helpers.runTest "orientation : tap via la base, clic haut-gauche = case mot
   os.remove "./tests/tmp/rithmomachia_config.sav"
   o = setmetatable {ges_events: {}}, {__index: Plateau}
   o\init!
-  o\appliquer_config {machine: true, joueur: 2, niveau: 5}, true
-  helpers.assertTrue o.orien, "plateau retourne (humain noir)"
+  o\appliquer_config {machine: true, joueur: 1, niveau: 5}, true
+  helpers.assertTrue o.orien, "plateau retourne (humain blanc : ses pieces en bas)"
   p = o.disposition.plateau
   {c, r} = o\vers_case p.x + 0.5 * o.u, p.y + 0.5 * o.u
   helpers.assertEqual "#{c},#{r}", "#{COLS},#{ROWS}", "coin haut-gauche = case moteur opposee"

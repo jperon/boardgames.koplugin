@@ -1,5 +1,10 @@
 local helpers = require("test.helpers")
 local faux = require("test.faux_koreader")
+local char, byte
+do
+  local _obj_0 = string
+  char, byte = _obj_0.char, _obj_0.byte
+end
 local floor, random
 do
   local _obj_0 = math
@@ -192,21 +197,33 @@ push(helpers.runTest("codage : mouvement simple = depart + arrivee", function()
   partie_neuve()
   local c = premier_coup("mouvement")
   helpers.assertTrue(c, "un mouvement legal existe au depart")
-  local attendu = tostring(Notation.nom(c.depart[1], c.depart[2], ROWS, true)) .. tostring(Notation.nom(c.arrivee[1], c.arrivee[2], ROWS, true))
+  local attendu = tostring(UI.case_nom(c.depart[1], c.depart[2])) .. tostring(UI.case_nom(c.arrivee[1], c.arrivee[2]))
   helpers.assertEqual(UI.codage_coup(c), attendu)
-  local cx1, cy1 = Notation.case(Notation.nom(c.depart[1], c.depart[2], ROWS, true), COLS, ROWS, true)
-  helpers.assertEqual(cx1, c.depart[1])
-  return helpers.assertEqual(cy1, c.depart[2])
+  local nom = UI.case_nom(c.depart[1], c.depart[2])
+  local lettre, rang = nom:match("^(%a)(%d+)$")
+  helpers.assertEqual(lettre, char(96 + COLS + 1 - c.depart[1]), "colonne inversee")
+  return helpers.assertEqual(tonumber(rang), c.depart[2], "rangee = y moteur")
 end))
-push(helpers.runTest("codage : rangees 1..8 = camp blanc, 9..16 = camp noir", function()
-  helpers.assertEqual(Notation.nom(1, 1, ROWS, true), "a1")
-  helpers.assertEqual(Notation.nom(8, 8, ROWS, true), "h8")
-  helpers.assertEqual(Notation.nom(1, 9, ROWS, true), "a9")
-  helpers.assertEqual(Notation.nom(8, 16, ROWS, true), "h16")
+push(helpers.runTest("notation : a1 = moteur (COLS,1), h1 = (1,1), a16 = (COLS,16)", function()
+  helpers.assertEqual(UI.case_nom(COLS, 1), "a1", "coin bas-gauche des Blancs")
+  helpers.assertEqual(UI.case_nom(1, 1), "h1", "colonne inversee")
+  helpers.assertEqual(UI.case_nom(COLS, ROWS), "a16", "rangée 16, colonne a")
+  helpers.assertEqual(UI.case_nom(1, ROWS), "h16", "rangée 16, colonne h")
+  helpers.assertEqual(UI.case_nom(COLS, 8), "a8", "derniere rangee du camp blanc")
+  helpers.assertEqual(UI.case_nom(1, 9), "h9", "premiere rangee du camp noir")
+  for y = 1, ROWS do
+    helpers.assertEqual(UI.case_nom(COLS, y), "a" .. tostring(y), "colonne a, rangee " .. tostring(y))
+  end
   local cx, cy = Notation.case("a1", COLS, ROWS, true)
-  helpers.assertEqual(tostring(cx) .. "," .. tostring(cy), "1,1", "aller-retour a1")
-  local dx, dy = Notation.case("h16", COLS, ROWS, true)
-  return helpers.assertEqual(tostring(dx) .. "," .. tostring(dy), "8,16", "aller-retour h16")
+  helpers.assertEqual(tostring(cx) .. "," .. tostring(cy), "1,1", "a1 = colonne 1, rangee 1")
+  helpers.assertEqual(UI.case_nom(cx, cy), "h1", "moteur (1,1) se nomme h1")
+  for y = 1, ROWS do
+    for x = 1, COLS do
+      local nom = UI.case_nom(x, y)
+      local lx, ly = Notation.case(nom, COLS, ROWS, true)
+      helpers.assertEqual(tostring(lx) .. "," .. tostring(ly), tostring(COLS + 1 - x) .. "," .. tostring(y), "aller-retour " .. tostring(nom))
+    end
+  end
 end))
 push(helpers.runTest("codage : prise = arrivee + x + victimes, etages distincts", function()
   partie_neuve()
@@ -243,7 +260,7 @@ push(helpers.runTest("codage : prise = arrivee + x + victimes, etages distincts"
     noms = _accum_0
   end
   table.sort(noms)
-  local prefixe = tostring(Notation.nom(4, 4, ROWS, true)) .. tostring(Notation.nom(5, 5, ROWS, true)) .. "x"
+  local prefixe = tostring(UI.case_nom(4, 4)) .. tostring(UI.case_nom(5, 5)) .. "x"
   local with_etage = 0
   for _index_0 = 1, #noms do
     local k = noms[_index_0]
@@ -593,22 +610,26 @@ push(helpers.runTest("annulation : apres un coup machine (deux instantanes)", fu
     helpers.assertEqual(journal_coups()[i], k, "coup " .. tostring(i) .. " intact")
   end
 end))
-push(helpers.runTest("orientation : vrai seulement contre la machine, en Noirs", function()
+push(helpers.runTest("orientation : vrai seulement contre la machine, en Blancs", function()
+  helpers.assertFalse(def.orientation({
+    machine = false,
+    joueur = 1
+  }, "deux joueurs : jamais retourne"))
   helpers.assertFalse(def.orientation({
     machine = false,
     joueur = 2
   }, "deux joueurs : jamais retourne"))
   helpers.assertFalse(def.orientation({
     machine = true,
-    joueur = 1
-  }, "humain blanc : non retourne"))
+    joueur = 2
+  }, "humain noir : pieces deja en bas"))
   helpers.assertTrue(def.orientation({
     machine = true,
-    joueur = 2
-  }, "humain noir : retourne"))
+    joueur = 1
+  }, "humain blanc : ses pieces remontent"))
   local cfg = {
     machine = true,
-    joueur = 2,
+    joueur = 1,
     niveau = 4
   }
   def.orientation(cfg)
@@ -752,10 +773,10 @@ push(helpers.runTest("orientation : tap via la base, clic haut-gauche = case mot
   o:init()
   o:appliquer_config({
     machine = true,
-    joueur = 2,
+    joueur = 1,
     niveau = 5
   }, true)
-  helpers.assertTrue(o.orien, "plateau retourne (humain noir)")
+  helpers.assertTrue(o.orien, "plateau retourne (humain blanc : ses pieces en bas)")
   local p = o.disposition.plateau
   local c, r
   do

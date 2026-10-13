@@ -77,13 +77,16 @@ valeur_de = (p) ->
 -- Codage d'un coup (journal) et notation des cases
 -- ===========================================================================
 --
--- NOTATION. Les cases sont nommees depuis le camp des BLANCS. Dans la
--- disposition initiale (ai_rithmomachia.DISPOSITION) le camp blanc occupe
--- y = 1..8 : la rangee 1 notationnelle est donc le fond de camp blanc, et la
--- rangee vaut y MOTEUR, d'ou `depuis_haut = true` (Notation.nom / .case avec
--- ce booleen). La notation ne depend JAMAIS de l'orientation d'affichage :
--- un plateau retourne (vue des Noirs) nomme ses cases de la meme facon.
-case_nom = (x, y) -> Notation.nom x, y, ROWS, true
+-- NOTATION. Les cases sont nommees depuis le camp des BLANCS, et la case
+-- basse-gauche des Blancs (dans la VUE DES BLANCS, c'est-a-dire le plateau
+-- retourne de 180 degres) vaut toujours « a1 ». Or cette vue est exactement
+-- celle de `def.orientation` : la colonne de gauche a l'ecran est x = COLS du
+-- moteur et la rangee du bas est y = 1. D'ou, en notation : colonne
+-- inversee (COLS + 1 - x), rangee = y moteur (`depuis_haut = true`).
+-- Concretement : moteur (8,1) = « a1 », (1,1) = « h1 », (8,16) = « a16 ».
+-- La notation ne depend JAMAIS de l'orientation d'affichage : un plateau non
+-- retourne nomme ses cases de la meme facon.
+case_nom = (x, y) -> Notation.nom COLS + 1 - x, y, ROWS, true
 
 -- Cle d'une piece de reserve (couleur + forme + valeurs, etages tries) :
 -- meme convention que la deduplication des retours cote moteur
@@ -445,14 +448,15 @@ def = {
   taille_max_icone: 44
   machine_possible: true
 
-  -- Rithmomachie : le plateau est retourne (rotation de 180 degres) quand
-  -- l'humain joue les Noirs, c'est-a-dire sa maison (y = 9..16, le bas du
-  -- plateau non retourne). Cette fonction est aussi le point ou la base nous
-  -- transmet la config appliquee (adversaire, couleur, niveau) : on la
-  -- memorise pour la ligne cfg= et la garde des taps.
+  -- Rithmomachie : le plateau n'est retourne que pour que l'humain VOIE SES
+  -- PIECES EN BAS. Le plateau non retourne a les Noirs (y = 9..16) en bas
+  -- (DISPOSITION, ai_rithmomachia) ; il faut donc le retourner (rotation de
+  -- 180 degres) quand l'humain joue les Blancs. Cette fonction est aussi le
+  -- point ou la base nous transmet la config appliquee (adversaire, couleur,
+  -- niveau) : on la memorise pour la ligne cfg= et la garde des taps.
   orientation: (cfg) ->
     S.cfg_actuel = cfg
-    cfg.machine and cfg.joueur == NOIR or false
+    cfg.machine and cfg.joueur == BLANC or false
 
   nouvelle_partie_humaine: ->
     v = S.victoires_attente or S.victoires or V.defaut!

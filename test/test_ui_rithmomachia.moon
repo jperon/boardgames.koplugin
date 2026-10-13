@@ -102,8 +102,11 @@ push helpers.runTest "interface : contrat du journal (coups / rejouer / noter_de
   helpers.assertEqual #def.coups(), 0, "journal vide"
   helpers.assertEqual def.noter_dernier(), nil, "aucun dernier coup"
   helpers.assertEqual #def.coups(), 0, "coups! renvoie une copie, ne modifie rien"
-  helpers.assertFalse def.orientation {machine: false, joueur: 2}, "deux joueurs : plateau non retourne"
-  helpers.assertTrue def.orientation {machine: true, joueur: 2}, "humain noir : plateau retourne"
+  -- Le plateau n'est retourne que si l'humain joue les Blancs : ses pieces
+  -- sont alors remontees en bas de l'ecran.
+  helpers.assertFalse def.orientation {machine: false, joueur: 1}, "deux joueurs : plateau non retourne"
+  helpers.assertFalse def.orientation {machine: true, joueur: 2}, "humain noir : plateau non retourne"
+  helpers.assertTrue def.orientation {machine: true, joueur: 1}, "humain blanc : plateau retourne"
 
 -- ===================== rappels en fermeture (point 3) =====================
 

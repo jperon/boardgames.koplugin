@@ -116,6 +116,11 @@ push(helpers.runTest("rithmomachie : aide false -> la selection reste soulignee"
 end))
 push(helpers.runTest("rithmomachie : l'aide est aussi dessinee quand le plateau est retourne", function()
   position_temoin()
+  local orien = Rith.def.orientation({
+    machine = true,
+    joueur = 1
+  })
+  helpers.assertTrue(orien, "plateau retourne quand l'humain joue les Blancs")
   local n = 0
   local bb = BB.new(320, 320)
   bb.paintCircle = function()
@@ -123,7 +128,7 @@ push(helpers.runTest("rithmomachie : l'aide est aussi dessinee quand le plateau 
   end
   Rith.def.dessiner(bb, U, {
     nuit = false,
-    orientation = true,
+    orientation = orien,
     u = U,
     aide = true
   })
