@@ -4,8 +4,8 @@
 --
 -- Ce module ne contient plus QUE ce qui est propre au jeu :
 --   * `Logique` : logique PURE de l'interaction (tap -> coup, selection,
---     retrait, texte d'etat) branchee sur le moteur `ai_latrunculorum`
---     (SOURCE DE VERITE) ; testee sous LuaJIT ;
+--     retrait, journal des coups, texte d'etat) branchee sur le moteur
+--     `ai_latrunculorum` (SOURCE DE VERITE) ; testee sous LuaJIT ;
 --   * la table `couleur_pion` (joueur -> couleurs du disque), pure et testee,
 --     pour que la pose d'un pion BLANC s'affiche bien comme un disque blanc a
 --     contour noir (et inversement en mode nuit) ;
@@ -17,7 +17,13 @@
 -- Sauvegardes : on garde les NOMS et FORMATS d'avant la base --
 -- <datadir>/latrunculorum_machine.sav (export texte du moteur) et
 -- <datadir>/latrunculorum_config.sav (config multi-lignes machine/joueur/
--- niveau) -- pour que les anciennes parties restent lisibles.
+-- niveau). Le journal des coups est appendu a l'export sous la forme
+-- `\njournal=<codage>:<camp>|<codage>:<camp>…` : il fait partie de l'etat
+-- (l'annulation le restaure comme le reste).
+--
+-- Orientation : le latrunculorum n'est JAMAIS retourne (le def n'a pas
+-- `orientation`, et `Logique` n'a plus de conversion ecran <-> moteur) : la
+-- notation des cases ne depend donc jamais de l'affichage.
 
 Blitbuffer = require"ffi/blitbuffer"
 DataStorage = require"datastorage"
@@ -25,6 +31,7 @@ _ = require"gettext"
 import abs, floor, max from math
 import open from io
 Latrunculorum = require"ai_latrunculorum"
+Notation = require"bg_notation"
 BasePlateau = require("bg_plateau").BasePlateau
 joueurs = {'blancs', 'noirs'}
 
@@ -46,7 +53,8 @@ trace = (msg, ...) ->
 -- selection, retrait, texte d'etat. Testee sous LuaJIT.
 -- L'etat d'interaction `etat` = {jeu, depart (case d'origine), chemin (toujours
 -- vide : plus d'enchainement de sauts, un coup = un pas simple OU un saut
--- simple)}. `jeu` n'est modifie que par `jouer` (les coups legaux viennent de
+-- simple), journal (codages des coups joues), camps (camp ayant joue chaque
+-- coup)}. `jeu` n'est modifie que par `jouer` (les coups legaux viennent de
 -- jeu\coups!, moteur source de verite).
 -- ---------------------------------------------------------------------------
 -- Efface la selection courante (pas d'enchainement : un coup = un pas simple
@@ -59,7 +67,34 @@ Logique = with {}
   .idx = (x, y) -> (y - 1) * 8 + x
 
   .nouvelle = (opts={}) ->
-    {jeu: Latrunculorum.nouveau(opts), depart: nil, chemin: {}}
+    {jeu: Latrunculorum.nouveau(opts), depart: nil, chemin: {}, journal: {}, camps: {}}
+
+  -- Nom d'une case moteur : notation des blancs (le plateau n'est jamais
+  -- retourne, la notation ne depend donc pas de l'affichage).
+  .nom = (x, y) -> Notation.nom x, y, 8, false
+
+  -- Codage d'un coup du moteur, injectif sur les coups legaux d'une position :
+  --   pose     « d4 »
+  --   tour     « a2a3 » (depart + arrivee ; le saut se deduit de la geometrie)
+  --   retrait  « xd4 »
+  .codage = (c) ->
+    if c.type == "placement"
+      return Notation.nom c.x, c.y, 8, false
+    if c.type == "retrait"
+      return "x#{Notation.nom c.x, c.y, 8, false}"
+    a = c.chemin[#c.chemin]
+    "#{Notation.nom c.depart[1], c.depart[2], 8, false}#{Notation.nom a[1], a[2], 8, false}"
+
+  -- Joue un coup du moteur en journalisant son codage et le camp qui l'a joue
+  -- (le trait AVANT le coup). TOUTE execution de coup passe ici : taps humains
+  -- et coup machine.
+  .jouer = (etat, coup) ->
+    etat.journal or= {}
+    etat.camps or= {}
+    etat.journal[#etat.journal + 1] = Logique.codage coup
+    etat.camps[#etat.camps + 1] = etat.jeu.trait
+    etat.jeu\jouer coup
+    true
 
   -- Coups de tour partant de la case d'origine selectionnee.
   .coups_depart = (etat) ->
@@ -111,7 +146,7 @@ Logique = with {}
     if jeu.phase == 1
       for c in *jeu\coups!
         if c.x == bx and c.y == by
-          jeu\jouer c
+          Logique.jouer etat, c
           return {message: nil, joue: true}
       return {message: _("Case occupée ou hors limite."), joue: false}
     -- Phase 2.
@@ -122,7 +157,7 @@ Logique = with {}
     if #retraits > 0
       for c in *retraits
         if c.x == bx and c.y == by
-          jeu\jouer c
+          Logique.jouer etat, c
           deselectionner etat
           return {message: nil, joue: true}
       return {message: _("Choisissez la pièce à retirer."), joue: false}
@@ -139,7 +174,7 @@ Logique = with {}
     -- Selection en cours : destination, deselection, ou autre piece a soi.
     coup = Logique.coup_pour etat, bx, by
     if coup
-      jeu\jouer coup
+      Logique.jouer etat, coup
       deselectionner etat
       return {message: nil, joue: true}
     if bx == etat.depart[1] and by == etat.depart[2]
@@ -196,17 +231,6 @@ Logique = with {}
       txt ..= "Pièce #{cur[1]},#{cur[2]} sélectionnée.\n"
     txt
 
-  -- Conversions ecran <-> moteur ; en vue retournee on inverse les LIGNES,
-  -- meme convention que bg_plateau.vers_case (l'orientation est geree par la
-  -- base pour les taps ; ces fonctions servent au DESSIN).
-  .vers_jeu = (cx, cy, retourne) ->
-    return {cx, 9 - cy} if retourne
-    {cx, cy}
-
-  .vers_ecran = (x, y, retourne) ->
-    return {x, 9 - y} if retourne
-    {x, y}
-
 -- ---------------------------------------------------------------------------
 -- Couleurs des pions (PUR, testable) : joueur 1 = blancs (disque clair a
 -- contour sombre), joueur 2 = noirs (disque sombre a contour clair). En mode
@@ -235,8 +259,46 @@ couleur_litterale = (nom, nuit) ->
 -- en fonction simple par la base).
 -- ---------------------------------------------------------------------------
 jeu = Latrunculorum.nouveau!
-etat = {jeu: jeu, depart: nil, chemin: {}}
+etat = {jeu: jeu, depart: nil, chemin: {}, journal: {}, camps: {}}
 message_actuel = nil
+
+-- Instantane complet du `def` : export du moteur + ligne `journal=` (une
+-- entree « <codage>:<camp> » par coup).
+journal_ligne = (etat) ->
+  ["#{etat.journal[i]}:#{etat.camps[i]}" for i = 1, #etat.journal]
+
+-- Coupe un instantane : texte moteur, codages, camps. nil si la ligne
+-- `journal=` est absente (instantane incomplet).
+separer_instantane = (s) ->
+  tete, ligne = (s or "")\match "^(.*)\njournal=([^\n]*)$"
+  return nil unless tete
+  codes, camps = {}, {}
+  for e in *Notation.separer ligne
+    code, camp = e\match "^([^:]+):(%d+)$"
+    if code
+      codes[#codes + 1] = code
+      camps[#camps + 1] = tonumber camp
+  tete, codes, camps
+
+-- Restaure l'etat partage depuis un instantane coupe en deux.
+restaurer = (tete, codes, camps) ->
+  ok, j = pcall Latrunculorum.importer, tete
+  if ok and j
+    jeu = j
+    etat = {jeu: j, depart: nil, chemin: {}, journal: codes, camps: camps}
+    message_actuel = nil
+    true
+  else
+    false
+
+-- Instantane complet (export du moteur + journal), pour l'annulation.
+exporter = ->
+  "#{jeu\exporter!}\njournal=#{Notation.joindre journal_ligne etat}"
+
+importer = (s) ->
+  tete, codes, camps = separer_instantane s
+  return false unless tete
+  restaurer tete, codes, camps
 
 def = {
   nom: "latrunculorum"
@@ -247,8 +309,7 @@ def = {
   fichier_config: FICHIER_CONFIG
   machine_possible: true
 
-  -- Vue noire quand l'humain joue les noirs contre la machine.
-  orientation: (cfg) -> cfg.machine and cfg.joueur == 2
+  -- Pas d'orientation : le plateau du latrunculorum n'est jamais retourne.
 
   nouvelle_partie_humaine: ->
     etat = Logique.nouvelle!
@@ -257,26 +318,52 @@ def = {
     trace "nouvelle partie"
     true
 
-  -- Lit la sauvegarde (export texte du moteur) ; laisse l'etat initial si
+  -- Journal des coups bruts joues depuis le debut de la partie (voir
+  -- `rejouer!`) ; le def ne renvoie pas sa propre table.
+  coups: -> [c for c in *etat.journal]
+
+  -- Rejoue une liste de codages depuis une partie neuve ; faux au premier coup
+  -- introuvable parmi les coups legaux.
+  rejouer: (liste) ->
+    etat = Logique.nouvelle!
+    jeu = etat.jeu
+    message_actuel = nil
+    for code in *liste
+      coup = nil
+      for c in *jeu\coups!
+        if Logique.codage(c) == code
+          coup = c
+          break
+      return false unless coup
+      Logique.jouer etat, coup
+    true
+
+  -- « Dernier coup : blancs d4 »
+  noter_dernier: ->
+    return nil if #etat.journal == 0
+    prefixe = _("Dernier coup : ")
+    camp = joueurs[etat.camps[#etat.journal]]
+    "#{prefixe}#{camp} #{etat.journal[#etat.journal]}"
+
+  -- Lit la sauvegarde (export du moteur + journal) ; laisse l'etat initial si
   -- absente ou illisible.
   charger_sauvegarde: ->
-    ok, j = pcall ->
+    ok, s = pcall ->
       f = open CHEMIN_JEU, "r"
       return nil unless f
       txt = f\read "*a"
       f\close!
-      Latrunculorum.importer txt
-    if ok and j
-      jeu = j
-      etat = {jeu: jeu, depart: nil, chemin: {}}
-      message_actuel = nil
-      trace "sauvegarde chargée"
+      txt
+    if ok and s
+      tete, codes, camps = separer_instantane s
+      if tete and restaurer tete, codes, camps
+        trace "sauvegarde chargée"
     true
 
   sauver_sauvegarde: ->
     f = open CHEMIN_JEU, "w"
     if f
-      f\write jeu\exporter!
+      f\write exporter!
       f\close!
     true
 
@@ -291,17 +378,9 @@ def = {
       f\close!
     true
 
-  -- Instantane complet (export du moteur), pour l'annulation.
-  exporter: -> jeu\exporter!
-  importer: (s) ->
-    ok, j = pcall Latrunculorum.importer, s
-    if ok and j
-      jeu = j
-      etat = {jeu: jeu, depart: nil, chemin: {}}
-      message_actuel = nil
-      true
-    else
-      false
+  -- Instantane complet (export du moteur + journal), pour l'annulation.
+  exporter: exporter
+  importer: importer
 
   est_finie: -> jeu\vainqueur! != nil
   coups_joues: -> #jeu.pile
@@ -312,7 +391,6 @@ def = {
   -- ------------------------------------------------------------------
   dessiner: (bb, u, ctx) ->
     nuit = ctx.nuit
-    retourne = ctx.orientation
     -- En mode nuit l'affichage inverse noir et blanc : on dessine le "clair"
     -- en noir litteral pour qu'il reste clair a l'ecran (comme l'othello).
     clair = nuit and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
@@ -321,11 +399,10 @@ def = {
     lg = Blitbuffer.COLOR_DARK_GRAY
     bb\fill clair
     -- Damier.
-    for sy = 1, 8
-      for sx = 1, 8
-        {ex, ey} = Logique.vers_jeu sx, sy, retourne
-        couleur = (ex + ey) % 2 == 0 and g or lg
-        bb\paintRect floor((sx - 1) * u), floor((sy - 1) * u), floor(u), floor(u), couleur
+    for y = 1, 8
+      for x = 1, 8
+        couleur = (x + y) % 2 == 0 and g or lg
+        bb\paintRect floor((x - 1) * u), floor((y - 1) * u), floor(u), floor(u), couleur
     -- Grille.
     for i = 0, 8
       bb\paintRect 0, floor(i * u), floor(8 * u), 1, sombre
@@ -335,9 +412,8 @@ def = {
       for y = 1, 8
         v = jeu.b[Logique.idx(x, y)]
         continue if v == 0
-        {sx, sy} = Logique.vers_ecran x, y, retourne
-        cx = floor((sx - 0.5) * u)
-        cy = floor((sy - 0.5) * u)
+        cx = floor((x - 0.5) * u)
+        cy = floor((y - 0.5) * u)
         r = floor(0.34 * u)
         anneau = r > 3 and floor(r / 5) or 1
         marquee = v == 3 or v == 4
@@ -357,20 +433,17 @@ def = {
     -- Surbrillance : position selectionnee, destinations.
     if etat.depart
       cur = Logique.position_courante etat
-      {sx, sy} = Logique.vers_ecran cur[1], cur[2], retourne
-      bb\paintRect floor((sx - 1) * u + 2), floor((sy - 1) * u + 2), floor(u - 4), floor(u - 4), Blitbuffer.COLOR_GREEN
+      bb\paintRect floor((cur[1] - 1) * u + 2), floor((cur[2] - 1) * u + 2), floor(u - 4), floor(u - 4), Blitbuffer.COLOR_GREEN
       -- Destinations : option commune « afficher les mouvements possibles »
       -- (ctx.aide, definie par joueur), desactivee par defaut. La
       -- surbrillance du pion selectionne reste, elle, toujours visible.
       if ctx.aide
         for d in *Logique.destinations etat
-          {dx, dy} = Logique.vers_ecran d[1], d[2], retourne
-          bb\paintRect floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
+          bb\paintRect floor((d[1] - 1) * u + u / 4), floor((d[2] - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
     -- Pieces retirables (§4bis) : toujours mises en evidence (le choix du
     -- retrait est obligatoire, il faut savoir quoi toucher).
     for c in *Logique.retraits etat
-      {dx, dy} = Logique.vers_ecran c.x, c.y, retourne
-      bb\paintRect floor((dx - 1) * u + u / 4), floor((dy - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
+      bb\paintRect floor((c.x - 1) * u + u / 4), floor((c.y - 1) * u + u / 4), floor(u / 2), floor(u / 2), Blitbuffer.COLOR_GREEN
     true
 
   -- Interaction humaine : vrai si l'etat du moteur a change (coup joue).
@@ -397,7 +470,7 @@ def = {
     -- Un coup « retrait » ne change pas le trait : la base rappelle alors la
     -- machine (tour! -> a_la_machine toujours vrai) jusqu'a son coup normal.
     if coup
-      jeu\jouer coup
+      Logique.jouer etat, coup
       message_actuel = nil
       trace "coup machine joué", coup.type
     else

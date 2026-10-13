@@ -514,31 +514,10 @@ push(helpers.runTest("ui latrunculorum : message de fin (vainqueur + raison)", f
   })
   return helpers.assertEqual(etat2.jeu:fin(), nil, "pas encore fin")
 end))
-push(helpers.runTest("ui latrunculorum : retournement du plateau (vers_jeu/vers_ecran)", function()
-  local je, ec = Logique.vers_jeu(1, 1, false), Logique.vers_ecran(1, 1, false)
-  helpers.assertEqual(je[1], 1, "(1,1) non retourné")
-  helpers.assertEqual(je[2], 1, "(1,1) non retourné y")
-  local dr, dc = Logique.vers_jeu(1, 1, true), Logique.vers_ecran(1, 1, true)
-  helpers.assertEqual(dr[1], 1, "colonne conservée en vue retournée")
-  helpers.assertEqual(dr[2], 8, "ligne inversée en vue retournée")
-  helpers.assertEqual(dc[1], 1, "colonne conservée au dessin")
-  helpers.assertEqual(dc[2], 8, "ligne inversée au dessin")
-  for x = 1, 8 do
-    for y = 1, 8 do
-      local sx, sy
-      do
-        local _obj_0 = Logique.vers_ecran(x, y, true)
-        sx, sy = _obj_0[1], _obj_0[2]
-      end
-      local jx, jy
-      do
-        local _obj_0 = Logique.vers_jeu(sx, sy, true)
-        jx, jy = _obj_0[1], _obj_0[2]
-      end
-      helpers.assertEqual(jx, x, "aller-retour x (" .. tostring(x) .. "," .. tostring(y) .. ")")
-      helpers.assertEqual(jy, y, "aller-retour y (" .. tostring(x) .. "," .. tostring(y) .. ")")
-    end
-  end
+push(helpers.runTest("ui latrunculorum : aucun retournement du plateau", function()
+  helpers.assertEqual(Ui.def.orientation, nil, "def.orientation absent")
+  helpers.assertEqual(Logique.vers_jeu, nil, "Logique.vers_jeu absent")
+  return helpers.assertEqual(Logique.vers_ecran, nil, "Logique.vers_ecran absent")
 end))
 push(helpers.runTest("ui latrunculorum : couleur_pion (blanc/noir, jour/nuit)", function()
   local bj = couleur_pion(1, false)
@@ -707,7 +686,7 @@ push(helpers.runTest("def.latrunculorum : un pion blanc se dessine blanc (anneau
     x = 1,
     y = 1
   })
-  def.importer(j:exporter())
+  def.importer(tostring(j:exporter()) .. "\njournal=")
   local u = 100
   def.dessiner(bb_faux, u, {
     nuit = false,
@@ -804,7 +783,7 @@ push(helpers.runTest("def.latrunculorum : les pièces retirables sont surlignée
   j.b[idx(3, 5)] = 3
   j.trait = 1
   j:recalculer_hachage()
-  helpers.assertTrue(def.importer(j:exporter()), "position importée")
+  helpers.assertTrue(def.importer(tostring(j:exporter()) .. "\njournal="), "position importée")
   rects = { }
   local u = 100
   def.dessiner(bb_faux, u, {
@@ -902,7 +881,7 @@ push(helpers.runTest("def.latrunculorum : destinations dessinees seulement si ct
   end
   j.trait = 1
   j:recalculer_hachage()
-  helpers.assertTrue(def.importer(j:exporter()), "position importée")
+  helpers.assertTrue(def.importer(tostring(j:exporter()) .. "\njournal="), "position importée")
   helpers.assertFalse(def.est_finie(), "partie en cours")
   def.tap(1, 1)
   local u = 100
@@ -1031,7 +1010,7 @@ s 1 1 1 1 1 1 1 1 1 0 0 0 2 2 0 1 1 0 2 2 2 2 0 1 1 2 0 2 0 2 0 1 1 2 0 0 0 2 2 
 push(helpers.runTest("ui latrunculorum : vraie sauvegarde de l'utilisateur rejouée au tap", function()
   local def = Ui.def
   def.nouvelle_partie_humaine()
-  helpers.assertTrue(def.importer(SAV_UTILISATEUR), "sauvegarde réelle importée")
+  helpers.assertTrue(def.importer(SAV_UTILISATEUR .. "\njournal="), "sauvegarde réelle importée")
   helpers.assertFalse(def.est_finie(), "partie non finie")
   local avant = def.coups_joues()
   local r1 = def.tap(8, 4)
