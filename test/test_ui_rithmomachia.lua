@@ -94,6 +94,32 @@ push(helpers.runTest("interface : require avec faux KOReader résout Plateau + d
   helpers.assertEqual(mod.def.colonnes, 8, "8 colonnes")
   return helpers.assertEqual(mod.def.lignes, 16, "16 lignes")
 end))
+push(helpers.runTest("interface : contrat du journal (coups / rejouer / noter_dernier)", function()
+  local mod = require("board_games_rithmomachia")
+  local def = mod.def
+  local _list_0 = {
+    "coups",
+    "rejouer",
+    "noter_dernier"
+  }
+  for _index_0 = 1, #_list_0 do
+    local nom = _list_0[_index_0]
+    helpers.assertEqual(type(def[nom]), "function", "def." .. tostring(nom) .. " présent")
+  end
+  mod.S.journal = { }
+  mod.S.coups_joues = 0
+  helpers.assertEqual(#def.coups(), 0, "journal vide")
+  helpers.assertEqual(def.noter_dernier(), nil, "aucun dernier coup")
+  helpers.assertEqual(#def.coups(), 0, "coups! renvoie une copie, ne modifie rien")
+  helpers.assertFalse(def.orientation({
+    machine = false,
+    joueur = 2
+  }, "deux joueurs : plateau non retourne"))
+  return helpers.assertTrue(def.orientation({
+    machine = true,
+    joueur = 2
+  }, "humain noir : plateau retourne"))
+end))
 push(helpers.runTest("rappel : appelé en fonction simple, l'argument est reçu", function()
   local fige = {
     vue = false,

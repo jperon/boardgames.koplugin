@@ -73,33 +73,6 @@ valeur_de = (p) ->
   s += e.valeur for e in *p.etages
   s
 
--- Deux pieces strictement identiques (forme, couleur, valeur/etages) ?
-meme_piece = (a, b) ->
-  return false if (a == nil) != (b == nil)
-  return true if a == nil
-  return false unless a.forme == b.forme and a.couleur == b.couleur
-  if a.forme == "pyramide"
-    return false unless a.etages and b.etages and #a.etages == #b.etages
-    for i = 1, #a.etages
-      ea, eb = a.etages[i], b.etages[i]
-      return false unless ea.forme == eb.forme and ea.valeur == eb.valeur
-    return true
-  a.valeur == b.valeur
-
--- Nombre de coups « au moins joues » d'apres la position seule : les
--- sauvegardes anciennes peuvent ne pas porter le compteur (ligne coups=), et
--- la confirmation d'abandon n'a besoin que de savoir si UN coup a ete joue.
-estimer_coups = (jeu) ->
-  ref = Moteur.nouveau {victoires: jeu.victoires, nul_apres: jeu.nul_apres}
-  return 1 if jeu.trait != ref.trait
-  for j in *{BLANC, NOIR}
-    return 1 if #(jeu.reserve[j] or {}) != #(ref.reserve[j] or {})
-    return 1 if #(jeu.capturees[j] or {}) != #(ref.capturees[j] or {})
-  for y = 1, ROWS
-    for x = 1, COLS
-      return 1 unless meme_piece ref\piece(x, y), jeu\piece(x, y)
-  0
-
 -- ===========================================================================
 -- Codage d'un coup (journal) et notation des cases
 -- ===========================================================================
@@ -512,8 +485,10 @@ def = {
       S.victoires = j.victoires or S.victoires
       S.vsel = V.selection_depuis_config S.victoires
       S.nul_apres = j.nul_apres or 100
-      S.coups_joues = tonumber(txt\match "coups=(%d+)") or estimer_coups j
+      -- Le journal est l'etat : il fait foi. `coups=` n'est ecrit que pour
+      -- l'information (aucune estimation depuis la position n'est faite).
       S.journal = lire_journal txt
+      S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(txt\match "coups=(%d+)") or 0)
       -- Le marqueur finie= (ancien format) prime sur l'absence de gagnant dans
       -- le moteur importe : une partie marquee terminee ne doit pas etre reprise.
       S.sauvegarde_finie = (txt\match "finie=(%d)") == "1"
@@ -547,8 +522,8 @@ def = {
       S.jeu = j
       S.victoires = j.victoires or S.victoires
       S.nul_apres = j.nul_apres or S.nul_apres
-      S.coups_joues = tonumber(s\match "coups=(%d+)") or estimer_coups j
       S.journal = lire_journal s
+      S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(s\match "coups=(%d+)") or 0)
       S.sauvegarde_finie = j\vainqueur! != nil
       vider_selection!
       true

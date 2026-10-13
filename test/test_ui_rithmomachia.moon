@@ -88,6 +88,23 @@ push helpers.runTest "interface : require avec faux KOReader résout Plateau + d
   helpers.assertEqual mod.def.colonnes, 8, "8 colonnes"
   helpers.assertEqual mod.def.lignes, 16, "16 lignes"
 
+-- Contrat du journal (Lot 1, tache 7) : le `def` expose bien les trois
+-- entrees prevues par bg_plateau, et le plateau n'est retourne que lorsque
+-- l'humain joue les Noirs.
+push helpers.runTest "interface : contrat du journal (coups / rejouer / noter_dernier)", ->
+  mod = require "board_games_rithmomachia"
+  def = mod.def
+  for nom in *{"coups", "rejouer", "noter_dernier"}
+    helpers.assertEqual type(def[nom]), "function", "def.#{nom} présent"
+  -- Position initiale : aucun coup, donc pas de ligne de dernier coup.
+  mod.S.journal = {}
+  mod.S.coups_joues = 0
+  helpers.assertEqual #def.coups(), 0, "journal vide"
+  helpers.assertEqual def.noter_dernier(), nil, "aucun dernier coup"
+  helpers.assertEqual #def.coups(), 0, "coups! renvoie une copie, ne modifie rien"
+  helpers.assertFalse def.orientation {machine: false, joueur: 2}, "deux joueurs : plateau non retourne"
+  helpers.assertTrue def.orientation {machine: true, joueur: 2}, "humain noir : plateau retourne"
+
 -- ===================== rappels en fermeture (point 3) =====================
 
 -- Un rappel stocké et appelé par un module consommateur comme fonction simple

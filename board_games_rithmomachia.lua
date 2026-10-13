@@ -52,62 +52,6 @@ valeur_de = function(p)
   end
   return s
 end
-local meme_piece
-meme_piece = function(a, b)
-  if (a == nil) ~= (b == nil) then
-    return false
-  end
-  if a == nil then
-    return true
-  end
-  if not (a.forme == b.forme and a.couleur == b.couleur) then
-    return false
-  end
-  if a.forme == "pyramide" then
-    if not (a.etages and b.etages and #a.etages == #b.etages) then
-      return false
-    end
-    for i = 1, #a.etages do
-      local ea, eb = a.etages[i], b.etages[i]
-      if not (ea.forme == eb.forme and ea.valeur == eb.valeur) then
-        return false
-      end
-    end
-    return true
-  end
-  return a.valeur == b.valeur
-end
-local estimer_coups
-estimer_coups = function(jeu)
-  local ref = Moteur.nouveau({
-    victoires = jeu.victoires,
-    nul_apres = jeu.nul_apres
-  })
-  if jeu.trait ~= ref.trait then
-    return 1
-  end
-  local _list_0 = {
-    BLANC,
-    NOIR
-  }
-  for _index_0 = 1, #_list_0 do
-    local j = _list_0[_index_0]
-    if #(jeu.reserve[j] or { }) ~= #(ref.reserve[j] or { }) then
-      return 1
-    end
-    if #(jeu.capturees[j] or { }) ~= #(ref.capturees[j] or { }) then
-      return 1
-    end
-  end
-  for y = 1, ROWS do
-    for x = 1, COLS do
-      if not (meme_piece(ref:piece(x, y), jeu:piece(x, y))) then
-        return 1
-      end
-    end
-  end
-  return 0
-end
 local case_nom
 case_nom = function(x, y)
   return Notation.nom(x, y, ROWS, true)
@@ -633,8 +577,8 @@ local def = {
       S.victoires = j.victoires or S.victoires
       S.vsel = V.selection_depuis_config(S.victoires)
       S.nul_apres = j.nul_apres or 100
-      S.coups_joues = tonumber(txt:match("coups=(%d+)")) or estimer_coups(j)
       S.journal = lire_journal(txt)
+      S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(txt:match("coups=(%d+)")) or 0)
       S.sauvegarde_finie = (txt:match("finie=(%d)")) == "1"
       vider_selection()
       local ligne = txt:match("cfg=([^\n]+)")
@@ -686,8 +630,8 @@ local def = {
       S.jeu = j
       S.victoires = j.victoires or S.victoires
       S.nul_apres = j.nul_apres or S.nul_apres
-      S.coups_joues = tonumber(s:match("coups=(%d+)")) or estimer_coups(j)
       S.journal = lire_journal(s)
+      S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(s:match("coups=(%d+)")) or 0)
       S.sauvegarde_finie = j:vainqueur() ~= nil
       vider_selection()
       return true
