@@ -508,7 +508,8 @@ CLASSES_FR = {
 
 libelle_attendu = (a) ->
   n = string.format("%.2f", a.perte)\gsub("%.", ",")
-  t = "#{CLASSES_FR[a.classe]} (−#{n})"
+  signe = n == "0,00" and "" or "−"
+  t = "#{CLASSES_FR[a.classe]} (#{signe}#{n})"
   t = "#{t} — meilleur : #{a.meilleur}" if a.meilleur and a.meilleur ~= a.coup
   t
 
@@ -517,12 +518,12 @@ push helpers.runTest "analyse : la ligne d'état affiche la classe FRANÇAISE du
   v = ouvrir base, PARTIE6, {analyse: ANALYSE6}
   helpers.assertEqual (lignes v)[#(lignes v)], "Position initiale (0 / 6)", "aucune annotation au coup 0"
   attendus = {
-    "brillant (−0,00)"
+    "brillant (0,00)"
     "gaffe (−0,85) — meilleur : c7"
     "excellent (−0,01) — meilleur : c7"
-    "meilleur coup (−0,00)"
-    "occasion manquée (−0,00)"
-    "grand coup (−0,00)"
+    "meilleur coup (0,00)"
+    "occasion manquée (0,00)"
+    "grand coup (0,00)"
   }
   for i = 1, 6
     taper v, "suivant"
@@ -531,6 +532,18 @@ push helpers.runTest "analyse : la ligne d'état affiche la classe FRANÇAISE du
     helpers.assertTrue l[#l - 1]\match("^Coup #{i} / 6", 1, true) ~= nil, "ligne du coup #{i} au-dessus : #{l[#l - 1]}"
   -- Le meilleur coup alternatif n'est mentionné que s'il diffère du coup joué.
   helpers.assertTrue (ANNOTATIONS6[2].meilleur ~= ANNOTATIONS6[2].coup), "le cas de test doit différer"
+
+push helpers.runTest "perte : (0,00) sans signe quand elle s'annule, (−0,12) sinon", ->
+  M = require "bg_visionneuse"
+  -- perte exactement 0 → (0,00) sans signe moins
+  a0 = {coup: "c1", meilleur: "c1", perte: 0, classe: "excellent"}
+  helpers.assertEqual M.libelle_annotation(a0), "excellent (0,00)", "perte 0 -> (0,00)"
+  -- perte 0,001 → s'arrondit à 0,00 → (0,00) sans signe moins
+  a001 = {coup: "c1", meilleur: "c1", perte: 0.001, classe: "excellent"}
+  helpers.assertEqual M.libelle_annotation(a001), "excellent (0,00)", "perte 0.001 -> (0,00)"
+  -- perte 0,12 → (−0,12) avec signe moins
+  a12 = {coup: "c1", meilleur: "c2", perte: 0.12, classe: "excellent"}
+  helpers.assertEqual M.libelle_annotation(a12), "excellent (−0,12) — meilleur : c2", "perte 0.12 -> (−0,12)"
 
 push helpers.runTest "analyse : 7 boutons (« Courbe » et « Critiques » ajoutés)", ->
   base = construire_base!

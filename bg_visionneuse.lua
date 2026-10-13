@@ -108,7 +108,8 @@ local PAR_CAMP = {
 local nombre_fr
 nombre_fr = function(v)
   local s = string.format("%.2f", tonumber(v) or 0)
-  return "−" .. (s:gsub("%.", ","))
+  s = s:gsub("%.", ",")
+  return s == "0,00" and s or "−" .. s
 end
 local annotation
 annotation = function(analyse, k)
