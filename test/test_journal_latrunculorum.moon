@@ -188,5 +188,33 @@ push helpers.runTest "journal latrunculorum : importer sans ligne journal = jour
   helpers.assertEqual #def.coups(), 0, "journal vide"
   helpers.assertEqual def.noter_dernier(), nil, "aucun dernier coup"
 
+-- resultat_partie! : le `construire` existant cree une position finie (phase 2,
+-- pieces rares). On exporte le moteur et on l'importe via def.importer pour que
+-- le `jeu` du module pointe sur cette position ; resultat_partie! delegue ensuite
+-- a `jeu\vainqueur!` du moteur.
+push helpers.runTest "resultat_partie : latrunculorum — blancs gagnent (1-0)", ->
+  j = construire({{1, 1, 1}, {1, 2, 1}, {8, 8, 2}}, 1).jeu
+  helpers.assertTrue def.importer("#{j\exporter!}\njournal="), "import blancs gagnent"
+  helpers.assertTrue def.est_finie!, "partie finie"
+  helpers.assertEqual def.resultat_partie!, "1-0"
+
+push helpers.runTest "resultat_partie : latrunculorum — noirs gagnent (0-1)", ->
+  j = construire({{1, 1, 2}, {2, 2, 2}, {8, 8, 1}}, 2).jeu
+  helpers.assertTrue def.importer("#{j\exporter!}\njournal="), "import noirs gagnent"
+  helpers.assertTrue def.est_finie!, "partie finie"
+  helpers.assertEqual def.resultat_partie!, "0-1"
+
+push helpers.runTest "resultat_partie : latrunculorum — nul (1/2-1/2)", ->
+  -- 1 blanc, 1 noir : Finis Ludi donne match nul.
+  j = construire({{1, 1, 1}, {8, 8, 2}}, 1).jeu
+  helpers.assertTrue def.importer("#{j\exporter!}\njournal="), "import nul"
+  helpers.assertTrue def.est_finie!, "partie finie"
+  helpers.assertEqual def.resultat_partie!, "1/2-1/2"
+
+push helpers.runTest "resultat_partie : latrunculorum — nil si pas finie", ->
+  def.nouvelle_partie_humaine!
+  helpers.assertFalse def.est_finie!, "partie neuve pas finie"
+  helpers.assertEqual def.resultat_partie!, nil, "nil si pas finie"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
