@@ -201,7 +201,15 @@ local def = {
       return jeu:passer()
     end
   end,
-  machine_possible = true
+  machine_possible = true,
+  coup_vers_brut = function(coup, position)
+    local x, y = position:vers_xy(coup)
+    if not (x) then
+      return nil
+    end
+    return Notation.nom(x, y, 8, 8, true)
+  end,
+  echelle_analyse = 31
 }
 local Plateau = BasePlateau.etendre(def)
 local Othello

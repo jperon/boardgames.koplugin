@@ -649,6 +649,23 @@ def = {
   a_la_machine: (cfg) -> cfg.machine and S.jeu\vainqueur! == nil and S.jeu.trait == (3 - cfg.joueur)
 
   position_ia: -> S.jeu
+
+  -- Crochets d'analyse (tâche 20, lot 3) : un coup du MOTEUR rendu dans le
+  -- format BRUT du journal, c'est-à-dire exactement `codage_coup` (mouvement,
+  -- prise avec `:étage`, réintroduction — cf. docs/formats.md). C'est le seul
+  -- codeur, donc le couplage ne peut pas diverger.
+  coup_vers_brut: (coup) -> codage_coup coup
+
+  -- Échelle logistique K de l'analyse (wp = 1/(1 + exp(-score/K))) :
+  -- CALIBRÉE par mesure — parties machine contre machine (bg_search niveau 2,
+  -- graines 20261013/14/15), 39 positions (ces parties s'achèvent avant 30
+  -- demi-coups), évaluation à PROFONDEUR 2 et non 4 : à profondeur 4 la
+  -- rithmomachie (plateau 8x16) dépasse le temps utile, même sur cette
+  -- machine. Médiane de |score| du meilleur coup = 266,0 ; K est cette
+  -- médiane, arrondie, de sorte que la position médiane vaille wp ≈ 0,73 (le
+  -- seuil « position nettement favorable » de bg_analyse).
+  echelle_analyse: 267
+
   appliquer_coup_machine: (coup, position) ->
     if coup
       S.journal or= {}

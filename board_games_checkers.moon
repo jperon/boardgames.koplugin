@@ -30,6 +30,7 @@ UIManager = require "ui/uimanager"
 WidgetContainer = require "ui/widget/container/widgetcontainer"
 InfoMessage = require "ui/widget/infomessage"
 DataStorage = require "datastorage"
+import concat from table
 import floor from math
 CheckersEngine = require "bg_checkers"
 Notation = require "bg_notation"
@@ -279,6 +280,23 @@ def_dames = (taille) ->
 
     machine_possible: true
     joueur_au_trait: -> jeu.turn
+
+    -- Crochets d'analyse (tâche 20, lot 3) : un coup du MOTEUR rendu dans le
+    -- format BRUT du journal (les cases visitées, départ compris, séparées par
+    -- une espace — cf. docs/formats.md ; une rafle = un seul coup à 3+ cases).
+    coup_vers_brut: (coup, position) ->
+      concat [Notation.nom c[1], c[2], taille, false for c in *position\vers_clics coup], " "
+
+    -- Échelle logistique K de l'analyse (wp = 1/(1 + exp(-score/K))) :
+    -- CALIBRÉE par mesure — 3 parties machine contre machine (bg_search
+    -- niveau 2,evaluation à profondeur 4, graines 20261013/14/15), 90
+    -- positions ; médiane de |score| du meilleur coup = 12,0 en Dames 10x10 et
+    -- 109,0 en Checkers 8x8. K est cette médiane, arrondie, de sorte que la
+    -- position médiane vaille wp ≈ 0,73 (le seuil « position nettement
+    -- favorable » de bg_analyse). Les deux variantes n'ont pas la même échelle :
+    -- l'évaluation des Dames 10x10 est en points de pion, celle des
+    -- Checkers 8x8 en centièmes de pion.
+    echelle_analyse: if taille == 10 then 12 else 110
     boutons_extra: {
       {
         icone: "appbar.crop"

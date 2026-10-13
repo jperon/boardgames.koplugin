@@ -5,6 +5,8 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local InfoMessage = require("ui/widget/infomessage")
 local DataStorage = require("datastorage")
+local concat
+concat = table.concat
 local floor
 floor = math.floor
 local CheckersEngine = require("bg_checkers")
@@ -404,6 +406,26 @@ def_dames = function(taille)
     joueur_au_trait = function()
       return jeu.turn
     end,
+    coup_vers_brut = function(coup, position)
+      return concat((function()
+        local _accum_0 = { }
+        local _len_0 = 1
+        local _list_0 = position:vers_clics(coup)
+        for _index_0 = 1, #_list_0 do
+          local c = _list_0[_index_0]
+          _accum_0[_len_0] = Notation.nom(c[1], c[2], taille, false)
+          _len_0 = _len_0 + 1
+        end
+        return _accum_0
+      end)(), " ")
+    end,
+    echelle_analyse = (function()
+      if taille == 10 then
+        return 12
+      else
+        return 110
+      end
+    end)(),
     boutons_extra = {
       {
         icone = "appbar.crop",
