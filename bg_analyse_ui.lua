@@ -102,6 +102,52 @@ points_de = function(annotations)
   end
   return _accum_0
 end
+local memes_coups
+memes_coups = function(a, b)
+  if not (a and b) then
+    return false
+  end
+  if not (#a == #b) then
+    return false
+  end
+  for i = 1, #a do
+    if not (a[i] == b[i]) then
+      return false
+    end
+  end
+  return true
+end
+local fond_a_materiel
+fond_a_materiel = function(pre)
+  if not (pre) then
+    return false
+  end
+  for _, m in pairs(pre.materiaux or { }) do
+    if m ~= nil then
+      return true
+    end
+  end
+  return false
+end
+AnalyseUi.evals_fond = function(base, def, coups)
+  local fond = base and base.fond
+  if not (fond and fond.evals_pour) then
+    return nil
+  end
+  local ok_j, journal = pcall((function()
+    return def.coups()
+  end))
+  if not (ok_j and type(journal) == "table") then
+    return nil
+  end
+  if not (memes_coups(coups, journal)) then
+    return nil
+  end
+  local ok_f, pre = pcall((function()
+    return fond:evals_pour(coups)
+  end))
+  return (ok_f and pre) or nil
+end
 AnalyseUi.creer_evaluateur = function(base, opts)
   opts = opts or { }
   local def = (base and base.def) or { }
@@ -181,6 +227,7 @@ Session.nouveau = function(champs)
     uim = champs.uim,
     snap = champs.snap,
     en_cache = champs.en_cache or false,
+    pre = champs.pre or nil,
     n = #(partie.coups or { }),
     k = 0,
     evals = { },
@@ -254,6 +301,26 @@ Session.demarrer = function(self)
   self:planifier()
   return true
 end
+Session.servir_fond = function(self, debut, fin)
+  if not (self.pre) then
+    return true
+  end
+  local i = debut or 1
+  fin = fin or (self.n + 1)
+  while i <= fin do
+    local ev = self.pre.evals[i]
+    if not (ev) then
+      break
+    end
+    self.evals[i] = ev
+    self.traits[i] = self.pre.traits[i]
+    if self.materiaux then
+      self.materiaux[i] = self.pre.materiaux[i]
+    end
+    i = i + 1
+  end
+  return true
+end
 Session.etape = function(self)
   self.tache = nil
   if self.fini or self.annule then
@@ -261,6 +328,12 @@ Session.etape = function(self)
   end
   if self.k > self.n then
     self:terminer()
+    return true
+  end
+  if self.pre and self.pre.evals[self.k + 1] ~= nil then
+    self:servir_fond(self.k + 1, self.k + 1)
+    self.k = self.k + 1
+    self:planifier()
     return true
   end
   if not (self.def.rejouer) then
@@ -530,6 +603,25 @@ AnalyseUi.lancer = function(base, partie, opts)
       return session
     end
   end
+  local pre = AnalyseUi.evals_fond(base, def, coups)
+  local avec_materiel = def.materiel ~= nil or fond_a_materiel(pre)
+  if pre and pre.complet then
+    local session = Session.nouveau({
+      base = base,
+      def = def,
+      partie = partie,
+      opts = opts,
+      uim = resoudre_uim(opts),
+      snap = snap,
+      pre = pre,
+      avec_materiel = avec_materiel
+    })
+    session:servir_fond()
+    if #session.evals >= n + 1 then
+      session:terminer()
+      return session
+    end
+  end
   local evaluateur, err_eval = AnalyseUi.creer_evaluateur(base, opts)
   if not (evaluateur) then
     local session = Session.nouveau({
@@ -562,7 +654,8 @@ AnalyseUi.lancer = function(base, partie, opts)
     uim = uim,
     snap = snap,
     evaluateur = evaluateur,
-    avec_materiel = def.materiel ~= nil
+    pre = pre,
+    avec_materiel = avec_materiel
   })
   session:demarrer()
   return session
