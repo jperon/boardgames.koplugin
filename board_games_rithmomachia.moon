@@ -654,6 +654,13 @@ def = {
 
   position_ia: -> S.jeu
 
+  -- Copie indépendante pour l'analyse en arrière-plan : reconstruction par le
+  -- moteur à partir de S.jeu\exporter! (export moteur, pas def.exporter qui
+  -- ajoute le journal). bg_search joue/annule sur cette copie, jamais sur le
+  -- moteur vivant. L'export/import restitue intégralement l'état (victoires,
+  -- nul_apres, trait, réserves, captures, pyramide, hachage).
+  position_copie: -> Moteur.importer S.jeu\exporter!
+
   -- Crochets d'analyse (tâche 20, lot 3) : un coup du MOTEUR rendu dans le
   -- format BRUT du journal, c'est-à-dire exactement `codage_coup` (mouvement,
   -- prise avec `:étage`, réintroduction — cf. docs/formats.md). C'est le seul

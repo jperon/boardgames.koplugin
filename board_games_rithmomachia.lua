@@ -810,6 +810,9 @@ local def = {
   position_ia = function()
     return S.jeu
   end,
+  position_copie = function()
+    return Moteur.importer(S.jeu:exporter())
+  end,
   coup_vers_brut = function(coup)
     return codage_coup(coup)
   end,

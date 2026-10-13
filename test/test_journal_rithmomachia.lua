@@ -849,6 +849,110 @@ push(helpers.runTest("resultat_partie : rithmomachia — nil si pas finie", func
   helpers.assertFalse(def.est_finie(), "partie neuve pas finie")
   return helpers.assertEqual(def.resultat_partie(), nil, "nil si pas finie")
 end))
+push(helpers.runTest("position_copie : rithmomachia — copie indépendante, mêmes coups, vivant inchangé", function()
+  partie_neuve()
+  random(20261013)
+  local a_une_prise = false
+  for _ = 1, 30 do
+    if S.jeu:vainqueur() ~= nil then
+      break
+    end
+    local l = S.jeu:coups_complets()
+    if #l == 0 then
+      break
+    end
+    local prises
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _index_0 = 1, #l do
+        local c = l[_index_0]
+        if #c.victimes > 0 then
+          _accum_0[_len_0] = c
+          _len_0 = _len_0 + 1
+        end
+      end
+      prises = _accum_0
+    end
+    if #prises > 0 then
+      def.appliquer_coup_machine(prises[1], nil)
+      a_une_prise = true
+      break
+    else
+      def.appliquer_coup_machine(l[1], nil)
+    end
+  end
+  helpers.assertTrue(#journal_coups() > 0, "au moins un coup joué")
+  helpers.assertTrue(S.jeu:vainqueur() == nil, "partie pas finie")
+  local vivant = def.position_ia()
+  local copie = def.position_copie()
+  helpers.assertTrue(copie, "position_copie existe")
+  helpers.assertNotEqual(vivant, copie, "copie != moteur vivant (référence)")
+  helpers.assertNotEqual(vivant.c, copie.c, "copie : plan (c) différent")
+  local codes_vivant
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = vivant:coups_complets()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      _accum_0[_len_0] = UI.codage_coup(c)
+      _len_0 = _len_0 + 1
+    end
+    codes_vivant = _accum_0
+  end
+  local codes_copie
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = copie:coups_complets()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      _accum_0[_len_0] = UI.codage_coup(c)
+      _len_0 = _len_0 + 1
+    end
+    codes_copie = _accum_0
+  end
+  table.sort(codes_vivant)
+  table.sort(codes_copie)
+  helpers.assertEqual(table.concat(codes_vivant, "|"), table.concat(codes_copie, "|"), "mêmes coups légaux (codages)")
+  local h1v, h2v = vivant:hachage()
+  local h1c, h2c = copie:hachage()
+  helpers.assertEqual(h1v, h1c, "même h1 de hachage")
+  helpers.assertEqual(h2v, h2c, "même h2 de hachage")
+  helpers.assertEqual(vivant.trait, copie.trait, "même trait")
+  helpers.assertEqual(vivant.nul_apres, copie.nul_apres, "même nul_apres")
+  local avant = vivant:exporter()
+  local coups = copie:coups()
+  if #coups > 0 then
+    copie:jouer(coups[1])
+    copie:annuler()
+  end
+  local apres = vivant:exporter()
+  return helpers.assertEqual(avant, apres, "moteur vivant inchangé après jouer/annuler sur la copie")
+end))
+push(helpers.runTest("position_copie : rithmomachia — copie d'une position terminée (ne plante pas)", function()
+  partie_neuve()
+  S.jeu = Moteur.vide()
+  S.jeu:placer("rond", B, 5, 3, 3)
+  S.jeu:placer("rond", N, 5, 5, 5)
+  S.jeu.trait = B
+  S.jeu.victoires = {
+    bonis = {
+      seuil = 5
+    }
+  }
+  local c = trouver(3, 3, 4, 4)
+  helpers.assertTrue(c, "coup 3,3->4,4 trouvé")
+  def.appliquer_coup_machine(c, nil)
+  helpers.assertTrue(def.est_finie(), "position terminée")
+  local copie = def.position_copie()
+  helpers.assertTrue(copie:vainqueur() ~= nil, "copie a un gagnant")
+  copie:fin()
+  copie:raison_fin()
+  copie:coups()
+  return copie:exporter()
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

@@ -470,6 +470,11 @@ def = {
   joueur_au_trait: -> jeu.trait
 
   position_ia: -> jeu
+  -- Copie indépendante pour l'analyse en arrière-plan : reconstruction par le
+  -- moteur à partir de l'EXPORT DU MOTEUR (jeu\exporter!, PAS def.exporter qui
+  -- ajoute le journal). bg_search joue/annule sur cette copie, jamais sur le
+  -- moteur vivant.
+  position_copie: -> Latrunculorum.importer jeu\exporter!
   appliquer_coup_machine: (coup, position) ->
     -- Un coup « retrait » ne change pas le trait : la base rappelle alors la
     -- machine (tour! -> a_la_machine toujours vrai) jusqu'a son coup normal.

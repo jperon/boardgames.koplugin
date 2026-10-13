@@ -594,5 +594,82 @@ push helpers.runTest "resultat_partie : rithmomachia — nil si pas finie", ->
   helpers.assertFalse def.est_finie!, "partie neuve pas finie"
   helpers.assertEqual def.resultat_partie!, nil, "nil si pas finie"
 
+-- ==========================================================================
+-- 7) position_copie — reconstruction indépendante du moteur vivant
+-- ==========================================================================
+-- Contexte : bg_search joue/annule des coups sur l'objet position lui donné.
+-- Pour le latrunculorum et la rithmomachie, def.position_ia! rend le moteur
+-- VIVANT (jeu / S.jeu) — une recherche en arrière-plan le corromprîrait.
+-- position_copie! rend une copie indépendante (reconstruction par le moteur à
+-- partir de l'export), équivalente à position_ia!.
+
+push helpers.runTest "position_copie : rithmomachia — copie indépendante, mêmes coups, vivant inchangé", ->
+  partie_neuve!
+  -- Jouer au moins un mouvement, et si possible une prise.
+  random 20261013
+  a_une_prise = false
+  for _ = 1, 30
+    break if S.jeu\vainqueur! != nil
+    l = S.jeu\coups_complets!
+    break if #l == 0
+    prises = [c for c in *l when #c.victimes > 0]
+    if #prises > 0
+      def.appliquer_coup_machine prises[1], nil
+      a_une_prise = true
+      break
+    else
+      def.appliquer_coup_machine l[1], nil
+  helpers.assertTrue #journal_coups! > 0, "au moins un coup joué"
+  helpers.assertTrue S.jeu\vainqueur! == nil, "partie pas finie"
+  -- Le moteur vivant et la copie sont des objets distincts.
+  vivant = def.position_ia!
+  copie = def.position_copie!
+  helpers.assertTrue copie, "position_copie existe"
+  helpers.assertNotEqual vivant, copie, "copie != moteur vivant (référence)"
+  helpers.assertNotEqual vivant.c, copie.c, "copie : plan (c) différent"
+  -- Mêmes coups légaux (comparaison des codages triés).
+  codes_vivant = [UI.codage_coup c for c in *vivant\coups_complets!]
+  codes_copie = [UI.codage_coup c for c in *copie\coups_complets!]
+  table.sort codes_vivant
+  table.sort codes_copie
+  helpers.assertEqual table.concat(codes_vivant, "|"), table.concat(codes_copie, "|"), "mêmes coups légaux (codages)"
+  -- Même hachage.
+  h1v, h2v = vivant\hachage!
+  h1c, h2c = copie\hachage!
+  helpers.assertEqual h1v, h1c, "même h1 de hachage"
+  helpers.assertEqual h2v, h2c, "même h2 de hachage"
+  -- Même trait, même nul_apres, mêmes réserves (export/import restituent tout).
+  helpers.assertEqual vivant.trait, copie.trait, "même trait"
+  helpers.assertEqual vivant.nul_apres, copie.nul_apres, "même nul_apres"
+  -- Jouer puis annuler sur la copie : le moteur vivant est STRICTEMENT inchangé.
+  avant = vivant\exporter!
+  coups = copie\coups!
+  if #coups > 0
+    copie\jouer coups[1]
+    copie\annuler!
+  apres = vivant\exporter!
+  helpers.assertEqual avant, apres, "moteur vivant inchangé après jouer/annuler sur la copie"
+
+push helpers.runTest "position_copie : rithmomachia — copie d'une position terminée (ne plante pas)", ->
+  -- Moteur vide, seuil de bonis bas : capturer une pièce de valeur >= seuil fait
+  -- gagner le joueur qui vient de jouer (BLANC).
+  partie_neuve!
+  S.jeu = Moteur.vide!
+  S.jeu\placer "rond", B, 5, 3, 3
+  S.jeu\placer "rond", N, 5, 5, 5
+  S.jeu.trait = B
+  S.jeu.victoires = {bonis: {seuil: 5}}
+  c = trouver 3, 3, 4, 4
+  helpers.assertTrue c, "coup 3,3->4,4 trouvé"
+  def.appliquer_coup_machine c, nil
+  helpers.assertTrue def.est_finie!, "position terminée"
+  copie = def.position_copie!
+  helpers.assertTrue copie\vainqueur! != nil, "copie a un gagnant"
+  -- Les appels suivants ne doivent pas planter.
+  copie\fin!
+  copie\raison_fin!
+  copie\coups!
+  copie\exporter!
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

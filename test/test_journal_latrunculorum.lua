@@ -364,6 +364,93 @@ push(helpers.runTest("resultat_partie : latrunculorum — nil si pas finie", fun
   helpers.assertFalse(def.est_finie(), "partie neuve pas finie")
   return helpers.assertEqual(def.resultat_partie(), nil, "nil si pas finie")
 end))
+push(helpers.runTest("position_copie : latrunculorum — copie indépendante, mêmes coups, vivant inchangé", function()
+  def.nouvelle_partie_humaine()
+  for _ = 1, 50 do
+    if def.est_finie() then
+      break
+    end
+    local pos = def.position_ia()
+    local liste = pos:coups()
+    if #liste == 0 then
+      break
+    end
+    def.appliquer_coup_machine(liste[1], pos)
+  end
+  helpers.assertTrue(def.position_ia().phase == 2, "en phase 2")
+  local vivant = def.position_ia()
+  local copie = def.position_copie()
+  helpers.assertTrue(copie, "position_copie existe")
+  helpers.assertNotEqual(vivant, copie, "copie != moteur vivant (référence)")
+  helpers.assertNotEqual(vivant.b, copie.b, "copie : plan (b) différent")
+  helpers.assertNotEqual(vivant.src, copie.src, "copie : marques (src) différentes")
+  local codes_vivant
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = vivant:coups()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      _accum_0[_len_0] = Logique.codage(c)
+      _len_0 = _len_0 + 1
+    end
+    codes_vivant = _accum_0
+  end
+  local codes_copie
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = copie:coups()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      _accum_0[_len_0] = Logique.codage(c)
+      _len_0 = _len_0 + 1
+    end
+    codes_copie = _accum_0
+  end
+  table.sort(codes_vivant)
+  table.sort(codes_copie)
+  helpers.assertEqual(table.concat(codes_vivant, "|"), table.concat(codes_copie, "|"), "mêmes coups légaux (codages)")
+  local h1v, h2v = vivant:hachage()
+  local h1c, h2c = copie:hachage()
+  helpers.assertEqual(h1v, h1c, "même h1 de hachage")
+  helpers.assertEqual(h2v, h2c, "même h2 de hachage")
+  local avant = vivant:exporter()
+  local coups = vivant:coups()
+  if #coups > 0 then
+    copie:jouer(coups[1])
+    copie:annuler()
+  end
+  local apres = vivant:exporter()
+  return helpers.assertEqual(avant, apres, "moteur vivant inchangé après jouer/annuler sur la copie")
+end))
+push(helpers.runTest("position_copie : latrunculorum — copie d'une position terminée (ne plante pas)", function()
+  local j = construire({
+    {
+      1,
+      1,
+      1
+    },
+    {
+      1,
+      2,
+      1
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1).jeu
+  helpers.assertTrue(def.importer(tostring(j:exporter()) .. "\njournal="), "import position finie")
+  helpers.assertTrue(def.est_finie(), "position terminée")
+  local copie = def.position_copie()
+  helpers.assertTrue(copie:vainqueur() ~= nil, "copie a un gagnant")
+  copie:fin()
+  copie:raison_fin()
+  copie:coups()
+  return copie:exporter()
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
