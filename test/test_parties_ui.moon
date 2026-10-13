@@ -586,6 +586,25 @@ push helpers.runTest "importer : un fichier sans extension n'est ni listé ni fa
   helpers.assertEqual bouton(f, "README"), nil, "le fichier sans extension n'est pas proposé"
   helpers.assertTrue bouton(f, "externe-sans-ext.txt"), "le fichier du format est proposé"
 
+-- `def.formats_echange` peut être une FONCTION (contrat documenté par
+-- bg_plateau) ou, par tolérance, une TABLE déjà construite : les deux formes
+-- doivent donner la même liste de formats.
+push helpers.runTest "formats d'échange : une table est acceptée comme une fonction", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  vrai = def.formats_echange
+  def.formats_echange = { {id: "f5", extension: "txt", libelle: "Suite de coups"} }
+  ecrire_export "en-table.txt", "c7 c8"
+  liste = Parties.lister_echanges o
+  helpers.assertEqual #liste, 1, "la table est bien lue"
+  helpers.assertEqual liste[1].nom, "en-table.txt"
+  helpers.assertEqual liste[1].format.id, "f5"
+  faux.UIManager.affichages = {}
+  o\ouvrir_parties!
+  d = dernier!
+  helpers.assertTrue bouton(d, "Importer…"), "l'entrée d'import reste proposée"
+  def.formats_echange = vrai
+
 push helpers.runTest "importer : un fichier du bon format crée une archive", ->
   nettoyer_archives!
   o = construire {machine: false, joueur: 1, niveau: 5}

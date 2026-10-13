@@ -284,9 +284,10 @@ def_dames = (taille) ->
     -- Échange de parties au format PDN. Les deux conversions rejouent la
     -- partie sur un moteur neuf (celui de `bg_pdn`) : la partie en cours n'est
     -- jamais modifiée, ni à l'export ni à l'import.
-    formats_echange: {
-      {id: "pdn", extension: "pdn", libelle: "PDN (dames)"}
-    }
+    formats_echange: ->
+      {
+        {id: "pdn", extension: "pdn", libelle: "PDN (dames)"}
+      }
 
     convertir_export: (format, partie) ->
       return nil, "format d'échange inconnu : #{format}" if format != "pdn"

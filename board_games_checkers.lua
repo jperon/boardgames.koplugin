@@ -405,13 +405,15 @@ def_dames = function(taille)
     joueur_au_trait = function()
       return jeu.turn
     end,
-    formats_echange = {
-      {
-        id = "pdn",
-        extension = "pdn",
-        libelle = "PDN (dames)"
+    formats_echange = function()
+      return {
+        {
+          id = "pdn",
+          extension = "pdn",
+          libelle = "PDN (dames)"
+        }
       }
-    },
+    end,
     convertir_export = function(format, partie)
       if format ~= "pdn" then
         return nil, "format d'échange inconnu : " .. tostring(format)

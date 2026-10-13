@@ -47,10 +47,15 @@ Parties.dossier_export = -> "#{Archive.repertoire!}/bg_export"
 Parties.nom_export = (jeu, horodatage, extension) ->
   "#{jeu}-#{horodatage}.#{extension}"
 
--- Formats d'échange du jeu (liste vide si le jeu n'en a pas).
+-- Formats d'échange du jeu (liste vide si le jeu n'en a pas). Le contrat de
+-- `bg_plateau` est une FONCTION (`def.formats_echange!`) ; une table déjà
+-- construite est aussi acceptee (les jeux l'ecrivent ainsi).
 formats_de = (base) ->
-  if base.def.formats_echange
-    base.def.formats_echange! or {}
+  f = base.def.formats_echange
+  if type(f) == "function"
+    f() or {}
+  elseif type f == "table"
+    f
   else
     {}
 

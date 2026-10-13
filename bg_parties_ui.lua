@@ -25,8 +25,11 @@ Parties.nom_export = function(jeu, horodatage, extension)
 end
 local formats_de
 formats_de = function(base)
-  if base.def.formats_echange then
-    return base.def.formats_echange() or { }
+  local f = base.def.formats_echange
+  if type(f) == "function" then
+    return f() or { }
+  elseif type(f == "table") then
+    return f
   else
     return { }
   end
