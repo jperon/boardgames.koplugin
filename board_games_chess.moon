@@ -33,6 +33,7 @@ CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
 BasePlateau = require("bg_plateau").BasePlateau
 Pgn = require"bg_pgn"
+ui_common = require"ui_common"
 
 blancs, noirs = 1, 2
 gray = Blitbuffer.COLOR_GRAY_B
@@ -267,7 +268,7 @@ ouvrir_promotion = ->
 -- police dans le coin de la case : jamais au centre, donc jamais sur le glyphe
 -- de la piece (voir rect_etiquette, qui garantit le hors-disque central).
 dessiner_coordonnees = (bb, u) ->
-  face = Font\getFace "scfont", max(6, floor(u * .14))
+  face = Font\getFace "scfont", ui_common.taille_px_vers_police(max(6, floor(u * .14)))
   for i = 1, 8
     y = retourne and 9 - i or i
     chiffre = tostring 9 - y
@@ -461,7 +462,7 @@ def = {
   -- Dessine l'echiquier, les pieces et les coordonnees dans le tampon (8x8).
   dessiner: (bb, u, ctx) ->
     bb\setRotation 0
-    face = Font\getFace "scfont", max(8, floor(u * .9))
+    face = Font\getFace "scfont", ui_common.taille_px_vers_police(max(8, floor(u * .9)))
     for cy = 1, 8
       for cx = 1, 8
         {x, y} = CoupsUci.ecran_vers_jeu cx, cy, retourne

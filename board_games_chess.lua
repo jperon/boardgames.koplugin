@@ -29,6 +29,7 @@ local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Pgn = require("bg_pgn")
+local ui_common = require("ui_common")
 local blancs, noirs = 1, 2
 local gray = Blitbuffer.COLOR_GRAY_B
 local lightgray = Blitbuffer.COLOR_GRAY_D
@@ -366,7 +367,7 @@ ouvrir_promotion = function()
 end
 local dessiner_coordonnees
 dessiner_coordonnees = function(bb, u)
-  local face = Font:getFace("scfont", max(6, floor(u * .14)))
+  local face = Font:getFace("scfont", ui_common.taille_px_vers_police(max(6, floor(u * .14))))
   for i = 1, 8 do
     local y = retourne and 9 - i or i
     local chiffre = tostring(9 - y)
@@ -660,7 +661,7 @@ local def = {
   end,
   dessiner = function(bb, u, ctx)
     bb:setRotation(0)
-    local face = Font:getFace("scfont", max(8, floor(u * .9)))
+    local face = Font:getFace("scfont", ui_common.taille_px_vers_police(max(8, floor(u * .9))))
     for cy = 1, 8 do
       for cx = 1, 8 do
         local x, y

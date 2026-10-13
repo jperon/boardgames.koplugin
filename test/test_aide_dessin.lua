@@ -275,6 +275,118 @@ push(helpers.runTest("echecs : le dessin ne modifie pas l'etat", function()
   helpers.assertEqual(Echecs.joueur, 1, "trait inchange")
   return helpers.assertTrue(Echecs.piece, "piece toujours selectionnee")
 end))
+local intercepter_getFace
+intercepter_getFace = function()
+  local tailles = { }
+  local orig = package.loaded["ui/font"].getFace
+  package.loaded["ui/font"].getFace = function(self, name, size)
+    tailles[#tailles + 1] = size
+    return { }
+  end
+  return function()
+    package.loaded["ui/font"].getFace = orig
+    return tailles
+  end
+end
+push(helpers.runTest("echecs : police piece echelle 1.5 (u=90) -> 54", function()
+  local Device = require("device")
+  local Screen = Device.screen
+  local scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = function(_, dp)
+    return dp * 1.5
+  end
+  local restaurer_font = intercepter_getFace()
+  plateau_test()
+  ChessModule.def.dessiner(BB.new(720, 720), 90, {
+    nuit = false,
+    orientation = false,
+    u = 90,
+    aide = false
+  })
+  local tailles = restaurer_font()
+  Screen.scaleBySize = scale_orig
+  return helpers.assertEqual(tailles[1], 54, "piece : " .. tostring(tailles[1]) .. " attendu 54")
+end))
+push(helpers.runTest("echecs : police coordonnees echelle 1.5 (u=90) -> 8", function()
+  local Device = require("device")
+  local Screen = Device.screen
+  local scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = function(_, dp)
+    return dp * 1.5
+  end
+  local restaurer_font = intercepter_getFace()
+  plateau_test()
+  ChessModule.def.dessiner(BB.new(720, 720), 90, {
+    nuit = false,
+    orientation = false,
+    u = 90,
+    aide = false
+  })
+  local tailles = restaurer_font()
+  Screen.scaleBySize = scale_orig
+  return helpers.assertEqual(tailles[2], 8, "coordonnees : " .. tostring(tailles[2]) .. " attendu 8")
+end))
+push(helpers.runTest("echecs : police echelle 1 (u=90) -> inchangée", function()
+  local Device = require("device")
+  local Screen = Device.screen
+  local scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = function(_, dp)
+    return dp
+  end
+  local restaurer_font = intercepter_getFace()
+  plateau_test()
+  ChessModule.def.dessiner(BB.new(720, 720), 90, {
+    nuit = false,
+    orientation = false,
+    u = 90,
+    aide = false
+  })
+  local tailles = restaurer_font()
+  Screen.scaleBySize = scale_orig
+  helpers.assertEqual(tailles[1], 81, "piece : " .. tostring(tailles[1]) .. " attendu 81")
+  return helpers.assertEqual(tailles[2], 12, "coordonnees : " .. tostring(tailles[2]) .. " attendu 12")
+end))
+push(helpers.runTest("rithmomachie : police valeurs echelle 1.5 (u=90) -> 17", function()
+  local Device = require("device")
+  local Screen = Device.screen
+  local scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = function(_, dp)
+    return dp * 1.5
+  end
+  local restaurer_font = intercepter_getFace()
+  Rith.S.font = nil
+  position_temoin()
+  Rith.def.dessiner(BB.new(720, 1440), 90, {
+    nuit = false,
+    orientation = false,
+    u = 90,
+    aide = false
+  })
+  local tailles = restaurer_font()
+  Screen.scaleBySize = scale_orig
+  helpers.assertEqual(#tailles, 1, "un seul getFace")
+  return helpers.assertEqual(tailles[1], 17, "valeurs : " .. tostring(tailles[1]) .. " attendu 17")
+end))
+push(helpers.runTest("rithmomachie : police valeurs echelle 1 (u=90) -> 25", function()
+  local Device = require("device")
+  local Screen = Device.screen
+  local scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = function(_, dp)
+    return dp
+  end
+  local restaurer_font = intercepter_getFace()
+  Rith.S.font = nil
+  position_temoin()
+  Rith.def.dessiner(BB.new(720, 1440), 90, {
+    nuit = false,
+    orientation = false,
+    u = 90,
+    aide = false
+  })
+  local tailles = restaurer_font()
+  Screen.scaleBySize = scale_orig
+  return helpers.assertEqual(tailles[1], 25, "valeurs : " .. tostring(tailles[1]) .. " attendu 25")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

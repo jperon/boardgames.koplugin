@@ -122,6 +122,9 @@ Screen = {
   night_mode: false
   getWidth: => @w
   getHeight: => @h
+  -- Echelle dp -> px : identité par défaut (facteur 1). Un test peut la
+  -- remplacer par (_, dp) -> dp * facteur pour simuler une densité plus forte.
+  scaleBySize: (_, dp) -> dp
 }
 Device = {screen: Screen}
 Device.isTouchDevice = -> true

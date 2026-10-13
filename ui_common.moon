@@ -44,8 +44,23 @@ setup_tap_gesture = (offset_x, offset_y, board_size) ->
     }
   }
 
+-- Convertit une taille en pixels en taille de police à passer à Font:getFace.
+-- Font:getFace multiplie la taille demandée par Screen:scaleBySize, donc une
+-- taille déjà en pixels (calculée à partir de u) est surélevée. Ce helper
+-- compense : taille * scaleBySize(100) / 100 ≈ px.
+-- Screen (Device.screen) est requis paresseusement pour rester testable ;
+-- si Screen:scaleBySize est absent, la taille en pixels est renvoyée telle quelle.
+taille_px_vers_police = (px) ->
+  Device = require"device"
+  Screen = Device.screen
+  if Screen.scaleBySize
+    max(1, floor(px * 100 / Screen\scaleBySize(100) + 0.5))
+  else
+    max(1, px)
+
 {
   calculate_board_dimensions: calculate_board_dimensions
   create_board_buffer: create_board_buffer
   setup_tap_gesture: setup_tap_gesture
+  taille_px_vers_police: taille_px_vers_police
 }
