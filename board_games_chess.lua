@@ -378,6 +378,13 @@ dessiner_coordonnees = function(bb, u)
   end
   return true
 end
+local VALEURS = {
+  P = 1,
+  C = 3,
+  F = 3,
+  T = 5,
+  D = 9
+}
 local def = {
   nom = "chess",
   titre = "Échecs",
@@ -742,6 +749,24 @@ local def = {
       coups_uci = coups_uci,
       fen = nil
     }
+  end,
+  materiel = function(k, joueur)
+    joueur = joueur or jeu.joueur
+    local total = 0
+    local _list_0 = (jeu.plateau or { })
+    for _index_0 = 1, #_list_0 do
+      local ligne = _list_0[_index_0]
+      for _index_1 = 1, #ligne do
+        local p = ligne[_index_1]
+        if p and p.couleur == joueur then
+          total = total + (VALEURS[p._let] or 0)
+        end
+      end
+    end
+    return total
+  end,
+  coup_vers_brut = function(coup)
+    return coup
   end,
   appliquer_coup_machine = function(coup, position)
     if not (coup) then

@@ -400,5 +400,55 @@ push helpers.runTest "bascule : coup illegal refuse si actives, accepte si desac
   helpers.assertFalse piece_en("e2"), "cavalier a quitte e2"
   helpers.assertEqual piece_en("g3"), "C", "cavalier arrive en g3"
 
+-- --------------------------------------------------------------------------
+-- Analyse de partie : materiel du camp (P1 N3 B3 R5 Q9) et coup_vers_brut
+-- --------------------------------------------------------------------------
+
+push helpers.runTest "materiel : position initiale = 39 par camp", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  helpers.assertEqual def.materiel(), 39, "les blancs (au trait) ont 39"
+  jeu.joueur = 2
+  helpers.assertEqual def.materiel(), 39, "les noirs ont aussi 39"
+
+push helpers.runTest "materiel : apres une prise de pion, 38 pour le camp qui a perdu", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  jeu\toucher {5, 7}     -- e2
+  jeu\toucher {5, 5}     -- e4
+  jeu\toucher {4, 2}     -- d7
+  jeu\toucher {4, 4}     -- d5
+  jeu\toucher {5, 5}     -- selection du pion e4
+  jeu\toucher {4, 4}     -- exd5 : le pion noir d5 est pris
+  helpers.assertEqual jeu.joueur, 2, "aux noirs apres le coup des blancs"
+  helpers.assertEqual def.materiel(), 38, "les noirs ont perdu un pion"
+  jeu.joueur = 1
+  helpers.assertEqual def.materiel(), 39, "les blancs sont intacts"
+
+push helpers.runTest "materiel : la prise d'une dame vaut 9", ->
+  base = lignes_vides!
+  base[1] = replace_col base[1], 5, "♔"   -- roi blanc e1
+  base[2] = replace_col base[2], 4, "♕"   -- dame blanche d2
+  base[8] = replace_col base[8], 5, "♜"   -- tour noire e8
+  base[7] = replace_col base[7], 1, "♟"   -- pion noir a7
+  preparer base, 1
+  helpers.assertEqual def.materiel(), 9, "dame 9 + roi 0"
+  -- le camp noir n'a qu'un pion et une tour : 6 ; on vérifie le camp Adverse
+  helpers.assertEqual def.materiel(0, 2), 6, "pion 1 + tour 5"
+
+push helpers.runTest "materiel : valeurs par pièce (N3 B3 R5 Q9, roi 0)", ->
+  base = lignes_vides!
+  base[1] = replace_col base[1], 1, "♔"   -- roi
+  base[1] = replace_col base[1], 2, "♕"   -- dame
+  base[2] = replace_col base[2], 3, "♘"   -- cavalier
+  base[2] = replace_col base[2], 4, "♗"   -- fou
+  base[2] = replace_col base[2], 5, "♖"   -- tour
+  base[2] = replace_col base[2], 6, "♙"   -- pion
+  preparer base, 1
+  helpers.assertEqual def.materiel(), 9 + 3 + 3 + 5 + 1, "somme des pièces blanches"
+
+push helpers.runTest "coup_vers_brut : identité sur les coups du journal", ->
+  def.nouvelle_partie_humaine {machine: false, joueur: 1, niveau: 5}
+  for c in *{"e2e4", "e7e5", "g1f3", "b8c6", "e1g1"}
+    helpers.assertEqual def.coup_vers_brut(c), c, "coup brut inchangé : #{c}"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
