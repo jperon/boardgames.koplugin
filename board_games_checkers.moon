@@ -34,6 +34,7 @@ import floor from math
 CheckersEngine = require "bg_checkers"
 Notation = require "bg_notation"
 AiCheckers = require "ai_checkers"
+Pdn = require "bg_pdn"
 BasePlateau = require("bg_plateau").BasePlateau
 
 -- Trace de journal (logger absent en test pur) ; niveau warn pour apparaître
@@ -279,6 +280,39 @@ def_dames = (taille) ->
 
     machine_possible: true
     joueur_au_trait: -> jeu.turn
+
+    -- Échange de parties au format PDN. Les deux conversions rejouent la
+    -- partie sur un moteur neuf (celui de `bg_pdn`) : la partie en cours n'est
+    -- jamais modifiée, ni à l'export ni à l'import.
+    formats_echange: {
+      {id: "pdn", extension: "pdn", libelle: "PDN (dames)"}
+    }
+
+    convertir_export: (format, partie) ->
+      return nil, "format d'échange inconnu : #{format}" if format != "pdn"
+      partie = partie or {}
+      Pdn.exporter partie.coups or {}, taille, {
+        Event: titre
+        Date: partie.date
+        White: partie.blancs
+        Black: partie.noirs
+        Result: partie.resultat
+      }
+
+    convertir_import: (format, texte) ->
+      return nil, "format d'échange inconnu : #{format}" if format != "pdn"
+      lue, err = Pdn.importer texte, taille
+      return nil, err if err
+      entetes = lue.entetes or {}
+      {
+        jeu: nom
+        date: entetes.Date
+        blancs: entetes.White
+        noirs: entetes.Black
+        resultat: entetes.Result or "*"
+        coups: lue.coups
+      }
+
     boutons_extra: {
       {
         icone: "appbar.crop"
