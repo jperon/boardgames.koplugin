@@ -6,6 +6,11 @@
 -- rectangle depuis bg_disposition.bouton_rect ; le plateau s'en sert a la fois
 -- pour l'affichage et pour le routage des taps/appuis longs.
 --
+-- La BASE (bg_plateau) ajoute a ces extras le bouton « Parties », present dans
+-- la barre de tous les jeux : il porte l'action « parties » (pas « extra »),
+-- donc def.action_extra — qui ne concerne que les extras du jeu — ne le capte
+-- jamais.
+--
 --   b = Barre.construire {disposition, peut_annuler, extras}
 --   b.boutons -> [
 --     {icone, nom, action, actif, rect, dim}

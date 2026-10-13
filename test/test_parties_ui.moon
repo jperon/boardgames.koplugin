@@ -255,6 +255,16 @@ push helpers.runTest "partie_courante : partie finie -> résultat non nul (nul p
   helpers.assertEqual (o\partie_courante!).resultat, "1-0", "def.resultat_partie prioritaire"
   def.resultat_partie = nil
 
+push helpers.runTest "partie_courante : def.entetes_partie prime sur les en-têtes par défaut", ->
+  nettoyer_archives!
+  o = construire {machine: true, joueur: 1, niveau: 3}
+  def.entetes_partie = -> {blancs: "Alice", noirs: "Bob", resultat: "1-0"}
+  p = o\partie_courante!
+  helpers.assertEqual p.blancs, "Alice"
+  helpers.assertEqual p.noirs, "Bob"
+  helpers.assertEqual p.resultat, "*", "le résultat vient de la partie, pas des en-têtes"
+  def.entetes_partie = nil
+
 -- ==========================================================================
 -- Archivage automatique (une seule fois par partie)
 -- ==========================================================================
@@ -341,6 +351,22 @@ push helpers.runTest "liste : fichier corrompu signalé « illisible », la list
   helpers.assertTrue bouton(a2, "Supprimer"), "actions de l'entrée illisible"
   helpers.assertEqual bouton(a2, "Reprendre"), nil, "pas de reprise possible"
   helpers.assertEqual bouton(a2, "Exporter"), nil
+
+push helpers.runTest "liste : au-delà de 25 archives, la liste le dit au lieu de déborder", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  for i = 1, 28
+    horloge i
+    archiver_faux {"c#{i}"}, "*"
+  helpers.assertEqual #Archive.lister("fauxjeu"), 28, "28 archives sur le disque"
+  faux.UIManager.affichages = {}
+  o\ouvrir_parties!
+  d = dernier!
+  -- ligne d'information + 25 parties + « Archiver » + « Importer »
+  helpers.assertEqual #d.buttons, 28
+  helpers.assertTrue d.buttons[1][1].text\find("3 parties plus anciennes non affichées", 1, true) ~= nil,
+    "décompte annoncé : #{d.buttons[1][1].text}"
+  nettoyer_archives!
 
 push helpers.runTest "liste : partie vide -> « Archiver la partie en cours » crée l'archive", ->
   nettoyer_archives!
@@ -439,6 +465,17 @@ push helpers.runTest "reprendre : archive à coup illégal -> message d'erreur, 
   cliquer a, "Reprendre"
   m = message_recent "illégal"
   helpers.assertEqual table.concat(def.coups!, ","), avant, "partie en cours inchangée"
+
+push helpers.runTest "reprendre : une partie déjà finie n'est pas réarchivée", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  horloge 1
+  archiver_faux {"c3"}, "1/2-1/2"
+  a = ouvrir_actions o, "20261013-142501 · Humain · 1/2-1/2 · 1 coup"
+  cliquer a, "Reprendre"
+  m = message_recent "reprise"
+  helpers.assertTrue finie, "la partie restaurée est finie (c3)"
+  helpers.assertEqual #Archive.lister("fauxjeu"), 1, "aucun doublon d'archive"
 
 -- -- Rejouer ---------------------------------------------------------------
 

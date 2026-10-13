@@ -457,8 +457,9 @@ BasePlateau = with InputContainer\extend
   -- (def.entetes_partie), sinon « Humain » et « Machine (niveau N) » d'après la
   -- configuration en cours.
   .entetes_partie = =>
-    if @def.entetes_partie
-      return @def.entetes_partie!
+    e = if type(@def.entetes_partie) == "function" then @def.entetes_partie! else nil
+    if e
+      return e
     cfg = @config or {}
     machine = "Machine (niveau #{cfg.niveau or 5})"
     if cfg.machine
@@ -498,7 +499,7 @@ BasePlateau = with InputContainer\extend
       trace @def.nom, ": partie archivée", chemin
     else
       trace @def.nom, ": archivage impossible", tostring err
-    chemin or nil, err
+    chemin, err
 
   -- Archivage AUTOMATIQUE : dès qu'une partie est finie, une fois par partie.
   ._archiver_si_finie = =>
@@ -533,6 +534,11 @@ BasePlateau = with InputContainer\extend
     @historique = Historique.nouveau!
     @machine_reflechit = false
     cfg = @config_de_partie partie
+    -- Une partie reprise DÉJÀ finie n'est pas réarchivée aussitôt : le drapeau
+    -- est posé AVANT l'application de la config, qui redessine (et donc
+    -- contrôle la fin).
+    fini = @def.est_finie!
+    @_archive_faite = fini
     -- Les réglages suivent la partie reprise (comme à l'ouverture d'une
     -- partie sauvegardée).
     Reglages.sauver @def.nom, {
@@ -540,8 +546,6 @@ BasePlateau = with InputContainer\extend
       couleur: cfg.joueur == 2 and "noirs" or "blancs"
     }
     @appliquer_config cfg, false
-    -- Une partie reprise déjà finie n'est pas réarchivée aussitôt.
-    @_archive_faite = true if @def.est_finie!
     true
 
   -- Bouton « Parties » : la liste des archives et leurs actions. Le module

@@ -413,8 +413,14 @@ do
     return tostring(deux("year")) .. tostring(deux("month")) .. tostring(deux("day")) .. "-" .. tostring(deux("hour")) .. tostring(deux("min")) .. tostring(deux("sec"))
   end
   _with_0.entetes_partie = function(self)
-    if self.def.entetes_partie then
-      return self.def.entetes_partie()
+    local e
+    if type(self.def.entetes_partie) == "function" then
+      e = self.def.entetes_partie()
+    else
+      e = nil
+    end
+    if e then
+      return e
     end
     local cfg = self.config or { }
     local machine = "Machine (niveau " .. tostring(cfg.niveau or 5) .. ")"
@@ -471,7 +477,7 @@ do
     else
       trace(self.def.nom, ": archivage impossible", tostring(err))
     end
-    return chemin or nil, err
+    return chemin, err
   end
   _with_0._archiver_si_finie = function(self)
     if self._archive_faite then
@@ -508,14 +514,13 @@ do
     self.historique = Historique.nouveau()
     self.machine_reflechit = false
     local cfg = self:config_de_partie(partie)
+    local fini = self.def.est_finie()
+    self._archive_faite = fini
     Reglages.sauver(self.def.nom, {
       un_joueur = cfg.machine and true or false,
       couleur = cfg.joueur == 2 and "noirs" or "blancs"
     })
     self:appliquer_config(cfg, false)
-    if self.def.est_finie() then
-      self._archive_faite = true
-    end
     return true
   end
   _with_0.ouvrir_parties = function(self)
