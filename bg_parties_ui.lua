@@ -99,7 +99,7 @@ Parties.ouvrir = function(base)
   local ButtonDialog = require("ui/widget/buttondialog")
   local ConfirmBox = require("ui/widget/confirmbox")
   local InfoMessage = require("ui/widget/infomessage")
-  local archiver, confirmer_reprise, reprendre, rejouer, exporter, choisir_format, importer_fichier, importer, confirmer_suppression, actions
+  local archiver, confirmer_reprise, reprendre, rejouer, analyser, analyser_courante, exporter, choisir_format, importer_fichier, importer, confirmer_suppression, actions
   local dialog = nil
   local fermer
   fermer = function()
@@ -154,6 +154,14 @@ Parties.ouvrir = function(base)
         }
       }
     end
+    lignes[#lignes + 1] = {
+      {
+        text = "Analyser la partie en cours",
+        callback = function()
+          return analyser_courante()
+        end
+      }
+    }
     lignes[#lignes + 1] = {
       {
         text = "Archiver la partie en cours",
@@ -232,6 +240,19 @@ Parties.ouvrir = function(base)
       message("Visionneuse : bientôt disponible.")
     end
     return true
+  end
+  analyser = function(partie)
+    fermer()
+    local ok, AnalyseUi = pcall(require, "bg_analyse_ui")
+    if ok and AnalyseUi and AnalyseUi.lancer then
+      AnalyseUi.lancer(base, partie)
+    else
+      message("Analyse indisponible")
+    end
+    return true
+  end
+  analyser_courante = function()
+    return analyser(base:partie_courante())
   end
   exporter = function(partie, format)
     fermer()
@@ -369,6 +390,14 @@ Parties.ouvrir = function(base)
           text = "Rejouer",
           callback = function()
             return rejouer(e.partie)
+          end
+        }
+      }
+      lignes[#lignes + 1] = {
+        {
+          text = "Analyser",
+          callback = function()
+            return analyser(e.partie)
           end
         }
       }

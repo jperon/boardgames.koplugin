@@ -555,7 +555,7 @@ push(helpers.runTest("liste : au-delà de 25 archives, la liste le dit au lieu d
   faux.UIManager.affichages = { }
   o:ouvrir_parties()
   local d = dernier()
-  helpers.assertEqual(#d.buttons, 28)
+  helpers.assertEqual(#d.buttons, 29)
   helpers.assertTrue(d.buttons[1][1].text:find("3 parties plus anciennes non affichées", 1, true) ~= nil, "décompte annoncé : " .. tostring(d.buttons[1][1].text))
   return nettoyer_archives()
 end))
@@ -588,9 +588,10 @@ push(helpers.runTest("liste : sans archives, la liste n'affiche que les deux ent
   faux.UIManager.affichages = { }
   o:ouvrir_parties()
   local d = dernier()
-  helpers.assertEqual(#d.buttons, 2, "archivage + import")
-  helpers.assertEqual(d.buttons[1][1].text, "Archiver la partie en cours")
-  return helpers.assertEqual(d.buttons[2][1].text, "Importer…")
+  helpers.assertEqual(#d.buttons, 3, "analyse + archivage + import")
+  helpers.assertEqual(d.buttons[1][1].text, "Analyser la partie en cours")
+  helpers.assertEqual(d.buttons[2][1].text, "Archiver la partie en cours")
+  return helpers.assertEqual(d.buttons[3][1].text, "Importer…")
 end))
 local ouvrir_actions
 ouvrir_actions = function(o, libelle)
@@ -721,7 +722,9 @@ push(helpers.runTest("rejouer : sans module de visionneuse -> « Bientôt dispon
     "c1",
     "c2"
   }, "1-0")
-  package.loaded["bg_visionneuse"] = nil
+  package.loaded["bg_visionneuse"] = {
+    ouvrir = nil
+  }
   local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
   cliquer(a, "Rejouer")
   local m = message_recent("bientôt disponible")
@@ -755,6 +758,97 @@ push(helpers.runTest("rejouer : la visionneuse reçoit la base et la partie", fu
   helpers.assertEqual(recu[2].coups[1], "c1")
   helpers.assertEqual(recu[2].coups[2], "c2")
   package.loaded["bg_visionneuse"] = nil
+end))
+push(helpers.runTest("analyser : ligne « Analyser » présente dans les actions", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  horloge(1)
+  archiver_faux({
+    "c1",
+    "c2"
+  }, "1-0")
+  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  return helpers.assertTrue(bouton(a, "Analyser") ~= nil, "ligne « Analyser » présente")
+end))
+push(helpers.runTest("analyser : appelle AnalyseUi.lancer avec la bonne partie", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  horloge(1)
+  archiver_faux({
+    "c1",
+    "c2"
+  }, "1-0")
+  local recu = nil
+  package.loaded["bg_analyse_ui"] = {
+    lancer = function(base, partie)
+      recu = {
+        base,
+        partie
+      }
+    end
+  }
+  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  cliquer(a, "Analyser")
+  helpers.assertTrue(recu ~= nil, "AnalyseUi.lancer appelée")
+  helpers.assertTrue(recu[1] == o, "la base est transmise")
+  helpers.assertEqual(recu[2].coups[1], "c1")
+  helpers.assertEqual(recu[2].coups[2], "c2")
+  package.loaded["bg_analyse_ui"] = nil
+end))
+push(helpers.runTest("analyser : module absent -> « Analyse indisponible »", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  horloge(1)
+  archiver_faux({
+    "c1",
+    "c2"
+  }, "1-0")
+  package.loaded["bg_analyse_ui"] = nil
+  local a = ouvrir_actions(o, "20261013-142501 · Humain · 1-0 · 2 coups")
+  cliquer(a, "Analyser")
+  local m = message_recent("indisponible")
+  helpers.assertTrue(m.text ~= nil)
+  package.loaded["bg_analyse_ui"] = nil
+end))
+push(helpers.runTest("liste : « Analyser la partie en cours » avant « Archiver »", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  jouer(1)
+  faux.UIManager.affichages = { }
+  o:ouvrir_parties()
+  local d = dernier()
+  local idx_analyser = nil
+  local idx_archiver = nil
+  for i, ligne in ipairs(d.buttons) do
+    for _index_0 = 1, #ligne do
+      local b = ligne[_index_0]
+      if b.text == "Analyser la partie en cours" then
+        idx_analyser = i
+      end
+      if b.text == "Archiver la partie en cours" then
+        idx_archiver = i
+      end
+    end
+  end
+  helpers.assertTrue(idx_analyser ~= nil, "ligne « Analyser la partie en cours » présente")
+  helpers.assertTrue(idx_archiver ~= nil, "ligne « Archiver la partie en cours » présente")
+  return helpers.assertTrue(idx_analyser < idx_archiver, "analyser avant archiver")
 end))
 push(helpers.runTest("exporter : écrit le fichier du format choisi sous bg_export", function()
   nettoyer_archives()

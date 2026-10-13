@@ -107,7 +107,7 @@ Parties.ouvrir = (base) ->
   -- Ces rappels s'appellent entre eux (liste <-> actions d'une partie) : ils
   -- sont déclarés ici pour que ce soient des LOCAUX (sinon MoonScript en fait
   -- des globales, car certains sont référencés avant leur définition).
-  local archiver, confirmer_reprise, reprendre, rejouer, exporter, choisir_format, importer_fichier, importer, confirmer_suppression, actions
+  local archiver, confirmer_reprise, reprendre, rejouer, analyser, analyser_courante, exporter, choisir_format, importer_fichier, importer, confirmer_suppression, actions
   dialog = nil
   -- Ferme la fenêtre courante (c'est elle qui est refermée, jamais le plateau).
   fermer = ->
@@ -131,6 +131,7 @@ Parties.ouvrir = (base) ->
       liste = [e for i, e in ipairs liste when i <= Parties.max_lignes]
     for e in *liste
       lignes[#lignes + 1] = {{text: (Parties.libelle e), callback: -> actions e}}
+    lignes[#lignes + 1] = {{text: "Analyser la partie en cours", callback: -> analyser_courante!}}
     lignes[#lignes + 1] = {{text: "Archiver la partie en cours", callback: -> archiver!}}
     if #formats_de(base) > 0
       lignes[#lignes + 1] = {{text: "Importer…", callback: -> importer!}}
@@ -186,6 +187,19 @@ Parties.ouvrir = (base) ->
     else
       message "Visionneuse : bientôt disponible."
     true
+
+  -- -- Analyser (session d'analyse, tâche 21) ---------------------------------
+  analyser = (partie) ->
+    fermer!
+    ok, AnalyseUi = pcall require, "bg_analyse_ui"
+    if ok and AnalyseUi and AnalyseUi.lancer
+      AnalyseUi.lancer base, partie
+    else
+      message "Analyse indisponible"
+    true
+
+  analyser_courante = ->
+    analyser base\partie_courante!
 
   -- -- Exporter -------------------------------------------------------------
   exporter = (partie, format) ->
@@ -282,6 +296,7 @@ Parties.ouvrir = (base) ->
     if e.partie
       lignes[#lignes + 1] = {{text: "Reprendre", callback: -> reprendre e.partie}}
       lignes[#lignes + 1] = {{text: "Rejouer", callback: -> rejouer e.partie}}
+      lignes[#lignes + 1] = {{text: "Analyser", callback: -> analyser e.partie}}
       if #formats_de(base) > 0
         lignes[#lignes + 1] = {{text: "Exporter", callback: -> choisir_format e.partie}}
     lignes[#lignes + 1] = {{text: "Supprimer", callback: -> confirmer_suppression e}}
