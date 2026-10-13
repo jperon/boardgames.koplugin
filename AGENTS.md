@@ -58,6 +58,23 @@ The project maintains both `.moon` (source) and `.lua` (compiled) files:
 
 ## Game Architecture
 
+### Journal, notation et formats
+
+Chaque jeu tient un **journal de ses coups** (coordonnées brutes), affiché
+en « Dernier coup : … » dans la zone d'état ; le journal fait partie de
+l'état (annulation, sauvegarde, rechargement). Le module pur `bg_notation`
+fournit les noms de cases (`Notation.nom` / `Notation.case`), la rotation de
+180° d'affichage (`Notation.pivoter`) et la sérialisation d'une liste
+(`Notation.joindre` / `Notation.separer`).
+
+**Le détail exact (nommage des cases et exceptions, format brut d'un coup
+pour les cinq jeux, ligne du journal dans chaque `.sav`, contrat
+`def.coups!` / `def.rejouer!` / `def.noter_dernier!`) est dans
+[`docs/formats.md`](docs/formats.md) — le lire avant de modifier un coup,
+un `.sav` ou une ligne de statut.** La notation est toujours celle du camp
+des blancs, jamais dépendante de l'orientation d'affichage ; l'Othello est
+la seule exception (`rangée 1` en haut).
+
 ### UI Layer
 
 Games extend KOReader's widget system:
