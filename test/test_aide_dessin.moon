@@ -245,5 +245,93 @@ push helpers.runTest "echecs : le dessin ne modifie pas l'etat", ->
   helpers.assertEqual Echecs.joueur, 1, "trait inchange"
   helpers.assertTrue Echecs.piece, "piece toujours selectionnee"
 
+-- ===========================================================================
+-- 4) Taille des polices : compensation d'echelle (Screen:scaleBySize)
+-- ===========================================================================
+-- Bug : Font:getFace multiplie la taille demandée par Screen:scaleBySize. Les
+-- tailles calculées à partir de u (pixels) sont donc surélevées. Le helper
+-- ui_common.taille_px_vers_police compense : getFace doit recevoir une taille
+-- telle que taille * scaleBySize(1) ≈ px souhaité.
+
+-- Intercepte Font.getFace : enregistre les tailles et rend une fonction de
+-- restauration renvoyant les tailles enregistrées.
+intercepter_getFace = ->
+  tailles = {}
+  orig = package.loaded["ui/font"].getFace
+  package.loaded["ui/font"].getFace = (self, name, size) ->
+    tailles[#tailles + 1] = size
+    {}
+  ->
+    package.loaded["ui/font"].getFace = orig
+    tailles
+
+-- Echecs : u = 90. Piece = max(8, floor(90*.9)) = 81 ; coord = max(6, floor(90*.14)) = 12.
+
+push helpers.runTest "echecs : police piece echelle 1.5 (u=90) -> 54", ->
+  Device = require "device"
+  Screen = Device.screen
+  scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = (_, dp) -> dp * 1.5
+  restaurer_font = intercepter_getFace!
+  plateau_test!
+  ChessModule.def.dessiner BB.new(720, 720), 90, {nuit: false, orientation: false, u: 90, aide: false}
+  tailles = restaurer_font!
+  Screen.scaleBySize = scale_orig
+  helpers.assertEqual tailles[1], 54, "piece : #{tailles[1]} attendu 54"
+
+push helpers.runTest "echecs : police coordonnees echelle 1.5 (u=90) -> 8", ->
+  Device = require "device"
+  Screen = Device.screen
+  scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = (_, dp) -> dp * 1.5
+  restaurer_font = intercepter_getFace!
+  plateau_test!
+  ChessModule.def.dessiner BB.new(720, 720), 90, {nuit: false, orientation: false, u: 90, aide: false}
+  tailles = restaurer_font!
+  Screen.scaleBySize = scale_orig
+  helpers.assertEqual tailles[2], 8, "coordonnees : #{tailles[2]} attendu 8"
+
+push helpers.runTest "echecs : police echelle 1 (u=90) -> inchangée", ->
+  Device = require "device"
+  Screen = Device.screen
+  scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = (_, dp) -> dp
+  restaurer_font = intercepter_getFace!
+  plateau_test!
+  ChessModule.def.dessiner BB.new(720, 720), 90, {nuit: false, orientation: false, u: 90, aide: false}
+  tailles = restaurer_font!
+  Screen.scaleBySize = scale_orig
+  helpers.assertEqual tailles[1], 81, "piece : #{tailles[1]} attendu 81"
+  helpers.assertEqual tailles[2], 12, "coordonnees : #{tailles[2]} attendu 12"
+
+-- Rithmomachie : u = 90. Valeurs = max(8, floor(90*0.28)) = 25.
+
+push helpers.runTest "rithmomachie : police valeurs echelle 1.5 (u=90) -> 17", ->
+  Device = require "device"
+  Screen = Device.screen
+  scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = (_, dp) -> dp * 1.5
+  restaurer_font = intercepter_getFace!
+  Rith.S.font = nil
+  position_temoin!
+  Rith.def.dessiner BB.new(720, 1440), 90, {nuit: false, orientation: false, u: 90, aide: false}
+  tailles = restaurer_font!
+  Screen.scaleBySize = scale_orig
+  helpers.assertEqual #tailles, 1, "un seul getFace"
+  helpers.assertEqual tailles[1], 17, "valeurs : #{tailles[1]} attendu 17"
+
+push helpers.runTest "rithmomachie : police valeurs echelle 1 (u=90) -> 25", ->
+  Device = require "device"
+  Screen = Device.screen
+  scale_orig = Screen.scaleBySize
+  Screen.scaleBySize = (_, dp) -> dp
+  restaurer_font = intercepter_getFace!
+  Rith.S.font = nil
+  position_temoin!
+  Rith.def.dessiner BB.new(720, 1440), 90, {nuit: false, orientation: false, u: 90, aide: false}
+  tailles = restaurer_font!
+  Screen.scaleBySize = scale_orig
+  helpers.assertEqual tailles[1], 25, "valeurs : #{tailles[1]} attendu 25"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

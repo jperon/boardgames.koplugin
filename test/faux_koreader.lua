@@ -135,6 +135,9 @@ local Screen = {
   end,
   getHeight = function(self)
     return self.h
+  end,
+  scaleBySize = function(_, dp)
+    return dp
   end
 }
 local Device = {

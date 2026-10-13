@@ -40,6 +40,7 @@ Moteur = require "ai_rithmomachia"
 V = require "victoires_ui"
 BG = require "bg_ouverture"
 BasePlateau = require("bg_plateau").BasePlateau
+ui_common = require"ui_common"
 Notation = require "bg_notation"
 BLANC, NOIR = V.BLANC, V.NOIR
 ROWS, COLS = V.ROWS, V.COLS
@@ -584,7 +585,7 @@ def = {
   -- parite MOTEUR (calculee avant la rotation) et le TEXTE des pieces reste a
   -- sa place (seule la case bouge, jamais le glyphe).
   dessiner: (bb, u, ctx) ->
-    S.font or= Font\getFace "scfont", max(8, floor(u * 0.28))
+    S.font or= Font\getFace "scfont", ui_common.taille_px_vers_police(max(8, floor(u * 0.28)))
     if S.sprite_u != u
       S.sprites = {}
       S.sprite_u = u
