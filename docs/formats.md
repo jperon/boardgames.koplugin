@@ -6,7 +6,7 @@ sérialisation de ce journal dans les `.sav`, et le contrat `def` exposé à
 `bg_plateau`.
 
 Aucun de ces formats n'a de compatibilité ascendante : une sauvegarde
-illisibles ou d'un ancien format vaut **partie neuve** (pas de migration,
+illisible ou d'un ancien format vaut **partie neuve** (pas de migration,
 pas de lecture d'un format précédent).
 
 ## 1. Nommage des cases
@@ -26,7 +26,8 @@ Notation.joindre liste  -> "a|b|c"     Notation.separer texte -> {"a","b","c"}
   rithmomachie)** : la notation est celle du **camp des blancs**, les
   blancs sont **en bas**. `a1` est donc la case en bas à gauche de la vue
   des blancs. Le nom ne dépend **jamais** de l'orientation d'affichage :
-  un plateau retourné (Dames, rithmomachie quand l'humain joue les noirs)
+  un plateau retourné (Dames/Checkers quand l'humain joue les noirs,
+  rithmomachie quand l'humain joue les blancs)
   garde les mêmes noms, seule la position à l'écran change
   (`Notation.pivoter`, rotation de 180°).
 - **Exception Othello** : notation standard, `depuis_haut = true`, donc la
