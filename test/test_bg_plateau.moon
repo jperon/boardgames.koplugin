@@ -163,10 +163,10 @@ push helpers.runTest "init : disposition, tampon, zones tactiles, historique", -
   o = construire!
   helpers.assertTrue o.disposition and o.disposition.plateau.u > 0
   helpers.assertTrue o.bb, "tampon créé"
-  helpers.assertTrue o.barre and #o.barre.boutons == 5, "barre standard"
+  helpers.assertTrue o.barre and #o.barre.boutons == 6, "barre standard + « Parties »"
   -- 1 range tap pour le plateau + 1 par bouton.
-  helpers.assertEqual #o.ges_events.Tap, 1 + 5
-  helpers.assertEqual #o.ges_events.Hold, 5
+  helpers.assertEqual #o.ges_events.Tap, 1 + 6
+  helpers.assertEqual #o.ges_events.Hold, 6
   helpers.assertTrue o.historique, "historique présent"
 
 push helpers.runTest "texte d'état : TextBoxWidget reçoit width = texte.w", ->
@@ -902,8 +902,8 @@ push helpers.runTest "extra : routé vers def.action_extra (nom, base)", ->
   def.boutons_extra = {{icone: "check", nom: "Terminer", actif: true}}
   def.action_extra = (nom, base) -> recu = {nom: nom, base: base}
   o = construire {machine: false, joueur: 1, niveau: 5}
-  helpers.assertEqual #o.barre.boutons, 6, "extra présent dans la barre"
-  b = o.barre.boutons[6]
+  helpers.assertEqual #o.barre.boutons, 7, "extra présent dans la barre"
+  b = o.barre.boutons[7]
   helpers.assertEqual b.nom, "Terminer"
   o\onTap nil, {pos: {x: b.rect.x + 1, y: b.rect.y + 1}}
   helpers.assertTrue recu, "action_extra appelé"
@@ -917,13 +917,13 @@ push helpers.runTest "jouer_humain + extra_actif : instantané, maj du bouton ex
   def.boutons_extra = {{icone: "check", nom: "Terminer", actif: false}}
   def.extra_actif = (nom) -> nom == "Terminer" and vrai_extra
   o = construire {machine: false, joueur: 1, niveau: 5}
-  helpers.assertFalse o.barre.boutons[6].actif, "extra inactif au départ"
+  helpers.assertFalse o.barre.boutons[7].actif, "extra inactif au départ"
   vrai_extra = true
   o\jouer_humain ->
     grille[1] = 1
     true
   helpers.assertEqual #o.historique.t, 1, "instantané empilé par jouer_humain"
-  helpers.assertTrue o.barre.boutons[6].actif, "extra actif après _maj_barre"
+  helpers.assertTrue o.barre.boutons[7].actif, "extra actif après _maj_barre"
   def.boutons_extra = nil
   def.extra_actif = nil
 
@@ -960,12 +960,12 @@ push helpers.runTest "boutons_extra fonction : rafraichir_barre suit l'état", -
   etat = false
   def.boutons_extra = (p) -> {{icone: etat and "close" or "check", nom: "Bascule", actif: true}}
   o = construire!
-  helpers.assertEqual #o.barre.boutons, 6, "un extra"
-  helpers.assertEqual o.barre.boutons[6].icone, "check", "icône initiale"
+  helpers.assertEqual #o.barre.boutons, 7, "un extra"
+  helpers.assertEqual o.barre.boutons[7].icone, "check", "icône initiale"
   etat = true
   o\rafraichir_barre!
-  helpers.assertEqual o.barre.boutons[6].icone, "close", "icône après bascule"
-  helpers.assertEqual #o.ges_events.Tap, 1 + 6, "zones tactiles reconstruites"
+  helpers.assertEqual o.barre.boutons[7].icone, "close", "icône après bascule"
+  helpers.assertEqual #o.ges_events.Tap, 1 + 7, "zones tactiles reconstruites"
   def.boutons_extra = nil
 
 push helpers.runTest "nouvelle_partie_humaine reçoit la config", ->
@@ -1161,6 +1161,50 @@ push helpers.runTest "ctx.aide : préservée par appliquer_config (nouvelle part
   helpers.assertEqual o\ctx!.aide, true, "l'option du joueur 2 est conservée"
   o.config.aide = {j1: false, j2: false}
   vider_aide!
+
+-- Bouton « Parties » : ajouté par la BASE à la barre de tous les jeux, avec sa
+-- PROPRE action (« parties ») : def.action_extra, qui ne concerne que les
+-- extras du jeu, ne doit jamais le capter.
+push helpers.runTest "barre : bouton « Parties » ajouté par la base, action propre", ->
+  vider_unjoueur!
+  parties_recu = 0
+  faux_extra = 0
+  def.action_extra = (nom, base) ->
+    faux_extra += 1
+    vrai = 0
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  noms = {}
+  for b in *o.barre.boutons
+    noms[#noms + 1] = b.nom
+  i_parties = nil
+  for i, n in ipairs noms
+    i_parties = i if n == "Parties"
+  helpers.assertTrue i_parties ~= nil, "bouton « Parties » dans la barre"
+  helpers.assertEqual noms[6], "Parties", "après les 5 boutons standards"
+  b = o.barre.boutons[6]
+  helpers.assertEqual b.action, "parties", "action propre, pas « extra »"
+  helpers.assertEqual b.icone, "appbar.menu", "icône stock"
+  helpers.assertTrue b.actif, "toujours actif"
+  -- def.action_extra ne doit pas recevoir « Parties ».
+  o\onTap nil, {pos: {x: b.rect.x + 1, y: b.rect.y + 1}}
+  helpers.assertEqual faux_extra, 0, "def.action_extra non appelé"
+  def.action_extra = nil
+  vider_unjoueur!
+
+push helpers.runTest "barre : le tap sur « Parties » ouvre la liste des archives", ->
+  vider_unjoueur!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  faux.UIManager.affichages = {}
+  o\action_bouton "parties"
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d.modal, "liste modale"
+  -- Le faux jeu n'a aucun format d'échange : pas d'entrée « Importer ».
+  labels = {}
+  for ligne in *d.buttons
+    for b in *ligne
+      labels[#labels + 1] = b.text
+  helpers.assertTrue labels[1]\find("Archiver la partie en cours", 1, true) ~= nil, "entrée d'archivage"
+  vider_unjoueur!
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

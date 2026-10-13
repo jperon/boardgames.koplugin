@@ -6,6 +6,11 @@
 -- rectangle depuis bg_disposition.bouton_rect ; le plateau s'en sert a la fois
 -- pour l'affichage et pour le routage des taps/appuis longs.
 --
+-- La BASE (bg_plateau) ajoute a ces extras le bouton « Parties », present dans
+-- la barre de tous les jeux : il porte l'action « parties » (pas « extra »),
+-- donc def.action_extra — qui ne concerne que les extras du jeu — ne le capte
+-- jamais.
+--
 --   b = Barre.construire {disposition, peut_annuler, extras}
 --   b.boutons -> [
 --     {icone, nom, action, actif, rect, dim}
@@ -43,6 +48,13 @@ Barre.standard = {
   {icone: "exit", nom: "Quitter", action: "quitter"}
 }
 
+-- Bouton « Parties », ajouté par la BASE (bg_plateau) à la barre de tous les
+-- jeux : c'est une entrée de la barre comme une autre, mais son action est la
+-- sienne (« parties ») et non celle d'un extra du jeu. Son icône est un
+-- hamburger stock (resources/icons/mdlight/appbar.menu.svg).
+Barre.PARTIES = "Parties"
+Barre.icone_parties = "appbar.menu"
+
 -- Fabrique d'icône (injectable en test).
 Barre.new_icon = (nom, taille) ->
   (require "ui/widget/iconwidget")\new icon: nom, width: taille, height: taille
@@ -70,10 +82,13 @@ Barre.construire = (opts={}) ->
     b.actif = opts.peut_annuler != false if s.action == "annuler"
     boutons[#boutons + 1] = b
   for e in *(opts.extras or {})
+    -- Le bouton « Parties » de la BASE porte sa PROPRE action : il ne doit
+    -- jamais être capté par def.action_extra (réservé aux extras du jeu).
+    action = if e.nom == Barre.PARTIES then "parties" else "extra"
     boutons[#boutons + 1] = {
       icone: e.icone
       nom: e.nom
-      action: "extra"
+      action: action
       rappel: e.rappel
       actif: e.actif != false
     }
