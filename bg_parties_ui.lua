@@ -34,10 +34,29 @@ formats_de = function(base)
     return { }
   end
 end
+local formater_date
+formater_date = function(date)
+  if date then
+    local y, m, j, h, mi = date:match("^(%d%d%d%d)(%d%d)(%d%d)%-(%d%d)(%d%d)%d%d$")
+    if y then
+      return tostring(y) .. "-" .. tostring(m) .. "-" .. tostring(j) .. " " .. tostring(h) .. ":" .. tostring(mi)
+    else
+      return date
+    end
+  else
+    return "?"
+  end
+end
+local machine_ou_humain
+machine_ou_humain = function(nom)
+  return nom ~= nil and (nom == "Humain" or nom:match("^Machine") ~= nil)
+end
 local adversaire
 adversaire = function(partie)
   local cfg = partie.config or { }
-  if cfg.machine then
+  if partie.blancs and partie.noirs and not (machine_ou_humain(partie.blancs) and machine_ou_humain(partie.noirs)) then
+    return tostring(partie.blancs) .. " – " .. tostring(partie.noirs)
+  elseif cfg.machine then
     return "Machine (niveau " .. tostring(cfg.niveau or 5) .. ")"
   else
     return "Humain"
@@ -47,7 +66,8 @@ Parties.libelle = function(entree)
   local p = entree.partie
   if not (p) then
     local nom = (entree.chemin or ""):match("([^/]*)$" or tostring(entree.chemin))
-    return tostring(nom:gsub("%.bgp$", "")) .. " · illisible"
+    nom = nom:gsub("%.bgp$", "")
+    return tostring(formater_date(nom)) .. " · illisible"
   end
   local n = #p.coups
   local pluriel
@@ -56,7 +76,7 @@ Parties.libelle = function(entree)
   else
     pluriel = "coup"
   end
-  return tostring(p.date or "?") .. " · " .. tostring(adversaire(p)) .. " · " .. tostring(p.resultat) .. " · " .. tostring(n) .. " " .. tostring(pluriel)
+  return tostring(formater_date(p.date)) .. " · " .. tostring(adversaire(p)) .. " · " .. tostring(p.resultat) .. " · " .. tostring(n) .. " " .. tostring(pluriel)
 end
 Parties.lister_echanges = function(base)
   local formats = formats_de(base)
@@ -397,7 +417,16 @@ Parties.ouvrir = function(base)
         {
           text = "Analyser",
           callback = function()
-            return analyser(e.partie)
+            local copie
+            do
+              local _tbl_0 = { }
+              for k, v in pairs(e.partie) do
+                _tbl_0[k] = v
+              end
+              copie = _tbl_0
+            end
+            copie.chemin = e.chemin
+            return analyser(copie)
           end
         }
       }

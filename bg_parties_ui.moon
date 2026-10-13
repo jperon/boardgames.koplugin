@@ -59,24 +59,46 @@ formats_de = (base) ->
   else
     {}
 
+-- Formate une date interne AAAAMMJJ-HHMMSS en « AAAA-MM-JJ HH:MM » (les
+-- secondes sont supprimées). Une valeur absente ou non conforme est renvoyée
+-- telle quelle (? pour nil).
+formater_date = (date) ->
+  if date
+    y, m, j, h, mi = date\match "^(%d%d%d%d)(%d%d)(%d%d)%-(%d%d)(%d%d)%d%d$"
+    if y
+      "#{y}-#{m}-#{j} #{h}:#{mi}"
+    else
+      date
+  else
+    "?"
+
+-- Vrai si le nom est « Humain » ou commence par « Machine » (machine de
+-- l'adversaire). Tout autre nom (ex. « Paul Morphy ») est un joueur nommé.
+machine_ou_humain = (nom) ->
+  nom != nil and (nom == "Humain" or nom\match("^Machine") != nil)
+
 -- Libellé « adversaire » d'une partie archivée : la machine quand la partie
--- en était une, sinon « Humain » (deux joueurs).
+-- en était une, sinon « Humain » (deux joueurs). Quand les noms des joueurs
+-- ne sont ni « Humain » ni « Machine… », on montre « Blancs – Noirs ».
 adversaire = (partie) ->
   cfg = partie.config or {}
-  if cfg.machine
+  if partie.blancs and partie.noirs and not (machine_ou_humain(partie.blancs) and machine_ou_humain(partie.noirs))
+    "#{partie.blancs} – #{partie.noirs}"
+  elseif cfg.machine
     "Machine (niveau #{cfg.niveau or 5})"
   else
     "Humain"
 
--- Une ligne de la liste : date, adversaire, résultat, nombre de coups.
+-- Une ligne de la liste : date lisible, adversaire, résultat, nombre de coups.
 Parties.libelle = (entree) ->
   p = entree.partie
   unless p
     nom = (entree.chemin or "")\match "([^/]*)$" or tostring(entree.chemin)
-    return "#{nom\gsub "%.bgp$", ""} · illisible"
+    nom = nom\gsub "%.bgp$", ""
+    return "#{formater_date nom} · illisible"
   n = #p.coups
   pluriel = if n > 1 then "coups" else "coup"
-  "#{p.date or "?"} · #{adversaire p} · #{p.resultat} · #{n} #{pluriel}"
+  "#{formater_date p.date} · #{adversaire p} · #{p.resultat} · #{n} #{pluriel}"
 
 -- Liste des fichiers d'échange du dossier bg_export dont l'extension
 -- correspond à un format du jeu : [{nom, chemin, format}].
@@ -296,7 +318,10 @@ Parties.ouvrir = (base) ->
     if e.partie
       lignes[#lignes + 1] = {{text: "Reprendre", callback: -> reprendre e.partie}}
       lignes[#lignes + 1] = {{text: "Rejouer", callback: -> rejouer e.partie}}
-      lignes[#lignes + 1] = {{text: "Analyser", callback: -> analyser e.partie}}
+      lignes[#lignes + 1] = {{text: "Analyser", callback: ->
+        copie = {k, v for k, v in pairs e.partie}
+        copie.chemin = e.chemin
+        analyser copie}}
       if #formats_de(base) > 0
         lignes[#lignes + 1] = {{text: "Exporter", callback: -> choisir_format e.partie}}
     lignes[#lignes + 1] = {{text: "Supprimer", callback: -> confirmer_suppression e}}
