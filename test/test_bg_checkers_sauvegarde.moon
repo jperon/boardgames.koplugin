@@ -4,6 +4,7 @@
 -- découpage `[^\n]+` les supprimait, décalait les indices et faisait planter
 -- l'ouverture d'une partie finie (get_piece avec y = nil).
 helpers = require "test.helpers"
+import concat from table
 require "test.faux_koreader"
 
 -- Double de tampon complet (le double generique de faux_koreader ne permet
@@ -55,7 +56,8 @@ SAUV_10 = table.concat {
   "2"
   ""
   "1"
-  "0"
+  ""
+  ""
   ""
 }, "\n"
 
@@ -93,21 +95,30 @@ push helpers.runTest "aller-retour avec une piece selectionnee (8x8)", ->
   helpers.assertEqual d.exporter!, s1, "export stable"
 
 
--- Champ « affiche_coups » : conserve dans le format (toujours ecrit "0"),
--- ignore a la lecture — l'affichage des coups possibles est desormais
--- l'option commune `aide` (ctx.aide), definie par joueur dans les reglages.
-push helpers.runTest "export : le champ affiche_coups reste ecrit (toujours 0)", ->
+-- Le champ « affiche_coups » a disparu du format : les trois dernieres
+-- lignes sont la piece active, le parcours en cours et le journal.
+push helpers.runTest "export : piece active, parcours et journal en fin de fichier", ->
   d = CheckersModule.def_dames 8
   lignes = decouper d.exporter!
-  helpers.assertEqual lignes[13], "0", "champ affiche_coups ecrit (taille + 5)"
+  helpers.assertEqual #lignes, 15, "taille + 8 rangees + 6 lignes d'etat"
+  helpers.assertEqual lignes[11], "", "selection vide"
+  helpers.assertEqual lignes[12], "0", "aucun vainqueur"
+  helpers.assertEqual lignes[13], "", "piece active vide"
+  helpers.assertEqual lignes[14], "", "parcours vide"
+  d.tap 1, 6
+  d.tap 2, 5
+  lignes = decouper d.exporter!
+  helpers.assertEqual lignes[15], concat(d.coups(), "|"), "le journal occupe la derniere ligne"
 
-push helpers.runTest "import : un ancien affiche_coups a 1 est ignore", ->
+push helpers.runTest "import : un fichier d'un format antérieur (sans journal) est refuse", ->
   d = CheckersModule.def_dames 8
   lignes = decouper d.exporter!
-  lignes[13] = "1"
-  helpers.assertEqual d.importer(table.concat(lignes, "\n")), true, "import accepte"
-  exporte = decouper d.exporter!
-  helpers.assertEqual exporte[13], "0", "re-exporte a 0 (option desormais geree par la base)"
+  court = {}
+  for i = 1, 14
+    court[i] = lignes[i]
+  helpers.assertFalse d.importer(table.concat(court, "\n")), "format incomplet refuse"
+  -- Rien n'a change : la partie reste celle du depart.
+  helpers.assertEqual d.exporter!, table.concat(lignes, "\n"), "etat inchange"
 
 push helpers.runTest "joueur_au_trait : expose le trait du moteur", ->
   d = CheckersModule.def_dames 8

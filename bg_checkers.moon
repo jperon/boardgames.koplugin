@@ -3,6 +3,8 @@
 -- Architecture par classes de pièces, inspirée de chess.koplugin
 
 import insert from table
+import concat from table
+Notation = require "bg_notation"
 
 class Piece
   new: (x, y, @board, @turn, @color, @engine) =>
@@ -179,6 +181,10 @@ class Checkers
     @active_piece = nil -- If in middle of chain capture, reference to the piece
     @winner = nil
     @history = {}
+    -- Journal des coups termines (une rafle = un seul coup) et cases du coup
+    -- en cours, vide hors rafle.
+    @journal = {}
+    @parcours = {}
 
     @calculate_valid_moves!
 
@@ -286,6 +292,13 @@ class Checkers
 
     -- Execute move
     piece = @selected
+
+    -- Journal : on empile les cases du coup (depart compris). L'entree n'est
+    -- ecrite dans @journal qu'a l'achevement du coup (une rafle = un coup).
+    unless #@parcours > 0
+      insert @parcours, Notation.nom sx, sy, @board_size, false
+    insert @parcours, Notation.nom dest_x, dest_y, @board_size, false
+
     @board[sy][sx] = nil
     @board[dest_y][dest_x] = piece
     piece[1], piece[2] = dest_x, dest_y
@@ -312,6 +325,9 @@ class Checkers
         @active_piece = nil
 
     if turn_ended
+      if #@parcours > 0
+        insert @journal, concat @parcours, " "
+        @parcours = {}
       -- Un homme qui termine sa serie de captures sur la rangee de promotion
       -- devient dame ; s'il ne fait qu'y passer, il reste homme
       if not piece\is_king!
@@ -327,6 +343,8 @@ class Checkers
 
     return true
 
+-- Format : taille, une ligne par rangee, trait, selection, vainqueur,
+  -- piece active, parcours en cours, journal.
   serialize: =>
     lines = {}
     insert lines, tostring(@board_size)
@@ -344,11 +362,18 @@ class Checkers
     else
       insert lines, ""
     insert lines, tostring(@winner or 0)
+    if @active_piece
+      {ax, ay} = @active_piece
+      insert lines, tostring(ax) .. "," .. tostring(ay)
+    else
+      insert lines, ""
+    insert lines, concat @parcours, " "
+    insert lines, Notation.joindre @journal
     lines
 
   deserialize: (lines) =>
     -- Assumes lines[1] (board_size) is already handled by caller to init engine
-    if #lines >= @board_size + 1
+    if #lines >= @board_size + 7
       for y = 1, @board_size
         line = lines[y + 1]
         for x = 1, @board_size
@@ -358,13 +383,24 @@ class Checkers
 
       @turn = tonumber(lines[@board_size + 2]) or 1
 
+      @winner = tonumber(lines[@board_size + 4]) or nil
+      @winner = nil if @winner == 0
+
+      @active_piece = nil
+      if lines[@board_size + 5] and lines[@board_size + 5] != ""
+        parts = [p for p in lines[@board_size + 5]\gmatch "[^,]+"]
+        ax, ay = tonumber(parts[1]), tonumber(parts[2])
+        @active_piece = @get_piece ax, ay if ax and ay
+
+      @parcours = [c for c in (lines[@board_size + 6] or "")\gmatch "%S+"]
+      @journal = Notation.separer lines[@board_size + 7]
+
+      @selected = nil
       if lines[@board_size + 3] != ""
         parts = [p for p in lines[@board_size + 3]\gmatch "[^,]+"]
         sx, sy = tonumber(parts[1]), tonumber(parts[2])
-        @selected = @get_piece(sx, sy)
-
-      @winner = tonumber(lines[@board_size + 4]) or nil
-      @winner = nil if @winner == 0
+        @selected = @get_piece sx, sy if sx and sy
+      @selected = @active_piece if @active_piece
 
       @calculate_valid_moves!
 

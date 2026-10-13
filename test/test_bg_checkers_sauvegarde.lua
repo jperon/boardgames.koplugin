@@ -1,4 +1,6 @@
 local helpers = require("test.helpers")
+local concat
+concat = table.concat
 require("test.faux_koreader")
 local BB = { }
 BB.__index = BB
@@ -80,7 +82,8 @@ local SAUV_10 = table.concat({
   "2",
   "",
   "1",
-  "0",
+  "",
+  "",
   ""
 }, "\n")
 push(helpers.runTest("import 10x10 finie (vainqueur 1) : pas d'erreur, winner 1", function()
@@ -116,18 +119,28 @@ push(helpers.runTest("aller-retour avec une piece selectionnee (8x8)", function(
   helpers.assertEqual(d.importer(s1), true, "import")
   return helpers.assertEqual(d.exporter(), s1, "export stable")
 end))
-push(helpers.runTest("export : le champ affiche_coups reste ecrit (toujours 0)", function()
+push(helpers.runTest("export : piece active, parcours et journal en fin de fichier", function()
   local d = CheckersModule.def_dames(8)
   local lignes = decouper(d.exporter())
-  return helpers.assertEqual(lignes[13], "0", "champ affiche_coups ecrit (taille + 5)")
+  helpers.assertEqual(#lignes, 15, "taille + 8 rangees + 6 lignes d'etat")
+  helpers.assertEqual(lignes[11], "", "selection vide")
+  helpers.assertEqual(lignes[12], "0", "aucun vainqueur")
+  helpers.assertEqual(lignes[13], "", "piece active vide")
+  helpers.assertEqual(lignes[14], "", "parcours vide")
+  d.tap(1, 6)
+  d.tap(2, 5)
+  lignes = decouper(d.exporter())
+  return helpers.assertEqual(lignes[15], concat(d.coups(), "|"), "le journal occupe la derniere ligne")
 end))
-push(helpers.runTest("import : un ancien affiche_coups a 1 est ignore", function()
+push(helpers.runTest("import : un fichier d'un format antérieur (sans journal) est refuse", function()
   local d = CheckersModule.def_dames(8)
   local lignes = decouper(d.exporter())
-  lignes[13] = "1"
-  helpers.assertEqual(d.importer(table.concat(lignes, "\n")), true, "import accepte")
-  local exporte = decouper(d.exporter())
-  return helpers.assertEqual(exporte[13], "0", "re-exporte a 0 (option desormais geree par la base)")
+  local court = { }
+  for i = 1, 14 do
+    court[i] = lignes[i]
+  end
+  helpers.assertFalse(d.importer(table.concat(court, "\n")), "format incomplet refuse")
+  return helpers.assertEqual(d.exporter(), table.concat(lignes, "\n"), "etat inchange")
 end))
 push(helpers.runTest("joueur_au_trait : expose le trait du moteur", function()
   local d = CheckersModule.def_dames(8)

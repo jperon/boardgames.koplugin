@@ -1,5 +1,8 @@
 local insert
 insert = table.insert
+local concat
+concat = table.concat
+local Notation = require("bg_notation")
 local Piece
 do
   local _class_0
@@ -411,6 +414,8 @@ do
       self.active_piece = nil
       self.winner = nil
       self.history = { }
+      self.journal = { }
+      self.parcours = { }
       return self:calculate_valid_moves()
     end,
     get_piece = function(self, x, y)
@@ -580,6 +585,10 @@ do
         return false
       end
       local piece = self.selected
+      if not (#self.parcours > 0) then
+        insert(self.parcours, Notation.nom(sx, sy, self.board_size, false))
+      end
+      insert(self.parcours, Notation.nom(dest_x, dest_y, self.board_size, false))
       self.board[sy][sx] = nil
       self.board[dest_y][dest_x] = piece
       piece[1], piece[2] = dest_x, dest_y
@@ -606,6 +615,10 @@ do
         end
       end
       if turn_ended then
+        if #self.parcours > 0 then
+          insert(self.journal, concat(self.parcours, " "))
+          self.parcours = { }
+        end
         if not piece:is_king() then
           local promotion_row
           if self.turn == 1 then
@@ -652,10 +665,22 @@ do
         insert(lines, "")
       end
       insert(lines, tostring(self.winner or 0))
+      if self.active_piece then
+        local ax, ay
+        do
+          local _obj_0 = self.active_piece
+          ax, ay = _obj_0[1], _obj_0[2]
+        end
+        insert(lines, tostring(ax) .. "," .. tostring(ay))
+      else
+        insert(lines, "")
+      end
+      insert(lines, concat(self.parcours, " "))
+      insert(lines, Notation.joindre(self.journal))
       return lines
     end,
     deserialize = function(self, lines)
-      if #lines >= self.board_size + 1 then
+      if #lines >= self.board_size + 7 then
         for y = 1, self.board_size do
           local line = lines[y + 1]
           for x = 1, self.board_size do
@@ -667,6 +692,38 @@ do
           end
         end
         self.turn = tonumber(lines[self.board_size + 2]) or 1
+        self.winner = tonumber(lines[self.board_size + 4]) or nil
+        if self.winner == 0 then
+          self.winner = nil
+        end
+        self.active_piece = nil
+        if lines[self.board_size + 5] and lines[self.board_size + 5] ~= "" then
+          local parts
+          do
+            local _accum_0 = { }
+            local _len_0 = 1
+            for p in lines[self.board_size + 5]:gmatch("[^,]+") do
+              _accum_0[_len_0] = p
+              _len_0 = _len_0 + 1
+            end
+            parts = _accum_0
+          end
+          local ax, ay = tonumber(parts[1]), tonumber(parts[2])
+          if ax and ay then
+            self.active_piece = self:get_piece(ax, ay)
+          end
+        end
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for c in (lines[self.board_size + 6] or ""):gmatch("%S+") do
+            _accum_0[_len_0] = c
+            _len_0 = _len_0 + 1
+          end
+          self.parcours = _accum_0
+        end
+        self.journal = Notation.separer(lines[self.board_size + 7])
+        self.selected = nil
         if lines[self.board_size + 3] ~= "" then
           local parts
           do
@@ -679,11 +736,12 @@ do
             parts = _accum_0
           end
           local sx, sy = tonumber(parts[1]), tonumber(parts[2])
-          self.selected = self:get_piece(sx, sy)
+          if sx and sy then
+            self.selected = self:get_piece(sx, sy)
+          end
         end
-        self.winner = tonumber(lines[self.board_size + 4]) or nil
-        if self.winner == 0 then
-          self.winner = nil
+        if self.active_piece then
+          self.selected = self.active_piece
         end
         return self:calculate_valid_moves()
       end
