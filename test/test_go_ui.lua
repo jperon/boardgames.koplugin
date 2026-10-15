@@ -93,23 +93,27 @@ base_factice = function()
       base.appels.vider = (base.appels.vider or 0) + 1
     end
   }
-  base._recalculer = function()
-    base.appels.recalculer = (base.appels.recalculer or 0) + 1
+  local compter
+  compter = function(cle)
+    base.appels[cle] = (base.appels[cle] or 0) + 1
   end
-  base.init_gestes = function()
-    base.appels.gestes = (base.appels.gestes or 0) + 1
+  local methode
+  methode = function(cle)
+    return function(soi, ...)
+      assert(soi == base, tostring(cle) .. " appelé sans self (appel écrit avec un point ?)")
+      compter(cle)
+      return true
+    end
   end
-  base._maj_barre = function()
-    base.appels.barre = (base.appels.barre or 0) + 1
-  end
-  base.sauver = function()
-    base.appels.sauver = (base.appels.sauver or 0) + 1
-  end
-  base.redessiner = function()
-    base.appels.redessiner = (base.appels.redessiner or 0) + 1
-  end
-  base.jouer_humain = function(fn)
-    base.appels.jouer = (base.appels.jouer or 0) + 1, fn()
+  base._recalculer = methode("recalculer")
+  base.init_gestes = methode("gestes")
+  base._maj_barre = methode("barre")
+  base.sauver = methode("sauver")
+  base.redessiner = methode("redessiner")
+  base.jouer_humain = function(soi, fn)
+    assert(soi == base, "jouer_humain appelé sans self (appel écrit avec un point ?)")
+    compter("jouer")
+    return fn()
   end
   return base
 end
@@ -522,11 +526,13 @@ local BBrec = {
         h = h
       }
     end
-    bb.paintCircle = function(self, x, y, r, c, plein)
+    bb.paintCircle = function(self, x, y, r, c, contour)
       cercles_rec[#cercles_rec + 1] = {
         x = x,
         y = y,
-        r = r
+        r = r,
+        c = c,
+        contour = contour
       }
     end
     bb.free = function() end
@@ -643,6 +649,127 @@ push(helpers.runTest("go : une pierre est posee AU CROISEMENT de deux lignes", f
       end
     end
     helpers.assertTrue(trouvee, tostring(n) .. "x" .. tostring(n) .. " : une ligne horizontale existe en y=" .. tostring(horizontale))
+  end
+  return true
+end))
+local cercles_en
+cercles_en = function(cercles, cx, cy, r)
+  local out = { }
+  for _index_0 = 1, #cercles do
+    local c = cercles[_index_0]
+    if c.x == cx and c.y == cy and c.r == r then
+      out[#out + 1] = c
+    end
+  end
+  return out
+end
+local dessiner_deux_pierres
+dessiner_deux_pierres = function(nuit)
+  jeu:commencer(9)
+  jeu.plateau[5][5] = 1
+  jeu.plateau[4][4] = 2
+  rects, cercles_rec = { }, { }
+  def.dessiner(BBrec.new(9 * U, 9 * U), U, {
+    nuit = nuit,
+    orientation = false,
+    u = U,
+    aide = false
+  })
+  return cercles_rec
+end
+push(helpers.runTest("go : pierre NOIRE = disque PLEIN de trait, pierre BLANCHE = fond clair puis anneau de trait", function()
+  local _list_0 = {
+    false,
+    true
+  }
+  for _index_0 = 1, #_list_0 do
+    local nuit = _list_0[_index_0]
+    local trait = nuit and BB.COLOR_WHITE or BB.COLOR_BLACK
+    local clair = nuit and BB.COLOR_BLACK or BB.COLOR_WHITE
+    local cs = dessiner_deux_pierres(nuit)
+    local cx_noir, cy_noir = floor((5 - .5) * U), floor((5 - .5) * U)
+    local cx_blanc, cy_blanc = floor((4 - .5) * U), floor((4 - .5) * U)
+    local noirs = cercles_en(cs, cx_noir, cy_noir, RAYON_PIERRE)
+    helpers.assertEqual(#noirs, 1, "une seule paintCircle pour la pierre noire (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(noirs[1].c, trait, "pierre noire de la couleur du trait (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(noirs[1].contour, nil, "pierre noire PLEINE, sans 5e argument (nuit=" .. tostring(nuit) .. ")")
+    local blancs = cercles_en(cs, cx_blanc, cy_blanc, RAYON_PIERRE)
+    helpers.assertEqual(#blancs, 2, "deux paintCircle pour la pierre blanche (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(blancs[1].c, clair, "fond de la pierre blanche en clair (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(blancs[1].contour, nil, "fond PLEIN, pour masquer la grille (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(blancs[2].c, trait, "anneau de contour en trait (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(blancs[2].contour, 1, "anneau creux (5e argument = 1) (nuit=" .. tostring(nuit) .. ")")
+  end
+  return true
+end))
+push(helpers.runTest("go : la marque de la derniere pierre est de la couleur OPPOSEE a celle de la pierre", function()
+  local _list_0 = {
+    false,
+    true
+  }
+  for _index_0 = 1, #_list_0 do
+    local nuit = _list_0[_index_0]
+    local trait = nuit and BB.COLOR_WHITE or BB.COLOR_BLACK
+    local clair = nuit and BB.COLOR_BLACK or BB.COLOR_WHITE
+    jeu:commencer(9)
+    def.tap(5, 5)
+    rects, cercles_rec = { }, { }
+    def.dessiner(BBrec.new(9 * U, 9 * U), U, {
+      nuit = nuit,
+      orientation = false,
+      u = U,
+      aide = false
+    })
+    local cx, cy = floor((5 - .5) * U), floor((5 - .5) * U)
+    local marques = cercles_en(cercles_rec, cx, cy, RAYON_AIDE)
+    helpers.assertEqual(#marques, 1, "une marque sur la derniere pierre (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(marques[1].c, clair, "marque CLAIR sur une pierre noire (nuit=" .. tostring(nuit) .. ")")
+    jeu:commencer(9)
+    def.tap(5, 5)
+    def.tap(4, 4)
+    rects, cercles_rec = { }, { }
+    def.dessiner(BBrec.new(9 * U, 9 * U), U, {
+      nuit = nuit,
+      orientation = false,
+      u = U,
+      aide = false
+    })
+    cx, cy = floor((4 - .5) * U), floor((4 - .5) * U)
+    marques = cercles_en(cercles_rec, cx, cy, RAYON_AIDE)
+    helpers.assertEqual(#marques, 1, "une marque sur la derniere pierre (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(marques[1].c, trait, "marque TRAIT sur une pierre blanche, donc visible (nuit=" .. tostring(nuit) .. ")")
+    helpers.assertEqual(marques[1].contour, 1, "petit anneau (nuit=" .. tostring(nuit) .. ")")
+  end
+  return true
+end))
+push(helpers.runTest("go : les lignes du goban s'arretent aux intersections extremes", function()
+  local _list_0 = Go.TAILLES
+  for _index_0 = 1, #_list_0 do
+    local n = _list_0[_index_0]
+    local u = 30
+    local r = dessiner_enregistre(n, u)
+    local premier = floor(.5 * u)
+    local dernier = floor((n - .5) * u)
+    local verticales, horizontales = 0, 0
+    local _list_1 = r.rects
+    for _index_1 = 1, #_list_1 do
+      local l = _list_1[_index_1]
+      if l.w == 1 and l.h > 1 then
+        verticales = verticales + 1
+        helpers.assertTrue(l.x >= premier and l.x <= dernier, tostring(n) .. "x" .. tostring(n) .. " : ligne verticale en " .. tostring(l.x) .. ", hors de [" .. tostring(premier) .. ", " .. tostring(dernier) .. "]")
+        helpers.assertEqual(l.y, premier, tostring(n) .. "x" .. tostring(n) .. " : ligne verticale haute")
+        helpers.assertEqual(l.y + l.h - 1, dernier, tostring(n) .. "x" .. tostring(n) .. " : ligne verticale basse")
+      else
+        if l.h == 1 and l.w > 1 then
+          horizontales = horizontales + 1
+          helpers.assertTrue(l.y >= premier and l.y <= dernier, tostring(n) .. "x" .. tostring(n) .. " : ligne horizontale en " .. tostring(l.y) .. ", hors de [" .. tostring(premier) .. ", " .. tostring(dernier) .. "]")
+          helpers.assertEqual(l.x, premier, tostring(n) .. "x" .. tostring(n) .. " : ligne horizontale gauche")
+          helpers.assertEqual(l.x + l.w - 1, dernier, tostring(n) .. "x" .. tostring(n) .. " : ligne horizontale droite")
+        end
+      end
+    end
+    helpers.assertEqual(verticales, n, tostring(n) .. "x" .. tostring(n) .. " : " .. tostring(verticales) .. " lignes verticales")
+    helpers.assertEqual(horizontales, n, tostring(n) .. "x" .. tostring(n) .. " : " .. tostring(horizontales) .. " lignes horizontales")
   end
   return true
 end))

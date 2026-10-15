@@ -73,16 +73,31 @@ poser = (x, y, couleur) ->
   true
 
 -- Base factice : compte les rebuilds attendus apres un changement de taille.
+-- Ses methodes sont STRICTES : comme les vraies methodes de bg_plateau, elles
+-- recoivent `soi` en premier argument et verifient que c'est bien la base. Un
+-- appel ecrit avec un POINT (`base.jouer_humain fn`, compile en
+-- `base.jouer_humain(fn)` SANS self) passe la fonction-lui-meme a la place de
+-- `soi` : l'assert le detecte au lieu d'avaler l'erreur (piege AGENTS.md,
+-- « Rappels et flèches » — ce defaut a plante l'emulateur).
 base_factice = ->
   base = {}
   base.appels = {}
   base.historique = {vider: -> base.appels.vider = (base.appels.vider or 0) + 1}
-  base._recalculer = -> base.appels.recalculer = (base.appels.recalculer or 0) + 1
-  base.init_gestes = -> base.appels.gestes = (base.appels.gestes or 0) + 1
-  base._maj_barre = -> base.appels.barre = (base.appels.barre or 0) + 1
-  base.sauver = -> base.appels.sauver = (base.appels.sauver or 0) + 1
-  base.redessiner = -> base.appels.redessiner = (base.appels.redessiner or 0) + 1
-  base.jouer_humain = (fn) -> base.appels.jouer = (base.appels.jouer or 0) + 1; fn!
+  compter = (cle) -> base.appels[cle] = (base.appels[cle] or 0) + 1
+  methode = (cle) ->
+    (soi, ...) ->
+      assert soi == base, "#{cle} appelé sans self (appel écrit avec un point ?)"
+      compter cle
+      true
+  base._recalculer = methode "recalculer"
+  base.init_gestes = methode "gestes"
+  base._maj_barre = methode "barre"
+  base.sauver = methode "sauver"
+  base.redessiner = methode "redessiner"
+  base.jouer_humain = (soi, fn) ->
+    assert soi == base, "jouer_humain appelé sans self (appel écrit avec un point ?)"
+    compter "jouer"
+    fn!
   base
 
 -- ===========================================================================
@@ -391,7 +406,8 @@ BBrec = {
     -- et la fleche epaisse prepend `self` — d'ou les 5 parametres declares et
     -- les 6 recus (comme dans test_aide_dessin).
     bb.paintRect = (x, y, w, h, c) => rects[#rects + 1] = {x: x, y: y, w: w, h: h}
-    bb.paintCircle = (x, y, r, c, plein) => cercles_rec[#cercles_rec + 1] = {x: x, y: y, r: r}
+    bb.paintCircle = (x, y, r, c, contour) =>
+      cercles_rec[#cercles_rec + 1] = {x: x, y: y, r: r, c: c, contour: contour}
     bb.free = ->
     bb
 }
@@ -462,6 +478,98 @@ push helpers.runTest "go : une pierre est posee AU CROISEMENT de deux lignes", -
     for v in *lignes_horizontales rects
       trouvee = true if v == horizontale
     helpers.assertTrue trouvee, "#{n}x#{n} : une ligne horizontale existe en y=#{horizontale}"
+  true
+
+-- Cercles de rayon `r` centres exactement en (cx, cy) : sert a verifier le
+-- remplissage d'UNE pierre (couleur, plein ou anneau).
+cercles_en = (cercles, cx, cy, r) ->
+  out = {}
+  for c in *cercles
+    out[#out + 1] = c if c.x == cx and c.y == cy and c.r == r
+  out
+
+-- Position a deux pierres posees A LA MAIN (pas de journal, donc pas de marque
+-- de derniere pierre) : NOIR en (5,5), BLANC en (4,4).
+dessiner_deux_pierres = (nuit) ->
+  jeu\commencer 9
+  jeu.plateau[5][5] = 1
+  jeu.plateau[4][4] = 2
+  rects, cercles_rec = {}, {}
+  def.dessiner BBrec.new(9 * U, 9 * U), U, {nuit: nuit, orientation: false, u: U, aide: false}
+  cercles_rec
+
+push helpers.runTest "go : pierre NOIRE = disque PLEIN de trait, pierre BLANCHE = fond clair puis anneau de trait", ->
+  -- Jour ET nuit : `trait` et `clair` s'inversent en mode nuit, mais les CAMPES
+  -- ne changent pas. Aucune condition sur `ctx.nuit` pour les pierres.
+  for nuit in *{false, true}
+    trait = nuit and BB.COLOR_WHITE or BB.COLOR_BLACK
+    clair = nuit and BB.COLOR_BLACK or BB.COLOR_WHITE
+    cs = dessiner_deux_pierres nuit
+    cx_noir, cy_noir = floor((5 - .5) * U), floor((5 - .5) * U)
+    cx_blanc, cy_blanc = floor((4 - .5) * U), floor((4 - .5) * U)
+    noirs = cercles_en cs, cx_noir, cy_noir, RAYON_PIERRE
+    helpers.assertEqual #noirs, 1, "une seule paintCircle pour la pierre noire (nuit=#{nuit})"
+    helpers.assertEqual noirs[1].c, trait, "pierre noire de la couleur du trait (nuit=#{nuit})"
+    helpers.assertEqual noirs[1].contour, nil, "pierre noire PLEINE, sans 5e argument (nuit=#{nuit})"
+    blancs = cercles_en cs, cx_blanc, cy_blanc, RAYON_PIERRE
+    helpers.assertEqual #blancs, 2, "deux paintCircle pour la pierre blanche (nuit=#{nuit})"
+    helpers.assertEqual blancs[1].c, clair, "fond de la pierre blanche en clair (nuit=#{nuit})"
+    helpers.assertEqual blancs[1].contour, nil, "fond PLEIN, pour masquer la grille (nuit=#{nuit})"
+    helpers.assertEqual blancs[2].c, trait, "anneau de contour en trait (nuit=#{nuit})"
+    helpers.assertEqual blancs[2].contour, 1, "anneau creux (5e argument = 1) (nuit=#{nuit})"
+  true
+
+push helpers.runTest "go : la marque de la derniere pierre est de la couleur OPPOSEE a celle de la pierre", ->
+  -- Sur une pierre blanche, une marque de couleur `clair` serait invisible.
+  for nuit in *{false, true}
+    trait = nuit and BB.COLOR_WHITE or BB.COLOR_BLACK
+    clair = nuit and BB.COLOR_BLACK or BB.COLOR_WHITE
+    jeu\commencer 9
+    def.tap 5, 5                       -- pierre NOIRE jouee en dernier
+    rects, cercles_rec = {}, {}
+    def.dessiner BBrec.new(9 * U, 9 * U), U, {nuit: nuit, orientation: false, u: U, aide: false}
+    cx, cy = floor((5 - .5) * U), floor((5 - .5) * U)
+    marques = cercles_en cercles_rec, cx, cy, RAYON_AIDE
+    helpers.assertEqual #marques, 1, "une marque sur la derniere pierre (nuit=#{nuit})"
+    helpers.assertEqual marques[1].c, clair,
+      "marque CLAIR sur une pierre noire (nuit=#{nuit})"
+    jeu\commencer 9
+    def.tap 5, 5
+    def.tap 4, 4                       -- pierre BLANCHE jouee en dernier
+    rects, cercles_rec = {}, {}
+    def.dessiner BBrec.new(9 * U, 9 * U), U, {nuit: nuit, orientation: false, u: U, aide: false}
+    cx, cy = floor((4 - .5) * U), floor((4 - .5) * U)
+    marques = cercles_en cercles_rec, cx, cy, RAYON_AIDE
+    helpers.assertEqual #marques, 1, "une marque sur la derniere pierre (nuit=#{nuit})"
+    helpers.assertEqual marques[1].c, trait,
+      "marque TRAIT sur une pierre blanche, donc visible (nuit=#{nuit})"
+    helpers.assertEqual marques[1].contour, 1, "petit anneau (nuit=#{nuit})"
+  true
+
+push helpers.runTest "go : les lignes du goban s'arretent aux intersections extremes", ->
+  -- Les lignes doivent aller du CENTRE de la premiere intersection au CENTRE
+  -- de la derniere, sans deborder sur le bord du tampon.
+  for n in *Go.TAILLES
+    u = 30
+    r = dessiner_enregistre n, u
+    premier = floor(.5 * u)
+    dernier = floor((n - .5) * u)
+    verticales, horizontales = 0, 0
+    for l in *r.rects
+      if l.w == 1 and l.h > 1
+        verticales += 1
+        helpers.assertTrue l.x >= premier and l.x <= dernier,
+          "#{n}x#{n} : ligne verticale en #{l.x}, hors de [#{premier}, #{dernier}]"
+        helpers.assertEqual l.y, premier, "#{n}x#{n} : ligne verticale haute"
+        helpers.assertEqual l.y + l.h - 1, dernier, "#{n}x#{n} : ligne verticale basse"
+      else if l.h == 1 and l.w > 1
+        horizontales += 1
+        helpers.assertTrue l.y >= premier and l.y <= dernier,
+          "#{n}x#{n} : ligne horizontale en #{l.y}, hors de [#{premier}, #{dernier}]"
+        helpers.assertEqual l.x, premier, "#{n}x#{n} : ligne horizontale gauche"
+        helpers.assertEqual l.x + l.w - 1, dernier, "#{n}x#{n} : ligne horizontale droite"
+    helpers.assertEqual verticales, n, "#{n}x#{n} : #{verticales} lignes verticales"
+    helpers.assertEqual horizontales, n, "#{n}x#{n} : #{horizontales} lignes horizontales"
   true
 
 push helpers.runTest "go : le dessin ne modifie pas l'etat", ->
