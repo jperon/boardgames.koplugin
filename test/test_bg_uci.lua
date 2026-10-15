@@ -131,15 +131,43 @@ push(helpers.runTest("niveau Elo hors plage : 100 -> 1350, 3000 -> 2850", functi
   helpers.assertEqual(m.envoyees[#m.envoyees], "setoption name UCI_Elo value 2850")
   return helpers.assertEqual(u.movetime, 1000)
 end))
-push(helpers.runTest("niveau Elo puis 1..10 : retour au Skill Level, pas de UCI_Elo résiduel", function()
+push(helpers.runTest("niveau Elo puis 1..10 : retour au Skill Level, limite de force levée", function()
   local m = FauxMoteur.nouveau()
   local u = Uci.nouveau(m)
   u:demarrer()
   u:niveau(1800)
-  u:niveau(7)
-  helpers.assertEqual(m.envoyees[#m.envoyees], "setoption name Skill Level value 13")
+  u:niveau(5)
+  helpers.assertEqual(m.envoyees[#m.envoyees - 1], "setoption name UCI_LimitStrength value false")
+  helpers.assertEqual(m.envoyees[#m.envoyees], "setoption name Skill Level value 8", "puis le Skill Level (niveau 5)")
+  helpers.assertEqual(u.elo, nil, "champ elo remis à nil")
   u:chercher()
-  return helpers.assertEqual(derniere(m), "go movetime 700")
+  helpers.assertEqual(derniere(m), "go movetime 500")
+  local _list_0
+  do
+    local _tbl_0 = { }
+    for i = #m.envoyees - 2, #m.envoyees do
+      local _key_0, _val_0 = m.envoyees[i]
+      _tbl_0[_key_0] = _val_0
+    end
+    _list_0 = _tbl_0
+  end
+  for _index_0 = 1, #_list_0 do
+    local l = _list_0[_index_0]
+    helpers.assertFalse(l:match("UCI_Elo") ~= nil, "aucun UCI_Elo au retour en 1..10 : " .. tostring(l))
+  end
+end))
+push(helpers.runTest("niveau 1..10 seul : Skill Level, aucun UCI_Elo (limite de force levée)", function()
+  local m = FauxMoteur.nouveau()
+  local u = Uci.nouveau(m)
+  u:demarrer()
+  u:niveau(7)
+  helpers.assertEqual(m.envoyees[#m.envoyees - 1], "setoption name UCI_LimitStrength value false")
+  helpers.assertEqual(derniere(m), "setoption name Skill Level value 13")
+  local _list_0 = m.envoyees
+  for _index_0 = 1, #_list_0 do
+    local l = _list_0[_index_0]
+    helpers.assertFalse(l:match("UCI_Elo") ~= nil, "aucun UCI_Elo en mode Skill Level : " .. tostring(l))
+  end
 end))
 push(helpers.runTest("position startpos avec les coups", function()
   local m = FauxMoteur.nouveau()

@@ -115,15 +115,33 @@ push helpers.runTest "niveau Elo hors plage : 100 -> 1350, 3000 -> 2850", ->
   helpers.assertEqual m.envoyees[#m.envoyees], "setoption name UCI_Elo value 2850"
   helpers.assertEqual u.movetime, 1000
 
-push helpers.runTest "niveau Elo puis 1..10 : retour au Skill Level, pas de UCI_Elo résiduel", ->
+push helpers.runTest "niveau Elo puis 1..10 : retour au Skill Level, limite de force levée", ->
   m = FauxMoteur.nouveau!
   u = Uci.nouveau m
   u\demarrer!
   u\niveau 1800
-  u\niveau 7
-  helpers.assertEqual m.envoyees[#m.envoyees], "setoption name Skill Level value 13"
+  u\niveau 5
+  -- UCI_LimitStrength est une option PERSISTANTE du moteur : la quitter sans
+  -- remettre « false » laisserait la limite de force active, et le Skill Level
+  -- serait alors ignoré par Stockfish.
+  helpers.assertEqual m.envoyees[#m.envoyees - 1], "setoption name UCI_LimitStrength value false"
+  helpers.assertEqual m.envoyees[#m.envoyees], "setoption name Skill Level value 8", "puis le Skill Level (niveau 5)"
+  helpers.assertEqual u.elo, nil, "champ elo remis à nil"
   u\chercher!
-  helpers.assertEqual derniere(m), "go movetime 700"
+  helpers.assertEqual derniere(m), "go movetime 500"
+  -- Le moteur est désormais hors mode Elo : plus aucun UCI_Elo ne doit partir.
+  for l in *{m.envoyees[i] for i = #m.envoyees - 2, #m.envoyees}
+    helpers.assertFalse l\match("UCI_Elo") != nil, "aucun UCI_Elo au retour en 1..10 : #{l}"
+
+push helpers.runTest "niveau 1..10 seul : Skill Level, aucun UCI_Elo (limite de force levée)", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\niveau 7
+  helpers.assertEqual m.envoyees[#m.envoyees - 1], "setoption name UCI_LimitStrength value false"
+  helpers.assertEqual derniere(m), "setoption name Skill Level value 13"
+  for l in *m.envoyees
+    helpers.assertFalse l\match("UCI_Elo") != nil, "aucun UCI_Elo en mode Skill Level : #{l}"
 
 push helpers.runTest "position startpos avec les coups", ->
   m = FauxMoteur.nouveau!
