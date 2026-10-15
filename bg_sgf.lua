@@ -65,8 +65,7 @@ Sgf.depuis_sgf = function(coord, taille)
   if not ((c1 >= "a" and c1 <= "z") and (c2 >= "a" and c2 <= "z")) then
     return nil
   end
-  local col = byte(c1) - 96
-  local x = col
+  local x = byte(c1) - 96
   local ligne = byte(c2) - 96
   if x < 1 or x > taille or ligne < 1 or ligne > taille then
     return nil

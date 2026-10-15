@@ -14,9 +14,10 @@
 -- Notation : chez nous les colonnes vont de « a » a « t » SANS la lettre « i »
 -- et la rangee 1 est EN BAS (cote des noirs). En SGF (FF[4]), la rangee « a »
 -- est en HAUT et les coordonnees sont deux lettres minuscules ; comme chez
--- nous, la lettre « i » est sautee, mais l'index SGF de la colonne 9 est « i »
--- (« j » chez nous). D'ou : notre colonne x vaut l'index SGF x + 1 des la
--- dixieme, et notre rangee r vaut la rangee SGF taille + 1 - r.
+-- nous, la lettre « i » est sautee, mais PAS en SGF : notre colonne 9 (« j »)
+-- vaut l'index SGF 9, ecrit « i ». D'ou les deux conversions :
+--   notre colonne x  -> lettre SGF de rang x (lettres contigues a..s)
+--   notre rangee r   -> lettre SGF de rang taille + 1 - r
 --
 -- Les NOIRS jouent en premier : les coups d'index impair sont noirs, une passe
 -- s'ecrit `B[]` / `W[]` (valeur vide, comme le veut FF[4]). Le resultat est
@@ -91,8 +92,7 @@ Sgf.depuis_sgf = (coord, taille) ->
   c1 = coord\sub 1, 1
   c2 = coord\sub 2, 2
   return nil unless (c1 >= "a" and c1 <= "z") and (c2 >= "a" and c2 <= "z")
-  col = byte(c1) - 96
-  x = col
+  x = byte(c1) - 96
   ligne = byte(c2) - 96
   return nil if x < 1 or x > taille or ligne < 1 or ligne > taille
   lettre_locale = Sgf.lettre_locale x
@@ -162,8 +162,8 @@ Sgf.exporter = (partie) ->
 
 -- Analyseur : un curseur sur le texte, un noeud a la fois.
 --
--- `suivant_noeud` lit un `;` suivi de proprietes. Renvoie le noeud (liste de
--- couples {cle, valeur}) ou nil, erreur. Les valeurs sont de-echappees ; une
+-- `noeud` lit un `;` suivi de proprietes. Renvoie le noeud (liste de couples
+-- {cle, valeur}) ou nil, erreur. Les valeurs sont de-echappees ; une
 -- propriete sans valeur (`B` seul) vaut « ».
 Sgf.importer = (texte) ->
   return nil, "texte SGF vide" unless type(texte) == "string"
@@ -213,7 +213,6 @@ Sgf.importer = (texte) ->
       insert props, {cle: cle, valeur: v}
     props
 
-  -- Index du caractere suivant le groupe parenthese commencant en `p`.
   -- Index du caractere suivant le groupe parenthese commencant a l'index
   -- `p` (« ( »). Un groupe est ignore en entier : c'est ainsi qu'on saute les
   -- variations pour ne suivre que la ligne principale. Les crochets sont
