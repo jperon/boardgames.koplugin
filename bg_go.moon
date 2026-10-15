@@ -14,6 +14,22 @@ import concat, remove from table
 DataStorage = require"datastorage"
 SAV = "#{DataStorage\getDataDir!}/go.sav"
 
+-- Découpe d'un export en lignes, **en conservant les lignes vides** (le
+-- journal d'une partie neuve est une ligne vide) : un simple `gmatch "[^\n]+"`
+-- la perdrait et décalerait les rangées du plateau.
+decouper = (texte) ->
+  lignes = {}
+  reste = texte or ""
+  while reste and #reste > 0
+    pos = reste\find "\n"
+    if pos
+      lignes[#lignes + 1] = reste\sub 1, pos - 1
+      reste = reste\sub pos + 1
+    else
+      lignes[#lignes + 1] = reste
+      reste = ""
+  lignes
+
 with {}
   -- ----------------------------------------------------------------------------
   -- Notation locale (colonnes sans 'i', rangee 1 en bas)
@@ -134,18 +150,19 @@ with {}
   .verifier_coup = (x, y) =>
     return nil, "hors plateau" unless @dans_plateau x, y
     return nil, "occupée" if @plateau[y][x] ~= 0
-    sauvegarde, captures = @plateau, @captures
+    -- Simulation sur une copie du plateau : `retirer` ne touche que @plateau
+    -- (les captures ne sont comptées que par `placer`).
+    sauvegarde = @plateau
     @plateau = @copier!
     @plateau[y][x] = @joueur
     @retirer x, y
     _, liberties = @groupe x, y
     if #liberties == 0
-      @plateau, @captures = sauvegarde, captures
+      @plateau = sauvegarde
       return nil, "suicide"
-    if @vues[@cle!]
-      @plateau, @captures = sauvegarde, captures
-      return nil, "ko"
-    @plateau, @captures = sauvegarde, captures
+    deja_vue = @vues[@cle!]
+    @plateau = sauvegarde
+    return nil, "ko" if deja_vue
     true
 
   .placer = (x, y) =>
@@ -200,42 +217,60 @@ with {}
       buf[#buf + 1] = concat [tostring c for c in *ligne]
     concat buf, "\n"
 
-  -- Import d'un export : la taille, le joueur, les captures, le journal et le
+-- Import d'un export : la taille, le joueur, les captures, le journal et le
   -- plateau sont pris dans le texte ; l'ensemble des positions vues est
-  -- reconstruit en rejouant le journal depuis une partie neuve de la meme
-  -- taille (le plateau importe est ensuite remis en place).
+  -- reconstruit en rejouant le journal depuis une partie neuve de la même
+  -- taille (le plateau importé est ensuite remis en place). Tout est validé
+  -- avant d'être appliqué : un import refusé ne change rien à la partie.
   .importer = (texte) =>
-    lignes = [l for l in (texte or "")\gmatch "[^\n]+"]
+    lignes = decouper texte
     return false if #lignes < 5
     taille_lue = tonumber lignes[1]
     return false unless taille_lue == 9 or taille_lue == 13 or taille_lue == 19
     joueur_lu = tonumber lignes[2]
+    return false unless joueur_lu == 1 or joueur_lu == 2
     nb1, nb2 = lignes[3]\match "^(%d+)%s+(%d+)$"
     return false unless nb1 and nb2
+    return false unless #lignes == taille_lue + 4
     plateau_lu = {}
     for i = 5, #lignes
       brute = lignes[i]
       longueur = #brute
-      ligne_lue = {}
+      ligne_lu = {}
       for j = 1, longueur
-        ligne_lue[j] = tonumber brute\sub j, j
-      plateau_lu[#plateau_lu + 1] = ligne_lue
+        ligne_lu[j] = tonumber brute\sub j, j
+      plateau_lu[#plateau_lu + 1] = ligne_lu
     return false unless #plateau_lu == taille_lue
-    for ligne_lue in *plateau_lu
-      return false unless #ligne_lue == taille_lue
-      for cellule in *ligne_lue
+    for ligne_lu in *plateau_lu
+      return false unless #ligne_lu == taille_lue
+      for cellule in *ligne_lu
         return false unless cellule == 0 or cellule == 1 or cellule == 2
     journal_lu = {}
     for nom in (lignes[4] or "")\gmatch "[^,]+"
       journal_lu[#journal_lu + 1] = nom
+    -- Sauvegarde de l'état courant : le rejeu se fait sur une partie neuve,
+    -- l'état précédent est restauré si un coup du journal est refusé.
+    taille_sauve = @taille
+    plateau_sauve = @plateau
+    joueur_sauve = @joueur
+    captures_sauve = @captures
+    journal_sauve, camps_sauve = @journal, @camps
+    passes_sauve = @passes
+    vues_sauve = {}
+    for cle, vue in pairs @vues
+      vues_sauve[cle] = vue
     @commencer taille_lue
     for nom in *journal_lu
       if nom == "pass"
         @passer!
       else
         x, y = @case nom
-        return false unless x
-        return false unless @verifier_coup x, y
+        if not (x and @verifier_coup x, y)
+          @taille, @plateau, @joueur = taille_sauve, plateau_sauve, joueur_sauve
+          @captures = captures_sauve
+          @journal, @camps, @passes = journal_sauve, camps_sauve, passes_sauve
+          @vues = vues_sauve
+          return false
         @placer x, y
     @plateau = plateau_lu
     @joueur = joueur_lu
