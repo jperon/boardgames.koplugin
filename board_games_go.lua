@@ -289,9 +289,10 @@ def = {
     centre = function(x, y)
       return floor((x - .5) * u), floor((y - .5) * u)
     end
-    for i = 0, n - 1 do
-      bb:paintRect(min(floor(i * u), bw - 1), 0, 1, bh, trait)
-      bb:paintRect(0, min(floor(i * u), bh - 1), bw, 1, trait)
+    for i = 1, n do
+      local p = floor((i - .5) * u)
+      bb:paintRect(min(p, bw - 1), 0, 1, bh, trait)
+      bb:paintRect(0, min(p, bh - 1), bw, 1, trait)
     end
     local rayon_pierre = floor(.45 * u)
     local _list_0 = (HOSHI[n] or { })
@@ -410,22 +411,28 @@ def = {
     local fini = jeu:deux_passes()
     if fini then
       local s = score_courant()
-      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(KOMI)) .. ") — Noirs gagnent"
-      if s.vainqueur == 2 then
-        lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(KOMI)) .. ") — Blancs gagnent"
+      local verdict
+      if s.vainqueur == 1 then
+        verdict = "Noirs gagnent"
       else
-        if s.vainqueur == 0 then
-          lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(KOMI)) .. ") — Match nul"
+        if s.vainqueur == 2 then
+          verdict = "Blancs gagnent"
+        else
+          verdict = "Match nul"
         end
       end
+      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(KOMI)) .. ") — " .. tostring(verdict)
     else
       lignes[#lignes + 1] = "Les " .. tostring(joueurs[jeu.joueur]) .. " jouent."
     end
-    lignes[#lignes + 1] = "Gobean " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(KOMI))
+    lignes[#lignes + 1] = "Goban " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(KOMI))
     lignes[#lignes + 1] = "Captures : noirs " .. tostring(jeu.captures[1]) .. ", blancs " .. tostring(jeu.captures[2])
-    if jeu.passes > 0 then
-      local p = jeu.passes
-      lignes[#lignes + 1] = tostring(p > 1 and 'Passages' or 'Passage') .. " : " .. tostring(joueurs[3 - jeu.joueur]) .. tostring(p > 1 and ' ont' or ' a') .. " passé"
+    if jeu.passes == 1 then
+      lignes[#lignes + 1] = "Passage : " .. tostring(joueurs[3 - jeu.joueur]) .. " a passé"
+    else
+      if jeu.passes >= 2 then
+        lignes[#lignes + 1] = "Passages : noirs et blancs ont passé"
+      end
     end
     return lignes
   end,

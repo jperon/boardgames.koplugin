@@ -213,9 +213,14 @@ def = {
     bb\fill clair
     bw, bh = bb\getWidth!, bb\getHeight!
     centre = (x, y) -> floor((x - .5) * u), floor((y - .5) * u)
-    for i = 0, n - 1
-      bb\paintRect min(floor(i * u), bw - 1), 0, 1, bh, trait
-      bb\paintRect 0, min(floor(i * u), bh - 1), bw, 1, trait
+    -- Les n lignes du goban passent par le CENTRE des n cases : la ligne i est
+    -- au pixel floor((i - .5) * u). Les pierres sont posees a ces memes
+    -- centres, et sont donc reellement SUR les intersections. Le trait ne sort
+    -- jamais du tampon (borne a bw-1 / bh-1).
+    for i = 1, n
+      p = floor((i - .5) * u)
+      bb\paintRect min(p, bw - 1), 0, 1, bh, trait
+      bb\paintRect 0, min(p, bh - 1), bw, 1, trait
     rayon_pierre = floor(.45 * u)
     for etoile in *(HOSHI[n] or {})
       cx, cy = centre(etoile[1], etoile[2])
@@ -291,18 +296,23 @@ def = {
     fini = jeu\deux_passes!
     if fini
       s = score_courant!
-      lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr KOMI}) — Noirs gagnent"
-      if s.vainqueur == 2
-        lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr KOMI}) — Blancs gagnent"
-      else if s.vainqueur == 0
-        lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr KOMI}) — Match nul"
+      verdict = if s.vainqueur == 1
+        "Noirs gagnent"
+      else if s.vainqueur == 2
+        "Blancs gagnent"
+      else
+        "Match nul"
+      lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr KOMI}) — #{verdict}"
     else
       lignes[#lignes + 1] = "Les #{joueurs[jeu.joueur]} jouent."
-    lignes[#lignes + 1] = "Gobean #{jeu.taille}×#{jeu.taille}, komi #{fr KOMI}"
+    lignes[#lignes + 1] = "Goban #{jeu.taille}×#{jeu.taille}, komi #{fr KOMI}"
     lignes[#lignes + 1] = "Captures : noirs #{jeu.captures[1]}, blancs #{jeu.captures[2]}"
-    if jeu.passes > 0
-      p = jeu.passes
-      lignes[#lignes + 1] = "#{p > 1 and 'Passages' or 'Passage'} : #{joueurs[3 - jeu.joueur]}#{p > 1 and ' ont' or ' a'} passé"
+    -- Un seul passage : le nom du camp qui vient de passer (c'est le
+    -- joueur précédent). Deux passages : les DEUX camps ont passé.
+    if jeu.passes == 1
+      lignes[#lignes + 1] = "Passage : #{joueurs[3 - jeu.joueur]} a passé"
+    else if jeu.passes >= 2
+      lignes[#lignes + 1] = "Passages : noirs et blancs ont passé"
     lignes
 
   -- A deux joueurs : le coup refuse n'appartient a personne ; l'aide montre
