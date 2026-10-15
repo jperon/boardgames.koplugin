@@ -28,7 +28,6 @@
 -- cycle 9 -> 13 -> 19 et redemarre une partie neuve de la taille choisie.
 
 Blitbuffer = require"ffi/blitbuffer"
-Device = require"device"
 Dispatcher = require"dispatcher"
 UIManager = require"ui/uimanager"
 WidgetContainer = require"ui/widget/container/widgetcontainer"

@@ -1,5 +1,4 @@
 local Blitbuffer = require("ffi/blitbuffer")
-local Device = require("device")
 local Dispatcher = require("dispatcher")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
