@@ -11,6 +11,7 @@ This is a KOReader plugin that implements board games for e-reader devices. The 
 - Othello
 - Rithmomachia
 - Latrunculorum
+- Go
 
 The plugin integrates with KOReader's UI system and provides touch-based gameplay on e-ink displays.
 
@@ -92,7 +93,35 @@ Plateau = with InputContainer\extend
     -- Create UI widgets
 ```
 
-### Game Logic Separation
+### Go (bg_go, bg_go_score, board_games_go)
+
+Le Go est coupe en trois modules : `bg_go` (logique pure : plateau, journal avec
+les passages, `verifier_coup` / `placer` / `passer`, superko positionnel,
+sauvegarde `go.sav` dont la premiere ligne est la TAILLE), `bg_go_score`
+(decompte chinois par surface, komi, retrait eventuel des pierres mortes) et
+`board_games_go` (un `def` branche sur `BasePlateau.etendre`, exactement comme
+l'Othello). Regle chinoise : suicides interdits, fin sur deux passages, komi
+7,5 ; pas de marquage des pierres mortes.
+
+Points d'attention :
+
+- **Taille variable** : `def.colonnes` / `def.lignes` sont des CHAMPS
+  NUMERIQUES (la base les relit a chaque `_recalculer` et dans `vers_case`).
+  Ils sont fixes dans `def.charger_sauvegarde`, appele par la base AVANT son
+  premier `_recalculer` ; le bouton extra « Taille » cycle 9 / 13 / 19, puis
+  appelle `appliquer_taille` (partie neuve, `_recalculer`, redessin).
+- **Geometrie** : a l'ecran, les intersections sont les CENTRES des cases
+  (ligne `i` au pixel `i * u`), le tap sur une case joue l'intersection.
+- **Notation** : colonnes a..t SANS la lettre `i`, rangee 1 EN BAS
+  (`bg_go.lettre` / `nom_case`), et un passage s'ecrit `"pass"` dans le
+  journal — contrairement a l'Othello.
+- Les fonctions de `def` sont appelees en FONCTION SIMPLE par la base :
+  ne jamais les ecrire en flèche epaisse, ni les appeler avec `\` depuis un
+  test (utiliser `def.tap x, y`, pas `def\tap x, y`).
+- L'IA (ai_go) n'arrive qu'au lot 4 : `machine_possible` vaut faux, et ni
+  `position_ia` ni `appliquer_coup_machine` ne sont definis.
+
+## Game Logic Separation
 
 Game rules are separated into pure logic modules:
 

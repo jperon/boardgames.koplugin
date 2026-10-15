@@ -1,0 +1,354 @@
+-- board_games_go.moon
+-- Go, adopte de la base factorisee bg_plateau (lot 3 : DEUX JOUEURS, pas
+-- d'IA — celle-ci arrive au lot 4 avec ai_go).
+--
+-- Ce module ne contient QUE ce qui est propre au goban : le dessin du
+-- goban et des pierres, l'interaction (toucher une intersection), la taille
+-- variable du plateau, le texte d'etat, le resultat en regle chinoise et le
+-- contrat commun (journal, export/import, sauvegarde). Tout le cycle de vie
+-- commun (ouverture, disposition, barre d'icones, annulation, reglages,
+-- sauvegarde/reprise, fermeture) vient de `bg_plateau.BasePlateau.etendre
+-- def`.
+--
+-- Representation : le moteur (bg_go) indexe le plateau en plateau[y][x],
+-- x et y = 1..taille ; les NOIRS (camp 1) commencent et le camp 2 est le
+-- blanc. A l'ecran, ce sont les CENTRES des cases qui portent les
+-- intersections du goban : la ligne x du goban passe donc par le pixel
+-- (x - 0.5) * u, et un tap sur la case (x, y) joue l'intersection (x, y).
+-- Notation (celle du camp des noirs, comme dans bg_go) : colonnes a..t SANS
+-- le 'i', rangee 1 EN BAS. Pas d'orientation : le plateau n'est jamais
+-- retourne.
+--
+-- Taille variable : `def.colonnes` / `def.lignes` sont des CHAMPS NUMERIQUES
+-- (la base les lit a chaque `_recalculer`, dans `vers_case` et dans
+-- bg_visionneuse). Ils sont fixes AVANT la creation du widget, dans
+-- `charger_sauvegarde` (appele par la base avant `_recalculer`) : d'apres la
+-- partie reprise (go.sav, dont la premiere ligne est la taille) si elle
+-- existe, sinon d'apres le reglage memorise. Le bouton extra « Taille »
+-- cycle 9 -> 13 -> 19 et redemarre une partie neuve de la taille choisie.
+
+Blitbuffer = require"ffi/blitbuffer"
+Dispatcher = require"dispatcher"
+UIManager = require"ui/uimanager"
+WidgetContainer = require"ui/widget/container/widgetcontainer"
+ConfirmBox = require"ui/widget/confirmbox"
+DataStorage = require"datastorage"
+import floor, max, min from math
+_ = require"gettext"
+jeu = require"bg_go"
+Score = require"bg_go_score"
+BasePlateau = require("bg_plateau").BasePlateau
+Ouverture = require("bg_ouverture").Ouverture
+Reglages = require("bg_ouverture").Reglages
+
+-- Tailles propostees, dans l'ordre du cycle du bouton « Taille ».
+TAILLES = {9, 13, 19}
+TAILLE_DEFAUT = 9
+-- Komi (decompte chinois, regle chinoise) : 7,5, comme dans le spec.
+KOMI = 7.5
+-- Noms des camps, dans l'ordre du moteur : 1 = noirs, 2 = blancs.
+joueurs = {"noirs", "blancs"}
+-- Motifs de refus d'un coup, tels que rendus par `bg_go.verifier_coup`
+-- ("occupée", "suicide", "ko", "hors plateau").
+messages = {
+  ["occupée"]: "Case occupée : pierre déjà posée."
+  ["suicide"]: "Suicide interdit : ce groupe n'aurait aucune liberté."
+  ["ko"]: "Ko : cette position a déjà été vue."
+  ["hors plateau"]: "Coup hors du goban."
+}
+-- Points « hoshi » (étoiles) aux positions standard, en {x, y} moteur.
+HOSHI = {
+  [9]: {{3, 3}, {3, 7}, {7, 3}, {7, 7}, {5, 5}}
+  [13]: {{4, 4}, {4, 10}, {10, 4}, {10, 10}, {7, 7}}
+  [19]: {{4, 4}, {4, 10}, {4, 16}, {10, 4}, {10, 10}, {10, 16}, {16, 4}, {16, 10}, {16, 16}}
+}
+
+-- Message de refus court, affiche dans le texte d'etat jusqu'au coup suivant.
+message = nil
+-- Taille courante du goban (memorisee, et rechargee a chaque ouverture).
+taille_courante = TAILLE_DEFAUT
+-- `def` est construit plus bas : declare ici pour que les fonctions qui le
+-- referment (fixer_taille...) le voient comme un local et non comme un global.
+local def
+
+-- Un nombre en notation francaise (38.5 -> "38,5").
+fr = (v) ->
+  tostring(v)\gsub "%.", ","
+
+-- Decompte chinois de la position courante, SANS marquage des pierres mortes
+-- (lot 5). Komi 7,5, ajoute au blanc par bg_go_score.
+score_courant = -> Score\score jeu.plateau, KOMI
+
+-- Taille memorisee dans les reglages du jeu ; 9 par defaut.
+taille_memorise = ->
+  v = nil
+  ok, err = pcall ->
+    v = tonumber (Reglages.ouvrir "go")\readSetting "taille"
+  return TAILLE_DEFAUT unless ok and v
+  return v if v == 9 or v == 13 or v == 19
+  TAILLE_DEFAUT
+
+-- Recale `def.colonnes` / `def.lignes` ET la taille du moteur sur `t`.
+fixer_taille = (t) ->
+  taille_courante = t
+  def.colonnes = t
+  def.lignes = t
+  t
+
+-- Taille suivante dans le cycle 9 -> 13 -> 19 (9 apres 19).
+taille_suivante = ->
+  i = 1
+  for k, t in ipairs TAILLES
+    if t == taille_courante
+      i = k + 1
+  TAILLES[(i - 1) % #TAILLES + 1]
+
+-- Applique une nouvelle taille : partie neuve de cette taille, dimension du
+-- plateau recalculee, tampon et barre reconstruits, annulation repartie a
+-- zero, reglage memorise. `base` est l'instance du plateau (la base expose
+-- `_recalculer`, `init_gestes`, `_maj_barre`, `redessiner` et `sauver`).
+appliquer_taille = (base, t) ->
+  fixer_taille t
+  jeu\commencer t
+  message = nil
+  base.historique\vider! if base.historique
+  Reglages.sauver "go", {taille: t}
+  base\_recalculer!
+  base\init_gestes!
+  base\_maj_barre!
+  base\sauver!
+  base\redessiner!
+  t
+
+-- Bouton « Taille » : confirme l'abandon d'une partie en cours (comme
+-- « Nouvelle partie »), puis change la taille.
+demander_taille = (base) ->
+  t = taille_suivante!
+  if Ouverture.doit_confirmer {coups_joues: def.coups_joues!, finie: false}
+    UIManager\show ConfirmBox\new {
+      text: "Partie en cours : passer le goban en #{t}×#{t} ?"
+      ok_text: "Changer"
+      cancel_text: "Annuler"
+      modal: true
+      ok_callback: -> appliquer_taille base, t
+    }
+    return true
+  appliquer_taille base, t
+  true
+
+def = {
+  nom: "go"
+  titre: "Go"
+  -- Champs NUMERIQUES : la base les relit a chaque `_recalculer` (disposition,
+  -- tampon) et dans `vers_case`. `charger_sauvegarde` les fixe sur la taille
+  -- reellement jouee AVANT le premier `_recalculer`.
+  colonnes: TAILLE_DEFAUT
+  lignes: TAILLE_DEFAUT
+  -- L'IA arrive au lot 4 : ce lot est a deux joueurs.
+  machine_possible: false
+
+  -- Partie neuve a la taille courante.
+  nouvelle_partie_humaine: ->
+    message = nil
+    fixer_taille def.colonnes
+    jeu\commencer def.colonnes
+
+  -- A l'ouverture : la taille de la partie reprise (go.sav, dont la premiere
+  -- ligne est la taille) fait foi ; a defaut, la taille memorisee. La partie
+  -- est ensuite chargee par la base elle-meme, qui ne lance une nouvelle
+  -- partie que si elle est finie ou absente. Ce crochet est appele par la base
+  -- AVANT son premier `_recalculer` : c'est ici que les dimensions du plateau
+  -- deviennent justes.
+  charger_sauvegarde: ->
+    fixer_taille taille_memorise!
+    if f = io.open "#{DataStorage\getDataDir!}/go.sav", "r"
+      f\close!
+      jeu\charger!
+      fixer_taille jeu.taille
+    else
+      jeu\commencer taille_courante
+    jeu.taille
+
+  sauver_sauvegarde: -> jeu\sauver!
+
+  -- Instantane complet pour l'annulation (le journal en fait partie).
+  exporter: -> jeu\exporter!
+  importer: (s) -> jeu\importer s
+
+  -- Contrat commun du journal : noms de cases ("d4") et "pass".
+  coups: -> jeu\coups!
+  rejouer: (liste) -> jeu\rejouer liste or false
+  noter_dernier: ->
+    n = #jeu.journal
+    return nil if n == 0
+    camp = joueurs[jeu.camps[n]]
+    nom = jeu.journal[n]
+    if nom == "pass"
+      "Dernier coup : #{camp} passe"
+    else
+      "Dernier coup : #{camp} #{nom}"
+
+  -- Fin de partie : deux passages consecutifs. Le resultat est calcule en
+  -- regle chinoise sur le plateau TEL QUEL (pas de marquage des pierres
+  -- mortes dans ce lot).
+  est_finie: -> jeu\deux_passes!
+  resultat_partie: ->
+    return nil unless jeu\deux_passes!
+    v = score_courant!.vainqueur
+    if v == 1 then "1-0" else if v == 2 then "0-1" else "1/2-1/2"
+  coups_joues: ->
+    n = 0
+    for nom in *jeu.journal
+      n += 1 if nom ~= "pass"
+    n
+
+  -- Dessin du goban : grille passant par le CENTRE des cases, hoshi, pierres
+  -- (noir plein, blanc creux), marque de la derniere pierre, aide (un point
+  -- par coup legal, un petit carre sur l'intersection interdite pour cause de
+  -- repetition — le superko).
+  dessiner: (bb, u, ctx) ->
+    n = jeu.taille
+    trait = ctx.nuit and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    clair = ctx.nuit and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    bb\fill clair
+    bw, bh = bb\getWidth!, bb\getHeight!
+    centre = (x, y) -> floor((x - .5) * u), floor((y - .5) * u)
+    -- Les n lignes du goban passent par le CENTRE des n cases : la ligne i est
+    -- au pixel floor((i - .5) * u). Les pierres sont posees a ces memes
+    -- centres, et sont donc reellement SUR les intersections. Le trait ne sort
+    -- jamais du tampon (borne a bw-1 / bh-1).
+    for i = 1, n
+      p = floor((i - .5) * u)
+      bb\paintRect min(p, bw - 1), 0, 1, bh, trait
+      bb\paintRect 0, min(p, bh - 1), bw, 1, trait
+    rayon_pierre = floor(.45 * u)
+    for etoile in *(HOSHI[n] or {})
+      cx, cy = centre(etoile[1], etoile[2])
+      bb\paintCircle cx, cy, max(1, floor(u / 12)), trait, 1
+    for y = 1, n
+      for x = 1, n
+        couleur = jeu.plateau[y][x]
+        continue unless couleur ~= 0
+        cx, cy = centre(x, y)
+        plein = (ctx.nuit and couleur == 2) or (not ctx.nuit and couleur == 1)
+        bb\paintCircle cx, cy, rayon_pierre, trait, plein and 1 or nil
+    -- Derniere pierre jouee : un petit point de la couleur opposee, au meme
+    -- rayon que les marqueurs de coups possibles.
+    if #jeu.journal > 0 and jeu.journal[#jeu.journal] ~= "pass"
+      x, y = jeu\case jeu.journal[#jeu.journal]
+      if x
+        cx, cy = centre(x, y)
+        bb\paintCircle cx, cy, floor(u / 8), clair, 1
+    if ctx.aide
+      for y = 1, n
+        for x = 1, n
+          continue unless jeu.plateau[y][x] == 0
+          legal, raison = jeu\verifier_coup x, y
+          cx, cy = centre(x, y)
+          if legal
+            bb\paintCircle cx, cy, floor(u / 8), trait, 1
+          else if raison == "ko"
+            c = max(2, floor(u / 6))
+            bb\paintRect cx - c, cy - c, 2 * c, 2 * c, trait
+    true
+
+  -- Interaction : une pierre sur l'intersection (case) touchee. Un coup
+  -- refuse ne change rien et laisse un message de raison dans l'etat.
+  tap: (x, y) ->
+    if jeu\deux_passes!
+      message = "La partie est finie (deux passages)."
+      return false
+    legal, raison = jeu\verifier_coup x, y
+    if legal
+      jeu\placer x, y
+      message = nil
+      true
+    else
+      message = messages[raison] or "Coup refusé."
+      false
+
+  -- Boutons extra : « Passer » (par la machinerie commune : historique,
+  -- sauvegarde, redessin) et « Taille » du goban (9 -> 13 -> 19).
+  boutons_extra: {
+    {icone: "chevron.right", nom: "Passer"}
+    {icone: "appbar.crop", nom: "Taille du goban"}
+  }
+  action_extra: (nom, base) ->
+    if nom == "Passer"
+      base.jouer_humain ->
+        if jeu\deux_passes!
+          message = "La partie est finie (deux passages)."
+          return false
+        message = nil
+        jeu\passer!
+        true
+    else if nom == "Taille du goban"
+      demander_taille base
+    else
+      false
+  extra_actif: (nom) -> nom != "Passer" or not jeu\deux_passes!
+
+  -- Texte d'etat : refus en cours, trait, goban, captures, passages et, en
+  -- fin de partie, le decompte chinois detaille.
+  texte_statut: ->
+    lignes = {}
+    lignes[#lignes + 1] = message if message
+    fini = jeu\deux_passes!
+    if fini
+      s = score_courant!
+      verdict = if s.vainqueur == 1
+        "Noirs gagnent"
+      else if s.vainqueur == 2
+        "Blancs gagnent"
+      else
+        "Match nul"
+      lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr KOMI}) — #{verdict}"
+    else
+      lignes[#lignes + 1] = "Les #{joueurs[jeu.joueur]} jouent."
+    lignes[#lignes + 1] = "Goban #{jeu.taille}×#{jeu.taille}, komi #{fr KOMI}"
+    lignes[#lignes + 1] = "Captures : noirs #{jeu.captures[1]}, blancs #{jeu.captures[2]}"
+    -- Un seul passage : le nom du camp qui vient de passer (c'est le
+    -- joueur précédent). Deux passages : les DEUX camps ont passé.
+    if jeu.passes == 1
+      lignes[#lignes + 1] = "Passage : #{joueurs[3 - jeu.joueur]} a passé"
+    else if jeu.passes >= 2
+      lignes[#lignes + 1] = "Passages : noirs et blancs ont passé"
+    lignes
+
+  -- A deux joueurs : le coup refuse n'appartient a personne ; l'aide montre
+  -- les coups LEGALS du joueur au trait (fourni par def.joueur_au_trait).
+  cote_humain: -> true
+  a_la_machine: -> false
+  joueur_au_trait: -> jeu.joueur
+}
+
+Plateau = BasePlateau.etendre def
+
+Go = with WidgetContainer\extend
+  name: "go"
+  is_doc_only: false
+
+  .init = =>
+    @ui.menu\registerToMainMenu @ if @ui and @ui.menu
+    Dispatcher\registerAction("go_show", {
+        category: "none",
+        event: "GoShow",
+        title: _("Show Go"),
+        device: true,
+    }) if @ui and @ui.menu
+
+  .addToMainMenu = (menu_items) =>
+    menu_items.go = text: _"Go", sorting_hint: "more_tools", callback: -> @newGo!
+
+  .newGo = => UIManager\show Plateau\new parent: @
+
+  .onGoShow = => @newGo!
+
+-- Export Plateau + le `def` lui-meme (tests : dessin, taille, contrat).
+{
+  :Plateau
+  :def
+  :appliquer_taille
+  :TAILLES
+  :KOMI
+}

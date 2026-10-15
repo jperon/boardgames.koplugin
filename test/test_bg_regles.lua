@@ -6,7 +6,8 @@ local cles = {
   "dames",
   "chess",
   "latrunculorum",
-  "rithmomachia"
+  "rithmomachia",
+  "go"
 }
 local results = { }
 local push
