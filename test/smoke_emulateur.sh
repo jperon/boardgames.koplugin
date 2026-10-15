@@ -2,9 +2,10 @@
 # Test de fumée DANS L'ÉMULATEUR KOReader (écran virtuel Xvfb, aucune fenêtre chez l'utilisateur).
 #
 # Usage : test/smoke_emulateur.sh <jeu> [étape ...]
-#   <jeu>  : nom (chess, checkers, dames, othello, rithmomachia, latrunculorum) ou indice dans le
-#            sous-menu Board Games (0 Chess, 1 Checkers, 2 Dames, 3 Othello, 4 Rithmomachia,
-#            5 Latrunculorum). Préfère le NOM : l'ordre du menu a déjà changé une fois.
+#   <jeu>  : nom (chess, checkers, dames, othello, rithmomachia, latrunculorum, go) ou indice
+#            dans le sous-menu Board Games (0 Chess, 1 Checkers, 2 Dames, 3 Othello,
+#            4 Rithmomachia, 5 Latrunculorum, 6 Go). Préfère le NOM : l'ordre du menu a déjà
+#            changé une fois.
 #   étape  : "click X Y"  clic gauche aux coordonnées de l'écran 800x1100
 #            "wait S"     attend S secondes
 #            "shot NOM"   capture d'écran -> $OUT/NOM.png
@@ -22,9 +23,10 @@
 # SMOKE_W / SMOKE_H : taille de l'écran simulé (défaut 800x1100) ; SMOKE_NAV="x,y;x,y;..." remplace les
 # clics de navigation vers le jeu (menu, onglet Outils, page, Board Games, jeu) quand l'écran n'est
 # pas 800x1100 (les positions du menu KOReader changent).
-# SMOKE_NOSAVES=1 : efface les sauvegardes de parties (*.sav des jeux) avant de lancer, pour
-# tester l'ouverture « sans partie en cours » ; sans elle, les sauvegardes sont CONSERVÉES d'un
-# lancement à l'autre (utile pour tester la reprise d'une partie en cours).
+# SMOKE_NOSAVES=1 : efface les sauvegardes de parties ET les réglages des jeux (*.sav,
+# bg_reglages_*.lua et leurs .old) avant de lancer, pour tester l'ouverture « sans partie
+# en cours » et sans réglage mémorisé (taille du goban…). Sans elle, ces fichiers sont
+# CONSERVÉS d'un lancement à l'autre (utile pour tester la reprise d'une partie en cours).
 #
 # ATTENTION : la fenêtre de l'émulateur est décalée de +34 px en y dans l'écran virtuel (bande noire
 # de 34 px en haut) : un clic sur un élément situé en (x, y) dans le repère KOReader se fait en
@@ -40,10 +42,10 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 KOROOT=${KOROOT:-/home/jacques/programmes/liseuse/koreader}
 OUT=${OUT:-/tmp/bg-smoke-$$}
 D=${DISPLAY_NUM:-98}
-GAME=${1:?jeu manquant (nom ou 0..5)}; shift
+GAME=${1:?jeu manquant (nom ou 0..6)}; shift
 case "$GAME" in
   chess) GAME=0 ;; checkers) GAME=1 ;; dames) GAME=2 ;; othello) GAME=3 ;;
-  rithmomachia) GAME=4 ;; latrunculorum) GAME=5 ;;
+  rithmomachia) GAME=4 ;; latrunculorum) GAME=5 ;; go) GAME=6 ;;
 esac
 mkdir -p "$OUT"
 EMU="$KOROOT/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader"
@@ -53,8 +55,14 @@ LOG="$OUT/emulateur.log"
 exec 9>/tmp/bg-emulateur.lock
 flock 9
 
+# $EMU est le dossier de données de KOReader (DataStorage:getDataDir). On y efface
+# les parties (<nom>.sav, <nom>_config.sav) ET les réglages (bg_reglages_<nom>.lua) :
+# ces derniers mémorisent notamment la taille du goban, sinon le jeu roulaillerait sur
+# un état ancien au lieu de l'état neuf demandé. On efface AUSSI les sauvegardes
+# « .old » : luasettings.lua (l. 36-39) relit <fichier>.old quand <fichier> manque,
+# ce qui ressusciterait sinon les réglages du lancement précédent.
 if [ "${SMOKE_NOSAVES:-}" = 1 ]; then
-  rm -f "$EMU"/othello*.sav "$EMU"/checkers*.sav "$EMU"/dames*.sav "$EMU"/chess*.sav "$EMU"/latrunculorum*.sav "$EMU"/rithmomachia*.sav "$EMU"/echecs*.sav
+  rm -f "$EMU"/*.sav "$EMU"/bg_reglages_*.lua "$EMU"/bg_reglages_*.lua.old
 fi
 
 ORIG=$(readlink "$LINK")
