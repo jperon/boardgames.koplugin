@@ -12,6 +12,22 @@ do
 end
 local DataStorage = require("datastorage")
 local SAV = tostring(DataStorage:getDataDir()) .. "/go.sav"
+local decouper
+decouper = function(texte)
+  local lignes = { }
+  local reste = texte or ""
+  while reste and #reste > 0 do
+    local pos = reste:find("\n")
+    if pos then
+      lignes[#lignes + 1] = reste:sub(1, pos - 1)
+      reste = reste:sub(pos + 1)
+    else
+      lignes[#lignes + 1] = reste
+      reste = ""
+    end
+  end
+  return lignes
+end
 do
   local _with_0 = { }
   _with_0.lettre = function(self, x)
@@ -197,20 +213,20 @@ do
     if self.plateau[y][x] ~= 0 then
       return nil, "occupée"
     end
-    local sauvegarde, captures = self.plateau, self.captures
+    local sauvegarde = self.plateau
     self.plateau = self:copier()
     self.plateau[y][x] = self.joueur
     self:retirer(x, y)
     local _, liberties = self:groupe(x, y)
     if #liberties == 0 then
-      self.plateau, self.captures = sauvegarde, captures
+      self.plateau = sauvegarde
       return nil, "suicide"
     end
-    if self.vues[self:cle()] then
-      self.plateau, self.captures = sauvegarde, captures
+    local deja_vue = self.vues[self:cle()]
+    self.plateau = sauvegarde
+    if deja_vue then
       return nil, "ko"
     end
-    self.plateau, self.captures = sauvegarde, captures
     return true
   end
   _with_0.placer = function(self, x, y)
@@ -292,16 +308,7 @@ do
     return concat(buf, "\n")
   end
   _with_0.importer = function(self, texte)
-    local lignes
-    do
-      local _accum_0 = { }
-      local _len_0 = 1
-      for l in (texte or ""):gmatch("[^\n]+") do
-        _accum_0[_len_0] = l
-        _len_0 = _len_0 + 1
-      end
-      lignes = _accum_0
-    end
+    local lignes = decouper(texte)
     if #lignes < 5 then
       return false
     end
@@ -310,30 +317,36 @@ do
       return false
     end
     local joueur_lu = tonumber(lignes[2])
+    if not (joueur_lu == 1 or joueur_lu == 2) then
+      return false
+    end
     local nb1, nb2 = lignes[3]:match("^(%d+)%s+(%d+)$")
     if not (nb1 and nb2) then
+      return false
+    end
+    if not (#lignes == taille_lue + 4) then
       return false
     end
     local plateau_lu = { }
     for i = 5, #lignes do
       local brute = lignes[i]
       local longueur = #brute
-      local ligne_lue = { }
+      local ligne_lu = { }
       for j = 1, longueur do
-        ligne_lue[j] = tonumber(brute:sub(j, j))
+        ligne_lu[j] = tonumber(brute:sub(j, j))
       end
-      plateau_lu[#plateau_lu + 1] = ligne_lue
+      plateau_lu[#plateau_lu + 1] = ligne_lu
     end
     if not (#plateau_lu == taille_lue) then
       return false
     end
     for _index_0 = 1, #plateau_lu do
-      local ligne_lue = plateau_lu[_index_0]
-      if not (#ligne_lue == taille_lue) then
+      local ligne_lu = plateau_lu[_index_0]
+      if not (#ligne_lu == taille_lue) then
         return false
       end
-      for _index_1 = 1, #ligne_lue do
-        local cellule = ligne_lue[_index_1]
+      for _index_1 = 1, #ligne_lu do
+        local cellule = ligne_lu[_index_1]
         if not (cellule == 0 or cellule == 1 or cellule == 2) then
           return false
         end
@@ -343,6 +356,16 @@ do
     for nom in (lignes[4] or ""):gmatch("[^,]+") do
       journal_lu[#journal_lu + 1] = nom
     end
+    local taille_sauve = self.taille
+    local plateau_sauve = self.plateau
+    local joueur_sauve = self.joueur
+    local captures_sauve = self.captures
+    local journal_sauve, camps_sauve = self.journal, self.camps
+    local passes_sauve = self.passes
+    local vues_sauve = { }
+    for cle, vue in pairs(self.vues) do
+      vues_sauve[cle] = vue
+    end
     self:commencer(taille_lue)
     for _index_0 = 1, #journal_lu do
       local nom = journal_lu[_index_0]
@@ -350,10 +373,11 @@ do
         self:passer()
       else
         local x, y = self:case(nom)
-        if not (x) then
-          return false
-        end
-        if not (self:verifier_coup(x, y)) then
+        if not (x and self:verifier_coup(x, y)) then
+          self.taille, self.plateau, self.joueur = taille_sauve, plateau_sauve, joueur_sauve
+          self.captures = captures_sauve
+          self.journal, self.camps, self.passes = journal_sauve, camps_sauve, passes_sauve
+          self.vues = vues_sauve
           return false
         end
         self:placer(x, y)
