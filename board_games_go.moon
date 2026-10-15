@@ -33,7 +33,7 @@ UIManager = require"ui/uimanager"
 WidgetContainer = require"ui/widget/container/widgetcontainer"
 ConfirmBox = require"ui/widget/confirmbox"
 DataStorage = require"datastorage"
-import floor, max, min from math
+import floor, max from math
 _ = require"gettext"
 jeu = require"bg_go"
 Score = require"bg_go_score"
@@ -203,42 +203,57 @@ def = {
     n
 
   -- Dessin du goban : grille passant par le CENTRE des cases, hoshi, pierres
-  -- (noir plein, blanc creux), marque de la derniere pierre, aide (un point
-  -- par coup legal, un petit carre sur l'intersection interdite pour cause de
-  -- repetition — le superko).
+  -- (noir PLEIN de la couleur du trait, blanc fond clair + anneau de trait),
+  -- marque de la derniere pierre (de la couleur opposee a celle de la pierre,
+  -- donc toujours visible), aide (un point par coup legal, un petit carre sur
+  -- l'intersection interdite pour cause de repetition — le superko).
   dessiner: (bb, u, ctx) ->
     n = jeu.taille
     trait = ctx.nuit and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     clair = ctx.nuit and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
     bb\fill clair
-    bw, bh = bb\getWidth!, bb\getHeight!
     centre = (x, y) -> floor((x - .5) * u), floor((y - .5) * u)
-    -- Les n lignes du goban passent par le CENTRE des n cases : la ligne i est
-    -- au pixel floor((i - .5) * u). Les pierres sont posees a ces memes
-    -- centres, et sont donc reellement SUR les intersections. Le trait ne sort
-    -- jamais du tampon (borne a bw-1 / bh-1).
+    -- Les n lignes du goban vont du CENTRE de la premiere intersection au
+    -- CENTRE de la derniere : la ligne i est au pixel floor((i - .5) * u), et
+    -- rien ne deborde au-dela de `bord`. Les pierres sont posees a ces memes
+    -- centres, et sont donc reellement SUR les intersections.
+    premier = floor(.5 * u)
+    bord = floor((n - .5) * u)
+    longueur = bord - premier + 1
     for i = 1, n
       p = floor((i - .5) * u)
-      bb\paintRect min(p, bw - 1), 0, 1, bh, trait
-      bb\paintRect 0, min(p, bh - 1), bw, 1, trait
+      bb\paintRect p, premier, 1, longueur, trait
+      bb\paintRect premier, p, longueur, 1, trait
     rayon_pierre = floor(.45 * u)
     for etoile in *(HOSHI[n] or {})
       cx, cy = centre(etoile[1], etoile[2])
       bb\paintCircle cx, cy, max(1, floor(u / 12)), trait, 1
+    -- Pierres. `trait` et `clair` s'inversent en mode nuit : les CAMPES ne
+    -- changent pas, aucune condition sur `ctx.nuit` ici.
     for y = 1, n
       for x = 1, n
         couleur = jeu.plateau[y][x]
         continue unless couleur ~= 0
         cx, cy = centre(x, y)
-        plein = (ctx.nuit and couleur == 2) or (not ctx.nuit and couleur == 1)
-        bb\paintCircle cx, cy, rayon_pierre, trait, plein and 1 or nil
-    -- Derniere pierre jouee : un petit point de la couleur opposee, au meme
-    -- rayon que les marqueurs de coups possibles.
+        if couleur == 1
+          -- NOIR : un disque PLEIN de la couleur du trait (pas de 5e
+          -- argument : `paintCircle(cx, cy, r, couleur)` = disque plein).
+          bb\paintCircle cx, cy, rayon_pierre, trait
+        else
+          -- BLANC : un disque PLEIN de la couleur claire, qui masque la
+          -- grille sous la pierre, puis l'anneau de contour de la couleur du
+          -- trait par-dessus (5e argument = 1).
+          bb\paintCircle cx, cy, rayon_pierre, clair
+          bb\paintCircle cx, cy, rayon_pierre, trait, 1
+    -- Derniere pierre jouee : un petit anneau de la couleur OPPOSEE a celle de
+    -- la pierre (clair sur une pierre noire, trait sur une pierre blanche),
+    -- donc visible dans les deux cas.
     if #jeu.journal > 0 and jeu.journal[#jeu.journal] ~= "pass"
       x, y = jeu\case jeu.journal[#jeu.journal]
       if x
         cx, cy = centre(x, y)
-        bb\paintCircle cx, cy, floor(u / 8), clair, 1
+        marque = jeu.plateau[y][x] == 1 and clair or trait
+        bb\paintCircle cx, cy, floor(u / 8), marque, 1
     if ctx.aide
       for y = 1, n
         for x = 1, n

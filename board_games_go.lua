@@ -4,10 +4,10 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
-local floor, max, min
+local floor, max
 do
   local _obj_0 = math
-  floor, max, min = _obj_0.floor, _obj_0.max, _obj_0.min
+  floor, max = _obj_0.floor, _obj_0.max
 end
 local _ = require("gettext")
 local jeu = require("bg_go")
@@ -284,15 +284,17 @@ def = {
     local trait = ctx.nuit and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     local clair = ctx.nuit and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
     bb:fill(clair)
-    local bw, bh = bb:getWidth(), bb:getHeight()
     local centre
     centre = function(x, y)
       return floor((x - .5) * u), floor((y - .5) * u)
     end
+    local premier = floor(.5 * u)
+    local bord = floor((n - .5) * u)
+    local longueur = bord - premier + 1
     for i = 1, n do
       local p = floor((i - .5) * u)
-      bb:paintRect(min(p, bw - 1), 0, 1, bh, trait)
-      bb:paintRect(0, min(p, bh - 1), bw, 1, trait)
+      bb:paintRect(p, premier, 1, longueur, trait)
+      bb:paintRect(premier, p, longueur, 1, trait)
     end
     local rayon_pierre = floor(.45 * u)
     local _list_0 = (HOSHI[n] or { })
@@ -311,8 +313,12 @@ def = {
             break
           end
           local cx, cy = centre(x, y)
-          local plein = (ctx.nuit and couleur == 2) or (not ctx.nuit and couleur == 1)
-          bb:paintCircle(cx, cy, rayon_pierre, trait, plein and 1 or nil)
+          if couleur == 1 then
+            bb:paintCircle(cx, cy, rayon_pierre, trait)
+          else
+            bb:paintCircle(cx, cy, rayon_pierre, clair)
+            bb:paintCircle(cx, cy, rayon_pierre, trait, 1)
+          end
           _continue_0 = true
         until true
         if not _continue_0 then
@@ -324,7 +330,8 @@ def = {
       local x, y = jeu:case(jeu.journal[#jeu.journal])
       if x then
         local cx, cy = centre(x, y)
-        bb:paintCircle(cx, cy, floor(u / 8), clair, 1)
+        local marque = jeu.plateau[y][x] == 1 and clair or trait
+        bb:paintCircle(cx, cy, floor(u / 8), marque, 1)
       end
     end
     if ctx.aide then
