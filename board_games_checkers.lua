@@ -13,6 +13,8 @@ local CheckersEngine = require("bg_checkers")
 local Notation = require("bg_notation")
 local AiCheckers = require("ai_checkers")
 local Pdn = require("bg_pdn")
+local NullesDames
+NullesDames = require("bg_nulles_dames").NullesDames
 local BasePlateau = require("bg_plateau").BasePlateau
 local trace
 trace = function(nom, ...)
@@ -42,6 +44,85 @@ def_dames = function(taille)
     king_flying = international,
     pawn_captures_backward = international
   })
+  local suivi = nil
+  local nouveau_suivi
+  nouveau_suivi = function()
+    suivi = NullesDames.nouveau_suivi()
+    return suivi
+  end
+  local moteur_neuf
+  moteur_neuf = function()
+    return CheckersEngine({
+      board_size = taille,
+      king_flying = international,
+      pawn_captures_backward = international
+    })
+  end
+  local noter
+  noter = function(m)
+    if m.winner then
+      return 
+    end
+    suivi = suivi or NullesDames.nouveau_suivi()
+    local codes = m:codes_du_plateau()
+    local finale = NullesDames.finale_de_dames(NullesDames.materiel(codes, taille))
+    local raz = m.compteur_nulle == 0
+    suivi:ajouter(m:cle_position(), raz, finale)
+    jeu.nulle = suivi:raison()
+  end
+  local reconstruire_suivi
+  reconstruire_suivi = function(m)
+    nouveau_suivi()
+    local travail = moteur_neuf()
+    travail:reset()
+    noter(travail)
+    local _list_0 = (m.journal or { })
+    for _index_0 = 1, #_list_0 do
+      local _continue_0 = false
+      repeat
+        local coup = _list_0[_index_0]
+        local cases
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for c in (coup or ""):gmatch("%S+") do
+            _accum_0[_len_0] = c
+            _len_0 = _len_0 + 1
+          end
+          cases = _accum_0
+        end
+        if #cases < 2 then
+          _continue_0 = true
+          break
+        end
+        local x, y = Notation.case(cases[1], taille, taille, false)
+        if not (x) then
+          _continue_0 = true
+          break
+        end
+        if not (travail:select_piece(x, y)) then
+          _continue_0 = true
+          break
+        end
+        local ok_jouer = true
+        for i = 2, #cases do
+          x, y = Notation.case(cases[i], taille, taille, false)
+          if not (x and travail:move(x, y)) then
+            ok_jouer = false
+            break
+          end
+        end
+        if not (ok_jouer) then
+          break
+        end
+        noter(travail)
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
+  end
   local sprites = nil
   local sprite_u = nil
   local sprite_nuit = nil
@@ -134,6 +215,7 @@ def_dames = function(taille)
       return false
     end
     jeu:deserialize(lignes)
+    reconstruire_suivi(jeu)
     return true
   end
   local sauver_sauvegarde
@@ -167,7 +249,10 @@ def_dames = function(taille)
     colonnes = taille,
     lignes = taille,
     nouvelle_partie_humaine = function()
-      return jeu:reset()
+      jeu:reset()
+      nouveau_suivi()
+      noter(jeu)
+      return true
     end,
     charger_sauvegarde = charger_sauvegarde,
     sauver_sauvegarde = sauver_sauvegarde,
@@ -189,6 +274,8 @@ def_dames = function(taille)
     end,
     rejouer = function(liste)
       jeu:reset()
+      nouveau_suivi()
+      noter(jeu)
       local _list_0 = liste or { }
       for _index_0 = 1, #_list_0 do
         local coup = _list_0[_index_0]
@@ -221,6 +308,7 @@ def_dames = function(taille)
             return false
           end
         end
+        noter(jeu)
       end
       return true
     end,
@@ -238,11 +326,14 @@ def_dames = function(taille)
       return "Dernier coup : " .. tostring(camp) .. " " .. tostring(jeu.journal[n]:gsub(' ', '-'))
     end,
     est_finie = function()
-      return jeu.winner ~= nil
+      return jeu.winner ~= nil or jeu.nulle ~= nil
     end,
     resultat_partie = function()
-      if not (jeu.winner) then
+      if not (jeu.winner or jeu.nulle) then
         return nil
+      end
+      if jeu.nulle then
+        return "1/2-1/2"
       end
       if jeu.winner == 1 then
         return "1-0"
@@ -350,6 +441,7 @@ def_dames = function(taille)
         return false
       end
       if jeu:move(x, y) then
+        noter(jeu)
         trace(nom, ": coup", x, y)
         return true
       end
@@ -357,7 +449,9 @@ def_dames = function(taille)
     end,
     texte_statut = function()
       local lignes = { }
-      if jeu.winner then
+      if jeu.nulle then
+        lignes[#lignes + 1] = "Partie nulle (" .. tostring(jeu.nulle) .. ")."
+      elseif jeu.winner then
         local gagnant
         if jeu.winner == 1 then
           gagnant = "blancs"
@@ -407,6 +501,7 @@ def_dames = function(taille)
           end
           jeu:move(mx, my)
         end
+        noter(jeu)
         trace(nom, ": coup machine joué")
         return true
       else
@@ -501,6 +596,8 @@ def_dames = function(taille)
       }
     }
   }
+  nouveau_suivi()
+  noter(jeu)
   return def
 end
 local PlateauCheckers = BasePlateau.etendre(def_dames(8))

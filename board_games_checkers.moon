@@ -20,8 +20,13 @@
 --
 -- Anciennes sauvegardes : le format de sauvegarde est celui de
 -- `Checkers.serialize` (taille, plateau, trait, sélection, vainqueur, pièce
--- active, parcours, journal). Aucune lecture d'un format antérieur : une
--- sauvegarde illisible vaut nouvelle partie.
+-- active, parcours, journal, cases prises). Aucune lecture d'un format
+-- antérieur : une sauvegarde illisible vaut nouvelle partie.
+--
+-- Nulles : les règles de « fin de partie égale » FFJD (triple répétition,
+-- 25 coups sans pion ni prise, finales de dames) sont suivies par
+-- `bg_nulles_dames`, réalimenté à chaque demi-coup puis reconstruit par rejeu
+-- du journal après une reprise de sauvegarde.
 
 Blitbuffer = require "ffi/blitbuffer"
 Device = require "device"
@@ -36,6 +41,7 @@ CheckersEngine = require "bg_checkers"
 Notation = require "bg_notation"
 AiCheckers = require "ai_checkers"
 Pdn = require "bg_pdn"
+{:NullesDames} = require "bg_nulles_dames"
 BasePlateau = require("bg_plateau").BasePlateau
 
 -- Trace de journal (logger absent en test pur) ; niveau warn pour apparaître
@@ -59,6 +65,61 @@ def_dames = (taille) ->
     king_flying: international
     pawn_captures_backward: international
   }
+
+  -- ------------------------------------------------------------------------
+  -- Nulles automatiques (règles de la « fin de partie égale » FFJD).
+  -- Le suivi (`bg_nulles_dames`) est alimenté après chaque demi-coup. Un
+  -- moteur de travail séparé permet de reconstruire le suivi après une reprise
+  -- de sauvegarde (le journal seul est persisté).
+  -- ------------------------------------------------------------------------
+  -- `suivi` est une upvalue : NOUVEAU suivi l'affecte pour tout le def.
+  suivi = nil
+  nouveau_suivi = ->
+    suivi = NullesDames.nouveau_suivi!
+    suivi
+
+  moteur_neuf = ->
+    CheckersEngine {
+      board_size: taille
+      king_flying: international
+      pawn_captures_backward: international
+    }
+
+  -- Enregistre un demi-coup depuis la position `m` et pose `jeu.nulle` si une
+  -- règle de nulle s'applique. Une partie déjà GAGNEE (winner) n'est jamais
+  -- transformée en nulle : la défaite prime sur l'égalité.
+  noter = (m) ->
+    return if m.winner
+    -- Initialisation paresseuse : le suivi existe dès le premier coup, même si
+    -- `nouveau_suivi!` n'a pas encore été appelé.
+    suivi or= NullesDames.nouveau_suivi!
+    codes = m\codes_du_plateau!
+    finale = NullesDames.finale_de_dames NullesDames.materiel codes, taille
+    raz = m.compteur_nulle == 0
+    suivi\ajouter m\cle_position!, raz, finale
+    jeu.nulle = suivi\raison!
+
+  -- Rejoue le journal de `m` sur un moteur neuf pour réalimenter `suivi`.
+  -- Utilisé après une reprise de sauvegarde.
+  reconstruire_suivi = (m) ->
+    nouveau_suivi!
+    travail = moteur_neuf!
+    travail\reset!
+    noter travail
+    for coup in *(m.journal or {})
+      cases = [c for c in (coup or "")\gmatch "%S+"]
+      continue if #cases < 2
+      x, y = Notation.case cases[1], taille, taille, false
+      continue unless x
+      continue unless travail\select_piece x, y
+      ok_jouer = true
+      for i = 2, #cases
+        x, y = Notation.case cases[i], taille, taille, false
+        unless x and travail\move x, y
+          ok_jouer = false
+          break
+      break unless ok_jouer
+      noter travail
 
   -- Sprites alpha (BB8A) des pièces et du point de coup, reconstruits quand la
   -- taille de case `u` ou le mode nuit change.
@@ -115,8 +176,13 @@ def_dames = (taille) ->
     return false if #lignes == 0
     taille_sauv = tonumber lignes[1]
     return false if taille_sauv and taille_sauv != taille
+    -- Une ligne de plus que l'ancien format (les cases prises) ; une
+    -- sauvegarde à l'ancien format reste lisible.
     return false if #lignes < taille + 7
     jeu\deserialize lignes
+    -- Le journal seul est persisté : on rejoue les coups sur un moteur neuf
+    -- pour reconstruire le suivi de nullité (compteur, matériel, clés).
+    reconstruire_suivi jeu
     true
 
   sauver_sauvegarde = ->
@@ -140,7 +206,11 @@ def_dames = (taille) ->
     colonnes: taille
     lignes: taille
 
-    nouvelle_partie_humaine: -> jeu\reset!
+    nouvelle_partie_humaine: ->
+      jeu\reset!
+      nouveau_suivi!
+      noter jeu
+      true
     charger_sauvegarde: charger_sauvegarde
     sauver_sauvegarde: sauver_sauvegarde
 
@@ -156,6 +226,8 @@ def_dames = (taille) ->
     -- Rejoue une liste de coups ("c3 e5 g7") depuis la position de depart.
     rejouer: (liste) ->
       jeu\reset!
+      nouveau_suivi!
+      noter jeu
       for coup in *liste or {}
         cases = [c for c in (coup or "")\gmatch "%S+"]
         return false if #cases < 2
@@ -166,6 +238,7 @@ def_dames = (taille) ->
           x, y = Notation.case cases[i], taille, taille, false
           return false unless x
           return false unless jeu\move x, y
+        noter jeu
       true
 
     noter_dernier: ->
@@ -175,12 +248,14 @@ def_dames = (taille) ->
       camp = if n % 2 == 1 then "blancs" else "noirs"
       "Dernier coup : #{camp} #{jeu.journal[n]\gsub ' ', '-'}"
 
-    est_finie: -> jeu.winner != nil
-    -- Resultat d'une partie finie, pour l'archive et l'export PDN. Le moteur
-    -- ne fait pas de nulle : un camp qui n'a plus aucun coup legal perd
-    -- (`bg_checkers` : winner = 3 - trait). Joueur 1 = blancs.
+    est_finie: -> jeu.winner != nil or jeu.nulle != nil
+    -- Resultat d'une partie finie, pour l'archive et l'export PDN. Un camp qui
+    -- n'a plus aucun coup legal perd (`bg_checkers` : winner = 3 - trait) ;
+    -- à défaut, les règles de nulle FFJD finissent la partie en "1/2-1/2".
+    -- Joueur 1 = blancs.
     resultat_partie: ->
-      return nil unless jeu.winner
+      return nil unless jeu.winner or jeu.nulle
+      return "1/2-1/2" if jeu.nulle
       if jeu.winner == 1 then "1-0" else "0-1"
     coups_joues: ->
       frais = CheckersEngine {
@@ -250,13 +325,16 @@ def_dames = (taille) ->
         trace nom, ": sélection", x, y
         return false
       if jeu\move x, y
+        noter jeu
         trace nom, ": coup", x, y
         return true
       false
 
     texte_statut: ->
       lignes = {}
-      if jeu.winner
+      if jeu.nulle
+        lignes[#lignes + 1] = "Partie nulle (#{jeu.nulle})."
+      elseif jeu.winner
         gagnant = if jeu.winner == 1 then "blancs" else "noirs"
         lignes[#lignes + 1] = "Partie terminée : les #{gagnant} gagnent."
       else
@@ -280,6 +358,7 @@ def_dames = (taille) ->
         for i = 2, #clics
           {mx, my} = clics[i]
           jeu\move mx, my
+        noter jeu
         trace nom, ": coup machine joué"
         true
       else
@@ -345,6 +424,9 @@ def_dames = (taille) ->
       }
     }
   }
+  -- Le suivi de nullité part de la position de départ.
+  nouveau_suivi!
+  noter jeu
   def
 
 -- Les deux variantes indépendantes (moteur, sauvegardes et réglages séparés).

@@ -112,7 +112,7 @@ contient.
 | --- | --- | --- |
 | Échecs | `<datadir>/chess.sav` | ligne 2, `coups=e2e4 e7e5 …` (écrite par `bg_echecs.moon` `sauver`) ; l'instantané d'annulation le porte en ligne 4 (`board_games_chess.moon` `exporter`) |
 | Othello | `<datadir>/othello.sav` | ligne 2, journal **avec le camp** : `f5:2|d6:1|c5:1` (`bg_othello.moon` `texte_journal`) ; c'est aussi la ligne 2 de `exporter` |
-| Dames | `<datadir>/dames.sav` | dernière ligne, entrées séparées par `|` ; la ligne juste avant porte le parcours de rafle en cours |
+| Dames | `<datadir>/dames.sav` | dernière ligne, entrées séparées par `|` ; les deux lignes avant portent, dans l'ordre, le parcours de rafle en cours puis les **cases prises** (`x,y` séparées par des espaces, `""` hors rafle) |
 | Checkers 8×8 | `<datadir>/checkers.sav` | idem Dames |
 | Latrunculorum | `<datadir>/latrunculorum_machine.sav` | dernière ligne, `\njournal=` + codages **avec le camp** : `d4:1|a2a3:2` (`board_games_latrunculorum.moon` `exporter` / `separer_instantane`) |
 | Rithmomachie | `<datadir>/rithmomachia_partie.sav` | dernière ligne, `\njournal=` + codages (le camp n'y est pas : il est déduit par parité) |

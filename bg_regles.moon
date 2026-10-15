@@ -76,9 +76,10 @@ texte_checkers = table.concat {
 
 -- Source : bg_checkers.moon (board_size 10, pawn_captures_backward = true,
 -- king_flying = true, dame "volante", capture obligatoire, enchainement force,
--- promotion en fin de tour ; test/ai_checkers_ref.moon l.16-23 : prise
--- majoritaire NON imposee) et board_games_checkers.moon (def_dames 10 :
--- variante "dames", 20 pions, bouton "Coups", "Prise obligatoire").
+-- regle de la quantite — seules les rafles qui prennent le plus de pieces sont
+-- legales, retrait differe des pieces prises en fin de rafle, promotion en fin
+-- de tour) et board_games_checkers.moon (def_dames 10 : variante "dames",
+-- 20 pions, bouton "Capture"). Nulles FFJD dans bg_nulles_dames.moon.
 texte_dames = table.concat {
   "But du jeu"
   ""
@@ -90,17 +91,31 @@ texte_dames = table.concat {
   ""
   "Un pion avance d'une case en diagonale, vers l'avant. Pour prendre, il saute par-dessus un pion adverse et se pose juste derrière."
   ""
-  "Ici, un pion peut aussi prendre en arrière. La prise est obligatoire, et après une prise, si le même pion peut encore prendre, il continue."
+  "Ici, un pion peut aussi prendre en arrière. La prise est obligatoire : si tu peux prendre, tu dois prendre."
+  ""
+  "La prise du plus grand nombre de pièces est obligatoire. Si deux façons de prendre prennent le même nombre de pièces, tu choisis librement ; une dame compte pour une pièce, comme un pion."
+  ""
+  "Après une prise, si le même pion peut encore prendre, il continue sa série. Les pièces prises restent sur le plateau jusqu'à la fin de la série, puis sont retirées."
   ""
   "Quand un pion termine son tour sur la dernière rangée, il devient une dame. La dame est dite « volante » : elle glisse en diagonale aussi loin qu'elle veut."
   ""
   "Elle peut aussi prendre un pion adverse à distance, si la case derrière lui est libre."
   ""
-  "Pour jouer, touche une de tes pièces pour la sélectionner, puis touche la case d'arrivée. Le bouton Coups affiche les cases possibles, et le texte d'état signale la prise obligatoire."
+  "Toucher une de tes pièces t'oblige à la jouer."
+  ""
+  "Pour jouer, touche une de tes pièces pour la sélectionner, puis touche la case d'arrivée."
+  ""
+  "Le bouton Coups affiche les cases possibles, et le texte d'état signale la prise obligatoire."
   ""
   "Comment on gagne"
   ""
   "Tu gagnes si ton adversaire n'a plus de pions, ou s'il ne peut plus jouer aucun coup."
+  ""
+  "Match nul"
+  ""
+  "La partie est nulle si la même position apparaît trois fois, ou si vingt-cinq coups passent sans déplacer de pion ni prendre."
+  ""
+  "Deux dames contre une dame sont nulles tout de suite. Trois dames, deux dames et un pion, ou une dame et deux pions contre une dame sont nulles après seize coups de chaque côté."
 }, "\n"
 
 -- Source : bg_echecs.moon (deplacement de chaque piece : Pion l.89-105, Roi et
