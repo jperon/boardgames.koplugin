@@ -233,6 +233,12 @@ Uci.methodes = {
     @transport\ecrire "setoption name MultiPV value #{n}"
     n
 
+  -- Deux modes exclusifs, sur le MÊME processus moteur. `UCI_LimitStrength` est
+  -- une option PERSISTANTE : quitter le mode Elo sans la remettre à false
+  -- laisserait la limite de force active et le Skill Level serait ignoré par
+  -- Stockfish. On lève donc la limite AVANT d'envoyer un Skill Level, et
+  -- réciproquement on l'active avant un `UCI_Elo` (jamais les deux ensemble).
+  --
   -- n <= 10 : Skill Level = ⌊(n-1)*20/9⌋ (0 à 20), movetime = 100*n ms.
   --
   -- n >= 1350 : difficulté en NIVEAU ELO du moteur (échelle des échecs). On
@@ -240,7 +246,6 @@ Uci.methodes = {
   -- (`UCI_Elo`, spin 1350..2850 de Stockfish 11) ; le Skill Level, INCOMPATIBLE
   -- avec la limite de force, n'est pas envoyé et le champ `@skill` est remis à
   -- nil. movetime linéaire : 100 ms à 1350 Elo, 1000 ms à 2850.
-  -- Les deux modes sont exclusifs et se remplacent l'un l'autre.
   niveau: (n) =>
     echelle = bg_ouverture.Ouverture.echelle_elo
     -- Au-dessus du plus haut cran de l'échelle 1..10, le niveau est un ELO.
@@ -258,8 +263,12 @@ Uci.methodes = {
       n = 1 if n < 1
       n = 10 if n > 10
       skill = math.floor(((n - 1) * 20) / 9)
+      @elo = nil
       @skill = skill
       @movetime = 100 * n
+      -- La limite de force posée par un passage en mode Elo ne doit pas
+      -- survivre au retour en Skill Level.
+      @transport\ecrire "setoption name UCI_LimitStrength value false"
       @transport\ecrire "setoption name Skill Level value #{skill}"
       skill
 

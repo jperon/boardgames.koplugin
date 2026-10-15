@@ -256,8 +256,10 @@ Uci.methodes = {
         n = 10
       end
       local skill = math.floor(((n - 1) * 20) / 9)
+      self.elo = nil
       self.skill = skill
       self.movetime = 100 * n
+      self.transport:ecrire("setoption name UCI_LimitStrength value false")
       self.transport:ecrire("setoption name Skill Level value " .. tostring(skill))
       return skill
     end
