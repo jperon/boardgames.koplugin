@@ -1,10 +1,10 @@
 -- test/test_bg_regles.moon
--- Tests purs de bg_regles : presence des six textes, bornes de taille,
+-- Tests purs de bg_regles : presence des sept textes, bornes de taille,
 -- lignes courtes, pas de markdown, titre non vide, cle inconnue -> nil.
 helpers = require "test.helpers"
 Regles = require "bg_regles"
 
-cles = { "othello", "checkers", "dames", "chess", "latrunculorum", "rithmomachia" }
+cles = { "othello", "checkers", "dames", "chess", "latrunculorum", "rithmomachia", "go" }
 
 results = {}
 push = (v) -> results[#results + 1] = v

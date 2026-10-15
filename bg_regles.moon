@@ -7,7 +7,7 @@
 --   Regles.texte nom  -> chaine (paragraphes separes par "\n\n"), ou nil
 --   Regles.titre nom  -> chaine, ou nil
 -- Cles `nom` : "othello", "checkers", "dames", "chess", "latrunculorum",
--- "rithmomachia".
+-- "rithmomachia", "go".
 --
 -- Toute affirmation vient des sources citees en commentaire avant chaque
 -- texte. En cas de doute, le texte reste general.
@@ -222,6 +222,53 @@ texte_rithmomachia = table.concat {
   "La partie s'arrête quand une condition choisie est remplie. Le détail complet des règles se trouve dans le dossier docs du plugin."
 }, "\n"
 
+-- Source : bg_go.moon (plateau taille x taille, verifier_coup : « occupée »,
+-- « suicide » (absence de liberte et aucune capture) et « ko » (superko
+-- POSITIONNEL : la position resultante a deja ete vue) ; passer / deux_passes :
+-- deux passages consecutifs terminent la partie ; camps 1 = noirs, 2 = blancs,
+-- les noirs commencent), bg_go_score.moon (decompte chinois par surface :
+-- pierres + region vide bordee par une seule couleur ; komi ajoute au blanc)
+-- et board_games_go.moon (bouton « Passer », bouton « Taille » 9/13/19,
+-- aide : un point sur chaque coup legal). Regle chinoise, sans marquage des
+-- pierres mortes (lot 5) : le texte le dit.
+texte_go = table.concat {
+  "But du jeu"
+  ""
+  "Le Go se joue à deux sur un goban, c'est-à-dire une grille de lignes qui se croisent. Sur chaque croisement, on pose une pierre : noire pour un joueur, blanche pour l'autre. Les noirs commencent."
+  ""
+  "Le but est de contrôler le plus d'espace : on appelle territoire un espace vide entouré par tes pierres. Le joueur qui contrôle le plus de territoire à la fin gagne."
+  ""
+  "Comment on joue"
+  ""
+  "Chaque fois qu'un joueur pose une pierre, il regarde ses voisines : celles qui touchent la sienne en haut, en bas, à gauche ou à droite."
+  ""
+  "On compte les croisements libres qui entourent la pierre : ce sont ses libertés."
+  ""
+  "Si un joueur adverse est entièrement entouré et n'a plus aucune liberté, toutes ses pierres sont prises et disparaissent du goban."
+  ""
+  "Une pierre ne peut pas se suicider : poser une pierre qui n'aurait aucune liberté est refusé."
+  ""
+  "Une position déjà jouée ne peut pas être rejouée : reprendre immédiatement la pierre adverse après une prise est refusé. C'est la règle du ko."
+  ""
+  "Si tu n'as rien à poser, ou si tu veux le faire exprès, tu passes ton tour avec le bouton Passer. Deux passages de suite terminent la partie."
+  ""
+  "Comment on gagne"
+  ""
+  "À la fin, on compte à la chinoise : chaque camp additionne ses pierres posées et les points vides qu'il contrôle."
+  ""
+  "Un espace vide entouré par les deux couleurs, ou par aucune pierre, ne compte pour personne."
+  ""
+  "Le blanc reçoit en plus un komi de 7,5 points, pour équilibrer la partie. Le camp qui a le plus de points gagne."
+  ""
+  "Dans ce jeu, aucune pierre n'est retirée avant le décompte : les pierres qui restent sur le goban comptent pour leur camp."
+  ""
+  "Les boutons de l'écran"
+  ""
+  "Le bouton Passer laisse passer le tour. Le bouton Taille change la taille du goban, entre 9 sur 9, 13 sur 13 et 19 sur 19, et relance une partie neuve."
+  ""
+  "L'option « Afficher mes mouvements possibles » ajoute un petit point sur chaque croisement où tu peux poser, et un petit carré sur celui que le ko interdit."
+}, "\n"
+
 textes = {
   othello: texte_othello
   checkers: texte_checkers
@@ -229,6 +276,7 @@ textes = {
   chess: texte_chess
   latrunculorum: texte_latrunculorum
   rithmomachia: texte_rithmomachia
+  go: texte_go
 }
 
 titres = {
@@ -238,6 +286,7 @@ titres = {
   chess: "Règles des Échecs"
   latrunculorum: "Règles du Latrunculorum"
   rithmomachia: "Règles de la Rithmomachie"
+  go: "Règles du Go"
 }
 
 Regles = {
