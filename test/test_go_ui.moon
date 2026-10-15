@@ -1,0 +1,451 @@
+-- test/test_go_ui.moon
+-- Interface du Go a DEUX JOUEURS (lot 3) : interaction (coups legaux / refus et
+-- leur raison), bouton « Passer », fin de partie sur deux passages et resultat
+-- en regle chinoise, dessin du goban en 9 / 13 / 19 (mode nuit compris),
+-- changement de taille (def.colonnes / def.lignes), aller-retour
+-- exporter/importer, dernier coup, joueur au trait, texte de regles.
+--
+-- Modele : test_aide_dessin.moon pour le faux Blitbuffer qui COMPTABILISE les
+-- `paintCircle` par rayon (les marqueurs de coups possibles ont le rayon
+-- floor(u/8), les hoshi floor(u/12), les pierres floor(.45*u) : trois rayons
+-- disjoints), test_journal_othello.moon pour le contrat du `def`.
+
+helpers = require "test.helpers"
+faux = require "test.faux_koreader"
+
+import floor from math
+
+results = {}
+push = (v) -> results[#results + 1] = v
+
+U = 40
+RAYON_AIDE = floor(U / 8)      -- marqueurs de coups possibles et derniere pierre
+RAYON_HOSHI = floor(U / 12)     -- etoiles du goban
+RAYON_PIERRE = floor(.45 * U)   -- pierres
+
+-- Faux Blitbuffer installe AVANT le require du jeu (le module capture la table).
+compteur = {aide: 0, hoshi: 0, pierres: 0}
+BB = {
+  COLOR_BLACK: 0x000000
+  COLOR_WHITE: 0xFFFFFF
+  new: (l, h) ->
+    bb = {}
+    bb.fill = ->
+    bb.getWidth = -> (l or 0)
+    bb.getHeight = -> (h or 0)
+    bb.setRotation = ->
+    bb.paintRect = ->
+    bb.paintCircle = (x, y, r, c, plein) =>
+      compteur.aide += 1 if r == RAYON_AIDE
+      compteur.hoshi += 1 if r == RAYON_HOSHI
+      compteur.pierres += 1 if r == RAYON_PIERRE
+    bb.free = ->
+    bb
+}
+package.loaded["ffi/blitbuffer"] = BB
+package.loaded["ui/widget/iconwidget"] = faux.widget!
+package.loaded["ui/widget/textboxwidget"].setText = ->
+
+Reglages = require("bg_ouverture").Reglages
+-- Reglages injectes (pas de LuaSettings en test pur).
+store = {}
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = (chemin) ->
+  store[chemin] or= {}
+  d = store[chemin]
+  {
+    readSetting: (_, cle) -> d[cle]
+    saveSetting: (_, cle, v) -> d[cle] = v
+    flush: -> true
+    close: -> true
+  }
+os.execute "mkdir -p tests/tmp"
+
+Regles = require "bg_regles"
+jeu = require "bg_go"
+Score = require "bg_go_score"
+Go = require "board_games_go"
+def = Go.def
+
+-- Pose une pierre directement (construction de positions a la main).
+poser = (x, y, couleur) ->
+  jeu.plateau[y][x] = couleur
+  true
+
+-- Base factice : compte les rebuilds attendus apres un changement de taille.
+base_factice = ->
+  base = {}
+  base.appels = {}
+  base.historique = {vider: -> base.appels.vider = (base.appels.vider or 0) + 1}
+  base._recalculer = -> base.appels.recalculer = (base.appels.recalculer or 0) + 1
+  base.init_gestes = -> base.appels.gestes = (base.appels.gestes or 0) + 1
+  base._maj_barre = -> base.appels.barre = (base.appels.barre or 0) + 1
+  base.sauver = -> base.appels.sauver = (base.appels.sauver or 0) + 1
+  base.redessiner = -> base.appels.redessiner = (base.appels.redessiner or 0) + 1
+  base.jouer_humain = (fn) -> base.appels.jouer = (base.appels.jouer or 0) + 1; fn!
+  base
+
+-- ===========================================================================
+-- 1) Interaction : coups legaux, refus et raison
+-- ===========================================================================
+
+push helpers.runTest "go : def minimal conforme au contrat de la base", ->
+  helpers.assertEqual def.nom, "go"
+  helpers.assertEqual def.titre, "Go"
+  helpers.assertEqual def.machine_possible, false, "pas d'IA dans ce lot"
+  helpers.assertEqual def.orientation, nil, "le goban n'est jamais retourne"
+  helpers.assertEqual def.position_ia, nil, "pas de crochet IA dans ce lot"
+  helpers.assertEqual def.appliquer_coup_machine, nil, "pas de crochet IA dans ce lot"
+  helpers.assertEqual def.formats_echange, nil, "pas de format d'echange dans ce lot"
+  helpers.assertEqual def.echelle_analyse, nil, "pas d'analyse dans ce lot"
+  helpers.assertTrue def.cote_humain({}, "deux joueurs"), "cote_humain vrai"
+  helpers.assertFalse def.a_la_machine({}), "a_la_machine faux"
+
+push helpers.runTest "go : un tap legal pose la pierre", ->
+  jeu\commencer 9
+  helpers.assertTrue def.tap 5, 5
+  helpers.assertEqual jeu.plateau[5][5], 1, "pierre noire posee"
+  helpers.assertEqual jeu.joueur, 2, "trait au blanc"
+  helpers.assertEqual def.coups_joues!, 1
+
+push helpers.runTest "go : tap sur une case occupee -> refus « occupée »", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  def.tap 5, 5
+  lignes = def.texte_statut!
+  trouvee = false
+  for l in *lignes
+    trouvee = true if l\find("occupée", 1, true)
+  helpers.assertTrue trouvee, "le texte d'etat donne la raison du refus"
+
+push helpers.runTest "go : tap suicide -> refus « suicide »", ->
+  jeu\commencer 9
+  for _, case in ipairs {{5, 4}, {4, 5}, {6, 5}, {5, 6}}
+    poser case[1], case[2], 2
+  jeu.joueur = 1
+  helpers.assertFalse def.tap 5, 5, "le suicide est refuse"
+  helpers.assertEqual jeu.plateau[5][5], 0, "aucune pierre posee"
+  lignes = def.texte_statut!
+  trouvee = false
+  for l in *lignes
+    trouvee = true if l\find("Suicide", 1, true)
+  helpers.assertTrue trouvee, "raison du suicide affichee"
+
+push helpers.runTest "go : tap ko (superko positionnel) -> refus « ko »", ->
+  jeu\commencer 9
+  -- Position de ko classique construite a la main : les noirs (4,4), (6,4) et
+  -- (5,3) enferment la pierre blanche (5,4), dont la seule liberte est (5,5).
+  -- En jouant (5,5), les noirs la capturent ET se placent dans un groupe qui
+  -- n'a plus qu'une liberte, (5,4) : la reprise blanche y recreerait une
+  -- position deja vue, que le superko positionnel interdit. La position de
+  -- depart est enregistree dans les vues, comme le ferait un vrai deroule.
+  for _, case in ipairs {{4, 4}, {6, 4}, {5, 3}}
+    poser case[1], case[2], 1
+  for _, case in ipairs {{5, 4}, {4, 5}, {6, 5}, {5, 6}}
+    poser case[1], case[2], 2
+  jeu.vues[jeu\cle jeu.plateau] = true
+  jeu.joueur = 1
+  helpers.assertTrue def.tap 5, 5, "la prise est legale"
+  helpers.assertEqual jeu.plateau[4][5], 0, "la pierre blanche (5,4) est capturee"
+  helpers.assertEqual jeu.captures[1], 1, "une pierre capturee"
+  helpers.assertEqual jeu.joueur, 2, "trait au blanc"
+  helpers.assertFalse def.tap 5, 4, "la reprise immediate est interdite (ko)"
+  helpers.assertEqual jeu.plateau[4][5], 0, "la pierre n'est pas reposee"
+  lignes = def.texte_statut!
+  trouvee = false
+  for l in *lignes
+    trouvee = true if l\find("Ko", 1, true)
+  helpers.assertTrue trouvee, "raison du ko affichee"
+
+push helpers.runTest "go : le message de refus disparait au coup suivant", ->
+  jeu\commencer 9
+  poser 5, 5, 1
+  def.tap 5, 5
+  avec = false
+  for l in *def.texte_statut!
+    avec = true if l\find("occupée", 1, true)
+  helpers.assertTrue avec, "refus affiche"
+  def.tap 1, 1
+  avec = false
+  for l in *def.texte_statut!
+    avec = true if l\find("occupée", 1, true)
+  helpers.assertFalse avec, "plus de message de refus"
+
+-- ===========================================================================
+-- 2) Bouton « Passer » (machinerie commune)
+-- ===========================================================================
+
+push helpers.runTest "go : le bouton Passer passe par jouer_humain", ->
+  jeu\commencer 9
+  base = base_factice!
+  def.action_extra "Passer", base
+  helpers.assertEqual base.appels.jouer, 1, "mutation enveloppee par la base"
+  helpers.assertEqual jeu.journal[1], "pass", "le passage entre dans le journal"
+  helpers.assertEqual jeu.joueur, 2, "trait au blanc"
+  helpers.assertEqual def.coups_joues!, 0, "un passage n'est pas un coup joue"
+  helpers.assertEqual def.noter_dernier!, "Dernier coup : noirs passe"
+
+push helpers.runTest "go : Passer est inactif une fois la partie finie", ->
+  jeu\commencer 9
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  helpers.assertTrue def.est_finie!
+  helpers.assertFalse def.extra_actif "Passer", "bouton grise en fin de partie"
+  def.action_extra "Passer", base
+  helpers.assertEqual #jeu.journal, 2, "aucun troisieme passage journalise"
+
+-- ===========================================================================
+-- 3) Fin de partie et resultat (regle chinoise, komi 7,5)
+-- ===========================================================================
+
+-- Position finale a la main : le mur de pierres-noires (rangee 5) borde la
+-- region vide des rangees 1 a 4, qui est donc du territoire noir (36 points).
+construire_finale_noirs = ->
+  jeu\commencer 9
+  for x = 1, 9
+    poser x, 5, 1
+  for x = 1, 9
+    for y = 6, 9
+      poser x, y, 2
+  true
+
+push helpers.runTest "go : deux passes -> fin de partie, les noirs gagnent", ->
+  construire_finale_noirs!
+  base = base_factice!
+  def.action_extra "Passer", base
+  helpers.assertFalse def.est_finie!, "un seul passage ne finit pas la partie"
+  def.action_extra "Passer", base
+  helpers.assertTrue def.est_finie!
+  -- Noirs : 9 pierres + 36 points = 45 ; Blancs : 36 pierres + 7,5 = 43,5.
+  helpers.assertEqual def.resultat_partie!, "1-0"
+  lignes = def.texte_statut!
+  trouvee = false
+  for l in *lignes
+    trouvee = true if l\find("45", 1, true) and l\find("43,5", 1, true)
+  helpers.assertTrue trouvee, "score detaille affiche (lignes : #{table.concat lignes, ' / '})"
+
+push helpers.runTest "go : les blancs gagnent aussi (0-1)", ->
+  jeu\commencer 9
+  for x = 1, 9
+    poser x, 5, 2
+  for x = 1, 9
+    for y = 6, 9
+      poser x, y, 2
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  helpers.assertTrue def.est_finie!
+  -- Blancs : 45 pierres + 7,5 de komi ; Noirs : rien du tout.
+  helpers.assertEqual def.resultat_partie!, "0-1"
+
+push helpers.runTest "go : egalite -> 1/2-1/2 (aucun vainqueur)", ->
+  construire_finale_noirs!
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  vrai = Score.score
+  Score.score = (soi, plateau, komi, morts) -> {vainqueur: 0, noir: 1, blanc: 1}
+  resultat = def.resultat_partie!
+  Score.score = vrai
+  helpers.assertEqual resultat, "1/2-1/2"
+
+
+push helpers.runTest "go : taps et passages refuses apres la fin", ->
+  jeu\commencer 9
+  def.tap 1, 1
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  helpers.assertTrue def.est_finie!
+  avant = def.coups_joues!
+  helpers.assertFalse def.tap 5, 5, "plus aucun coup apres la fin"
+  helpers.assertEqual def.coups_joues!, avant
+
+push helpers.runTest "go : resultat_partie nil tant que la partie n'est pas finie", ->
+  jeu\commencer 9
+  helpers.assertFalse def.resultat_partie! or false, "nil tant que non finie"
+
+-- ===========================================================================
+-- 4) Dessin
+-- ===========================================================================
+
+dessiner = (aide, nuit, u = U) ->
+  bb = BB.new 320, 320
+  compteur.aide, compteur.hoshi, compteur.pierres = 0, 0, 0
+  def.dessiner bb, u, {nuit: nuit or false, orientation: false, u: u, aide: aide}
+  {aide: compteur.aide, hoshi: compteur.hoshi, pierres: compteur.pierres}
+
+push helpers.runTest "go : dessin en 9, 13 et 19, jour et nuit, sans plantage", ->
+  for taille in *Go.TAILLES
+    jeu\commencer taille
+    def.tap 1, 1
+    for nuit in *{false, true}
+      for aide in *{false, true}
+        r = dessiner aide, nuit
+        helpers.assertEqual r.hoshi, taille == 9 and 5 or taille == 13 and 5 or 9,
+          "#{taille}x#{taille} : #{r.hoshi} hoshi"
+        helpers.assertEqual r.pierres, 1, "#{taille}x#{taille} : une pierre dessinee"
+  true
+
+push helpers.runTest "go : aide off -> aucun marqueur de coup possible", ->
+  jeu\commencer 9
+  r = dessiner false, false
+  helpers.assertEqual r.aide, 0, "aucun marqueur"
+
+push helpers.runTest "go : aide on -> un marqueur par intersection legale", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  r = dessiner true, false
+  attendus = 0
+  for y = 1, 9
+    for x = 1, 9
+      attendus += 1 if jeu.plateau[y][x] == 0 and jeu\verifier_coup x, y
+  helpers.assertTrue attendus > 0, "des coups legaux existent"
+  -- Le compte inclut le marqueur de la DERNIERE pierre jouee (meme rayon).
+  helpers.assertEqual r.aide, attendus + 1, "#{attendus} coups legaux + la derniere pierre"
+
+push helpers.runTest "go : le dessin ne modifie pas l'etat", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  avant = jeu\exporter!
+  dessiner true, false
+  dessiner true, true
+  helpers.assertEqual jeu\exporter!, avant, "plateau inchange"
+
+-- ===========================================================================
+-- 5) Taille variable
+-- ===========================================================================
+
+push helpers.runTest "go : def.colonnes / def.lignes valent 9 par defaut", ->
+  helpers.assertEqual def.colonnes, 9
+  helpers.assertEqual def.lignes, 9
+
+push helpers.runTest "go : changer de taille repart une partie neuve et redessine", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  base = base_factice!
+  Go.appliquer_taille base, 19
+  helpers.assertEqual def.colonnes, 19
+  helpers.assertEqual def.lignes, 19
+  helpers.assertEqual jeu.taille, 19
+  helpers.assertEqual jeu.joueur, 1, "les noirs commencent"
+  helpers.assertEqual def.coups_joues!, 0, "partie neuve"
+  helpers.assertEqual jeu.plateau[5][5], 0, "goban vide"
+  helpers.assertTrue base.appels.recalculer and base.appels.gestes and base.appels.redessiner,
+    "la base a recalcule et redessine"
+
+push helpers.runTest "go : le bouton Taille cycle 9 -> 13 -> 19 -> 9", ->
+  jeu\commencer 9
+  Go.appliquer_taille base_factice!, 9
+  base = base_factice!
+  def.action_extra "Taille du goban", base
+  helpers.assertEqual def.colonnes, 13, "9 -> 13"
+  def.action_extra "Taille du goban", base
+  helpers.assertEqual def.colonnes, 19, "13 -> 19"
+  def.action_extra "Taille du goban", base
+  helpers.assertEqual def.colonnes, 9, "19 -> 9"
+
+push helpers.runTest "go : changer de taille avec une partie en cours demande confirmation", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  base = base_factice!
+  UIManager = require "ui/uimanager"
+  avant = #UIManager.affichages
+  def.action_extra "Taille du goban", base
+  helpers.assertEqual #UIManager.affichages, avant + 1, "une confirmation est ouverte"
+  helpers.assertEqual def.colonnes, 9, "la taille n'a pas encore change"
+  boite = UIManager.affichages[#UIManager.affichages]
+  boite.ok_callback!
+  helpers.assertEqual def.colonnes, 13, "la confirmation applique la nouvelle taille"
+
+push helpers.runTest "go : la taille est lue dans les reglages a l'ouverture", ->
+  -- def.charger_sauvegarde est le crochet appele par la base AVANT son premier
+  -- _recalculer : c'est la qu'il faut que def.colonnes/def.lignes soient justes.
+  os.remove "./tests/tmp/go.sav"
+  Reglages.sauver "go", {taille: 13}
+  jeu\commencer 9
+  helpers.assertEqual def.charger_sauvegarde!, 13, "taille memorisee employee"
+  helpers.assertEqual def.colonnes, 13
+  helpers.assertEqual def.lignes, 13
+
+push helpers.runTest "go : une partie reprise impose SA taille", ->
+  jeu\commencer 19
+  def.tap 10, 10
+  jeu\sauver!
+  Reglages.sauver "go", {taille: 9}
+  def.charger_sauvegarde!
+  helpers.assertEqual def.colonnes, 19, "la partie en cours fait foi"
+  helpers.assertEqual def.coups_joues!, 1, "la partie a bien ete rechargee"
+  os.remove "./tests/tmp/go.sav"
+
+-- ===========================================================================
+-- 6) Contrat : export/import, dernier coup, joueur au trait
+-- ===========================================================================
+
+push helpers.runTest "go : exporter/importer aller-retour conserve tout", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  def.tap 4, 4
+  instantane = def.exporter!
+  def.tap 3, 3
+  helpers.assertEqual def.coups_joues!, 3
+  helpers.assertTrue def.importer instantane
+  helpers.assertEqual def.coups_joues!, 2
+  helpers.assertEqual def.exporter!, instantane, "import/export idempotents"
+  helpers.assertEqual def.noter_dernier!, "Dernier coup : blancs d6"
+
+push helpers.runTest "go : rejouer! ∘ coups! = identite (passes compris)", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.tap 3, 3
+  liste = [nom for nom in *def.coups!]
+  attendu = def.exporter!
+  helpers.assertTrue def.rejouer liste
+  helpers.assertEqual table.concat(def.coups!, ","), table.concat liste, ","
+  helpers.assertEqual def.exporter!, attendu
+  helpers.assertFalse def.rejouer {"e5", "e5"}, "coup illegal detecte"
+
+push helpers.runTest "go : passer s'ecrit dans le journal, un coup aussi", ->
+  jeu\commencer 9
+  def.tap 5, 5
+  base = base_factice!
+  def.action_extra "Passer", base
+  liste = def.coups!
+  helpers.assertEqual #liste, 2
+  helpers.assertEqual liste[1], "e5"
+  helpers.assertEqual liste[2], "pass"
+
+push helpers.runTest "go : joueur_au_trait suit le moteur", ->
+  jeu\commencer 9
+  helpers.assertEqual def.joueur_au_trait!, 1, "les noirs commencent"
+  def.tap 5, 5
+  helpers.assertEqual def.joueur_au_trait!, 2, "trait au blanc"
+
+push helpers.runTest "go : texte d'etat — trait, goban, captures", ->
+  jeu\commencer 13
+  def.tap 7, 7
+  lignes = table.concat def.texte_statut!, "\n"
+  helpers.assertTrue lignes\find("blancs jouent", 1, true) ~= nil, "trait aux blancs"
+  helpers.assertTrue lignes\find("13", 1, true) ~= nil, "taille du goban"
+  helpers.assertTrue lignes\find("Captures : noirs 0, blancs 0", 1, true) ~= nil, "captures"
+
+-- ===========================================================================
+-- 7) Regles
+-- ===========================================================================
+
+push helpers.runTest "go : le texte de regles existe et est substantiel", ->
+  t = Regles.texte "go"
+  helpers.assertTrue type(t) == "string", "texte est une chaine"
+  helpers.assertTrue #t > 400, "texte > 400 caracteres (#{#t})"
+  helpers.assertTrue #t < 2500, "texte < 2500 caracteres (#{#t})"
+  helpers.assertTrue type(Regles.titre "go") == "string" and #Regles.titre("go") > 0, "titre non vide"
+  for ligne in t\gmatch "[^\n]*"
+    helpers.assertTrue #ligne <= 200, "ligne trop longue : #{ligne}"
+  for sujet in *{"libertés", "suicide", "Passer", "7,5"}
+    helpers.assertTrue t\find(sujet, 1, true) ~= nil, "le texte parle de « #{sujet} »"
+
+os.exit 1 if not helpers.report results
+print "All tests passed"
