@@ -32,10 +32,12 @@ local Pgn = require("bg_pgn")
 local Historique
 Historique = require("bg_nulles_historique").Historique
 local ui_common = require("ui_common")
+local bg_ouverture = require("bg_ouverture")
 local blancs, noirs = 1, 2
 local gray = Blitbuffer.COLOR_GRAY_B
 local lightgray = Blitbuffer.COLOR_GRAY_D
 local white = Blitbuffer.COLOR_WHITE
+local echelle = bg_ouverture.Ouverture.echelle_elo
 local rect_case
 rect_case = function(cx, cy, u, marge_x, marge_y, orientation)
   return {
@@ -605,6 +607,7 @@ local def = {
   lignes = 8,
   fichier_partie = "chess.sav",
   fichier_config = "chess_machine.sav",
+  echelle_niveau = echelle,
   machine_possible = function()
     return Uci.localiser_binaire() ~= nil
   end,
@@ -642,7 +645,7 @@ local def = {
     local cfg = {
       machine = false,
       joueur = blancs,
-      niveau = 5,
+      niveau = echelle.defaut,
       delai = 0.3
     }
     local f = open(CHEMIN_CONFIG)
@@ -654,7 +657,7 @@ local def = {
       if type(d) == "table" then
         cfg.machine = d.machine and true or false
         cfg.joueur = d.joueur or blancs
-        cfg.niveau = d.niveau or 5
+        cfg.niveau = bg_ouverture.Ouverture.niveau_propre(echelle, d.niveau)
       end
     end
     if binaire_absent or Uci.localiser_binaire() == nil then

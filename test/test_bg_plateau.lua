@@ -245,6 +245,42 @@ construire = function(config)
   }), true)
   return o
 end
+local def_elo
+do
+  local _tbl_0 = { }
+  for k, v in pairs(def) do
+    _tbl_0[k] = v
+  end
+  def_elo = _tbl_0
+end
+def_elo.nom = "fauxelo"
+def_elo.titre = "Faux échecs"
+def_elo.echelle_niveau = B.Ouverture.echelle_elo
+local PlateauElo = Bg.BasePlateau.etendre(def_elo)
+local SAV_ELO = "./tests/tmp/fauxelo.sav"
+local CSAV_ELO = "./tests/tmp/fauxelo_config.sav"
+local construire_elo
+construire_elo = function(config)
+  os.remove(SAV_ELO)
+  os.remove(CSAV_ELO)
+  local o = PlateauElo:new({
+    parent = nil
+  })
+  o:appliquer_config((config or {
+    machine = true,
+    joueur = 2,
+    niveau = 1800
+  }), true)
+  return o
+end
+local vider_unjoueur_elo
+vider_unjoueur_elo = function()
+  local d = store[Reglages.chemin("fauxelo")]
+  if d then
+    d.un_joueur = nil
+    d.couleur = nil
+  end
+end
 local g
 g = function(x, y)
   return {
@@ -944,6 +980,68 @@ push(helpers.runTest("réglages : niveau saisi au SpinWidget (1..10), persisté"
   sw.callback(sw)
   helpers.assertEqual(o.config.niveau, 10, "borne à 10")
   return vider_unjoueur()
+end))
+push(helpers.runTest("échelle Elo : SpinWidget 1350..2850 par pas de 50, libellé « Elo : 1800 »", function()
+  vider_unjoueur_elo()
+  local o = construire_elo()
+  helpers.assertEqual(o.config.niveau, 1800, "défaut de l'échelle appliqué")
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "Elo : 1800"), "libellé du bouton avec le libellé de l'échelle")
+  bouton(d, "Elo : 1800").callback()
+  local sw = dernier_dialogue()
+  helpers.assertEqual(sw.value, 1800, "valeur courante proposée")
+  helpers.assertEqual(sw.value_min, 1350)
+  helpers.assertEqual(sw.value_max, 2850)
+  helpers.assertEqual(sw.value_step, 50)
+  helpers.assertEqual(sw.value_hold_step, 100, "appui long = un pas double")
+  sw.value = 2400
+  sw.callback(sw)
+  helpers.assertEqual(o.config.niveau, 2400, "niveau Elo appliqué")
+  helpers.assertEqual(Reglages.charger("fauxelo").niveau, 2400, "niveau Elo persisté")
+  local d2 = dernier_dialogue()
+  helpers.assertTrue(bouton(d2, "Elo : 2400"), "libellé à jour")
+  return vider_unjoueur_elo()
+end))
+push(helpers.runTest("échelle Elo : un niveau mémorisé 5 (ancienne échelle) retombe sur 1800", function()
+  Reglages.sauver("fauxelo", {
+    niveau = 5
+  })
+  local o = construire_elo({
+    machine = true,
+    joueur = 2
+  })
+  helpers.assertEqual(o.config.niveau, 1800, "5 hors échelle -> défaut de l'échelle")
+  Reglages.sauver("fauxelo", {
+    niveau = 1823
+  })
+  o = construire_elo({
+    machine = true,
+    joueur = 2
+  })
+  helpers.assertEqual(o.config.niveau, 1800, "arrondi au pas de 50")
+  Reglages.sauver("fauxelo", {
+    niveau = 2500
+  })
+  o = construire_elo({
+    machine = true,
+    joueur = 2
+  })
+  helpers.assertEqual(o.config.niveau, 2500, "valeur dans l'échelle conservée")
+  return vider_unjoueur_elo()
+end))
+push(helpers.runTest("échelle Elo : en-tête d'archive « Machine (Elo 1800) »", function()
+  vider_unjoueur_elo()
+  local o = construire_elo()
+  local e = o:entetes_partie()
+  helpers.assertEqual(e.blancs, "Machine (Elo 1800)", "en-tête de la machine avec le libellé Elo")
+  helpers.assertEqual(e.noirs, "Humain")
+  o.config.niveau = 2400
+  e = o:entetes_partie()
+  helpers.assertEqual(e.blancs, "Machine (Elo 2400)")
+  o.config.joueur = 1
+  e = o:entetes_partie()
+  helpers.assertEqual(e.noirs, "Machine (Elo 2400)", "en-tête suivant le camp de l'humain")
+  return vider_unjoueur_elo()
 end))
 push(helpers.runTest("réglages : délai de la machine, bouton dédié (3 choix)", function()
   vider_unjoueur()

@@ -72,6 +72,21 @@ do
       return Blitbuffer.COLOR_WHITE
     end
   end
+  _with_0.echelle = function(self)
+    return Ouverture.echelle_propre(self.def and self.def.echelle_niveau or nil)
+  end
+  _with_0.niveau_propre = function(self, n)
+    return Ouverture.niveau_propre(self:echelle(), n)
+  end
+  _with_0.niveau_borne = function(self, n)
+    return Ouverture.niveau_borne(self:echelle(), n)
+  end
+  _with_0.niveau_defaut = function(self)
+    return (self:echelle()).defaut
+  end
+  _with_0.texte_niveau = function(self)
+    return Ouverture.libelle_niveau(self:echelle(), self.config and self.config.niveau or nil)
+  end
   _with_0._creer_fond = function(self)
     self.fond = nil
     if not (self.def and self.def.coups) then
@@ -297,7 +312,7 @@ do
     self.config = {
       machine = false,
       joueur = 1,
-      niveau = 5,
+      niveau = self:niveau_defaut(),
       delai = 0.3
     }
     if self.def.config_lire then
@@ -323,7 +338,7 @@ do
           if machine then
             self.config.machine = machine == "1"
             self.config.joueur = tonumber(joueur) or 1
-            self.config.niveau = tonumber(niveau) or 5
+            self.config.niveau = self:niveau_propre(tonumber(niveau))
             if delai and delai ~= "" then
               self.config.delai = tonumber(delai)
             end
@@ -342,7 +357,7 @@ do
       do
         local f = io.open(self.config_sav, "w")
         if f then
-          f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or 5) .. " " .. tostring(self.config.delai or 0.3) .. "\n")
+          f:write(tostring(self.config.machine and 1 or 0) .. " " .. tostring(self.config.joueur) .. " " .. tostring(self.config.niveau or self:niveau_defaut()) .. " " .. tostring(self.config.delai or 0.3) .. "\n")
           f:close()
         end
       end
@@ -371,7 +386,7 @@ do
       end
     end
     local fini = self.def.est_finie()
-    local defauts = Reglages.charger(self.def.nom)
+    local defauts = Reglages.charger(self.def.nom, self.def.echelle_niveau)
     local config = self.config
     if existe and self.def.config_partie then
       local pc = self.def.config_partie()
@@ -412,7 +427,7 @@ do
       reset = false
     end
     cfg = cfg or { }
-    local reglages = Reglages.charger(self.def.nom)
+    local reglages = Reglages.charger(self.def.nom, self.def.echelle_niveau)
     local aide
     if self.config and self.config.aide then
       aide = self.config.aide
@@ -422,7 +437,7 @@ do
     self.config = {
       machine = cfg.machine and true or false,
       joueur = cfg.joueur or 1,
-      niveau = cfg.niveau or reglages.niveau or 5,
+      niveau = self:niveau_propre(cfg.niveau or reglages.niveau),
       delai = reglages.delai or 0.3,
       aide = aide
     }
@@ -470,7 +485,8 @@ do
       return e
     end
     local cfg = self.config or { }
-    local machine = "Machine (niveau " .. tostring(cfg.niveau or 5) .. ")"
+    e = self:echelle()
+    local machine = "Machine (" .. tostring(e.libelle) .. " " .. tostring(self:niveau_propre(cfg.niveau)) .. ")"
     if cfg.machine then
       if cfg.joueur == 2 then
         return {
@@ -545,7 +561,7 @@ do
     return {
       machine = cfg.machine and true or false,
       joueur = cfg.joueur or courant.joueur or 1,
-      niveau = cfg.niveau or courant.niveau or 5
+      niveau = self:niveau_propre(cfg.niveau or courant.niveau)
     }
   end
   _with_0.reprendre = function(self, partie)
@@ -616,7 +632,7 @@ do
     return mp
   end
   _with_0.config_nouvelle_partie = function(self)
-    local defauts = Reglages.charger(self.def.nom)
+    local defauts = Reglages.charger(self.def.nom, self.def.echelle_niveau)
     local machine = defauts.un_joueur and self:machine_possible() or false
     if not (machine) then
       machine = false
@@ -624,7 +640,7 @@ do
     return {
       machine = machine,
       joueur = Ouverture.camp_depuis_couleur(defauts.couleur),
-      niveau = defauts.niveau or 5
+      niveau = defauts.niveau
     }
   end
   _with_0.demarrer_nouvelle_partie = function(self)
@@ -653,7 +669,7 @@ do
     return self:jouer_coup_machine()
   end
   _with_0.nouvel_adversaire = function(self)
-    local niveau = self.config.niveau or 5
+    local niveau = self:niveau_propre(self.config.niveau)
     local delai_ms = floor((self.config.delai or 0.3) * 1000)
     if self.def.controleur then
       return self.def.controleur(niveau, delai_ms)
@@ -874,7 +890,7 @@ do
       return UIManager:show(etape)
     end
     poser_niveau = function(n)
-      n = max(1, min(10, tonumber(n) or 5))
+      n = self:niveau_borne(n)
       self.config.niveau = n
       Reglages.sauver(self.def.nom, {
         niveau = n
@@ -884,15 +900,16 @@ do
       return principal()
     end
     choisir_niveau = function()
+      local e = self:echelle()
       local SpinWidget = require("ui/widget/spinwidget")
       fermer()
       etape = SpinWidget:new({
         title_text = "Niveau de difficulté",
-        value = self.config.niveau or 5,
-        value_min = 1,
-        value_max = 10,
-        value_step = 1,
-        value_hold_step = 2,
+        value = self:niveau_propre(self.config.niveau),
+        value_min = e.min,
+        value_max = e.max,
+        value_step = e.pas,
+        value_hold_step = e.pas * 2,
         modal = true,
         callback = function(w)
           return poser_niveau(w.value)
@@ -1087,7 +1104,7 @@ do
         }
         lignes[#lignes + 1] = {
           {
-            text = "Niveau : " .. tostring(tostring(self.config.niveau or 5)),
+            text = self:texte_niveau(),
             callback = choisir_niveau
           }
         }

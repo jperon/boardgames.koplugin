@@ -104,14 +104,22 @@ package.loaded["adversaire_uci"] = {
     return faux_adv
   end
 }
+local DataStorage = require("datastorage")
 local ChessModule = require("board_games_chess")
 local def = ChessModule.def
 local jeu = require("bg_echecs")
 local Uci = require("bg_uci")
+local CHEMIN_CONFIG = tostring(DataStorage:getDataDir()) .. "/chess_machine.sav"
 local results = { }
 local push
 push = function(v)
   results[#results + 1] = v
+end
+local ecrire_config_bidon
+ecrire_config_bidon = function(t)
+  local f = io.open(CHEMIN_CONFIG, "w")
+  f:write(serialiser(t))
+  return f:close()
 end
 local replace_col
 replace_col = function(s, x, ch)
@@ -349,7 +357,7 @@ push(helpers.runTest("config : aller-retour au format dump", function()
     config = {
       machine = true,
       joueur = 2,
-      niveau = 7
+      niveau = 2400
     }
   }
   def.config_ecrire(p)
@@ -357,7 +365,44 @@ push(helpers.runTest("config : aller-retour au format dump", function()
   def.config_lire(p2)
   helpers.assertEqual(p2.config.machine, true, "machine reprise")
   helpers.assertEqual(p2.config.joueur, 2, "joueur repris")
-  helpers.assertEqual(p2.config.niveau, 7, "niveau repris")
+  helpers.assertEqual(p2.config.niveau, 2400, "niveau Elo repris")
+  Uci.localiser_binaire = ancien
+end))
+push(helpers.runTest("config : difficulté par défaut = 1800 Elo", function()
+  local ancien = Uci.localiser_binaire
+  Uci.localiser_binaire = function()
+    return "/bin/faux-stockfish"
+  end
+  helpers.assertEqual(def.echelle_niveau.defaut, 1800, "défaut du def échecs")
+  os.remove(CHEMIN_CONFIG)
+  local p = { }
+  def.config_lire(p)
+  helpers.assertEqual(p.config.niveau, 1800, "aucun réglage mémorisé -> 1800")
+  ecrire_config_bidon({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  p = { }
+  def.config_lire(p)
+  helpers.assertEqual(p.config.niveau, 1800, "hors échelle -> 1800")
+  ecrire_config_bidon({
+    machine = true,
+    joueur = 1,
+    niveau = 3000
+  })
+  p = { }
+  def.config_lire(p)
+  helpers.assertEqual(p.config.niveau, 1800, "3000 hors échelle -> 1800")
+  ecrire_config_bidon({
+    machine = true,
+    joueur = 1,
+    niveau = 2600
+  })
+  p = { }
+  def.config_lire(p)
+  helpers.assertEqual(p.config.niveau, 2600, "valeur Elo dans l'échelle conservée")
+  os.remove(CHEMIN_CONFIG)
   Uci.localiser_binaire = ancien
 end))
 push(helpers.runTest("config : machine desactivee si le binaire manque", function()

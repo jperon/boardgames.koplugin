@@ -21,6 +21,17 @@
 --                            par defaut Barre.taille_max_icone!
 --                            (Screen:scaleBySize(64)) ; surchargeable par un
 --                            jeu (ex. rithmomachie, bande en colonne etroite)
+--   def.echelle_niveau       (option) echelle de difficulte {min, max, pas,
+--                            defaut, libelle} ; par defaut {min: 1, max: 10,
+--                            pas: 1, defaut: 5, libelle: "niveau"}. Les echecs
+--                            jouent en ELO du moteur : {min: 1350, max: 2850,
+--                            pas: 50, defaut: 1800, libelle: "Elo"}
+--                            (bg_ouverture.Ouverture.echelle_elo). La base
+--                            normalise PARTOUT le niveau (config, reglages,
+--                            SpinWidget, libelles, en-tetes d'archive) : une
+--                            valeur memorisee hors de l'echelle du jeu retombe
+--                            sur son defaut (aucune compatibilite avec
+--                            l'ancienne echelle d'un autre jeu).
 --   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
 --   def.boutons_extra        (option) [{icone, nom, rappel, actif}] ou une
 --                            fonction (base) -> liste (permet un bouton a
@@ -222,6 +233,32 @@ BasePlateau = with InputContainer\extend
   ._couleur_opposee = =>
     if Device.screen.night_mode then Blitbuffer.COLOR_BLACK else Blitbuffer.COLOR_WHITE
 
+  -- -- Échelle de difficulté ------------------------------------------------
+  -- Chaque jeu peut surcharger l'échelle du niveau de difficulté par
+  -- `def.echelle_niveau` = {min, max, pas, defaut, libelle} ; sans elle, un
+  -- niveau 1..10 (défaut 5). La normalisation vit dans bg_ouverture, une seule
+  -- fois pour tous les jeux (bg_ouverture.Ouverture.echelle_propre).
+  .echelle = =>
+    Ouverture.echelle_propre @def and @def.echelle_niveau or nil
+
+  -- Niveau ramené dans l'échelle du jeu ; un niveau absent ou hors échelle
+  -- (p. ex. un ancien « 5 » aux échecs) vaut le défaut de l'échelle.
+  .niveau_propre = (n) =>
+    Ouverture.niveau_propre @echelle!, n
+
+  -- Niveau borné aux crans de l'échelle (jamais de saut au défaut) : saisie
+  -- utilisateur, SpinWidget.
+  .niveau_borne = (n) =>
+    Ouverture.niveau_borne @echelle!, n
+
+  -- Défaut de l'échelle du jeu (1800 aux échecs, 5 ailleurs).
+  .niveau_defaut = =>
+    (@echelle!).defaut
+
+  -- Libellé du niveau dans les réglages : « Niveau : 5 », « Elo : 1800 ».
+  .texte_niveau = =>
+    Ouverture.libelle_niveau @echelle!, @config and @config.niveau or nil
+
   -- -- Analyse en arrière-plan ---------------------------------------------
   -- Fond d'analyse (bg_analyse_fond) : il évalue chaque position de la partie
   -- en cours, par tranches, sans jamais bloquer l'interface ni rejouer la
@@ -405,7 +442,7 @@ BasePlateau = with InputContainer\extend
   .charger_config = =>
     -- `aide` n'est PAS pose ici : elle est chargee depuis les reglages par
     -- `appliquer_config` (qui la preserve ensuite d'un appel a l'autre).
-    @config = {machine: false, joueur: 1, niveau: 5, delai: 0.3}
+    @config = {machine: false, joueur: 1, niveau: @niveau_defaut!, delai: 0.3}
     if @def.config_lire
       @def.config_lire @
     elseif f = io.open @config_sav, "r"
@@ -423,7 +460,7 @@ BasePlateau = with InputContainer\extend
       if machine
         @config.machine = machine == "1"
         @config.joueur = tonumber(joueur) or 1
-        @config.niveau = tonumber(niveau) or 5
+        @config.niveau = @niveau_propre tonumber(niveau)
         @config.delai = tonumber(delai) if delai and delai != ""
     true
 
@@ -433,7 +470,7 @@ BasePlateau = with InputContainer\extend
     elseif @def.ecrire_config
       @def.ecrire_config @config_sav, @config
     elseif f = io.open @config_sav, "w"
-      f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or 5} #{@config.delai or 0.3}\n"
+      f\write "#{@config.machine and 1 or 0} #{@config.joueur} #{@config.niveau or @niveau_defaut!} #{@config.delai or 0.3}\n"
       f\close!
     true
 
@@ -458,7 +495,7 @@ BasePlateau = with InputContainer\extend
       existe = true
       f\close!
     fini = @def.est_finie!
-    defauts = Reglages.charger @def.nom
+    defauts = Reglages.charger @def.nom, @def.echelle_niveau
     -- Compatibilite des anciennes sauvegardes : un jeu dont la config
     -- (adversaire/couleur/niveau) etait stockee DANS le fichier de partie peut
     -- l'exposer via def.config_partie (lue par def.charger_sauvegarde). Elle
@@ -496,7 +533,7 @@ BasePlateau = with InputContainer\extend
 
   .appliquer_config = (cfg, reset=false) =>
     cfg or= {}
-    reglages = Reglages.charger @def.nom
+    reglages = Reglages.charger @def.nom, @def.echelle_niveau
     -- Option commune « afficher les mouvements possibles », definie par joueur :
     -- on PRESERVE la valeur courante si elle existe deja (nouvelle partie ou
     -- reprise : le reglage est memorize par jeu, il ne depend pas de la partie).
@@ -504,7 +541,7 @@ BasePlateau = with InputContainer\extend
     @config = {
       machine: cfg.machine and true or false
       joueur: cfg.joueur or 1
-      niveau: cfg.niveau or reglages.niveau or 5
+      niveau: @niveau_propre(cfg.niveau or reglages.niveau)
       delai: reglages.delai or 0.3
       aide: aide
     }
@@ -542,7 +579,8 @@ BasePlateau = with InputContainer\extend
     if e
       return e
     cfg = @config or {}
-    machine = "Machine (niveau #{cfg.niveau or 5})"
+    e = @echelle!
+    machine = "Machine (#{e.libelle} #{@niveau_propre cfg.niveau})"
     if cfg.machine
       if cfg.joueur == 2
         {blancs: machine, noirs: "Humain"}
@@ -599,7 +637,7 @@ BasePlateau = with InputContainer\extend
     {
       machine: cfg.machine and true or false
       joueur: cfg.joueur or courant.joueur or 1
-      niveau: cfg.niveau or courant.niveau or 5
+      niveau: @niveau_propre(cfg.niveau or courant.niveau)
     }
 
   -- Reprend une partie archivée : `def.rejouer` rejoue ses coups bruts depuis
@@ -671,13 +709,13 @@ BasePlateau = with InputContainer\extend
   -- mémorisés : « Un joueur » (si le jeu accepte la machine), camp de
   -- l'humain (« hasard » est tiré à CHAQUE nouvelle partie) et niveau.
   .config_nouvelle_partie = =>
-    defauts = Reglages.charger @def.nom
+    defauts = Reglages.charger @def.nom, @def.echelle_niveau
     machine = defauts.un_joueur and @machine_possible! or false
     machine = false unless machine
     {
       machine: machine
       joueur: Ouverture.camp_depuis_couleur defauts.couleur
-      niveau: defauts.niveau or 5
+      niveau: defauts.niveau
     }
 
   -- Démarre la nouvelle partie avec les options configurées. Le hook
@@ -702,7 +740,7 @@ BasePlateau = with InputContainer\extend
     @jouer_coup_machine!
 
   .nouvel_adversaire = =>
-    niveau = @config.niveau or 5
+    niveau = @niveau_propre @config.niveau
     delai_ms = floor((@config.delai or 0.3) * 1000)
     if @def.controleur
       @def.controleur niveau, delai_ms
@@ -875,23 +913,25 @@ BasePlateau = with InputContainer\extend
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
     poser_niveau = (n) ->
-      n = max 1, min(10, tonumber(n) or 5)
+      n = @niveau_borne n
       @config.niveau = n
       Reglages.sauver @def.nom, {niveau: n}
       @sauver_config!
       trace @def.nom, ": niveau", n
       principal!
-    -- Saisie du niveau : SpinWidget KOReader (plage 1..10).
+    -- Saisie du niveau : SpinWidget KOReader, dont la plage et le pas sont
+    -- ceux de l'échelle du jeu (1..10 partout, 1350..2850 par 50 aux échecs).
     choisir_niveau = ->
+      e = @echelle!
       SpinWidget = require "ui/widget/spinwidget"
       fermer!
       etape = SpinWidget\new {
         title_text: "Niveau de difficulté"
-        value: @config.niveau or 5
-        value_min: 1
-        value_max: 10
-        value_step: 1
-        value_hold_step: 2
+        value: @niveau_propre @config.niveau
+        value_min: e.min
+        value_max: e.max
+        value_step: e.pas
+        value_hold_step: e.pas * 2
         modal: true
         callback: (w) -> poser_niveau w.value
       }
@@ -972,7 +1012,7 @@ BasePlateau = with InputContainer\extend
         lignes[#lignes + 1] = {{text: "#{etat} Un joueur", callback: basculer_unjoueur}}
       if @config.machine
         lignes[#lignes + 1] = {{text: texte_couleur!, callback: choisir_couleur}}
-        lignes[#lignes + 1] = {{text: "Niveau : #{tostring(@config.niveau or 5)}", callback: choisir_niveau}}
+        lignes[#lignes + 1] = {{text: @texte_niveau!, callback: choisir_niveau}}
       lignes[#lignes + 1] = {{text: "Mouvements possibles…", callback: choisir_aide}}
       lignes[#lignes + 1] = {{text: texte_analyse_fond!, callback: basculer_analyse_fond}} if @def.coups
       lignes[#lignes + 1] = {{text: texte_delai!, callback: choisir_delai}}

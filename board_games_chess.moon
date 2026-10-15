@@ -35,11 +35,16 @@ BasePlateau = require("bg_plateau").BasePlateau
 Pgn = require"bg_pgn"
 {:Historique} = require"bg_nulles_historique"
 ui_common = require"ui_common"
+bg_ouverture = require"bg_ouverture"
 
 blancs, noirs = 1, 2
 gray = Blitbuffer.COLOR_GRAY_B
 lightgray = Blitbuffer.COLOR_GRAY_D
 white = Blitbuffer.COLOR_WHITE
+
+-- Difficulté aux échecs : le NIVEAU ELO du moteur, pas une échelle 1..10
+-- (cf. bg_ouverture.echelle_elo, traduit en UCI_Elo par bg_uci).
+echelle = bg_ouverture.Ouverture.echelle_elo
 
 -- ==========================================================================
 -- Geometrie pure de l'echiquier : UN SEUL repere, partage par le dessin des
@@ -491,6 +496,10 @@ def = {
   fichier_partie: "chess.sav"
   fichier_config: "chess_machine.sav"
 
+  -- Difficulté : niveau ELO du moteur (1350..2850, pas 50, 1800 par défaut),
+  -- pas l'échelle 1..10 des autres jeux.
+  echelle_niveau: echelle
+
   -- La machine (Stockfish) n'est proposee que si le binaire est trouve.
   machine_possible: -> Uci.localiser_binaire! != nil
 
@@ -520,7 +529,7 @@ def = {
     trace "nouvelle partie", retourne and "noirs" or "blancs"
 
   config_lire: (p) ->
-    cfg = {machine: false, joueur: blancs, niveau: 5, delai: 0.3}
+    cfg = {machine: false, joueur: blancs, niveau: echelle.defaut, delai: 0.3}
     f = open CHEMIN_CONFIG
     if f
       txt = f\read"*a"
@@ -530,7 +539,9 @@ def = {
       if type(d) == "table"
         cfg.machine = d.machine and true or false
         cfg.joueur = d.joueur or blancs
-        cfg.niveau = d.niveau or 5
+        -- Un niveau hors de l'échelle Elo (p. ex. un ancien « 5 » d'une
+        -- échelle 1..10) retombe sur le défaut, 1800.
+        cfg.niveau = bg_ouverture.Ouverture.niveau_propre echelle, d.niveau
     -- Pas de moteur : jamais de partie contre la machine (comportement ancien).
     cfg.machine = false if binaire_absent or Uci.localiser_binaire! == nil
     p.config = cfg
