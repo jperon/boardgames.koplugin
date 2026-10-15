@@ -95,20 +95,79 @@ push helpers.runTest "aller-retour avec une piece selectionnee (8x8)", ->
   helpers.assertEqual d.exporter!, s1, "export stable"
 
 
--- Le champ « affiche_coups » a disparu du format : les trois dernieres
--- lignes sont la piece active, le parcours en cours et le journal.
-push helpers.runTest "export : piece active, parcours et journal en fin de fichier", ->
+-- Le champ « affiche_coups » a disparu du format : les quatre dernieres
+-- lignes sont la piece active, le parcours en cours, les cases prises et le
+-- journal.
+push helpers.runTest "export : piece active, parcours, prises et journal en fin de fichier", ->
   d = CheckersModule.def_dames 8
   lignes = decouper d.exporter!
-  helpers.assertEqual #lignes, 15, "taille + 8 rangees + 6 lignes d'etat"
+  helpers.assertEqual #lignes, 16, "taille + 8 rangees + 7 lignes d'etat"
   helpers.assertEqual lignes[11], "", "selection vide"
   helpers.assertEqual lignes[12], "0", "aucun vainqueur"
   helpers.assertEqual lignes[13], "", "piece active vide"
   helpers.assertEqual lignes[14], "", "parcours vide"
+  helpers.assertEqual lignes[15], "", "aucune case prise"
+  helpers.assertEqual lignes[16], "", "journal vide"
   d.tap 1, 6
   d.tap 2, 5
   lignes = decouper d.exporter!
-  helpers.assertEqual lignes[15], concat(d.coups(), "|"), "le journal occupe la derniere ligne"
+  helpers.assertEqual lignes[16], concat(d.coups(), "|"), "le journal occupe la derniere ligne"
+
+-- Position 8x8 : le pion blanc (6,7) prend le pion NOIR (5,6), atterrit en
+-- (4,5), puis prend le pion NOIR (3,4) — rafle de deux prises.
+push helpers.runTest "export : les cases prises apparaissent en cours de rafle", ->
+  d = CheckersModule.def_dames 8
+  position = table.concat {
+    "8"
+    "00000000"
+    "00000000"
+    "00000000"
+    "00200000"
+    "00000000"
+    "00002000"
+    "00000100"
+    "00000000"
+    "1"
+    ""
+    ""
+    ""
+    ""
+    ""
+    ""
+  }, "\n"
+  -- `tap` renvoie FAUX pour une simple sélection (conception de la base :
+  -- « vrai si l'état a changé »), VRAI pour un coup joué.
+  helpers.assertEqual d.importer(position), true, "import position"
+  helpers.assertEqual d.joueur_au_trait(), 1, "les blancs au trait"
+  -- première prise : la pièce prise reste sur le damier pendant la rafle
+  helpers.assertFalse d.tap(6, 7), "selection du pion (aucun changement d'etat)"
+  helpers.assertFalse d.tap(6, 7), "re-toucher la même pièce déselectionne"
+  helpers.assertFalse d.tap(6, 7), "puis reselectionne"
+  helpers.assertTrue d.tap(4, 5), "première prise jouée"
+  lignes = decouper d.exporter!
+  helpers.assertEqual lignes[13], "4,5", "la piece active est en 4,5"
+  helpers.assertEqual lignes[14], "f2 d4", "parcours en cours"
+  helpers.assertEqual lignes[15], "5,6", "la case prise est listee"
+  helpers.assertEqual lignes[16], "", "journal tant que la rafle n'est pas finie"
+  -- fin de la rafle : la piece prise est retiree du damier
+  helpers.assertTrue d.tap(2, 3), "seconde prise : rafle terminee"
+  lignes = decouper d.exporter!
+  helpers.assertEqual lignes[13], "", "plus de piece active"
+  helpers.assertEqual lignes[14], "", "plus de parcours"
+  helpers.assertEqual lignes[15], "", "plus de case prise"
+  helpers.assertEqual lignes[16], "f2 d4 b6", "journal de la rafle terminee"
+
+-- Touch-move : une fois une pièce sélectionnée, on ne peut pas en changer.
+push helpers.runTest "touch-move : une piece selectionnee doit etre jouee", ->
+  d = CheckersModule.def_dames 8
+  -- Position initiale : le pion blanc (1,6) peut avancer en (2,5).
+  helpers.assertFalse d.tap(1, 6), "selection du pion (aucun changement d'etat)"
+  -- Pas de changement de pièce : le tap est ignoré (touch-move).
+  helpers.assertFalse d.tap(3, 6), "pas de changement de piece (touch-move)"
+  helpers.assertFalse d.tap(1, 7), "pas de changement de piece (touch-move)"
+  helpers.assertFalse d.tap(1, 6), "re-toucher la même pièce deselectionne"
+  helpers.assertFalse d.tap(1, 6), "puis reselectionne"
+  helpers.assertTrue d.tap(2, 5), "le pion selectionne est joué"
 
 push helpers.runTest "import : un fichier d'un format antérieur (sans journal) est refuse", ->
   d = CheckersModule.def_dames 8
@@ -151,5 +210,201 @@ push helpers.runTest "dessin : les points de coup n'apparaissent que si ctx.aide
   avec = dessiner_blits d, true
   helpers.assertTrue sans > 0, "les pieces sont bien dessinees sans l'aide"
   helpers.assertTrue avec > sans, "les destinations s'ajoutent quand l'aide est activee"
+
+-- ============================================================================
+-- Conformité FFJD : prise majoritaire (règle de la quantité), retrait différé,
+-- touch-move et nullités.
+-- ============================================================================
+NullesDames = require("bg_nulles_dames").NullesDames
+
+-- Position 10x10 : le pion blanc (5,4) peut soit enchaîner 3 pions noirs
+-- ((6,5),(6,7),(4,9)), soit prendre 2 dames noires ((4,5),(2,7)). La règle de
+-- la quantité FFJD impose les 3 pions : une dame compte pour une pièce.
+position_quantite = table.concat {
+  "10"
+  "0000000000"
+  "0000000000"
+  "0000000000"
+  "0000100000"
+  "0004020000"
+  "0000000000"
+  "0400020000"
+  "0000000000"
+  "0002000000"
+  "0000000000"
+  "1"
+  ""
+  ""
+  ""
+  ""
+  ""
+  ""
+}, "\n"
+
+push helpers.runTest "prise majoritaire : seules les rafles maximales sont proposees", ->
+  d = CheckersModule.def_dames 10
+  helpers.assertEqual d.importer(position_quantite), true, "import position"
+  -- Le départ (5,4) est le seul premier coup : la rafle de 3 pions.
+  d.tap 5, 4
+  helpers.assertTrue d.tap(7, 6), "1re prise (f6)"
+  helpers.assertTrue d.tap(5, 8), "2e prise (f4)"
+  helpers.assertTrue d.tap(3, 10), "3e prise (d2)"
+  -- 10x10 : 1 + 10 lignes de plateau, puis trait(12), sélection(13),
+  -- vainqueur(14), pièce active(15), parcours(16), prises(17), journal(18).
+  lignes = decouper d.exporter!
+  helpers.assertEqual lignes[15], "", "rafle terminee"
+  helpers.assertEqual lignes[16], "", "parcours vide"
+  helpers.assertEqual lignes[17], "", "aucune case prise"
+  helpers.assertEqual lignes[18], "e7 g5 e3 c1", "journal de la rafle de 3 prises"
+  -- La rafle se termine sur la rangée de DÉPART des blancs (y = 10) : le pion
+  -- reste pion (promotion uniquement à l'arrivée en y = 1).
+  helpers.assertEqual lignes[11]\sub(3, 3), "1", "pion reste pion"
+
+-- Promotion : un pion qui TERMINE son tour sur la dernière rangée (y = 1) est
+-- couronné (code 3 = dame blanche).
+push helpers.runTest "promotion : pion couronne a l arrivee sur la derniere rangee", ->
+  d = CheckersModule.def_dames 10
+  position = table.concat {
+    "10"
+    "0000000000"
+    "0020000000"
+    "0001000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "1"
+    ""
+    ""
+    ""
+    ""
+    ""
+    ""
+  }, "\n"
+  helpers.assertEqual d.importer(position), true, "import position"
+  helpers.assertFalse d.tap(4, 3), "selection du pion (validation)"
+  helpers.assertTrue d.tap(2, 1), "prise : le pion arrive en (2,1)"
+  lignes = decouper d.exporter!
+  helpers.assertEqual lignes[2]\sub(2, 2), "3", "pion couronne en (2,1)"
+  helpers.assertEqual lignes[18], "d8 b10", "journal du coup"
+
+-- Position 10x10 : le pion blanc (2,8) peut prendre 1 dame noire seule, OU
+-- enchaîner 2 pions noirs. La règle de la quantité impose les 2 pions.
+position_quantite2 = table.concat {
+  "10"
+  "0000000000"
+  "0000000000"
+  "0000000000"
+  "0000000000"
+  "0000200000"
+  "0000000000"
+  "0020000000"
+  "0100000000"
+  "0040000000"
+  "0000000000"
+  "1"
+  ""
+  ""
+  ""
+  ""
+  ""
+  ""
+}, "\n"
+
+push helpers.runTest "prise majoritaire : la dame ne confère aucune priorite", ->
+  d = CheckersModule.def_dames 10
+  helpers.assertEqual d.importer(position_quantite2), true, "import position"
+  d.tap 2, 8
+  helpers.assertTrue d.tap(4, 6), "1re prise du pion (3,7)"
+  helpers.assertTrue d.tap(6, 4), "2e prise du pion (5,5)"
+  lignes = decouper d.exporter!
+  helpers.assertEqual lignes[18], "b3 d5 f7", "rafle de 2 pions imposee malgre la dame"
+
+-- Nulles : module pur bg_nulles_dames.
+push helpers.runTest "nulle : triple repetition de la position", ->
+  s = NullesDames.nouveau_suivi!
+  s\ajouter "A", false, nil
+  s\ajouter "B", false, nil
+  s\ajouter "A", false, nil
+  s\ajouter "B", false, nil
+  s\ajouter "A", false, nil
+  helpers.assertEqual s\nb_repetitions!, 3
+  helpers.assertEqual s\raison!, "triple"
+
+push helpers.runTest "nulle : regle des 25 coups", ->
+  s = NullesDames.nouveau_suivi!
+  for i = 1, 24
+    s\ajouter "k#{i}", false, nil
+  helpers.assertEqual s\demi_coups_sans_prise!, 24
+  helpers.assertFalse s\regle_des_25_coups!, "pas encore 25"
+  s\ajouter "k25", false, nil
+  helpers.assertEqual s\demi_coups_sans_prise!, 25
+  helpers.assertTrue s\regle_des_25_coups!, "25 coups atteints"
+  helpers.assertEqual s\raison!, "25coups"
+  -- Une prise ou un coup de pion remet le compteur à zéro.
+  s\ajouter "prise", true, nil
+  helpers.assertEqual s\demi_coups_sans_prise!, 0
+  helpers.assertEqual s\raison!, nil
+
+push helpers.runTest "nulle : finales de dames", ->
+  egal = (b, n, attendu) ->
+    r = NullesDames.finale_de_dames {blancs: b, noirs: n}
+    helpers.assertEqual r, attendu, "#{b.dames}D+#{b.pions}P vs #{n.dames}D+#{n.pions}P"
+  egal {dames: 1, pions: 0}, {dames: 1, pions: 0}, "immediate"
+  egal {dames: 2, pions: 0}, {dames: 1, pions: 0}, "immediate"
+  egal {dames: 1, pions: 0}, {dames: 2, pions: 0}, "immediate"
+  egal {dames: 3, pions: 0}, {dames: 1, pions: 0}, "compte"
+  egal {dames: 2, pions: 1}, {dames: 1, pions: 0}, "compte"
+  egal {dames: 1, pions: 2}, {dames: 1, pions: 0}, "compte"
+  egal {dames: 1, pions: 1}, {dames: 1, pions: 0}, nil
+  egal {dames: 4, pions: 0}, {dames: 1, pions: 0}, nil
+
+push helpers.runTest "nulle : finale compte 16 coups par camp", ->
+  s = NullesDames.nouveau_suivi!
+  s\ajouter "Z", true, "compte"
+  for i = 1, 31
+    s\ajouter "Z#{i}", true, "compte"
+  helpers.assertEqual s\demi_coups_finale!, 32
+  helpers.assertEqual s\raison!, "finale"
+  s2 = NullesDames.nouveau_suivi!
+  s2\ajouter "Z", true, "compte"
+  for i = 1, 30
+    s2\ajouter "Z#{i}", true, "compte"
+  helpers.assertEqual s2\demi_coups_finale!, 31
+  helpers.assertEqual s2\raison!, nil
+
+-- Le def intègre la nullité : une partie perdue n'est jamais transformée en
+-- nulle (la défaite prime).
+push helpers.runTest "nulle : est_finie/resultat_partie suivent jeu.nulle", ->
+  d = CheckersModule.def_dames 10
+  position = table.concat {
+    "10"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000000000"
+    "0000300000"
+    "0000000000"
+    "0000004000"
+    "0000000000"
+    "0"
+    ""
+    "0"
+    ""
+    ""
+    ""
+    ""
+  }, "\n"
+  helpers.assertEqual d.importer(position), true, "import"
+  -- Fin par gain (winner = 1) : le résultat reste 1-0, jamais 1/2-1/2.
+  helpers.assertTrue d.est_finie!, "partie finie"
+  helpers.assertEqual d.resultat_partie!, "1-0", "victoire conservee"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
+
