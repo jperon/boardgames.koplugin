@@ -93,23 +93,27 @@ base_factice = function()
       base.appels.vider = (base.appels.vider or 0) + 1
     end
   }
-  base._recalculer = function()
-    base.appels.recalculer = (base.appels.recalculer or 0) + 1
+  local compter
+  compter = function(cle)
+    base.appels[cle] = (base.appels[cle] or 0) + 1
   end
-  base.init_gestes = function()
-    base.appels.gestes = (base.appels.gestes or 0) + 1
+  local methode
+  methode = function(cle)
+    return function(soi, ...)
+      assert(soi == base, tostring(cle) .. " appelé sans self (appel écrit avec un point ?)")
+      compter(cle)
+      return true
+    end
   end
-  base._maj_barre = function()
-    base.appels.barre = (base.appels.barre or 0) + 1
-  end
-  base.sauver = function()
-    base.appels.sauver = (base.appels.sauver or 0) + 1
-  end
-  base.redessiner = function()
-    base.appels.redessiner = (base.appels.redessiner or 0) + 1
-  end
-  base.jouer_humain = function(fn)
-    base.appels.jouer = (base.appels.jouer or 0) + 1, fn()
+  base._recalculer = methode("recalculer")
+  base.init_gestes = methode("gestes")
+  base._maj_barre = methode("barre")
+  base.sauver = methode("sauver")
+  base.redessiner = methode("redessiner")
+  base.jouer_humain = function(soi, fn)
+    assert(soi == base, "jouer_humain appelé sans self (appel écrit avec un point ?)")
+    compter("jouer")
+    return fn()
   end
   return base
 end

@@ -383,7 +383,7 @@ def = {
   },
   action_extra = function(nom, base)
     if nom == "Passer" then
-      return base.jouer_humain(function()
+      return base:jouer_humain(function()
         if jeu:deux_passes() then
           message = "La partie est finie (deux passages)."
           return false

@@ -73,16 +73,31 @@ poser = (x, y, couleur) ->
   true
 
 -- Base factice : compte les rebuilds attendus apres un changement de taille.
+-- Ses methodes sont STRICTES : comme les vraies methodes de bg_plateau, elles
+-- recoivent `soi` en premier argument et verifient que c'est bien la base. Un
+-- appel ecrit avec un POINT (`base.jouer_humain fn`, compile en
+-- `base.jouer_humain(fn)` SANS self) passe la fonction-lui-meme a la place de
+-- `soi` : l'assert le detecte au lieu d'avaler l'erreur (piege AGENTS.md,
+-- « Rappels et flèches » — ce defaut a plante l'emulateur).
 base_factice = ->
   base = {}
   base.appels = {}
   base.historique = {vider: -> base.appels.vider = (base.appels.vider or 0) + 1}
-  base._recalculer = -> base.appels.recalculer = (base.appels.recalculer or 0) + 1
-  base.init_gestes = -> base.appels.gestes = (base.appels.gestes or 0) + 1
-  base._maj_barre = -> base.appels.barre = (base.appels.barre or 0) + 1
-  base.sauver = -> base.appels.sauver = (base.appels.sauver or 0) + 1
-  base.redessiner = -> base.appels.redessiner = (base.appels.redessiner or 0) + 1
-  base.jouer_humain = (fn) -> base.appels.jouer = (base.appels.jouer or 0) + 1; fn!
+  compter = (cle) -> base.appels[cle] = (base.appels[cle] or 0) + 1
+  methode = (cle) ->
+    (soi, ...) ->
+      assert soi == base, "#{cle} appelé sans self (appel écrit avec un point ?)"
+      compter cle
+      true
+  base._recalculer = methode "recalculer"
+  base.init_gestes = methode "gestes"
+  base._maj_barre = methode "barre"
+  base.sauver = methode "sauver"
+  base.redessiner = methode "redessiner"
+  base.jouer_humain = (soi, fn) ->
+    assert soi == base, "jouer_humain appelé sans self (appel écrit avec un point ?)"
+    compter "jouer"
+    fn!
   base
 
 -- ===========================================================================

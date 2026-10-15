@@ -275,7 +275,10 @@ def = {
   }
   action_extra: (nom, base) ->
     if nom == "Passer"
-      base.jouer_humain ->
+      -- Appel de METHODE de la base : il faut `base\jouer_humain` (fleche
+      -- epaisse), sinon la fonction de rappel est passee en `self` et KOReader
+      -- plante (piege AGENTS.md, « Rappels et flèches »).
+      base\jouer_humain ->
         if jeu\deux_passes!
           message = "La partie est finie (deux passages)."
           return false
