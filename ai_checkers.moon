@@ -16,7 +16,10 @@
 -- Règles identiques à l'oracle / checkers.moon : capture obligatoire,
 -- prises multiples (la pièce continue tant qu'une prise est possible),
 -- promotion seulement en fin de tour, pion qui ne capture qu'en avant,
--- dame non volante (la volante n'existe qu'en 10x10).
+-- dame non volante (la volante n'existe qu'en 10x10). REGLE DE LA QUANTITE
+-- (captures_completes) : seules les rafles capturant le plus grand nombre de
+-- pièces sont retenues. RETRAIT DIFFERE : les pièces prises restent sur le
+-- damier (st[8]) et bloquent jusqu'à la fin de la rafle.
 --
 -- Aucune allocation de table dans jouer/annuler/coups : les coups sortent
 -- d'un pool d'objets avec discipline de curseur (sauvegardée par jouer,
@@ -134,9 +137,9 @@ sauts_comptes = (st, b, code) ->
   k = 0
   for d in *DIRS[code]
     n1 = NB[d][b + 1]
-    if n1 >= 0 and band(st[7], POW[n1 + 1]) != 0
+    if n1 >= 0 and band(st[7], POW[n1 + 1]) != 0 and band(st[8], POW[n1 + 1]) == 0
       n2 = NB2[d][b + 1]
-      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0
+      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0 and band(st[8], POW[n2 + 1]) == 0
         k += 1
   k
 
@@ -144,9 +147,9 @@ saut_ieme = (st, b, code, i) ->
   k = 0
   for d in *DIRS[code]
     n1 = NB[d][b + 1]
-    if n1 >= 0 and band(st[7], POW[n1 + 1]) != 0
+    if n1 >= 0 and band(st[7], POW[n1 + 1]) != 0 and band(st[8], POW[n1 + 1]) == 0
       n2 = NB2[d][b + 1]
-      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0
+      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0 and band(st[8], POW[n2 + 1]) == 0
         k += 1
         return d, n1, n2 if k == i
   nil, nil, nil
@@ -348,13 +351,6 @@ AiCheckers._chaine = (st, b, code, res) =>
     @chm_n += 1
     @chm[@chm_n] = n2
     @prs[@chm_n] = n1
-    cc = 4
-    if band(st[1], POW[n1 + 1]) != 0
-      cc = 1
-    elseif band(st[2], POW[n1 + 1]) != 0
-      cc = 2
-    elseif band(st[3], POW[n1 + 1]) != 0
-      cc = 3
     pf = POW[b + 1]
     pt = POW[n2 + 1]
     pq = POW[n1 + 1]
@@ -363,9 +359,9 @@ AiCheckers._chaine = (st, b, code, res) =>
     st[code] = band st[code], mf
     st[5] = band st[5], mf
     st[6] = band st[6], mf
-    st[cc] = band st[cc], mq
-    st[5] = band st[5], mq
-    st[7] = band st[7], mq
+    -- La pièce prise n'est PAS retirée du damier (retrait différé) : elle
+    -- reste bloquante. On la marque dans st[8] pour interdire une reprise.
+    st[8] = bor st[8], pq
     st[code] = bor st[code], pt
     st[5] = bor st[5], pt
     st[6] = bor st[6], pt
@@ -374,9 +370,7 @@ AiCheckers._chaine = (st, b, code, res) =>
     st[code] = band st[code], mt
     st[5] = band st[5], mt
     st[6] = band st[6], mt
-    st[cc] = bor st[cc], pq
-    st[5] = bor st[5], pq
-    st[7] = bor st[7], pq
+    st[8] = band st[8], mq
     st[code] = bor st[code], pf
     st[5] = bor st[5], pf
     st[6] = bor st[6], pf
@@ -417,6 +411,9 @@ AiCheckers.captures_completes = =>
   st[5] = bor bor(@pb, @nb), bor(@db, @dn)
   st[6] = if @trait == 1 then bor(@pb, @db) else bor(@nb, @dn)
   st[7] = if @trait == 1 then bor(@nb, @dn) else bor(@pb, @db)
+  -- st[8] : pièces déjà prises pendant la rafle en cours ; elles restent sur
+  -- le damier (bloquantes) jusqu'à la fin de la rafle.
+  st[8] = 0
   blanc = @trait == 1
   own = st[6]
   while own != 0
@@ -431,6 +428,20 @@ AiCheckers.captures_completes = =>
       @debut = b
       @chm_n = 0
       @_chaine st, b, code, res
+  -- Règle de la quantité : ne garder que les rafles capturant le plus grand
+  -- nombre de pièces (une dame compte pour une pièce, comme un pion).
+  -- Filtrage EN PLACE : aucune table allouée.
+  if #res > 0
+    maxn = 0
+    for m in *res
+      maxn = math.max(maxn, m.npr)
+    lu = 0
+    for m in *res
+      if m.npr == maxn
+        lu += 1
+        res[lu] = m
+    for k = #res, lu + 1, -1
+      res[k] = nil
   res
 
 AiCheckers.coups_tactiques = => @captures_completes!

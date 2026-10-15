@@ -13,11 +13,12 @@
 --     capture à distance, sinon pas de déplacement/capture à distance.
 --   * find_moves l.39-48 / find_captures l.50-65 : case vide pour se
 --     déplacer, pièce adverse encadrée par une case vide pour capturer.
---   * capture obligatoire l.210-240 : s'il existe une prise, seules les
---     prises sont jouées ; enchaînement forcé tant qu'une prise reste
---     possible depuis la pièce active (move l.300-328). Aucune règle de
---     « prise majoritaire » n'est imposée par l'existant : elle n'est donc
---     PAS ajoutée ici.
+--   * capture obligatoire : s'il existe une prise, seules les prises sont
+--     jouées ; enchaînement forcé tant qu'une prise reste possible depuis la
+--     pièce active. REGLE DE LA QUANTITE (captures_completes) : seules les
+--     rafles capturant le plus grand nombre de pièces sont retenues.
+--   * RETRAIT DIFFERE : les pièces prises restent sur le damier (table `capt`)
+--     et bloquent jusqu'à la fin de la rafle.
 --   * promotion l.314-323 : un homme qui TERMINE son tour sur la rangée de
 --     promotion devient dame ; s'il ne fait qu'y passer, il reste homme.
 --   * défaite l.238-240 : joueur sans coup au trait perd.
@@ -42,16 +43,20 @@ directions_pion = (est_blanc, recule) ->
   dirs
 
 -- Captures d'une case (un saut), au plus loin pour une dame volante.
-captures_possibles = (c, n, x, y, code, recule, volante) ->
+-- `capt` : cases déjà capturées pendant la rafle en cours. Les pièces prises
+-- RESTENT sur le damier (retrait différé) : elles bloquent le passage et
+-- l'atterrissage et ne peuvent pas être reprises.
+captures_possibles = (c, capt, n, x, y, code, recule, volante) ->
   res = {}
+  est_prise = (cx, cy) -> capt[cy] and capt[cy][cx]
   if code == 1 or code == 2
     for d in *directions_pion(blanc(code), recule)
       nx, ny = x + d[1], y + d[2]
-      if dans(n, nx, ny)
+      if dans(n, nx, ny) and not est_prise(nx, ny)
         t = c[idx(n, nx, ny)]
         if adverse(t, code)
           lx, ly = x + 2 * d[1], y + 2 * d[2]
-          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0
+          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 and not est_prise(lx, ly)
             res[#res + 1] = {dest: {lx, ly}, prise: {nx, ny}}
   elseif volante
     for d in *DIAG
@@ -59,46 +64,47 @@ captures_possibles = (c, n, x, y, code, recule, volante) ->
       while dans(n, sx, sy) and c[idx(n, sx, sy)] == 0
         sx += d[1]
         sy += d[2]
-      if dans(n, sx, sy) and adverse(c[idx(n, sx, sy)], code)
+      if dans(n, sx, sy) and not est_prise(sx, sy) and adverse(c[idx(n, sx, sy)], code)
         lx, ly = sx + d[1], sy + d[2]
-        while dans(n, lx, ly) and c[idx(n, lx, ly)] == 0
+        while dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 and not est_prise(lx, ly)
           res[#res + 1] = {dest: {lx, ly}, prise: {sx, sy}}
           lx += d[1]
           ly += d[2]
   else
     for d in *DIAG
       nx, ny = x + d[1], y + d[2]
-      if dans(n, nx, ny)
+      if dans(n, nx, ny) and not est_prise(nx, ny)
         t = c[idx(n, nx, ny)]
         if adverse(t, code)
           lx, ly = x + 2 * d[1], y + 2 * d[2]
-          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0
+          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 and not est_prise(lx, ly)
             res[#res + 1] = {dest: {lx, ly}, prise: {nx, ny}}
   res
 
--- Tous les enchaînements de prises maximaux depuis (x, y) : la pièce continue
--- tant qu'une prise lui reste possible, comme move l.300-313.
-enum_chaines = (c, n, x, y, code, recule, volante, chemin, prises, res) ->
-  hops = captures_possibles(c, n, x, y, code, recule, volante)
+-- Tous les enchaînements de prises maximaux depuis (x, y).
+-- `capt` suit les cases déjà prises (elles restent bloquantes sur `c`).
+enum_chaines = (c, capt, n, x, y, code, recule, volante, chemin, prises, res) ->
+  hops = captures_possibles(c, capt, n, x, y, code, recule, volante)
   if #hops == 0
     res[#res + 1] = {chemin: [p for p in *chemin], prises: [q for q in *prises]}
     return
   for h in *hops
     oi = idx(n, x, y)
-    pi = idx(n, h.prise[1], h.prise[2])
     di = idx(n, h.dest[1], h.dest[2])
-    cap = c[pi]
     c[oi] = 0
-    c[pi] = 0
     c[di] = code
+    -- La pièce prise n'est PAS retirée de `c` : elle reste sur le damier
+    -- jusqu'à la fin de la rafle et bloque donc le passage.
+    capt[h.prise[2]] = capt[h.prise[2]] or {}
+    capt[h.prise[2]][h.prise[1]] = true
     chemin[#chemin + 1] = h.dest
     prises[#prises + 1] = h.prise
-    enum_chaines(c, n, h.dest[1], h.dest[2], code, recule, volante, chemin, prises, res)
+    enum_chaines(c, capt, n, h.dest[1], h.dest[2], code, recule, volante, chemin, prises, res)
     prises[#prises] = nil
     chemin[#chemin] = nil
+    capt[h.prise[2]][h.prise[1]] = nil
     c[di] = 0
     c[oi] = code
-    c[pi] = cap
 
 cle_cache = {}
 cles = (n) ->
@@ -212,16 +218,36 @@ AiCheckers.annuler = =>
 AiCheckers.captures_completes = =>
   res = {}
   est_blanc = @trait == 1
+  capt = {}
   for y = 1, @N
     for x = 1, @N
       code = @c[idx(@N, x, y)]
       continue unless code != 0 and blanc(code) == est_blanc
-      if #captures_possibles(@c, @N, x, y, code, @recule, @volante) > 0
+      if #captures_possibles(@c, capt, @N, x, y, code, @recule, @volante) > 0
         sres = {}
-        enum_chaines(@c, @N, x, y, code, @recule, @volante, {}, {}, sres)
+        enum_chaines(@c, capt, @N, x, y, code, @recule, @volante, {}, {}, sres)
         for ch in *sres
           res[#res + 1] = {depart: {x, y}, chemin: ch.chemin, prises: ch.prises}
-  res
+  -- Règle de la quantité : ne garder que les rafles capturant le plus grand
+  -- nombre de pièces. Une dame compte pour une pièce, comme un pion.
+  if #res > 0
+    maxn = 0
+    for r in *res
+      maxn = math.max(maxn, #r.prises)
+    filtres, vus = {}, {}
+    for r in *res
+      if #r.prises == maxn
+        -- Une seule entrée par coup complet (plusieurs atterrissages
+        -- intermédiaires peuvent partager la même suite complète).
+        cle = "#{r.depart[1]},#{r.depart[2]}"
+        for h in *r.chemin
+          cle ..= "#{h[1]},#{h[2]}"
+        unless vus[cle]
+          vus[cle] = true
+          filtres[#filtres + 1] = r
+    filtres
+  else
+    res
 
 -- Contrat optionnel de search.moon : coups tactiques pour la quiétude.
 AiCheckers.coups_tactiques = => @captures_completes!

@@ -64,18 +64,22 @@ directions_pion = function(est_blanc, recule)
   return dirs
 end
 local captures_possibles
-captures_possibles = function(c, n, x, y, code, recule, volante)
+captures_possibles = function(c, capt, n, x, y, code, recule, volante)
   local res = { }
+  local est_prise
+  est_prise = function(cx, cy)
+    return capt[cy] and capt[cy][cx]
+  end
   if code == 1 or code == 2 then
     local _list_0 = directions_pion(blanc(code), recule)
     for _index_0 = 1, #_list_0 do
       local d = _list_0[_index_0]
       local nx, ny = x + d[1], y + d[2]
-      if dans(n, nx, ny) then
+      if dans(n, nx, ny) and not est_prise(nx, ny) then
         local t = c[idx(n, nx, ny)]
         if adverse(t, code) then
           local lx, ly = x + 2 * d[1], y + 2 * d[2]
-          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 then
+          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 and not est_prise(lx, ly) then
             res[#res + 1] = {
               dest = {
                 lx,
@@ -98,9 +102,9 @@ captures_possibles = function(c, n, x, y, code, recule, volante)
         sx = sx + d[1]
         sy = sy + d[2]
       end
-      if dans(n, sx, sy) and adverse(c[idx(n, sx, sy)], code) then
+      if dans(n, sx, sy) and not est_prise(sx, sy) and adverse(c[idx(n, sx, sy)], code) then
         local lx, ly = sx + d[1], sy + d[2]
-        while dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 do
+        while dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 and not est_prise(lx, ly) do
           res[#res + 1] = {
             dest = {
               lx,
@@ -120,11 +124,11 @@ captures_possibles = function(c, n, x, y, code, recule, volante)
     for _index_0 = 1, #DIAG do
       local d = DIAG[_index_0]
       local nx, ny = x + d[1], y + d[2]
-      if dans(n, nx, ny) then
+      if dans(n, nx, ny) and not est_prise(nx, ny) then
         local t = c[idx(n, nx, ny)]
         if adverse(t, code) then
           local lx, ly = x + 2 * d[1], y + 2 * d[2]
-          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 then
+          if dans(n, lx, ly) and c[idx(n, lx, ly)] == 0 and not est_prise(lx, ly) then
             res[#res + 1] = {
               dest = {
                 lx,
@@ -143,8 +147,8 @@ captures_possibles = function(c, n, x, y, code, recule, volante)
   return res
 end
 local enum_chaines
-enum_chaines = function(c, n, x, y, code, recule, volante, chemin, prises, res)
-  local hops = captures_possibles(c, n, x, y, code, recule, volante)
+enum_chaines = function(c, capt, n, x, y, code, recule, volante, chemin, prises, res)
+  local hops = captures_possibles(c, capt, n, x, y, code, recule, volante)
   if #hops == 0 then
     res[#res + 1] = {
       chemin = (function()
@@ -175,18 +179,18 @@ enum_chaines = function(c, n, x, y, code, recule, volante, chemin, prises, res)
     local oi = idx(n, x, y)
     local pi = idx(n, h.prise[1], h.prise[2])
     local di = idx(n, h.dest[1], h.dest[2])
-    local cap = c[pi]
     c[oi] = 0
-    c[pi] = 0
     c[di] = code
+    capt[h.prise[2]] = capt[h.prise[2]] or { }
+    capt[h.prise[2]][h.prise[1]] = true
     chemin[#chemin + 1] = h.dest
     prises[#prises + 1] = h.prise
-    enum_chaines(c, n, h.dest[1], h.dest[2], code, recule, volante, chemin, prises, res)
+    enum_chaines(c, capt, n, h.dest[1], h.dest[2], code, recule, volante, chemin, prises, res)
     prises[#prises] = nil
     chemin[#chemin] = nil
+    capt[h.prise[2]][h.prise[1]] = nil
     c[di] = 0
     c[oi] = code
-    c[pi] = cap
   end
 end
 local cle_cache = { }
@@ -337,6 +341,7 @@ end
 AiCheckers.captures_completes = function(self)
   local res = { }
   local est_blanc = self.trait == 1
+  local capt = { }
   for y = 1, self.N do
     for x = 1, self.N do
       local _continue_0 = false
@@ -346,9 +351,9 @@ AiCheckers.captures_completes = function(self)
           _continue_0 = true
           break
         end
-        if #captures_possibles(self.c, self.N, x, y, code, self.recule, self.volante) > 0 then
+        if #captures_possibles(self.c, capt, self.N, x, y, code, self.recule, self.volante) > 0 then
           local sres = { }
-          enum_chaines(self.c, self.N, x, y, code, self.recule, self.volante, { }, { }, sres)
+          enum_chaines(self.c, capt, self.N, x, y, code, self.recule, self.volante, { }, { }, sres)
           for _index_0 = 1, #sres do
             local ch = sres[_index_0]
             res[#res + 1] = {
@@ -368,7 +373,32 @@ AiCheckers.captures_completes = function(self)
       end
     end
   end
-  return res
+  if #res > 0 then
+    local maxn = 0
+    for _index_0 = 1, #res do
+      local r = res[_index_0]
+      maxn = math.max(maxn, #r.prises)
+    end
+    local filtres, vus = { }, { }
+    for _index_0 = 1, #res do
+      local r = res[_index_0]
+      if #r.prises == maxn then
+        local cle = tostring(r.depart[1]) .. "," .. tostring(r.depart[2])
+        local _list_0 = r.chemin
+        for _index_1 = 1, #_list_0 do
+          local h = _list_0[_index_1]
+          cle = cle .. tostring(h[1]) .. "," .. tostring(h[2])
+        end
+        if not (vus[cle]) then
+          vus[cle] = true
+          filtres[#filtres + 1] = r
+        end
+      end
+    end
+    return filtres
+  else
+    return res
+  end
 end
 AiCheckers.coups_tactiques = function(self)
   return self:captures_completes()

@@ -215,9 +215,9 @@ sauts_comptes = function(st, b, code)
   for _index_0 = 1, #_list_0 do
     local d = _list_0[_index_0]
     local n1 = NB[d][b + 1]
-    if n1 >= 0 and band(st[7], POW[n1 + 1]) ~= 0 then
+    if n1 >= 0 and band(st[7], POW[n1 + 1]) ~= 0 and band(st[8], POW[n1 + 1]) == 0 then
       local n2 = NB2[d][b + 1]
-      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0 then
+      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0 and band(st[8], POW[n2 + 1]) == 0 then
         k = k + 1
       end
     end
@@ -231,9 +231,9 @@ saut_ieme = function(st, b, code, i)
   for _index_0 = 1, #_list_0 do
     local d = _list_0[_index_0]
     local n1 = NB[d][b + 1]
-    if n1 >= 0 and band(st[7], POW[n1 + 1]) ~= 0 then
+    if n1 >= 0 and band(st[7], POW[n1 + 1]) ~= 0 and band(st[8], POW[n1 + 1]) == 0 then
       local n2 = NB2[d][b + 1]
-      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0 then
+      if n2 >= 0 and band(st[5], POW[n2 + 1]) == 0 and band(st[8], POW[n2 + 1]) == 0 then
         k = k + 1
         if k == i then
           return d, n1, n2
@@ -487,14 +487,6 @@ AiCheckers._chaine = function(self, st, b, code, res)
     self.chm_n = self.chm_n + 1
     self.chm[self.chm_n] = n2
     self.prs[self.chm_n] = n1
-    local cc = 4
-    if band(st[1], POW[n1 + 1]) ~= 0 then
-      cc = 1
-    elseif band(st[2], POW[n1 + 1]) ~= 0 then
-      cc = 2
-    elseif band(st[3], POW[n1 + 1]) ~= 0 then
-      cc = 3
-    end
     local pf = POW[b + 1]
     local pt = POW[n2 + 1]
     local pq = POW[n1 + 1]
@@ -503,9 +495,7 @@ AiCheckers._chaine = function(self, st, b, code, res)
     st[code] = band(st[code], mf)
     st[5] = band(st[5], mf)
     st[6] = band(st[6], mf)
-    st[cc] = band(st[cc], mq)
-    st[5] = band(st[5], mq)
-    st[7] = band(st[7], mq)
+    st[8] = bor(st[8], pq)
     st[code] = bor(st[code], pt)
     st[5] = bor(st[5], pt)
     st[6] = bor(st[6], pt)
@@ -514,9 +504,7 @@ AiCheckers._chaine = function(self, st, b, code, res)
     st[code] = band(st[code], mt)
     st[5] = band(st[5], mt)
     st[6] = band(st[6], mt)
-    st[cc] = bor(st[cc], pq)
-    st[5] = bor(st[5], pq)
-    st[7] = bor(st[7], pq)
+    st[8] = band(st[8], mq)
     st[code] = bor(st[code], pf)
     st[5] = bor(st[5], pf)
     st[6] = bor(st[6], pf)
@@ -585,6 +573,7 @@ AiCheckers.captures_completes = function(self)
   else
     st[7] = bor(self.pb, self.db)
   end
+  st[8] = 0
   local blanc = self.trait == 1
   local own = st[6]
   while own ~= 0 do
@@ -601,6 +590,24 @@ AiCheckers.captures_completes = function(self)
       self.debut = b
       self.chm_n = 0
       self:_chaine(st, b, code, res)
+    end
+  end
+  if #res > 0 then
+    local maxn = 0
+    for _index_0 = 1, #res do
+      local m = res[_index_0]
+      maxn = math.max(maxn, m.npr)
+    end
+    local lu = 0
+    for _index_0 = 1, #res do
+      local m = res[_index_0]
+      if m.npr == maxn then
+        lu = lu + 1
+        res[lu] = m
+      end
+    end
+    for k = #res, lu + 1, -1 do
+      res[k] = nil
     end
   end
   return res

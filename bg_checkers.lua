@@ -3,6 +3,145 @@ insert = table.insert
 local concat
 concat = table.concat
 local Notation = require("bg_notation")
+local blanc
+blanc = function(code)
+  return code == 1 or code == 3
+end
+local adverse
+adverse = function(a, b)
+  return a > 0 and b > 0 and blanc(a) ~= blanc(b)
+end
+local prep
+prep = function(m, seq)
+  local t = {
+    m
+  }
+  for _index_0 = 1, #seq do
+    local v = seq[_index_0]
+    t[#t + 1] = v
+  end
+  return t
+end
+local enumerer_rafles
+enumerer_rafles = function(codes, taille, prises, x, y, code, recule, volante)
+  local res = { }
+  local dans
+  dans = function(cx, cy)
+    return cx >= 1 and cx <= taille and cy >= 1 and cy <= taille
+  end
+  local est_prise
+  est_prise = function(cx, cy)
+    return dans(cx, cy) and prises[cy] and prises[cy][cx]
+  end
+  local libre
+  libre = function(cx, cy)
+    return dans(cx, cy) and codes[cy][cx] == 0
+  end
+  local simuler
+  simuler = function(px, py, cx, cy, dx, dy)
+    local cible = codes[cy][cx]
+    codes[dy][dx] = code
+    codes[py][px] = 0
+    prises[cy] = prises[cy] or { }
+    prises[cy][cx] = true
+    local sous = enumerer_rafles(codes, taille, prises, dx, dy, code, recule, volante)
+    codes[py][px] = code
+    codes[dy][dx] = 0
+    prises[cy][cx] = nil
+    local coup = {
+      dest = {
+        dx,
+        dy
+      },
+      capture = {
+        cx,
+        cy
+      }
+    }
+    if #sous == 0 then
+      res[#res + 1] = prep(coup, { })
+    else
+      for _index_0 = 1, #sous do
+        local s = sous[_index_0]
+        res[#res + 1] = prep(coup, s)
+      end
+    end
+  end
+  if code == 1 or code == 2 then
+    local dy = (code == 1) and -1 or 1
+    local dirs = {
+      {
+        -1,
+        dy
+      },
+      {
+        1,
+        dy
+      }
+    }
+    if recule then
+      dirs[#dirs + 1] = {
+        -1,
+        -dy
+      }
+      dirs[#dirs + 1] = {
+        1,
+        -dy
+      }
+    end
+    for _index_0 = 1, #dirs do
+      local d = dirs[_index_0]
+      local nx, ny = x + d[1], y + d[2]
+      if dans(nx, ny) and not est_prise(nx, ny) and codes[ny][nx] ~= 0 and adverse(codes[ny][nx], code) then
+        local lx, ly = x + 2 * d[1], y + 2 * d[2]
+        if libre(lx, ly) then
+          simuler(x, y, nx, ny, lx, ly)
+        end
+      end
+    end
+  else
+    local _list_0 = {
+      {
+        -1,
+        -1
+      },
+      {
+        1,
+        -1
+      },
+      {
+        -1,
+        1
+      },
+      {
+        1,
+        1
+      }
+    }
+    for _index_0 = 1, #_list_0 do
+      local d = _list_0[_index_0]
+      local sx, sy = x + d[1], y + d[2]
+      if volante then
+        while dans(sx, sy) and codes[sy][sx] == 0 do
+          sx = sx + d[1]
+          sy = sy + d[2]
+        end
+      end
+      if dans(sx, sy) and not est_prise(sx, sy) and codes[sy][sx] ~= 0 and adverse(codes[sy][sx], code) then
+        local lx, ly = sx + d[1], sy + d[2]
+        while libre(lx, ly) do
+          simuler(x, y, sx, sy, lx, ly)
+          lx = lx + d[1]
+          ly = ly + d[2]
+          if not (volante) then
+            break
+          end
+        end
+      end
+    end
+  end
+  return res
+end
 local Piece
 do
   local _class_0
@@ -84,7 +223,7 @@ do
           local nx, ny = x + dx, y + dy
           if self:in_bounds(nx, ny) then
             local target = self.board[ny][nx]
-            if self:is_opponent(target) then
+            if self:is_opponent(target) and not target.capturee then
               local nnx, nny = nx + dx, ny + dy
               if self:in_bounds(nnx, nny) and not self.board[nny][nnx] then
                 insert(captures, {
@@ -119,6 +258,7 @@ do
       self.board, self.turn, self.color, self.engine = board, turn, color, engine
       self[1], self[2] = x, y
       self.board_size = self.board.board_size
+      self.capturee = false
     end,
     __base = _base_0,
     __name = "Piece"
@@ -312,7 +452,7 @@ do
             scan_x = scan_x + dx
             scan_y = scan_y + dy
           else
-            if self:is_opponent(target) then
+            if self:is_opponent(target and not target.capturee) then
               local land_x, land_y = scan_x + dx, scan_y + dy
               while self:in_bounds(land_x, land_y) do
                 if not (self.board[land_y][land_x]) then
@@ -416,6 +556,8 @@ do
       self.history = { }
       self.journal = { }
       self.parcours = { }
+      self.compteur_nulle = 0
+      self.nulle = nil
       return self:calculate_valid_moves()
     end,
     get_piece = function(self, x, y)
@@ -466,10 +608,43 @@ do
       end
       return pieces
     end,
+    codes_du_plateau = function(self)
+      local codes = { }
+      for y = 1, self.board_size do
+        codes[y] = { }
+        for x = 1, self.board_size do
+          local p = self.board[y][x]
+          codes[y][x] = p and p:type() or 0
+        end
+      end
+      return codes
+    end,
+    prises_du_plateau = function(self)
+      local prises = { }
+      for y = 1, self.board_size do
+        for x = 1, self.board_size do
+          local p = self.board[y][x]
+          if p and p.capturee then
+            prises[y] = prises[y] or { }
+            prises[y][x] = true
+          end
+        end
+      end
+      return prises
+    end,
+    cle_position = function(self)
+      local codes = self:codes_du_plateau()
+      local parts = { }
+      for y = 1, self.board_size do
+        for x = 1, self.board_size do
+          parts[#parts + 1] = tostring(codes[y][x])
+        end
+      end
+      return table.concat(parts, "") .. "|" .. tostring(self.turn)
+    end,
     calculate_valid_moves = function(self)
       self.valid_moves = { }
       local moves = { }
-      local captures = { }
       local pieces_to_check
       if self.active_piece then
         pieces_to_check = {
@@ -478,23 +653,55 @@ do
       else
         pieces_to_check = self:get_player_pieces(self.turn)
       end
-      for _index_0 = 1, #pieces_to_check do
-        local piece = pieces_to_check[_index_0]
-        local _list_0 = piece:find_captures()
-        for _index_1 = 1, #_list_0 do
-          local c = _list_0[_index_1]
-          insert(captures, c)
-        end
-        if not self.active_piece then
-          local _list_1 = piece:find_moves()
-          for _index_1 = 1, #_list_1 do
-            local m = _list_1[_index_1]
+      if not self.active_piece then
+        for _index_0 = 1, #pieces_to_check do
+          local piece = pieces_to_check[_index_0]
+          local _list_0 = piece:find_moves()
+          for _index_1 = 1, #_list_0 do
+            local m = _list_0[_index_1]
             insert(moves, m)
           end
         end
       end
-      if #captures > 0 then
-        self.valid_moves = captures
+      local toutes = { }
+      local vus = { }
+      local codes = self:codes_du_plateau()
+      local prises = self:prises_du_plateau()
+      for _index_0 = 1, #pieces_to_check do
+        local piece = pieces_to_check[_index_0]
+        local _list_0 = enumerer_rafles(codes, self.board_size, prises, piece[1], piece[2], piece:type(), self.pawn_captures_backward, self.king_flying)
+        for _index_1 = 1, #_list_0 do
+          local r = _list_0[_index_1]
+          toutes[#toutes + 1] = {
+            piece = {
+              piece[1],
+              piece[2]
+            },
+            rafle = r
+          }
+        end
+      end
+      if #toutes > 0 then
+        local maxn = 0
+        for _index_0 = 1, #toutes do
+          local t = toutes[_index_0]
+          maxn = math.max(maxn, #t.rafle)
+        end
+        for _index_0 = 1, #toutes do
+          local t = toutes[_index_0]
+          if #t.rafle == maxn then
+            local m = t.rafle[1]
+            local cle = tostring(m.dest[1]) .. "," .. tostring(m.dest[2]) .. "|" .. tostring(t.piece[1]) .. "," .. tostring(t.piece[2])
+            if not (vus[cle]) then
+              vus[cle] = true
+              insert(self.valid_moves, {
+                start = t.piece,
+                dest = m.dest,
+                capture = m.capture
+              })
+            end
+          end
+        end
         self.must_capture = true
       else
         self.valid_moves = moves
@@ -523,6 +730,18 @@ do
         end
       end
       local piece = self:get_piece(x, y)
+      if self.selected then
+        local sx, sy
+        do
+          local _obj_0 = self.selected
+          sx, sy = _obj_0[1], _obj_0[2]
+        end
+        if x == sx and y == sy then
+          self.selected = nil
+          return true
+        end
+        return false
+      end
       if piece and ((self.turn == 1 and piece:is_white()) or (self.turn == 2 and piece:is_black())) then
         local has_moves = false
         local px, py
@@ -599,8 +818,16 @@ do
           local _obj_0 = move_to_make.capture
           cx, cy = _obj_0[1], _obj_0[2]
         end
-        self.board[cy][cx] = nil
+        local target = self.board[cy][cx]
+        if target then
+          target.capturee = true
+        end
         captured = true
+      end
+      if captured or not piece:is_king() then
+        self.compteur_nulle = 0
+      else
+        self.compteur_nulle = self.compteur_nulle + 1
       end
       self.active_piece = nil
       local turn_ended = true
@@ -615,6 +842,14 @@ do
         end
       end
       if turn_ended then
+        for y = 1, self.board_size do
+          for x = 1, self.board_size do
+            local p = self.board[y][x]
+            if p and p.capturee then
+              self.board[y][x] = nil
+            end
+          end
+        end
         if #self.parcours > 0 then
           insert(self.journal, concat(self.parcours, " "))
           self.parcours = { }
@@ -676,6 +911,16 @@ do
         insert(lines, "")
       end
       insert(lines, concat(self.parcours, " "))
+      local prises = { }
+      for y = 1, self.board_size do
+        for x = 1, self.board_size do
+          local p = self.board[y][x]
+          if p and p.capturee then
+            prises[#prises + 1] = tostring(x) .. "," .. tostring(y)
+          end
+        end
+      end
+      insert(lines, concat(prises, " "))
       insert(lines, Notation.joindre(self.journal))
       return lines
     end,
@@ -722,7 +967,28 @@ do
           end
           self.parcours = _accum_0
         end
-        self.journal = Notation.separer(lines[self.board_size + 7])
+        if #lines >= self.board_size + 8 and lines[self.board_size + 7] then
+          for pos in lines[self.board_size + 7]:gmatch("%S+") do
+            local parts
+            do
+              local _accum_0 = { }
+              local _len_0 = 1
+              for p in pos:gmatch("[^,]+") do
+                _accum_0[_len_0] = p
+                _len_0 = _len_0 + 1
+              end
+              parts = _accum_0
+            end
+            local cx, cy = tonumber(parts[1]), tonumber(parts[2])
+            if cx and cy then
+              local target = self:get_piece(cx, cy)
+              if target then
+                target.capturee = true
+              end
+            end
+          end
+        end
+        self.journal = Notation.separer(lines[self.board_size + 8])
         self.selected = nil
         if lines[self.board_size + 3] ~= "" then
           local parts
