@@ -2,6 +2,8 @@ local helpers = require("test.helpers")
 local faux = require("test.faux_koreader")
 local concat
 concat = table.concat
+local gsub
+gsub = string.gsub
 local Go = require("bg_go")
 local results = { }
 local push
@@ -824,6 +826,124 @@ push(helpers.runTest("go : fichier illisible -> partie neuve 9x9", function()
   helpers.assertEqual(Go.joueur, 1)
   helpers.assertTrue(Go:verifier_coup(1, 1))
   return os.remove(SAV)
+end))
+push(helpers.runTest("go : aller-retour export/import d'une partie neuve (9, 13, 19)", function()
+  local _list_0 = {
+    9,
+    13,
+    19
+  }
+  for _index_0 = 1, #_list_0 do
+    local taille = _list_0[_index_0]
+    Go:commencer(taille)
+    local aide = Go:exporter()
+    Go:placer(1, 1)
+    Go:commencer(9)
+    helpers.assertTrue(Go:importer(aide, "partie neuve " .. tostring(taille) .. " : import vrai"))
+    helpers.assertEqual(Go.taille, taille, "la taille est conservee")
+    helpers.assertEqual(Go:exporter(), aide, "aller-retour fidele")
+    local n_coups = Go:coups()
+    helpers.assertEqual(#n_coups, 0, "journal vide")
+    helpers.assertEqual(Go.joueur, 1, "les noirs commencent")
+    helpers.assertEqual(Go.captures[1], 0)
+    helpers.assertEqual(Go.captures[2], 0)
+  end
+end))
+push(helpers.runTest("go : annulation du premier coup (import de la partie neuve)", function()
+  Go:commencer(13)
+  local aide = Go:exporter()
+  Go:placer(4, 8)
+  local n_coups = Go:coups()
+  helpers.assertEqual(#n_coups, 1)
+  helpers.assertTrue(Go:importer(aide, "retour a la partie neuve"))
+  helpers.assertEqual(Go.taille, 13)
+  n_coups = Go:coups()
+  helpers.assertEqual(#n_coups, 0, "le coup a ete annule")
+  return helpers.assertEqual(Go:exporter(), aide)
+end))
+push(helpers.runTest("go : sauver/charger une partie neuve en 13x13", function()
+  os.remove(SAV)
+  Go:commencer(13)
+  local aide = Go:exporter()
+  Go:sauver()
+  Go:commencer(9)
+  Go:placer(5, 5)
+  Go:charger()
+  helpers.assertEqual(Go.taille, 13, "la taille 13 est conservee au rechargement")
+  helpers.assertEqual(Go:exporter(), aide)
+  local n_coups = Go:coups()
+  helpers.assertEqual(#n_coups, 0)
+  return os.remove(SAV)
+end))
+push(helpers.runTest("go : verifier_coup ne touche pas les captures", function()
+  Go:commencer(9)
+  poser({
+    {
+      2,
+      2,
+      1
+    },
+    {
+      2,
+      3,
+      2
+    },
+    {
+      1,
+      2,
+      2
+    },
+    {
+      3,
+      2,
+      2
+    }
+  })
+  Go.joueur = 2
+  helpers.assertTrue(Go:verifier_coup(2, 1, "la prise est simulee"))
+  helpers.assertEqual(Go.captures[2], 0, "aucune capture comptee tant que le coup n'est pas joue")
+  Go:placer(2, 1)
+  return helpers.assertEqual(Go.captures[2], 1)
+end))
+push(helpers.runTest("go : un import invalide ne laisse pas l'etat a moitie modifie", function()
+  Go:commencer(9)
+  Go:placer(4, 6)
+  Go:placer(6, 7)
+  local avant = Go:exporter()
+  local rangees = ""
+  for _ = 1, 9 do
+    rangees = rangees .. "000000000\n"
+  end
+  local mauvais = "9\n1\n0 0\nd4,d4\n" .. rangees
+  helpers.assertFalse(Go:importer(mauvais, "le coup repete est refuse"))
+  helpers.assertEqual(Go:exporter(), avant, "la partie en cours est intacte")
+  local n_coups = Go:coups()
+  return helpers.assertEqual(#n_coups, 2, "le rejeu n'a pas ete conserve")
+end))
+push(helpers.runTest("go : un journal de nom invalide laisse la partie intacte", function()
+  Go:commencer(9)
+  Go:placer(4, 6)
+  local avant = Go:exporter()
+  helpers.assertFalse(Go:importer((gsub(avant, "d4", "z9")), "nom hors plateau"))
+  helpers.assertEqual(Go:exporter(), avant)
+  helpers.assertFalse(Go:importer((gsub(avant, "d4", "i4")), "la lettre i n'existe pas"))
+  return helpers.assertEqual(Go:exporter(), avant)
+end))
+push(helpers.runTest("go : un joueur illicile est refuse", function()
+  Go:commencer(9)
+  local aide = Go:exporter()
+  local _list_0 = {
+    "0",
+    "3",
+    "x",
+    ""
+  }
+  for _index_0 = 1, #_list_0 do
+    local faux_joueur = _list_0[_index_0]
+    faux = gsub(aide, "^(%d\n)%d", "%1" .. faux_joueur)
+    helpers.assertFalse(Go:importer(faux, "joueur " .. tostring(faux_joueur) .. " refuse"))
+  end
+  return helpers.assertEqual(Go:exporter(), aide, "la partie est intacte")
 end))
 if not helpers.report(results) then
   os.exit(1)
