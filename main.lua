@@ -43,10 +43,16 @@ do
       title = _("Show Rithmomachia"),
       general = true
     })
-    return Dispatcher:registerAction("latrunculorum_show", {
+    Dispatcher:registerAction("latrunculorum_show", {
       category = "none",
       event = "LatrunculorumShow",
       title = _("Show Latrunculorum"),
+      general = true
+    })
+    return Dispatcher:registerAction("go_show", {
+      category = "none",
+      event = "GoShow",
+      title = _("Show Go"),
       general = true
     })
   end
@@ -89,6 +95,12 @@ do
           text = _("Latrunculorum"),
           callback = function()
             return self:playLatrunculorum()
+          end
+        },
+        {
+          text = _("Go"),
+          callback = function()
+            return self:playGo()
           end
         }
       }
@@ -136,6 +148,13 @@ do
     })
     return UIManager:show(latrunculorum_widget)
   end
+  _with_0.playGo = function(self)
+    local GoModule = require("board_games_go")
+    local go_widget = GoModule.Plateau:new({
+      parent = self
+    })
+    return UIManager:show(go_widget)
+  end
   _with_0.onChessShow = function(self)
     return self:playChess()
   end
@@ -153,6 +172,9 @@ do
   end
   _with_0.onLatrunculorumShow = function(self)
     return self:playLatrunculorum()
+  end
+  _with_0.onGoShow = function(self)
+    return self:playGo()
   end
   BoardGames = _with_0
 end
