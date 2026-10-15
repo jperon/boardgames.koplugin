@@ -13,7 +13,7 @@
 helpers = require "test.helpers"
 faux = require "test.faux_koreader"
 
-import floor from math
+import floor, max, ceil from math
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -210,6 +210,75 @@ construire_finale_noirs = ->
       poser x, y, 2
   true
 
+-- Les lignes de VERDICT (« Noirs gagnent », « Blancs gagnent », « Match nul »)
+-- du texte d'etat : il ne doit y en avoir qu'UNE, et la bonne.
+lignes_verdict = (texte) ->
+  out = {}
+  for l in *texte
+    out[#out + 1] = l if l\find("gagnent", 1, true) or l\find("Match nul", 1, true)
+  out
+
+-- Position finale ou les BLANCS gagnent : mur blanc en rangee 5 (territoire
+-- blanc de 41 cases), aucun point noir.
+construire_finale_blancs = ->
+  jeu\commencer 9
+  for x = 1, 9
+    poser x, 5, 2
+  for x = 1, 9
+    for y = 6, 9
+      poser x, y, 2
+  true
+
+push helpers.runTest "go : une SEULE ligne de verdict, et la bonne", ->
+  construire_finale_noirs!
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  verdicts = lignes_verdict def.texte_statut!
+  helpers.assertEqual #verdicts, 1, "un seul verdict (#{table.concat verdicts, ' | '})"
+  helpers.assertTrue verdicts[1]\find("Noirs gagnent", 1, true) != nil,
+    "les noirs gagnent (ligne : #{verdicts[1]})"
+
+push helpers.runTest "go : verdict « Blancs gagnent » sur une position gagnee par le blanc", ->
+  construire_finale_blancs!
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  verdicts = lignes_verdict def.texte_statut!
+  helpers.assertEqual #verdicts, 1, "un seul verdict (#{table.concat verdicts, ' | '})"
+  helpers.assertTrue verdicts[1]\find("Blancs gagnent", 1, true) != nil,
+    "les blancs gagnent (ligne : #{verdicts[1]})"
+  helpers.assertEqual verdicts[1]\find("Noirs gagnent", 1, true), nil,
+    "aucun verdict oppose"
+
+push helpers.runTest "go : verdict « Match nul » quand aucun camp ne gagne", ->
+  construire_finale_noirs!
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  vrai = Score.score
+  Score.score = (soi, plateau, komi, morts) -> {vainqueur: 0, noir: 21, blanc: 21}
+  verdicts = lignes_verdict def.texte_statut!
+  Score.score = vrai
+  helpers.assertEqual #verdicts, 1, "un seul verdict (#{table.concat verdicts, ' | '})"
+  helpers.assertTrue verdicts[1]\find("Match nul", 1, true) != nil,
+    "match nul (ligne : #{verdicts[1]})"
+
+push helpers.runTest "go : libelles — « Goban », et un seul camp apres un passage", ->
+  construire_finale_noirs!
+  base = base_factice!
+  def.action_extra "Passer", base
+  lignes = table.concat def.texte_statut!, "\n"
+  helpers.assertTrue lignes\find("Goban 9", 1, true) ~= nil, "« Goban » (et non « Gobean »)"
+  helpers.assertEqual lignes\find("Gobean", 1, true), nil, "plus de « Gobean »"
+  helpers.assertTrue lignes\find("Passage : noirs a passé", 1, true) != nil,
+    "un seul passage, un seul camp (lignes : #{lignes})"
+  def.action_extra "Passer", base
+  lignes = table.concat def.texte_statut!, "\n"
+  helpers.assertTrue lignes\find("Passages : noirs et blancs ont passé", 1, true) != nil,
+    "deux passages, les deux camps (lignes : #{lignes})"
+  helpers.assertEqual lignes\find("a passé", 1, true), nil, "pas de camp unique"
+
 push helpers.runTest "go : deux passes -> fin de partie, les noirs gagnent", ->
   construire_finale_noirs!
   base = base_factice!
@@ -304,6 +373,96 @@ push helpers.runTest "go : aide on -> un marqueur par intersection legale", ->
   helpers.assertTrue attendus > 0, "des coups legaux existent"
   -- Le compte inclut le marqueur de la DERNIERE pierre jouee (meme rayon).
   helpers.assertEqual r.aide, attendus + 1, "#{attendus} coups legaux + la derniere pierre"
+
+-- Faux tampon qui ENREGISTRE les appels : ici la position exacte des lignes du
+-- goban et des pierres, que le compteur de rayons ne voit pas.
+rects = {}
+cercles_rec = {}
+BBrec = {
+  COLOR_BLACK: 0x000000
+  COLOR_WHITE: 0xFFFFFF
+  new: (l, h) ->
+    bb = {}
+    bb.fill = ->
+    bb.getWidth = -> (l or 0)
+    bb.getHeight = -> (h or 0)
+    bb.setRotation = ->
+    -- Fleches EPAISSES : le jeu appelle `bb\paintRect ...` (appel de methode),
+    -- et la fleche epaisse prepend `self` — d'ou les 5 parametres declares et
+    -- les 6 recus (comme dans test_aide_dessin).
+    bb.paintRect = (x, y, w, h, c) => rects[#rects + 1] = {x: x, y: y, w: w, h: h}
+    bb.paintCircle = (x, y, r, c, plein) => cercles_rec[#cercles_rec + 1] = {x: x, y: y, r: r}
+    bb.free = ->
+    bb
+}
+
+-- Dessine sur le faux tampon enregistreur, avec un tampon carre de cote n*u
+-- (le goban occupe alors exactement tout le tampon).
+dessiner_enregistre = (n, u) ->
+  jeu\commencer n
+  rects, cercles_rec = {}, {}
+  def.dessiner(BBrec.new(n * u, n * u), u, {nuit: false, orientation: false, u: u, aide: false})
+  {rects: rects, cercles: cercles_rec}
+
+-- Abscisses des lignes VERTICALES (rectangles de largeur 1) et ordonnees des
+-- lignes HORIZONTALES (rectangles de hauteur 1), dans l'ordre d'appel.
+lignes_verticales = (rects) ->
+  out = {}
+  for r in *rects
+    out[#out + 1] = r.x if r.w == 1 and r.h > 1
+  out
+
+lignes_horizontales = (rects) ->
+  out = {}
+  for r in *rects
+    out[#out + 1] = r.y if r.h == 1 and r.w > 1
+  out
+
+-- Positions de lignes attendues : la ligne i passe par le CENTRE de la case i.
+positions_attendues = (n, u) -> [floor((i - .5) * u) for i = 1, n]
+
+push helpers.runTest "go : les lignes du goban passent par le CENTRE des cases", ->
+  for n in *Go.TAILLES
+    u = 30
+    r = dessiner_enregistre n, u
+    attendus = positions_attendues n, u
+    verticals = lignes_verticales r.rects
+    horizontales = lignes_horizontales r.rects
+    helpers.assertEqual #verticals, #attendus, "#{n}x#{n} : autant de lignes verticales que d'intersections"
+    helpers.assertEqual #horizontales, #attendus, "#{n}x#{n} : autant de lignes horizontales que d'intersections"
+    for i = 1, #attendus
+      helpers.assertEqual verticals[i], attendus[i], "#{n}x#{n} : ligne verticale #{i} au centre de la case"
+      helpers.assertEqual horizontales[i], attendus[i], "#{n}x#{n} : ligne horizontale #{i} au centre de la case"
+  true
+
+push helpers.runTest "go : une pierre est posee AU CROISEMENT de deux lignes", ->
+  for n in *Go.TAILLES
+    u = 30
+    jeu\commencer n
+    -- Une pierre posee a la main en (x, y) : elle doit etre centree sur la
+    -- ligne x ET sur la ligne y.
+    x = max 1, floor(n / 2)
+    y = ceil n / 2
+    jeu.plateau[y][x] = 1
+    rects, cercles_rec = {}, {}
+    def.dessiner BBrec.new(n * u, n * u), u, {nuit: false, orientation: false, u: u, aide: false}
+    verticale = floor((x - .5) * u)
+    horizontale = floor((y - .5) * u)
+    cx, cy = nil, nil
+    for c in *cercles_rec
+      if c.r == floor(.45 * u)
+        cx, cy = c.x, c.y
+    helpers.assertEqual cx, verticale, "#{n}x#{n} : pierre sur la ligne verticale x=#{x}"
+    helpers.assertEqual cy, horizontale, "#{n}x#{n} : pierre sur la ligne horizontale y=#{y}"
+    trouvee = false
+    for v in *lignes_verticales rects
+      trouvee = true if v == verticale
+    helpers.assertTrue trouvee, "#{n}x#{n} : une ligne verticale existe en x=#{verticale}"
+    trouvee = false
+    for v in *lignes_horizontales rects
+      trouvee = true if v == horizontale
+    helpers.assertTrue trouvee, "#{n}x#{n} : une ligne horizontale existe en y=#{horizontale}"
+  true
 
 push helpers.runTest "go : le dessin ne modifie pas l'etat", ->
   jeu\commencer 9

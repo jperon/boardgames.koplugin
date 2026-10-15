@@ -1,7 +1,10 @@
 local helpers = require("test.helpers")
 local faux = require("test.faux_koreader")
-local floor
-floor = math.floor
+local floor, max, ceil
+do
+  local _obj_0 = math
+  floor, max, ceil = _obj_0.floor, _obj_0.max, _obj_0.ceil
+end
 local results = { }
 local push
 push = function(v)
@@ -291,6 +294,80 @@ construire_finale_noirs = function()
   end
   return true
 end
+local lignes_verdict
+lignes_verdict = function(texte)
+  local out = { }
+  for _index_0 = 1, #texte do
+    local l = texte[_index_0]
+    if l:find("gagnent", 1, true) or l:find("Match nul", 1, true) then
+      out[#out + 1] = l
+    end
+  end
+  return out
+end
+local construire_finale_blancs
+construire_finale_blancs = function()
+  jeu:commencer(9)
+  for x = 1, 9 do
+    poser(x, 5, 2)
+  end
+  for x = 1, 9 do
+    for y = 6, 9 do
+      poser(x, y, 2)
+    end
+  end
+  return true
+end
+push(helpers.runTest("go : une SEULE ligne de verdict, et la bonne", function()
+  construire_finale_noirs()
+  local base = base_factice()
+  def.action_extra("Passer", base)
+  def.action_extra("Passer", base)
+  local verdicts = lignes_verdict(def.texte_statut())
+  helpers.assertEqual(#verdicts, 1, "un seul verdict (" .. tostring(table.concat(verdicts, ' | ')) .. ")")
+  return helpers.assertTrue(verdicts[1]:find("Noirs gagnent", 1, true) ~= nil, "les noirs gagnent (ligne : " .. tostring(verdicts[1]) .. ")")
+end))
+push(helpers.runTest("go : verdict « Blancs gagnent » sur une position gagnee par le blanc", function()
+  construire_finale_blancs()
+  local base = base_factice()
+  def.action_extra("Passer", base)
+  def.action_extra("Passer", base)
+  local verdicts = lignes_verdict(def.texte_statut())
+  helpers.assertEqual(#verdicts, 1, "un seul verdict (" .. tostring(table.concat(verdicts, ' | ')) .. ")")
+  helpers.assertTrue(verdicts[1]:find("Blancs gagnent", 1, true) ~= nil, "les blancs gagnent (ligne : " .. tostring(verdicts[1]) .. ")")
+  return helpers.assertEqual(verdicts[1]:find("Noirs gagnent", 1, true), nil, "aucun verdict oppose")
+end))
+push(helpers.runTest("go : verdict « Match nul » quand aucun camp ne gagne", function()
+  construire_finale_noirs()
+  local base = base_factice()
+  def.action_extra("Passer", base)
+  def.action_extra("Passer", base)
+  local vrai = Score.score
+  Score.score = function(soi, plateau, komi, morts)
+    return {
+      vainqueur = 0,
+      noir = 21,
+      blanc = 21
+    }
+  end
+  local verdicts = lignes_verdict(def.texte_statut())
+  Score.score = vrai
+  helpers.assertEqual(#verdicts, 1, "un seul verdict (" .. tostring(table.concat(verdicts, ' | ')) .. ")")
+  return helpers.assertTrue(verdicts[1]:find("Match nul", 1, true) ~= nil, "match nul (ligne : " .. tostring(verdicts[1]) .. ")")
+end))
+push(helpers.runTest("go : libelles — « Goban », et un seul camp apres un passage", function()
+  construire_finale_noirs()
+  local base = base_factice()
+  def.action_extra("Passer", base)
+  local lignes = table.concat(def.texte_statut(), "\n")
+  helpers.assertTrue(lignes:find("Goban 9", 1, true) ~= nil, "« Goban » (et non « Gobean »)")
+  helpers.assertEqual(lignes:find("Gobean", 1, true), nil, "plus de « Gobean »")
+  helpers.assertTrue(lignes:find("Passage : noirs a passé", 1, true) ~= nil, "un seul passage, un seul camp (lignes : " .. tostring(lignes) .. ")")
+  def.action_extra("Passer", base)
+  lignes = table.concat(def.texte_statut(), "\n")
+  helpers.assertTrue(lignes:find("Passages : noirs et blancs ont passé", 1, true) ~= nil, "deux passages, les deux camps (lignes : " .. tostring(lignes) .. ")")
+  return helpers.assertEqual(lignes:find("a passé", 1, true), nil, "pas de camp unique")
+end))
 push(helpers.runTest("go : deux passes -> fin de partie, les noirs gagnent", function()
   construire_finale_noirs()
   local base = base_factice()
@@ -421,6 +498,153 @@ push(helpers.runTest("go : aide on -> un marqueur par intersection legale", func
   end
   helpers.assertTrue(attendus > 0, "des coups legaux existent")
   return helpers.assertEqual(r.aide, attendus + 1, tostring(attendus) .. " coups legaux + la derniere pierre")
+end))
+local rects = { }
+local cercles_rec = { }
+local BBrec = {
+  COLOR_BLACK = 0x000000,
+  COLOR_WHITE = 0xFFFFFF,
+  new = function(l, h)
+    local bb = { }
+    bb.fill = function() end
+    bb.getWidth = function()
+      return (l or 0)
+    end
+    bb.getHeight = function()
+      return (h or 0)
+    end
+    bb.setRotation = function() end
+    bb.paintRect = function(self, x, y, w, h, c)
+      rects[#rects + 1] = {
+        x = x,
+        y = y,
+        w = w,
+        h = h
+      }
+    end
+    bb.paintCircle = function(self, x, y, r, c, plein)
+      cercles_rec[#cercles_rec + 1] = {
+        x = x,
+        y = y,
+        r = r
+      }
+    end
+    bb.free = function() end
+    return bb
+  end
+}
+local dessiner_enregistre
+dessiner_enregistre = function(n, u)
+  jeu:commencer(n)
+  rects, cercles_rec = { }, { }
+  def.dessiner(BBrec.new(n * u, n * u), u, {
+    nuit = false,
+    orientation = false,
+    u = u,
+    aide = false
+  })
+  return {
+    rects = rects,
+    cercles = cercles_rec
+  }
+end
+local lignes_verticales
+lignes_verticales = function(rects)
+  local out = { }
+  for _index_0 = 1, #rects do
+    local r = rects[_index_0]
+    if r.w == 1 and r.h > 1 then
+      out[#out + 1] = r.x
+    end
+  end
+  return out
+end
+local lignes_horizontales
+lignes_horizontales = function(rects)
+  local out = { }
+  for _index_0 = 1, #rects do
+    local r = rects[_index_0]
+    if r.h == 1 and r.w > 1 then
+      out[#out + 1] = r.y
+    end
+  end
+  return out
+end
+local positions_attendues
+positions_attendues = function(n, u)
+  local _accum_0 = { }
+  local _len_0 = 1
+  for i = 1, n do
+    _accum_0[_len_0] = floor((i - .5) * u)
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
+end
+push(helpers.runTest("go : les lignes du goban passent par le CENTRE des cases", function()
+  local _list_0 = Go.TAILLES
+  for _index_0 = 1, #_list_0 do
+    local n = _list_0[_index_0]
+    local u = 30
+    local r = dessiner_enregistre(n, u)
+    local attendus = positions_attendues(n, u)
+    local verticals = lignes_verticales(r.rects)
+    local horizontales = lignes_horizontales(r.rects)
+    helpers.assertEqual(#verticals, #attendus, tostring(n) .. "x" .. tostring(n) .. " : autant de lignes verticales que d'intersections")
+    helpers.assertEqual(#horizontales, #attendus, tostring(n) .. "x" .. tostring(n) .. " : autant de lignes horizontales que d'intersections")
+    for i = 1, #attendus do
+      helpers.assertEqual(verticals[i], attendus[i], tostring(n) .. "x" .. tostring(n) .. " : ligne verticale " .. tostring(i) .. " au centre de la case")
+      helpers.assertEqual(horizontales[i], attendus[i], tostring(n) .. "x" .. tostring(n) .. " : ligne horizontale " .. tostring(i) .. " au centre de la case")
+    end
+  end
+  return true
+end))
+push(helpers.runTest("go : une pierre est posee AU CROISEMENT de deux lignes", function()
+  local _list_0 = Go.TAILLES
+  for _index_0 = 1, #_list_0 do
+    local n = _list_0[_index_0]
+    local u = 30
+    jeu:commencer(n)
+    local x = max(1, floor(n / 2))
+    local y = ceil(n / 2)
+    jeu.plateau[y][x] = 1
+    rects, cercles_rec = { }, { }
+    def.dessiner(BBrec.new(n * u, n * u), u, {
+      nuit = false,
+      orientation = false,
+      u = u,
+      aide = false
+    })
+    local verticale = floor((x - .5) * u)
+    local horizontale = floor((y - .5) * u)
+    local cx, cy = nil, nil
+    for _index_1 = 1, #cercles_rec do
+      local c = cercles_rec[_index_1]
+      if c.r == floor(.45 * u) then
+        cx, cy = c.x, c.y
+      end
+    end
+    helpers.assertEqual(cx, verticale, tostring(n) .. "x" .. tostring(n) .. " : pierre sur la ligne verticale x=" .. tostring(x))
+    helpers.assertEqual(cy, horizontale, tostring(n) .. "x" .. tostring(n) .. " : pierre sur la ligne horizontale y=" .. tostring(y))
+    local trouvee = false
+    local _list_1 = lignes_verticales(rects)
+    for _index_1 = 1, #_list_1 do
+      local v = _list_1[_index_1]
+      if v == verticale then
+        trouvee = true
+      end
+    end
+    helpers.assertTrue(trouvee, tostring(n) .. "x" .. tostring(n) .. " : une ligne verticale existe en x=" .. tostring(verticale))
+    trouvee = false
+    local _list_2 = lignes_horizontales(rects)
+    for _index_1 = 1, #_list_2 do
+      local v = _list_2[_index_1]
+      if v == horizontale then
+        trouvee = true
+      end
+    end
+    helpers.assertTrue(trouvee, tostring(n) .. "x" .. tostring(n) .. " : une ligne horizontale existe en y=" .. tostring(horizontale))
+  end
+  return true
 end))
 push(helpers.runTest("go : le dessin ne modifie pas l'etat", function()
   jeu:commencer(9)
