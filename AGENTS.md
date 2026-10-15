@@ -421,6 +421,9 @@ def = {
   position_ia: -> ...           -- objet pour le contrôleur
   appliquer_coup_machine: (coup, position) -> ...
   machine_possible: true        -- (option ; défaut vrai)
+  echelle_niveau: {min: 1350, max: 2850, pas: 50, defaut: 1800, libelle: "Elo"}
+                                 -- (option ; échelle de difficulté :
+                                 -- 1..10 par défaut, Elo du moteur aux échecs)
   controleur: (niveau, delai) -> ...   -- (option ; défaut Adversaire)
   boutons_extra: { {icone, nom, rappel, actif} }  -- (option)
   avant_dialogue: (demarrer) -> ...    -- (option, ex. rithmomachie)

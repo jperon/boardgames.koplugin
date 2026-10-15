@@ -136,6 +136,31 @@ La base n'invente aucun coup : seul le moteur sait quand un coup est
 achevé. Le camp est celui qui a joué le coup (`camps` en parallèle pour
 l'Othello et le latrunculorum, parité du journal ailleurs).
 
+### Difficulté : l'échelle du niveau
+
+Le niveau de difficulté d'un jeu est normalisé par une **échelle**
+`{min, max, pas, defaut, libelle}`, fournie par le jeu au travers de
+`def.echelle_niveau` (crochet de `bg_plateau.moon` ; normalisation dans
+`bg_ouverture.Ouverture.niveau_propre` / `niveau_borne`) :
+
+- **échelle par défaut, tous les jeux sauf les échecs** : `min: 1, max: 10,
+  pas: 1, defaut: 5, libelle: "niveau"` → libellé « Niveau : 5 » ;
+- **échecs** : le niveau est l'**Elo du moteur**,
+  `{min: 1350, max: 2850, pas: 50, defaut: 1800, libelle: "Elo"}`
+  (`Ouverture.echelle_elo`) → libellé « Elo : 1800 », en-tête d'archive
+  « Machine (Elo 1800) ». Il est traduit pour Stockfish 11 par `bg_uci.moon`
+  `niveau` : `setoption name UCI_LimitStrength value true` puis
+  `setoption name UCI_Elo value <Elo>` (jamais de `Skill Level` dans ce mode,
+  et `movetime` linéaire de 100 ms à 1350 Elo à 1000 ms à 2850). Il n'y a pas
+  de cran « Maximum ».
+
+Aucune compatibilité ascendante d'échelle : une valeur mémorisée **hors** de
+l'échelle du jeu (un « 5 » aux échecs, dans les réglages comme dans
+`<datadir>/chess_machine.sav`) retombe sur le **défaut de l'échelle du jeu**
+(1800), et une valeur intermédiaire (1823) est arrondie au pas (1800). Le
+fichier des réglages (`bg_reglages_<jeu>.lua` de `bg_ouverture.moon`) et
+`<datadir>/chess_machine.sav` gardent leur format.
+
 Le plan de référence est
 `docs/superpowers/plans/2026-10-13-lot1-journal-dernier-coup-orientation.md`
 et la spec `docs/superpowers/specs/2026-10-13-parties-et-analyse-design.md`
