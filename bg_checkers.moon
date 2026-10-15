@@ -556,8 +556,12 @@ class Checkers
     lines
 
   deserialize: (lines) =>
-    -- Assumes lines[1] (board_size) is already handled by caller to init engine
-    if #lines >= @board_size + 7
+    -- Assumes lines[1] (board_size) is already handled by caller to init engine.
+    -- UN format, le format etendu : N + 8 lignes (les cases prises avant le
+    -- journal). Aucune lecture d'un format antérieur : une sauvegarde trop
+    -- courte n'est pas chargée (le def.refuse l'import, ce qui vaut nouvelle
+    -- partie).
+    if #lines >= @board_size + 8
       for y = 1, @board_size
         line = lines[y + 1]
         for x = 1, @board_size
@@ -577,9 +581,9 @@ class Checkers
         @active_piece = @get_piece ax, ay if ax and ay
 
       @parcours = [c for c in (lines[@board_size + 6] or "")\gmatch "%S+"]
-      -- Cases prises (format étendu). Absent des anciennes sauvegardes : une
-      -- rafle reprise sans cases prises vaut « pas de pièce prise ».
-      if #lines >= @board_size + 8 and lines[@board_size + 7]
+      -- Cases prises : elles restent sur le damier (bloquantes) jusqu'à la fin
+      -- de la rafle en cours.
+      if lines[@board_size + 7]
         for pos in lines[@board_size + 7]\gmatch "%S+"
           parts = [p for p in pos\gmatch "[^,]+"]
           cx, cy = tonumber(parts[1]), tonumber(parts[2])

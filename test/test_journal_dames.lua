@@ -112,6 +112,8 @@ position_rafle = function(trait)
     "0",
     "",
     "",
+    "",
+    "",
     ""
   }, "\n")
 end
@@ -490,6 +492,7 @@ position_finie = function(taille, gagnant)
   lignes[#lignes + 1] = tostring(tour)
   lignes[#lignes + 1] = ""
   lignes[#lignes + 1] = tostring(gagnant)
+  lignes[#lignes + 1] = ""
   lignes[#lignes + 1] = ""
   lignes[#lignes + 1] = ""
   lignes[#lignes + 1] = ""

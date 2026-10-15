@@ -211,7 +211,7 @@ def_dames = function(taille)
     if taille_sauv and taille_sauv ~= taille then
       return false
     end
-    if #lignes < taille + 7 then
+    if #lignes < taille + 8 then
       return false
     end
     jeu:deserialize(lignes)

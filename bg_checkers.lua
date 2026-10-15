@@ -925,7 +925,7 @@ do
       return lines
     end,
     deserialize = function(self, lines)
-      if #lines >= self.board_size + 7 then
+      if #lines >= self.board_size + 8 then
         for y = 1, self.board_size do
           local line = lines[y + 1]
           for x = 1, self.board_size do
@@ -967,7 +967,7 @@ do
           end
           self.parcours = _accum_0
         end
-        if #lines >= self.board_size + 8 and lines[self.board_size + 7] then
+        if lines[self.board_size + 7] then
           for pos in lines[self.board_size + 7]:gmatch("%S+") do
             local parts
             do

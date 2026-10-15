@@ -59,6 +59,7 @@ SAUV_10 = table.concat {
   ""
   ""
   ""
+  ""
 }, "\n"
 
 push helpers.runTest "import 10x10 finie (vainqueur 1) : pas d'erreur, winner 1", ->
@@ -169,15 +170,23 @@ push helpers.runTest "touch-move : une piece selectionnee doit etre jouee", ->
   helpers.assertFalse d.tap(1, 6), "puis reselectionne"
   helpers.assertTrue d.tap(2, 5), "le pion selectionne est joué"
 
-push helpers.runTest "import : un fichier d'un format antérieur (sans journal) est refuse", ->
+push helpers.runTest "import : un fichier tronque (format anterieur) est refuse", ->
   d = CheckersModule.def_dames 8
   lignes = decouper d.exporter!
+  helpers.assertEqual #lignes, 16, "format etendu : N + 8 lignes"
+  -- Coupe AVANT la ligne des cases prises : c'est l'ancien format (N + 7),
+  -- qui n'est PAS relu (une sauvegarde illisible vaut nouvelle partie).
+  court = {}
+  for i = 1, 15
+    court[i] = lignes[i]
+  helpers.assertFalse d.importer(table.concat(court, "\n")), "format anterieur refuse"
+  helpers.assertEqual d.exporter!, table.concat(lignes, "\n"), "etat inchange"
+  -- Coupe avant le journal : egalement refuse.
   court = {}
   for i = 1, 14
     court[i] = lignes[i]
   helpers.assertFalse d.importer(table.concat(court, "\n")), "format incomplet refuse"
-  -- Rien n'a change : la partie reste celle du depart.
-  helpers.assertEqual d.exporter!, table.concat(lignes, "\n"), "etat inchange"
+  helpers.assertEqual d.exporter!, table.concat(lignes, "\n"), "etat toujours inchange"
 
 push helpers.runTest "joueur_au_trait : expose le trait du moteur", ->
   d = CheckersModule.def_dames 8

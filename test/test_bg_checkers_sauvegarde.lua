@@ -84,6 +84,7 @@ local SAUV_10 = table.concat({
   "1",
   "",
   "",
+  "",
   ""
 }, "\n")
 push(helpers.runTest("import 10x10 finie (vainqueur 1) : pas d'erreur, winner 1", function()
@@ -181,15 +182,22 @@ push(helpers.runTest("touch-move : une piece selectionnee doit etre jouee", func
   helpers.assertFalse(d.tap(1, 6), "puis reselectionne")
   return helpers.assertTrue(d.tap(2, 5), "le pion selectionne est joué")
 end))
-push(helpers.runTest("import : un fichier d'un format antérieur (sans journal) est refuse", function()
+push(helpers.runTest("import : un fichier tronque (format anterieur) est refuse", function()
   local d = CheckersModule.def_dames(8)
   local lignes = decouper(d.exporter())
+  helpers.assertEqual(#lignes, 16, "format etendu : N + 8 lignes")
   local court = { }
+  for i = 1, 15 do
+    court[i] = lignes[i]
+  end
+  helpers.assertFalse(d.importer(table.concat(court, "\n")), "format anterieur refuse")
+  helpers.assertEqual(d.exporter(), table.concat(lignes, "\n"), "etat inchange")
+  court = { }
   for i = 1, 14 do
     court[i] = lignes[i]
   end
   helpers.assertFalse(d.importer(table.concat(court, "\n")), "format incomplet refuse")
-  return helpers.assertEqual(d.exporter(), table.concat(lignes, "\n"), "etat inchange")
+  return helpers.assertEqual(d.exporter(), table.concat(lignes, "\n"), "etat toujours inchange")
 end))
 push(helpers.runTest("joueur_au_trait : expose le trait du moteur", function()
   local d = CheckersModule.def_dames(8)

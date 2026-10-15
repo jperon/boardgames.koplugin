@@ -74,6 +74,8 @@ position_rafle = (trait) ->
     ""
     ""
     ""
+    ""
+    ""
   }, "\n"
 
 push helpers.runTest "un pas simple blanc puis un noir : deux coups a deux cases", ->
@@ -335,6 +337,7 @@ position_finie = (taille, gagnant) ->
   lignes[#lignes + 1] = "#{gagnant}"  -- vainqueur
   lignes[#lignes + 1] = ""            -- pièce active
   lignes[#lignes + 1] = ""            -- parcours
+  lignes[#lignes + 1] = ""            -- cases prises
   lignes[#lignes + 1] = ""            -- journal
   concat lignes, "\n"
 

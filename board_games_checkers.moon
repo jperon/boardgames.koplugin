@@ -176,9 +176,10 @@ def_dames = (taille) ->
     return false if #lignes == 0
     taille_sauv = tonumber lignes[1]
     return false if taille_sauv and taille_sauv != taille
-    -- Une ligne de plus que l'ancien format (les cases prises) ; une
-    -- sauvegarde à l'ancien format reste lisible.
-    return false if #lignes < taille + 7
+    -- Format etendu uniquement : N + 8 lignes (les cases prises avant le
+    -- journal). Aucune lecture d'un format antérieur : une sauvegarde trop
+    -- courte est refusée, ce qui vaut nouvelle partie.
+    return false if #lignes < taille + 8
     jeu\deserialize lignes
     -- Le journal seul est persisté : on rejoue les coups sur un moteur neuf
     -- pour reconstruire le suivi de nullité (compteur, matériel, clés).
