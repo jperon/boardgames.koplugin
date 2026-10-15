@@ -2,6 +2,7 @@ local ffi = require("ffi")
 local C = ffi.C
 local concat
 concat = table.concat
+local bg_ouverture = require("bg_ouverture")
 local lfs = nil
 local _list_0 = {
   "libs/libkoreader-lfs",
@@ -102,6 +103,7 @@ Uci.nouveau = function(transport)
     bestmove = nil,
     movetime = 1000,
     skill = nil,
+    elo = nil,
     arrete = false,
     nb_multipv = 1,
     infos_courant = { },
@@ -236,18 +238,29 @@ Uci.methodes = {
     return n
   end,
   niveau = function(self, n)
-    n = math.floor(n)
-    if n < 1 then
-      n = 1
+    local echelle = bg_ouverture.Ouverture.echelle_elo
+    if tonumber(n) ~= nil and tonumber(n) > bg_ouverture.Ouverture.echelle_defaut.max then
+      local elo = bg_ouverture.Ouverture.niveau_borne(echelle, n)
+      self.skill = nil
+      self.elo = elo
+      self.movetime = math.floor(100 + 900 * (elo - echelle.min) / (echelle.max - echelle.min))
+      self.transport:ecrire("setoption name UCI_LimitStrength value true")
+      self.transport:ecrire("setoption name UCI_Elo value " .. tostring(elo))
+      return elo
+    else
+      n = math.floor(n)
+      if n < 1 then
+        n = 1
+      end
+      if n > 10 then
+        n = 10
+      end
+      local skill = math.floor(((n - 1) * 20) / 9)
+      self.skill = skill
+      self.movetime = 100 * n
+      self.transport:ecrire("setoption name Skill Level value " .. tostring(skill))
+      return skill
     end
-    if n > 10 then
-      n = 10
-    end
-    local skill = math.floor(((n - 1) * 20) / 9)
-    self.skill = skill
-    self.movetime = 100 * n
-    self.transport:ecrire("setoption name Skill Level value " .. tostring(skill))
-    return skill
   end,
   position = function(self, coups_uci, fen)
     local commande = "position"

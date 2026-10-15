@@ -10,6 +10,10 @@ C = ffi.C
 
 import concat from table
 
+-- Échelles de difficulté (normalisation du niveau, traduction Elo) : module pur,
+-- sans aucune dépendance à KOReader.
+bg_ouverture = require "bg_ouverture"
+
 -- lfs : répertoire courant et mode de fichier. Dans KOReader le module est
 -- libs/libkoreader-lfs ; en test hors KOReader, "lfs" système. On garde un
 -- repli (répertoire courant inchangé, aucun mode) si l'un et l'autre manquent.
@@ -108,6 +112,7 @@ Uci.nouveau = (transport) ->
     bestmove: nil
     movetime: 1000
     skill: nil
+    elo: nil
     arrete: false
     -- Nombre de variantes demandées au moteur (MultiPV, cf. `multipv`).
     nb_multipv: 1
@@ -228,16 +233,35 @@ Uci.methodes = {
     @transport\ecrire "setoption name MultiPV value #{n}"
     n
 
-  -- n = 1..10 : Skill Level = ⌊(n-1)*20/9⌋ (0 à 20), movetime = 100*n ms.
+  -- n <= 10 : Skill Level = ⌊(n-1)*20/9⌋ (0 à 20), movetime = 100*n ms.
+  --
+  -- n >= 1350 : difficulté en NIVEAU ELO du moteur (échelle des échecs). On
+  -- limite alors la force (`UCI_LimitStrength true`) et on fixe l'Elo
+  -- (`UCI_Elo`, spin 1350..2850 de Stockfish 11) ; le Skill Level, INCOMPATIBLE
+  -- avec la limite de force, n'est pas envoyé et le champ `@skill` est remis à
+  -- nil. movetime linéaire : 100 ms à 1350 Elo, 1000 ms à 2850.
+  -- Les deux modes sont exclusifs et se remplacent l'un l'autre.
   niveau: (n) =>
-    n = math.floor n
-    n = 1 if n < 1
-    n = 10 if n > 10
-    skill = math.floor(((n - 1) * 20) / 9)
-    @skill = skill
-    @movetime = 100 * n
-    @transport\ecrire "setoption name Skill Level value #{skill}"
-    skill
+    echelle = bg_ouverture.Ouverture.echelle_elo
+    -- Au-dessus du plus haut cran de l'échelle 1..10, le niveau est un ELO.
+    -- Une valeur entre les deux échelles (11..1349) est bornée au minimum Elo.
+    if tonumber(n) != nil and tonumber(n) > bg_ouverture.Ouverture.echelle_defaut.max
+      elo = bg_ouverture.Ouverture.niveau_borne echelle, n
+      @skill = nil
+      @elo = elo
+      @movetime = math.floor(100 + 900 * (elo - echelle.min) / (echelle.max - echelle.min))
+      @transport\ecrire "setoption name UCI_LimitStrength value true"
+      @transport\ecrire "setoption name UCI_Elo value #{elo}"
+      elo
+    else
+      n = math.floor n
+      n = 1 if n < 1
+      n = 10 if n > 10
+      skill = math.floor(((n - 1) * 20) / 9)
+      @skill = skill
+      @movetime = 100 * n
+      @transport\ecrire "setoption name Skill Level value #{skill}"
+      skill
 
   -- coups_uci : liste de coups UCI ({e2e4, e7e5}) ou chaîne déjà écrite ;
   -- fen : position de départ optionnelle (nil, "" ou "startpos" = position initiale).

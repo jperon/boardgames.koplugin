@@ -2,6 +2,7 @@ local helpers = require("test.helpers")
 local B = require("bg_ouverture")
 local Ouverture = B.Ouverture
 local Reglages = B.Reglages
+local ELO = Ouverture.echelle_elo
 local results = { }
 local push
 push = function(v)
@@ -248,6 +249,56 @@ push(helpers.runTest("aide : la table retournée est neuve (pas de partage)", fu
   a.aide.j1 = true
   local b = Reglages.charger("latrunculorum")
   return helpers.assertEqual(b.aide.j1, false, "la modification ne s'écrit pas dans le défaut")
+end))
+push(helpers.runTest("réglements : Reglages.charger avec échelle normalise le niveau", function()
+  Reglages.sauver("elo_a", {
+    niveau = 5
+  })
+  helpers.assertEqual(Reglages.charger("elo_a").niveau, 5, "sans échelle : valeur conservée telle quelle")
+  helpers.assertEqual(Reglages.charger("elo_a", ELO).niveau, 1800, "5 hors échelle -> défaut de l'échelle")
+  Reglages.sauver("elo_a", {
+    niveau = 1823
+  })
+  helpers.assertEqual(Reglages.charger("elo_a", ELO).niveau, 1800, "arrondi au pas")
+  Reglages.sauver("elo_a", {
+    niveau = 2850
+  })
+  helpers.assertEqual(Reglages.charger("elo_a", ELO).niveau, 2850, "maximum conservé")
+  return helpers.assertEqual(Reglages.charger("elo_a", {
+    max = 10,
+    pas = 1,
+    defaut = 5
+  }).niveau, 5, "2850 hors échelle 1..10 -> 5")
+end))
+push(helpers.runTest("réglements : aucun réglage, échelle fournie -> défaut de l'échelle", function()
+  local r = Reglages.charger("elo_sans_reglages", ELO)
+  helpers.assertEqual(r.niveau, 1800)
+  return helpers.assertEqual(r.niveau, 1800, "deux appels identiques (aucune mutation)")
+end))
+push(helpers.runTest("choisir : l'échelle fournie neutralise un niveau mémorisé hors échelle", function()
+  local r = Ouverture.choisir({
+    existe = false,
+    echelle = ELO,
+    defauts = {
+      niveau = 5
+    }
+  })
+  helpers.assertEqual(r.config.niveau, 1800, "niveau 5 des échecs -> défaut Elo")
+  r = Ouverture.choisir({
+    existe = false,
+    echelle = ELO,
+    defauts = {
+      niveau = 2400
+    }
+  })
+  helpers.assertEqual(r.config.niveau, 2400, "niveau dans l'échelle conservé")
+  r = Ouverture.choisir({
+    existe = false,
+    defauts = {
+      niveau = 7
+    }
+  })
+  return helpers.assertEqual(r.config.niveau, 7, "sans échelle : comportement inchangé")
 end))
 push(helpers.runTest("analyse_fond : défaut VRAI (contrairement à un_joueur)", function()
   local r = Reglages.charger("jeu_sans_analyse_fond")

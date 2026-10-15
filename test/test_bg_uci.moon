@@ -88,6 +88,43 @@ push helpers.runTest "niveau 10 : Skill Level 20, movetime 1000", ->
   u\chercher!
   helpers.assertEqual derniere(m), "go movetime 1000"
 
+push helpers.runTest "niveau Elo 1800 : UCI_LimitStrength true puis UCI_Elo 1800 (aucun Skill Level)", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  helpers.assertEqual u\niveau(1800), 1800, "renvoie l'Elo appliqué"
+  helpers.assertEqual m.envoyees[#m.envoyees - 1], "setoption name UCI_LimitStrength value true"
+  helpers.assertEqual m.envoyees[#m.envoyees], "setoption name UCI_Elo value 1800"
+  for l in *m.envoyees
+    helpers.assertFalse l\match("Skill Level") != nil, "aucun Skill Level en mode Elo : #{l}"
+  helpers.assertEqual u.skill, nil, "champ skill remis à nil"
+  u\chercher!
+  helpers.assertEqual derniere(m), "go movetime 370", "movetime linéaire 1350->100 ms … 2850->1000 ms"
+
+push helpers.runTest "niveau Elo hors plage : 100 -> 1350, 3000 -> 2850", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  helpers.assertEqual u\niveau(100), 1350
+  helpers.assertEqual m.envoyees[#m.envoyees], "setoption name UCI_Elo value 1350"
+  helpers.assertEqual u.movetime, 100
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  helpers.assertEqual u\niveau(3000), 2850
+  helpers.assertEqual m.envoyees[#m.envoyees], "setoption name UCI_Elo value 2850"
+  helpers.assertEqual u.movetime, 1000
+
+push helpers.runTest "niveau Elo puis 1..10 : retour au Skill Level, pas de UCI_Elo résiduel", ->
+  m = FauxMoteur.nouveau!
+  u = Uci.nouveau m
+  u\demarrer!
+  u\niveau 1800
+  u\niveau 7
+  helpers.assertEqual m.envoyees[#m.envoyees], "setoption name Skill Level value 13"
+  u\chercher!
+  helpers.assertEqual derniere(m), "go movetime 700"
+
 push helpers.runTest "position startpos avec les coups", ->
   m = FauxMoteur.nouveau!
   u = Uci.nouveau m

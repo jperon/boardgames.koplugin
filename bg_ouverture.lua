@@ -1,8 +1,71 @@
+local floor, max
+do
+  local _obj_0 = math
+  floor, max = _obj_0.floor, _obj_0.max
+end
 local Ouverture = { }
 Ouverture.defauts = {
   niveau = 5,
   joueur = 1
 }
+Ouverture.echelle_defaut = {
+  min = 1,
+  max = 10,
+  pas = 1,
+  defaut = 5,
+  libelle = "niveau"
+}
+Ouverture.echelle_elo = {
+  min = 1350,
+  max = 2850,
+  pas = 50,
+  defaut = 1800,
+  libelle = "Elo"
+}
+Ouverture.echelle_propre = function(e)
+  e = e or Ouverture.echelle_defaut
+  return {
+    min = e.min or Ouverture.echelle_defaut.min,
+    max = e.max or Ouverture.echelle_defaut.max,
+    pas = e.pas or Ouverture.echelle_defaut.pas,
+    defaut = e.defaut or Ouverture.echelle_defaut.defaut,
+    libelle = e.libelle or Ouverture.echelle_defaut.libelle
+  }
+end
+Ouverture.niveau_borne = function(echelle, n)
+  local e = Ouverture.echelle_propre(echelle)
+  n = tonumber(n)
+  if n == nil then
+    return e.defaut
+  else
+    n = floor(n)
+    n = max(e.min, n)
+    local k = floor((n - e.min) / e.pas + 0.5)
+    local v = e.min + k * e.pas
+    if v > e.max then
+      return e.max
+    else
+      return v
+    end
+  end
+end
+Ouverture.niveau_propre = function(echelle, n)
+  local e = Ouverture.echelle_propre(echelle)
+  n = tonumber(n)
+  if n == nil or floor(n) < e.min or floor(n) > e.max then
+    return e.defaut
+  else
+    return Ouverture.niveau_borne(e, n)
+  end
+end
+Ouverture.libelle_niveau = function(echelle, n)
+  local e = Ouverture.echelle_propre(echelle)
+  local debut = e.libelle:sub(1, 1)
+  if debut:match("%l") then
+    debut = debut:upper()
+  end
+  return tostring(debut) .. tostring(e.libelle:sub(2)) .. " : " .. tostring(Ouverture.niveau_propre(e, n))
+end
 Ouverture.choisir = function(opts)
   opts = opts or { }
   local defauts = opts.defauts or { }
@@ -17,7 +80,7 @@ Ouverture.choisir = function(opts)
       config = {
         machine = false,
         joueur = Ouverture.camp_depuis_couleur(defauts.couleur),
-        niveau = defauts.niveau or 5
+        niveau = Ouverture.niveau_propre(opts.echelle, defauts.niveau)
       }
     }
   end
@@ -84,7 +147,7 @@ Reglages.ouvrir = function(nom_jeu)
     return (require("luasettings")):open(chemin)
   end
 end
-Reglages.charger = function(nom_jeu)
+Reglages.charger = function(nom_jeu, echelle)
   local s = Reglages.ouvrir(nom_jeu)
   local r = { }
   local _list_0 = {
@@ -103,6 +166,9 @@ Reglages.charger = function(nom_jeu)
     if v ~= nil then
       r[cle] = v
     end
+  end
+  if echelle then
+    r.niveau = Ouverture.niveau_propre(echelle, r.niveau)
   end
   if r.niveau == nil then
     r.niveau = Reglages.defauts.niveau

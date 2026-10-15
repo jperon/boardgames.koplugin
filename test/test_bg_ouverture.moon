@@ -11,6 +11,9 @@ B = require "bg_ouverture"
 Ouverture = B.Ouverture
 Reglages = B.Reglages
 
+-- Échelle « échecs » : le niveau du moteur est un ELO (1350..2850).
+ELO = Ouverture.echelle_elo
+
 results = {}
 push = (v) -> results[#results + 1] = v
 
@@ -171,6 +174,35 @@ push helpers.runTest "aide : la table retournée est neuve (pas de partage)", ->
   a.aide.j1 = true
   b = Reglages.charger "latrunculorum"
   helpers.assertEqual b.aide.j1, false, "la modification ne s'écrit pas dans le défaut"
+
+-- -- Échelle de difficulté (niveau de JEU) ---------------------------------
+-- Chaque jeu peut surcharger l'échelle via `def.echelle_niveau`
+-- ({min, max, pas, defaut, libelle}). Un niveau mémorisé HORS de l'échelle du
+-- jeu retombe sur le défaut de cette échelle (aucune compatibilité avec les
+-- anciennes valeurs) : les échecs, en Elo, ne gardent pas un « 5 » de dames.
+
+push helpers.runTest "réglements : Reglages.charger avec échelle normalise le niveau", ->
+  Reglages.sauver "elo_a", {niveau: 5}
+  helpers.assertEqual Reglages.charger("elo_a").niveau, 5, "sans échelle : valeur conservée telle quelle"
+  helpers.assertEqual Reglages.charger("elo_a", ELO).niveau, 1800, "5 hors échelle -> défaut de l'échelle"
+  Reglages.sauver "elo_a", {niveau: 1823}
+  helpers.assertEqual Reglages.charger("elo_a", ELO).niveau, 1800, "arrondi au pas"
+  Reglages.sauver "elo_a", {niveau: 2850}
+  helpers.assertEqual Reglages.charger("elo_a", ELO).niveau, 2850, "maximum conservé"
+  helpers.assertEqual Reglages.charger("elo_a", {max: 10, pas: 1, defaut: 5}).niveau, 5, "2850 hors échelle 1..10 -> 5"
+
+push helpers.runTest "réglements : aucun réglage, échelle fournie -> défaut de l'échelle", ->
+  r = Reglages.charger "elo_sans_reglages", ELO
+  helpers.assertEqual r.niveau, 1800
+  helpers.assertEqual r.niveau, 1800, "deux appels identiques (aucune mutation)"
+
+push helpers.runTest "choisir : l'échelle fournie neutralise un niveau mémorisé hors échelle", ->
+  r = Ouverture.choisir {existe: false, echelle: ELO, defauts: {niveau: 5}}
+  helpers.assertEqual r.config.niveau, 1800, "niveau 5 des échecs -> défaut Elo"
+  r = Ouverture.choisir {existe: false, echelle: ELO, defauts: {niveau: 2400}}
+  helpers.assertEqual r.config.niveau, 2400, "niveau dans l'échelle conservé"
+  r = Ouverture.choisir {existe: false, defauts: {niveau: 7}}
+  helpers.assertEqual r.config.niveau, 7, "sans échelle : comportement inchangé"
 
 -- -- Analyse en arrière-plan (clé `analyse_fond`, DÉFAUT VRAI) --------------
 
