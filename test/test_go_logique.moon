@@ -10,6 +10,7 @@
 helpers = require "test.helpers"
 faux = require "test.faux_koreader"
 import concat from table
+import gsub from string
 
 Go = require "bg_go"
 
@@ -464,6 +465,91 @@ push helpers.runTest "go : fichier illisible -> partie neuve 9x9", ->
   helpers.assertEqual Go.joueur, 1
   helpers.assertTrue Go\verifier_coup 1, 1
   os.remove SAV
+
+-- ------------------------------------------------------------------------------
+-- Partie neuve : l'export doit avoir un journal vide lisible
+-- ------------------------------------------------------------------------------
+
+push helpers.runTest "go : aller-retour export/import d'une partie neuve (9, 13, 19)", ->
+  for taille in *{9, 13, 19}
+    Go\commencer taille
+    aide = Go\exporter!
+    Go\placer 1, 1 -- on casse l'etat courant
+    Go\commencer 9
+    helpers.assertTrue Go\importer aide, "partie neuve #{taille} : import vrai"
+    helpers.assertEqual Go.taille, taille, "la taille est conservee"
+    helpers.assertEqual Go\exporter!, aide, "aller-retour fidele"
+    n_coups = Go\coups!
+    helpers.assertEqual #n_coups, 0, "journal vide"
+    helpers.assertEqual Go.joueur, 1, "les noirs commencent"
+    helpers.assertEqual Go.captures[1], 0
+    helpers.assertEqual Go.captures[2], 0
+
+push helpers.runTest "go : annulation du premier coup (import de la partie neuve)", ->
+  Go\commencer 13
+  aide = Go\exporter!
+  Go\placer 4, 8
+  n_coups = Go\coups!
+  helpers.assertEqual #n_coups, 1
+  helpers.assertTrue Go\importer aide, "retour a la partie neuve"
+  helpers.assertEqual Go.taille, 13
+  n_coups = Go\coups!
+  helpers.assertEqual #n_coups, 0, "le coup a ete annule"
+  helpers.assertEqual Go\exporter!, aide
+
+push helpers.runTest "go : sauver/charger une partie neuve en 13x13", ->
+  os.remove SAV
+  Go\commencer 13
+  aide = Go\exporter!
+  Go\sauver!
+  Go\commencer 9
+  Go\placer 5, 5
+  Go\charger!
+  helpers.assertEqual Go.taille, 13, "la taille 13 est conservee au rechargement"
+  helpers.assertEqual Go\exporter!, aide
+  n_coups = Go\coups!
+  helpers.assertEqual #n_coups, 0
+  os.remove SAV
+
+push helpers.runTest "go : verifier_coup ne touche pas les captures", ->
+  Go\commencer 9
+  poser {{2, 2, 1}, {2, 3, 2}, {1, 2, 2}, {3, 2, 2}}
+  Go.joueur = 2
+  helpers.assertTrue Go\verifier_coup 2, 1, "la prise est simulee"
+  helpers.assertEqual Go.captures[2], 0, "aucune capture comptee tant que le coup n'est pas joue"
+  Go\placer 2, 1
+  helpers.assertEqual Go.captures[2], 1
+
+push helpers.runTest "go : un import invalide ne laisse pas l'etat a moitie modifie", ->
+  Go\commencer 9
+  Go\placer 4, 6
+  Go\placer 6, 7
+  avant = Go\exporter!
+  rangees = ""
+  for _ = 1, 9
+    rangees ..= "000000000\n"
+  mauvais = "9\n1\n0 0\nd4,d4\n" .. rangees
+  helpers.assertFalse Go\importer mauvais, "le coup repete est refuse"
+  helpers.assertEqual Go\exporter!, avant, "la partie en cours est intacte"
+  n_coups = Go\coups!
+  helpers.assertEqual #n_coups, 2, "le rejeu n'a pas ete conserve"
+
+push helpers.runTest "go : un journal de nom invalide laisse la partie intacte", ->
+  Go\commencer 9
+  Go\placer 4, 6
+  avant = Go\exporter!
+  helpers.assertFalse Go\importer (gsub(avant, "d4", "z9")), "nom hors plateau"
+  helpers.assertEqual Go\exporter!, avant
+  helpers.assertFalse Go\importer (gsub(avant, "d4", "i4")), "la lettre i n'existe pas"
+  helpers.assertEqual Go\exporter!, avant
+
+push helpers.runTest "go : un joueur illicile est refuse", ->
+  Go\commencer 9
+  aide = Go\exporter!
+  for faux_joueur in *{"0", "3", "x", ""}
+    faux = gsub(aide, "^(%d\n)%d", "%1" .. faux_joueur)
+    helpers.assertFalse Go\importer faux, "joueur #{faux_joueur} refuse"
+  helpers.assertEqual Go\exporter!, aide, "la partie est intacte"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
