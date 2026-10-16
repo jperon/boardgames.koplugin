@@ -351,24 +351,11 @@ demander_taille = (base) ->
 -- MURALE, jamais sur le `os.clock` (temps CPU) d'`ai_go.maintenant` : le
 -- budget d'iterations compte ici le temps reel, pauses de l'interface
 -- comprises.
--- Horloge MURALE en ms (monotone si KOReader est la, sinon `os.time` + fraction
--- d'`os.clock`) : la meme que celle d'`adversaire.moon`. Sert de repli quand
--- `moteur_go` est appele sans horloge (le controleur en fournit toujours une).
-horloge_murale = nil
-horloge_murale = ->
-  return horloge_murale if horloge_murale
-  ok, time = pcall require, "ui/time"
-  if ok and time and time.now and time.to_ms
-    horloge_murale = -> time.to_ms time.now!
-  else
-    horloge_murale = -> os.time! * 1000 + (os.clock! % 1) * 1000
-  horloge_murale
-
 moteur_go = (position, niveau, horloge) ->
   opts = if type(horloge) == "table"
     horloge
   else
-    {horloge: horloge or horloge_murale!}
+    {horloge: horloge}
   AiGo.moteur position, niveau, opts
 
 def = {

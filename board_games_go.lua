@@ -415,23 +415,6 @@ demander_taille = function(base)
   appliquer_taille(base, t)
   return true
 end
-local horloge_murale = nil
-horloge_murale = function()
-  if horloge_murale then
-    return horloge_murale
-  end
-  local ok, time = pcall(require, "ui/time")
-  if ok and time and time.now and time.to_ms then
-    horloge_murale = function()
-      return time.to_ms(time.now())
-    end
-  else
-    horloge_murale = function()
-      return os.time() * 1000 + (os.clock() % 1) * 1000
-    end
-  end
-  return horloge_murale
-end
 local moteur_go
 moteur_go = function(position, niveau, horloge)
   local opts
@@ -439,7 +422,7 @@ moteur_go = function(position, niveau, horloge)
     opts = horloge
   else
     opts = {
-      horloge = horloge or horloge_murale()
+      horloge = horloge
     }
   end
   return AiGo.moteur(position, niveau, opts)
