@@ -33,6 +33,20 @@
 --                            sur son defaut (aucune compatibilite avec
 --                            l'ancienne echelle d'un autre jeu).
 --   def.machine_possible     (option) vrai|faux ou fonction -> vrai par defaut
+--   def.noms_camps           (option) {"<nom du camp 1>", "<nom du camp 2>"} ;
+--                            AFFICHAGE seulement (defaut {"blancs", "noirs"},
+--                            c'est-a-dire le comportement historique). La
+--                            base l'utilise la ou elle AFFICHE ou DEDUIT un
+--                            nom de camp : boutons de couleur, libelle
+--                            « Couleur : », libelles « Blancs/Noirs » de
+--                            l'aide, en-tetes d'archive. Les valeurs
+--                            MEMORISEES et les numeros de camp (config, .sav)
+--                            ne changent pas : « blancs » = camp 1, « noirs » =
+--                            camp 2. Exemple : le Go (noms_camps =
+--                            {"noirs", "blancs"}, le camp 1 y est le camp des
+--                            noirs) affiche « Noirs » pour le camp 1.
+--                            Le libelle de camp est capitalise dans les
+--                            dialogues (« Noirs »).
 --   def.boutons_extra        (option) [{icone, nom, rappel, actif}] ou une
 --                            fonction (base) -> liste (permet un bouton a
 --                            bascule dont l'icone suit l'etat courant)
@@ -190,10 +204,19 @@ Partie = require "bg_partie"
 Reglages = bg_ouverture.Reglages
 Ouverture = bg_ouverture.Ouverture
 import floor, max, min from math
+import sub from string
 
 -- Trace de journal visible (logger absent en test pur). Niveau warn pour
 -- apparaitre dans le journal de l'emulateur (le niveau par defaut masque dbg) ;
 -- sert aux parcours de fumee a prouver chaque action.
+-- Première lettre en capitale (« blancs » -> « Blancs ») : les libellés de
+-- camps des boites de dialogue.
+majuscule = (s) ->
+  s or= ""
+  t = sub s, 1, 1
+  t = t\upper! if t\match "%l"
+  t .. sub s, 2
+
 trace = (prefixe, ...) ->
   ok, logger = pcall require, "logger"
   if ok and logger and logger.warn
@@ -518,7 +541,7 @@ BasePlateau = with InputContainer\extend
       -- Réglages reflètent la partie reprise.
       Reglages.sauver @def.nom, {
         un_joueur: choix.config.machine and true or false
-        couleur: (choix.config.joueur == 2) and "noirs" or "blancs"
+        couleur: @couleur_de_camp choix.config.joueur
       }
       @appliquer_config choix.config, false
     else
@@ -576,18 +599,20 @@ BasePlateau = with InputContainer\extend
   -- configuration en cours.
   .entetes_partie = =>
     e = if type(@def.entetes_partie) == "function" then @def.entetes_partie! else nil
+    -- (entetes du jeu : voir `def.entetes_partie` ; la base ne les renomme pas)
     if e
       return e
     cfg = @config or {}
     e = @echelle!
     machine = "Machine (#{e.libelle} #{@niveau_propre cfg.niveau})"
-    if cfg.machine
-      if cfg.joueur == 2
-        {blancs: machine, noirs: "Humain"}
-      else
-        {blancs: "Humain", noirs: machine}
-    else
-      {blancs: "Humain", noirs: "Humain"}
+    -- Les en-têtes sont INDEXÉS PAR LE NOM AFFICHÉ du camp (`def.noms_camps`) :
+    -- la clé « blancs » emporte donc le camp reellement blanc. Sans le crochet,
+    -- c'est exactement le comportement historique.
+    t = {}
+    for camp = 1, 2
+      est_machine = cfg.machine and camp == (3 - (cfg.joueur or 1))
+      t[@nom_camp camp] = if est_machine then machine else "Humain"
+    t
 
   -- La partie en cours, sous la forme d'une table `bg_partie` (format brut
   -- d'archive) : jeu, date, en-têtes, résultat et journal des coups bruts
@@ -600,7 +625,10 @@ BasePlateau = with InputContainer\extend
       -- SAURAIT pas qui a gagne : "*" vaut mieux qu'une nulle inventee.
       r = if type(@def.resultat_partie) == "function" then @def.resultat_partie! else nil
       resultat = r or "*"
-    entetes = @entetes_partie!
+    -- Les en-tetes du jeu sont indexes par le NOM AFFICHE du camp : on les
+    -- relit par ces memes noms, pour que `blancs` porte bien le camp blanc
+    -- (Go : le camp 2).
+    entetes = @entetes_partie! or {}
     Partie.nouvelle {
       jeu: @def.nom
       date: @_horodatage!
@@ -663,7 +691,7 @@ BasePlateau = with InputContainer\extend
     -- partie sauvegardée).
     Reglages.sauver @def.nom, {
       un_joueur: cfg.machine and true or false
-      couleur: cfg.joueur == 2 and "noirs" or "blancs"
+      couleur: @couleur_de_camp cfg.joueur
     }
     @appliquer_config cfg, false
     true
@@ -698,6 +726,42 @@ BasePlateau = with InputContainer\extend
         return true
     @demarrer_nouvelle_partie!
     true
+
+  -- -- Noms des camps -----------------------------------------------------
+  -- La base suppose PARTOUT que le camp 1 s'appelle « blancs » et le camp 2
+  -- « noirs » : c'est la convention de tous les jeux sauf le Go, où le camp 1
+  -- est le camp des NOIRS. Un jeu peut donc fournir
+  --   def.noms_camps = {"noirs", "blancs"}   -- camp 1, puis camp 2
+  -- qui n'a effet QUE sur l'AFFICHAGE : boutons du choix de couleur, libellé
+  -- « Couleur : », libellés de l'aide « mouvements possibles » et en-têtes
+  -- d'archive. Sans ce crochet : {"blancs", "noirs"}, c'est-à-dire exactement
+  -- le comportement historique (AUCUN changement pour les autres jeux).
+  --
+  -- Les valeurs MÉMORISÉES ne changent pas : la couleur mémorisée reste
+  -- "blancs" = camp 1, "noirs" = camp 2 (clé interne, cf. `.cle_camp`), et la
+  -- config et le .sav stockent toujours des numéros de camp.
+  .noms_camps = =>
+    n = @def and @def.noms_camps
+    return {"blancs", "noirs"} unless type(n) == "table" and type(n[1]) == "string" and type(n[2]) == "string"
+    n
+
+  -- Nom AFFICHÉ du camp 1|2.
+  .nom_camp = (n) => @noms_camps![n] or "blancs"
+
+  -- Clé INTERNE d'un camp : "blancs" pour le camp 1, "noirs" pour le camp 2,
+  -- quelle que soit leur appellation à l'écran (Go : les noirs sont le camp 1).
+  .cle_camp = (n) => (n == 2) and "noirs" or "blancs"
+
+  -- Camp correspondant à une couleur mémorisée, et couleur mémorisée d'un
+  -- camp (la clé interne ci-dessus).
+  .camp_de_couleur = (couleur) => (couleur == "noirs") and 2 or 1
+  .couleur_de_camp = (n) => @cle_camp n
+
+  -- Nom affiché d'une couleur MÉMORISÉE (« blancs » du Go = les noirs, à
+  -- l'écran).
+  .couleur_affichee = (couleur) =>
+    return "hasard" if couleur == "hasard"
+    @nom_camp @camp_de_couleur couleur
 
   .machine_possible = =>
     mp = @def.machine_possible
@@ -874,8 +938,10 @@ BasePlateau = with InputContainer\extend
       d = @config.delai or 0.3
       libelle = if d <= 0.001 then "reponse immediate" else if d < 0.6 then "0,3 s" else "1 s"
       "Délai de la machine : #{libelle}"
+    -- Libelle de la couleur MEMORISEE, traduit dans le nom AFFICHE du camp
+    -- (Go : la cle interne « blancs » = le camp 1, affiche « noirs »).
     texte_couleur = ->
-      "Couleur : " .. (Reglages.charger(@def.nom).couleur or "blancs")
+      "Couleur : " .. @couleur_affichee(Reglages.charger(@def.nom).couleur or "blancs")
     -- Cocher « Un joueur » : l'humain prend le camp memorise (hasard ->
     -- on garde le camp courant), la machine prend l'autre et joue si c'est son
     -- tour. Decocher : retour a deux joueurs, reflexion en cours annulee.
@@ -885,12 +951,9 @@ BasePlateau = with InputContainer\extend
         @_annuler_reflexion!
       else
         @config.machine = true
-        c = Reglages.charger(@def.nom).couleur
-        if c == "noirs"
-          @config.joueur = 2
-        else if c == "blancs"
-          @config.joueur = 1
-        @config.joueur = 1 unless @config.joueur == 1 or @config.joueur == 2
+        -- La couleur memorisee est une CLE INTERNE ("noirs" = camp 2,
+        -- whatever le nom affiche) : le camp en decoule par inversion.
+        @config.joueur = @camp_de_couleur(Reglages.charger(@def.nom).couleur)
       @orien = @def.orientation and @def.orientation(@config) or false
       @sauver_config!
       sauver_unjoueur!
@@ -905,9 +968,13 @@ BasePlateau = with InputContainer\extend
         Reglages.sauver @def.nom, {couleur: c}
         trace @def.nom, ": couleur", c
         principal!
+      -- Libelles = noms AFFICHES des camps ; la valeur memorisee reste la
+      -- cle interne du camp (« blancs » = camp 1, meme si affiche « noirs »).
+      noms = @noms_camps!
+      n1, n2 = noms[1], noms[2]
       lignes = {
-        {{text: "Blancs", callback: -> poser "blancs"}}
-        {{text: "Noirs", callback: -> poser "noirs"}}
+        {{text: (majuscule n1), callback: -> poser "blancs"}}
+        {{text: (majuscule n2), callback: -> poser "noirs"}}
         {{text: "Hasard", callback: -> poser "hasard"}}
       }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
@@ -978,6 +1045,8 @@ BasePlateau = with InputContainer\extend
       fermer!
       aide = @config.aide or {j1: false, j2: false}
       etat = (v) -> v and "oui" or "non"
+      noms = @noms_camps!
+      n1, n2 = noms[1], noms[2]
       lignes = nil
       if @config.machine
         moi = @config.joueur or 1
@@ -986,8 +1055,8 @@ BasePlateau = with InputContainer\extend
         }
       else
         lignes = {
-          {{text: "Blancs : #{etat aide.j1}", callback: -> basculer_aide 1}}
-          {{text: "Noirs : #{etat aide.j2}", callback: -> basculer_aide 2}}
+          {{text: "#{majuscule n1} : #{etat aide.j1}", callback: -> basculer_aide 1}}
+          {{text: "#{majuscule n2} : #{etat aide.j2}", callback: -> basculer_aide 2}}
         }
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape

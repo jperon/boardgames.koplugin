@@ -305,6 +305,102 @@ push(helpers.runTest("adversaire : delai_min 0 -> rappel immédiat (comportement
   helpers.assertEqual(appels, 1, "rappel immédiat sans délai")
   return helpers.assertEqual(uim:pending(), 0, "aucune tâche différée")
 end))
+push(helpers.runTest("adversaire : moteur injecté appelé avec (position, niveau, horloge)", function()
+  local uim = FauxUIManager.new()
+  local recu = { }
+  local t = 0
+  local moteur
+  moteur = function(position, niveau, horloge)
+    recu.position = position
+    recu.niveau = niveau
+    recu.horloge = horloge
+    local obj = {
+      temps = 42,
+      stop = false
+    }
+    obj.avancer = function(soi, ms)
+      return true, 77
+    end
+    return obj
+  end
+  local adv = Adversaire.nouveau({
+    niveau = 6,
+    uim = uim,
+    horloge = (function()
+      return t
+    end),
+    moteur = moteur
+  })
+  local position = Morpion.nouveau(".........")
+  local coup = nil
+  local appels = 0
+  adv:reflechir(position, function(c)
+    appels = appels + 1
+    coup = c
+  end)
+  helpers.assertTrue(recu.position == position, "la position est transmise telle quelle")
+  helpers.assertEqual(recu.niveau, 6, "le niveau est transmis")
+  helpers.assertTrue(recu.horloge ~= nil, "l'horloge est transmise")
+  uim:drain()
+  helpers.assertEqual(appels, 1, "rappel appelé une fois")
+  return helpers.assertEqual(coup, 77, "le coup du moteur injecté est rendu tel quel")
+end))
+push(helpers.runTest("adversaire : moteur injecté annulé -> aucun rappel", function()
+  local uim = FauxUIManager.new()
+  local moteur
+  moteur = function()
+    local obj = {
+      temps = 10000,
+      stop = false
+    }
+    obj.avancer = function(soi, ms)
+      return false, 0
+    end
+    return obj
+  end
+  local adv = Adversaire.nouveau({
+    niveau = 4,
+    uim = uim,
+    moteur = moteur
+  })
+  local appels = 0
+  adv:reflechir(Morpion.nouveau("........."), function(c)
+    appels = appels + 1
+  end)
+  helpers.assertEqual(uim:pending(), 1, "une tranche planifiée")
+  adv:annuler()
+  helpers.assertEqual(uim:pending(), 0, "tâche déplanifiée")
+  uim:drain()
+  return helpers.assertEqual(appels, 0, "aucun rappel après annulation")
+end))
+push(helpers.runTest("adversaire : SANS moteur injecté, bg_search reste le moteur (non-régression)", function()
+  local uim = FauxUIManager.new()
+  local adv = Adversaire.nouveau({
+    niveau = 1,
+    uim = uim
+  })
+  local position = Morpion.nouveau(".........")
+  adv:reflechir(position, function() end)
+  helpers.assertTrue(adv.recherche ~= nil, "une recherche est créée")
+  helpers.assertEqual(adv.recherche.class, nil, "bg_search : pas de table de metatables")
+  helpers.assertTrue(adv.recherche.temps > 0, "budget de temps issu du niveau")
+  uim:drain()
+  helpers.assertTrue(adv.recherche == nil, "la recherche est libérée après le rappel")
+  local position2 = Morpion.nouveau(".........")
+  local adv2 = Adversaire.nouveau({
+    niveau = 6,
+    uim = uim
+  })
+  local fait = nil
+  adv2:reflechir(position2, function(c)
+    fait = c
+  end)
+  uim:drain()
+  local attendu = Recherche.meilleur_coup(Morpion.nouveau("........."), {
+    niveau = 6
+  })
+  return helpers.assertEqual(fait, attendu, "le coup par défaut reste celui de bg_search")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

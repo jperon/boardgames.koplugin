@@ -225,5 +225,72 @@ push helpers.runTest "adversaire : delai_min 0 -> rappel immédiat (comportement
   helpers.assertEqual appels, 1, "rappel immédiat sans délai"
   helpers.assertEqual uim\pending!, 0, "aucune tâche différée"
 
+-- 12. MOTEUR INJECTABLE (`opts.moteur`) : la fabrique est appelée avec
+--     (position, niveau, horloge), et son rendu arrive au rappel.
+push helpers.runTest "adversaire : moteur injecté appelé avec (position, niveau, horloge)", ->
+  uim = FauxUIManager.new!
+  recu = {}
+  t = 0
+  moteur = (position, niveau, horloge) ->
+    recu.position = position
+    recu.niveau = niveau
+    recu.horloge = horloge
+    -- Objet de recherche du contrat de `Recherche` : `temps`, `stop`,
+    -- `avancer ms` -> fini, coup.
+    obj = {
+      temps: 42
+      stop: false
+    }
+    obj.avancer = (soi, ms) -> true, 77
+    obj
+  adv = Adversaire.nouveau {niveau: 6, uim: uim, horloge: (-> t), moteur: moteur}
+  position = Morpion.nouveau "........."
+  coup = nil
+  appels = 0
+  adv\reflechir position, (c) ->
+    appels += 1
+    coup = c
+  helpers.assertTrue recu.position == position, "la position est transmise telle quelle"
+  helpers.assertEqual recu.niveau, 6, "le niveau est transmis"
+  helpers.assertTrue recu.horloge ~= nil, "l'horloge est transmise"
+  uim\drain!
+  helpers.assertEqual appels, 1, "rappel appelé une fois"
+  helpers.assertEqual coup, 77, "le coup du moteur injecté est rendu tel quel"
+
+push helpers.runTest "adversaire : moteur injecté annulé -> aucun rappel", ->
+  uim = FauxUIManager.new!
+  moteur = ->
+    -- Jamais fini : seule l'annulation peut arrêter cette recherche.
+    obj = {temps: 10000, stop: false}
+    obj.avancer = (soi, ms) -> false, 0
+    obj
+  adv = Adversaire.nouveau {niveau: 4, uim: uim, moteur: moteur}
+  appels = 0
+  adv\reflechir Morpion.nouveau("........."), (c) -> appels += 1
+  helpers.assertEqual uim\pending!, 1, "une tranche planifiée"
+  adv\annuler!
+  helpers.assertEqual uim\pending!, 0, "tâche déplanifiée"
+  uim\drain!
+  helpers.assertEqual appels, 0, "aucun rappel après annulation"
+
+push helpers.runTest "adversaire : SANS moteur injecté, bg_search reste le moteur (non-régression)", ->
+  uim = FauxUIManager.new!
+  adv = Adversaire.nouveau {niveau: 1, uim: uim}
+  position = Morpion.nouveau "........."
+  adv\reflechir position, ->
+  helpers.assertTrue adv.recherche ~= nil, "une recherche est créée"
+  helpers.assertEqual adv.recherche.class, nil, "bg_search : pas de table de metatables"
+  helpers.assertTrue adv.recherche.temps > 0, "budget de temps issu du niveau"
+  -- Et la non-régression de fond : le coup rendu est celui de Recherche.
+  uim\drain!
+  helpers.assertTrue adv.recherche == nil, "la recherche est libérée après le rappel"
+  position2 = Morpion.nouveau "........."
+  adv2 = Adversaire.nouveau {niveau: 6, uim: uim}
+  fait = nil
+  adv2\reflechir position2, (c) -> fait = c
+  uim\drain!
+  attendu = Recherche.meilleur_coup Morpion.nouveau("........."), niveau: 6
+  helpers.assertEqual fait, attendu, "le coup par défaut reste celui de bg_search"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

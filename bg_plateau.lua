@@ -29,6 +29,17 @@ do
   local _obj_0 = math
   floor, max, min = _obj_0.floor, _obj_0.max, _obj_0.min
 end
+local sub
+sub = string.sub
+local majuscule
+majuscule = function(s)
+  s = s or ""
+  local t = sub(s, 1, 1)
+  if t:match("%l") then
+    t = t:upper()
+  end
+  return t .. sub(s, 2)
+end
 local trace
 trace = function(prefixe, ...)
   local ok, logger = pcall(require, "logger")
@@ -409,7 +420,7 @@ do
     if choix.mode == "reprendre" then
       Reglages.sauver(self.def.nom, {
         un_joueur = choix.config.machine and true or false,
-        couleur = (choix.config.joueur == 2) and "noirs" or "blancs"
+        couleur = self:couleur_de_camp(choix.config.joueur)
       })
       return self:appliquer_config(choix.config, false)
     else
@@ -487,24 +498,16 @@ do
     local cfg = self.config or { }
     e = self:echelle()
     local machine = "Machine (" .. tostring(e.libelle) .. " " .. tostring(self:niveau_propre(cfg.niveau)) .. ")"
-    if cfg.machine then
-      if cfg.joueur == 2 then
-        return {
-          blancs = machine,
-          noirs = "Humain"
-        }
+    local t = { }
+    for camp = 1, 2 do
+      local est_machine = cfg.machine and camp == (3 - (cfg.joueur or 1))
+      if est_machine then
+        t[self:nom_camp(camp)] = machine
       else
-        return {
-          blancs = "Humain",
-          noirs = machine
-        }
+        t[self:nom_camp(camp)] = "Humain"
       end
-    else
-      return {
-        blancs = "Humain",
-        noirs = "Humain"
-      }
     end
+    return t
   end
   _with_0.partie_courante = function(self)
     local cfg = self.config or { }
@@ -518,7 +521,7 @@ do
       end
       resultat = r or "*"
     end
-    local entetes = self:entetes_partie()
+    local entetes = self:entetes_partie() or { }
     return Partie.nouvelle({
       jeu = self.def.nom,
       date = self:_horodatage(),
@@ -581,7 +584,7 @@ do
     self._archive_faite = fini
     Reglages.sauver(self.def.nom, {
       un_joueur = cfg.machine and true or false,
-      couleur = cfg.joueur == 2 and "noirs" or "blancs"
+      couleur = self:couleur_de_camp(cfg.joueur)
     })
     self:appliquer_config(cfg, false)
     return true
@@ -620,6 +623,34 @@ do
     end
     self:demarrer_nouvelle_partie()
     return true
+  end
+  _with_0.noms_camps = function(self)
+    local n = self.def and self.def.noms_camps
+    if not (type(n) == "table" and type(n[1]) == "string" and type(n[2]) == "string") then
+      return {
+        "blancs",
+        "noirs"
+      }
+    end
+    return n
+  end
+  _with_0.nom_camp = function(self, n)
+    return self:noms_camps()[n] or "blancs"
+  end
+  _with_0.cle_camp = function(self, n)
+    return (n == 2) and "noirs" or "blancs"
+  end
+  _with_0.camp_de_couleur = function(self, couleur)
+    return (couleur == "noirs") and 2 or 1
+  end
+  _with_0.couleur_de_camp = function(self, n)
+    return self:cle_camp(n)
+  end
+  _with_0.couleur_affichee = function(self, couleur)
+    if couleur == "hasard" then
+      return "hasard"
+    end
+    return self:nom_camp(self:camp_de_couleur(couleur))
   end
   _with_0.machine_possible = function(self)
     local mp = self.def.machine_possible
@@ -815,7 +846,7 @@ do
       return "Délai de la machine : " .. tostring(libelle)
     end
     texte_couleur = function()
-      return "Couleur : " .. (Reglages.charger(self.def.nom).couleur or "blancs")
+      return "Couleur : " .. self:couleur_affichee(Reglages.charger(self.def.nom).couleur or "blancs")
     end
     basculer_unjoueur = function()
       if self.config.machine then
@@ -823,17 +854,7 @@ do
         self:_annuler_reflexion()
       else
         self.config.machine = true
-        local c = Reglages.charger(self.def.nom).couleur
-        if c == "noirs" then
-          self.config.joueur = 2
-        else
-          if c == "blancs" then
-            self.config.joueur = 1
-          end
-        end
-        if not (self.config.joueur == 1 or self.config.joueur == 2) then
-          self.config.joueur = 1
-        end
+        self.config.joueur = self:camp_de_couleur(Reglages.charger(self.def.nom).couleur)
       end
       self.orien = self.def.orientation and self.def.orientation(self.config) or false
       self:sauver_config()
@@ -856,10 +877,12 @@ do
         trace(self.def.nom, ": couleur", c)
         return principal()
       end
+      local noms = self:noms_camps()
+      local n1, n2 = noms[1], noms[2]
       local lignes = {
         {
           {
-            text = "Blancs",
+            text = (majuscule(n1)),
             callback = function()
               return poser("blancs")
             end
@@ -867,7 +890,7 @@ do
         },
         {
           {
-            text = "Noirs",
+            text = (majuscule(n2)),
             callback = function()
               return poser("noirs")
             end
@@ -1024,6 +1047,8 @@ do
       etat = function(v)
         return v and "oui" or "non"
       end
+      local noms = self:noms_camps()
+      local n1, n2 = noms[1], noms[2]
       local lignes = nil
       if self.config.machine then
         local moi = self.config.joueur or 1
@@ -1041,7 +1066,7 @@ do
         lignes = {
           {
             {
-              text = "Blancs : " .. tostring(etat(aide.j1)),
+              text = tostring(majuscule(n1)) .. " : " .. tostring(etat(aide.j1)),
               callback = function()
                 return basculer_aide(1)
               end
@@ -1049,7 +1074,7 @@ do
           },
           {
             {
-              text = "Noirs : " .. tostring(etat(aide.j2)),
+              text = tostring(majuscule(n2)) .. " : " .. tostring(etat(aide.j2)),
               callback = function()
                 return basculer_aide(2)
               end
