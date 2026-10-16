@@ -185,12 +185,15 @@ texte_mortes = -> "[#{mortes_autorisees! and "x" or " "}] Pierres mortes"
 
 -- Bascule le reglage : le marquage courant est sans objet, on le vide, on
 -- redessine et on rouvre l'etape (comme « analyse en arriere-plan » dans la
--- base).
+-- base, qui appelle `principal` — donc `fermer` — avant de rouvrir). Sans le
+-- `fermer_reglages` ci-dessous, les DEUX dialogues resteraient empiles (il
+-- faudrait deux Escape pour revenir au plateau).
 basculer_mortes = (base) ->
   Reglages.sauver "go", {mortes: not mortes_autorisees!}
   vider_marquage!
   trace "go : pierres mortes", mortes_autorisees!
   base\redessiner!
+  base\fermer_reglages!
   base\ouvrir_reglages!
   true
 
@@ -234,18 +237,28 @@ poser_komi = (k) ->
   trace "go : komi", k
   k
 
--- Choix du komi : dialogue modal, comme les choix de couleur / delai de la
--- base commune.
+-- Choix du komi : dialogue modal, comme les choix de couleur / delai /
+-- taille d'icones de la base commune. Meme contrat : `buttons` est une liste
+-- de LIGNES de boutons (ButtonDialog rejette un bouton pose a plat), et le
+-- dialogue du choix est FERME avant que les reglages ne soient rouvres.
 choisir_komi = (base) ->
   ButtonDialog = require "ui/widget/buttondialog"
+  -- Les reglages s'effacent d'abord, le dialogue du choix prend la place ; a la
+  -- pose d'un komi, c'est le dialogue du CHOIX qui s'efface, puis les reglages
+  -- se rouvrent : jamais deux dialogues empiles.
+  base\fermer_reglages!
+  choix = nil
   poser = (k) ->
+    UIManager\close choix if choix
+    choix = nil
     poser_komi k
     base\redessiner!
     base\ouvrir_reglages!
   lignes = {}
   for k in *KOMIS
-    lignes[#lignes + 1] = {text: "Komi : #{fr k}", callback: -> poser k}
-  UIManager\show ButtonDialog\new {title: def.titre, modal: true, buttons: lignes}
+    lignes[#lignes + 1] = {{text: "Komi : #{fr k}", callback: -> poser k}}
+  choix = ButtonDialog\new {title: def.titre, modal: true, buttons: lignes}
+  UIManager\show choix
   true
 
 -- Taille memorisee dans les reglages du jeu ; 9 par defaut.
@@ -310,10 +323,13 @@ demander_taille = (base) ->
 -- Go (fabrique `moteur` injectable d'adversaire.moon). Le niveau est un
 -- indice 1..10 : `AiGo.moteur` le convertit en budget de temps.
 --
--- `AiGo.moteur` accepte l'horloge soit seule, soit dans une table d'options
+-- -- `AiGo.moteur` accepte l'horloge soit seule, soit dans une table d'options
 -- {horloge, iterations_max} : on la met TOUJOURS dans la table (un seul
 -- chemin de code, et la borne d'iterations des tests). `horloge` vient ici
--- du controleur (fonction murale).
+-- du controleur (fonction murale) ; a defaut on retombe sur la meme horloge
+-- MURALE, jamais sur le `os.clock` (temps CPU) d'`ai_go.maintenant` : le
+-- budget d'iterations compte ici le temps reel, pauses de l'interface
+-- comprises.
 moteur_go = (position, niveau, horloge) ->
   opts = if type(horloge) == "table"
     horloge
@@ -604,12 +620,14 @@ def = {
   -- Liste d'extras dependent de l'etat : le bouton « Estimer » (marquage
   -- estime par simulation) n'existe qu'en phase de marquage — la base
   -- relit `boutons_extra` a chaque `_maj_barre`.
+  -- Reconstruction demandee de la barre : « Estimer » apparait/disparait avec
+  -- la phase de marquage (cf. `maj_barre`).
   boutons_extra: (base) ->
     liste = {
       {icone: "chevron.right", nom: "Passer"}
       {icone: "appbar.crop", nom: "Taille du goban"}
     }
-    liste[#liste + 1] = {icone: "appbar.search", nom: "Estimer"} if phase_marquage!
+    liste[#liste + 1] = {icone: "appbar.search", nom: "Estimer"}
     liste
   action_extra: (nom, base) ->
     if nom == "Passer"
@@ -803,6 +821,7 @@ Go = with WidgetContainer\extend
   :KOMIS
   :komi_courant
   :poser_komi
+  :choisir_komi
   :estimer
   :basculer_morte
   :compte_mortes

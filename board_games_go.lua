@@ -248,6 +248,7 @@ basculer_mortes = function(base)
   vider_marquage()
   trace("go : pierres mortes", mortes_autorisees())
   base:redessiner()
+  base:fermer_reglages()
   base:ouvrir_reglages()
   return true
 end
@@ -299,8 +300,14 @@ end
 local choisir_komi
 choisir_komi = function(base)
   local ButtonDialog = require("ui/widget/buttondialog")
+  base:fermer_reglages()
+  local choix = nil
   local poser
   poser = function(k)
+    if choix then
+      UIManager:close(choix)
+    end
+    choix = nil
     poser_komi(k)
     base:redessiner()
     return base:ouvrir_reglages()
@@ -309,17 +316,20 @@ choisir_komi = function(base)
   for _index_0 = 1, #KOMIS do
     local k = KOMIS[_index_0]
     lignes[#lignes + 1] = {
-      text = "Komi : " .. tostring(fr(k)),
-      callback = function()
-        return poser(k)
-      end
+      {
+        text = "Komi : " .. tostring(fr(k)),
+        callback = function()
+          return poser(k)
+        end
+      }
     }
   end
-  UIManager:show(ButtonDialog:new({
+  choix = ButtonDialog:new({
     title = def.titre,
     modal = true,
     buttons = lignes
-  }))
+  })
+  UIManager:show(choix)
   return true
 end
 local taille_memorise
@@ -730,12 +740,10 @@ def = {
         nom = "Taille du goban"
       }
     }
-    if phase_marquage() then
-      liste[#liste + 1] = {
-        icone = "appbar.search",
-        nom = "Estimer"
-      }
-    end
+    liste[#liste + 1] = {
+      icone = "appbar.search",
+      nom = "Estimer"
+    }
     return liste
   end,
   action_extra = function(nom, base)
@@ -920,6 +928,7 @@ return {
   KOMIS = KOMIS,
   komi_courant = komi_courant,
   poser_komi = poser_komi,
+  choisir_komi = choisir_komi,
   estimer = estimer,
   basculer_morte = basculer_morte,
   compte_mortes = compte_mortes,
