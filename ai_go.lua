@@ -487,9 +487,11 @@ Position.coups = function(self)
   liste[#liste + 1] = 0
   return liste
 end
+local NOEUDS_MAX = 200000
 local AiGo = {
   KOMI = KOMI,
-  NIVEAUX = NIVEAUX
+  NIVEAUX = NIVEAUX,
+  NOEUDS_MAX = NOEUDS_MAX
 }
 AiGo.nouveau = function(opts)
   if opts == nil then
@@ -734,12 +736,14 @@ a_tactique = function(P, c, g)
   return false
 end
 AiGo.moteur = function(position, niveau, horloge)
-  local itmax = nil
+  local itmax, noeuds_max = nil, nil
   horloge = horloge or maintenant
   if type(horloge == "table") then
     itmax = horloge.iterations_max
+    noeuds_max = horloge.noeuds_max
     horloge = horloge.horloge or maintenant
   end
+  noeuds_max = noeuds_max or NOEUDS_MAX
   local n = niveau or 5
   if n > 10 then
     n = 10
@@ -760,6 +764,8 @@ AiGo.moteur = function(position, niveau, horloge)
     fini = false,
     horloge = horloge,
     iterations_max = itmax,
+    noeuds_max = noeuds_max,
+    noeuds = 0,
     iterations = 0,
     position = position,
     p = position.p,
@@ -777,6 +783,7 @@ Moteur.nouveau_noeud = function(soi, coup)
   VW[dernier] = 0
   CCOUP[dernier] = coup
   FILS[dernier] = nil
+  soi.noeuds = dernier
   return dernier
 end
 local contient
@@ -839,6 +846,9 @@ Moteur.doit_passer = function(self)
   return true
 end
 Moteur.developper = function(self, noeud, ply)
+  if dernier >= self.noeuds_max then
+    return 
+  end
   local c
   if ply == 0 then
     c = self.joueur
@@ -856,6 +866,9 @@ Moteur.developper = function(self, noeud, ply)
         break
       end
       fils[#fils + 1] = self:nouveau_noeud(i)
+      if dernier >= self.noeuds_max then
+        break
+      end
       _continue_0 = true
     until true
     if not _continue_0 then

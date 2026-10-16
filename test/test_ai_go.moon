@@ -9,6 +9,7 @@
 -- `bg_go.verifier_coup` (le contrat d'interface du lot 4b).
 helpers = require "test.helpers"
 import concat from table
+import floor from math
 AiGo = require "ai_go"
 BgGo = require "bg_go"
 Score = require "bg_go_score"
@@ -342,6 +343,95 @@ push helpers.runTest "ai_go : même graine et même budget donnent le même coup
   -- reste jouable : le coup rendu est toujours légal.
   c = jouer_moteur position(plateau, joueur: 1, graine: 1234), 5, {iterations_max: 800}
   helpers.assertTrue contient(position(plateau, joueur: 1)\coups!, c)
+
+-- ------------------------------------------------------------------------------
+-- 9. Plafond de mémoire de l'arbre
+-- ------------------------------------------------------------------------------
+
+-- Fait tourner le moteur jusqu'à la fin et rend le moteur lui-même (le coup
+-- rendu est dans `m\meilleur`).
+moteur_complet = (pos, niveau, options) ->
+  m = AiGo.moteur pos, niveau, options
+  fini, coup = false, nil
+  while true
+    fini, coup = m\avancer 1e9
+    break if fini
+  helpers.assertTrue coup != nil, "le moteur doit toujours rendre un coup"
+  m
+
+-- Position à mi-partie sur n×n : quelques pierres du tour 1, symmetries
+-- comprises, pour que les coups rendus aient vraiment à être vérifiés.
+partie_en_cours = (n) ->
+  plateau = goban n
+  liste = {{n - 1, n - 1, 1}, {n, n - 2, 1}, {n - 2, n - 1, 1},
+           {n - 1, n - 2, 2}, {2, 2, 2}, {2, 3, 2}, {3, 2, 2}}
+  for {x, y, c} in *liste
+    plateau[y][x] = c
+  plateau
+
+-- Le coup rendu est accepté par `bg_go.verifier_coup`.
+verifier_legal = (plateau, coup, etiquette) ->
+  helpers.assertTrue coup != 0, "#{etiquette} : le moteur doit rendre un coup, pas la passe"
+  taille = #plateau
+  jeu = BgGo\commencer taille
+  jeu.plateau = plateau
+  x, y = (coup - 1) % taille + 1, floor((coup - 1) / taille) + 1
+  helpers.assertTrue jeu\verifier_coup x, y,
+    "#{etiquette} : coup #{coup} (#{x},#{y}) refusé par bg_go"
+
+push helpers.runTest "ai_go : le plafond de noeuds est exporté et vaut 200000", ->
+  helpers.assertEqual AiGo.NOEUDS_MAX, 200000
+
+push helpers.runTest "ai_go : un plafond minuscule borne l'arbre et rend un coup légal", ->
+  plateau = partie_en_cours 9
+  pos = position plateau, joueur: 1, graine: 31337
+  m = moteur_complet pos, 5, {iterations_max: 400, noeuds_max: 50}
+  helpers.assertTrue m.noeuds <= 50,
+    "l'arbre doit rester sous le plafond (il en a #{m.noeuds})"
+  helpers.assertTrue m.iterations >= 400,
+    "le budget de simulations doit être respecté (#{m.iterations})"
+  verifier_legal plateau, m.meilleur, "plafond 50"
+
+push helpers.runTest "ai_go : plafond atteint dès la racine, le moteur rend quand même un coup", ->
+  plateau = partie_en_cours 9
+  pos = position plateau, joueur: 1, graine: 4242
+  m = moteur_complet pos, 5, {iterations_max: 50, noeuds_max: 1}
+  helpers.assertTrue m.noeuds <= 1, "aucun nœud ne doit être créé (#{m.noeuds})"
+  verifier_legal plateau, m.meilleur, "plafond 1"
+
+push helpers.runTest "ai_go : deux recherches successives ne se polluent pas", ->
+  p9 = partie_en_cours 9
+  m9 = moteur_complet position(p9, joueur: 1, graine: 555), 5,
+       {iterations_max: 200, noeuds_max: 2000}
+  helpers.assertTrue m9.noeuds > 1, "la première recherche a bien construit un arbre"
+  -- L'arbre de la première recherche est libéré : la seconde repart de la
+  -- racine seule, quelle que soit la taille du goban.
+  p13 = partie_en_cours 13
+  pos13 = position p13, joueur: 1, graine: 555
+  m13 = AiGo.moteur pos13, 5, {iterations_max: 300}
+  helpers.assertEqual m13.noeuds, 1,
+    "la seconde recherche repart d'un arbre vide (noeuds = #{m13.noeuds})"
+  fini, coup = false, nil
+  while true
+    fini, coup = m13\avancer 1e9
+    break if fini
+  helpers.assertTrue m13.noeuds < AiGo.NOEUDS_MAX,
+    "13x13 : l'arbre de la seconde recherche reste sous le plafond (#{m13.noeuds})"
+  verifier_legal p13, coup, "13x13"
+
+push helpers.runTest "ai_go : 19x19, le plafond par défaut borne l'arbre et reste rapide", ->
+  plateau = goban 19
+  pos = position plateau, joueur: 1, graine: 20261015
+  t0 = os.clock!
+  m = moteur_complet pos, 5, {iterations_max: 300}
+  duree = os.clock! - t0
+  helpers.assertTrue m.noeuds <= AiGo.NOEUDS_MAX,
+    "l'arbre doit rester sous le plafond par défaut (il en a #{m.noeuds})"
+  helpers.assertTrue duree < 120,
+    "300 simulations en 19x19 doivent rester rapides (#{math.floor duree} s)"
+  print "\n  19x19 : #{m.iterations} simulations, #{m.noeuds} nœuds, " ..
+        "#{math.floor(duree * 1000)} ms (plafond #{AiGo.NOEUDS_MAX})"
+  verifier_legal plateau, m.meilleur, "19x19"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
