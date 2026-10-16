@@ -118,8 +118,13 @@ Points d'attention :
 - Les fonctions de `def` sont appelees en FONCTION SIMPLE par la base :
   ne jamais les ecrire en flèche epaisse, ni les appeler avec `\` depuis un
   test (utiliser `def.tap x, y`, pas `def\tap x, y`).
-- L'IA (ai_go) n'arrive qu'au lot 4 : `machine_possible` vaut faux, et ni
-  `position_ia` ni `appliquer_coup_machine` ne sont definis.
+- Le Go se joue **contre la machine** (lot 4) : `machine_possible: true`,
+  `controleur` = `Adversaire.nouveau` branche sur le moteur `ai_go` (fabrique
+  `moteur`), `position_ia` / `appliquer_coup_machine` fournis, `noms_camps`
+  = `{"noirs", "blancs"}` (le camp 1 est le NOIR). Couture de test : la table
+  `MOD.MOTEUR_TEST` exportee par le module (nil en usage normal) permet
+  d'injecter une fabrique de MCTS a budget borne — jamais de double de
+  moteur.
 
 ## Game Logic Separation
 

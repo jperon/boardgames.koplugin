@@ -105,15 +105,19 @@ base_factice = ->
 -- ===========================================================================
 
 push helpers.runTest "go : def minimal conforme au contrat de la base", ->
+  jeu\commencer 9
   helpers.assertEqual def.nom, "go"
   helpers.assertEqual def.titre, "Go"
-  helpers.assertEqual def.machine_possible, false, "pas d'IA dans ce lot"
+  helpers.assertEqual def.machine_possible, true, "l'IA est branchee (voir test_go_machine)"
   helpers.assertEqual def.orientation, nil, "le goban n'est jamais retourne"
-  helpers.assertEqual def.position_ia, nil, "pas de crochet IA dans ce lot"
-  helpers.assertEqual def.appliquer_coup_machine, nil, "pas de crochet IA dans ce lot"
+  helpers.assertTrue type(def.position_ia) == "function", "crochet de position IA"
+  helpers.assertTrue type(def.appliquer_coup_machine) == "function", "crochet de coup machine"
   helpers.assertEqual def.formats_echange, nil, "pas de format d'echange dans ce lot"
   helpers.assertEqual def.echelle_analyse, nil, "pas d'analyse dans ce lot"
-  helpers.assertTrue def.cote_humain({}, "deux joueurs"), "cote_humain vrai"
+  -- A DEUX JOUEURS : `cfg` sans machine ni camp ne vaut rien : le trait est au
+  -- camp 1 (les noirs), le coup appartient donc a un joueur.joeur absent ->
+  -- ni l'un ni l'autre. Contre la machine, voir test_go_machine.moon.
+  helpers.assertFalse def.cote_humain({}, "camp inconnu"), "cote_humain faux"
   helpers.assertFalse def.a_la_machine({}), "a_la_machine faux"
 
 push helpers.runTest "go : un tap legal pose la pierre", ->

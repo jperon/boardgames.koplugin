@@ -12,6 +12,8 @@ end
 local _ = require("gettext")
 local jeu = require("bg_go")
 local Score = require("bg_go_score")
+local AiGo = require("ai_go")
+local Adversaire = require("adversaire")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Ouverture = require("bg_ouverture").Ouverture
 local Reglages = require("bg_ouverture").Reglages
@@ -25,6 +27,9 @@ local KOMI = 7.5
 local joueurs = {
   "noirs",
   "blancs"
+}
+local MOD = {
+  MOTEUR_TEST = nil
 }
 local messages = {
   ["occupée"] = "Case occupée : pierre déjà posée.",
@@ -197,12 +202,25 @@ demander_taille = function(base)
   appliquer_taille(base, t)
   return true
 end
+local moteur_go
+moteur_go = function(position, niveau, horloge)
+  local opts
+  if type(horloge) == "table" then
+    opts = horloge
+  else
+    opts = {
+      horloge = horloge
+    }
+  end
+  return AiGo.moteur(position, niveau, opts)
+end
 def = {
   nom = "go",
   titre = "Go",
   colonnes = TAILLE_DEFAUT,
   lignes = TAILLE_DEFAUT,
-  machine_possible = false,
+  machine_possible = true,
+  noms_camps = joueurs,
   nouvelle_partie_humaine = function()
     message = nil
     fixer_taille(def.colonnes)
@@ -443,14 +461,50 @@ def = {
     end
     return lignes
   end,
-  cote_humain = function()
-    return true
+  cote_humain = function(cfg)
+    return not jeu:deux_passes() and jeu.joueur == cfg.joueur
   end,
-  a_la_machine = function()
-    return false
+  a_la_machine = function(cfg)
+    return cfg.machine and not jeu:deux_passes() and jeu.joueur == (3 - cfg.joueur)
+  end,
+  position_ia = function()
+    return AiGo.nouveau({
+      taille = jeu.taille,
+      plateau = jeu.plateau,
+      joueur = jeu.joueur,
+      vues = jeu.vues,
+      komi = KOMI,
+      adversaire_a_passe = jeu.journal[#jeu.journal] == "pass"
+    })
+  end,
+  appliquer_coup_machine = function(coup, position)
+    if coup == 0 then
+      jeu:passer()
+      return true
+    end
+    local x, y = position:vers_xy(coup)
+    if not (x) then
+      return jeu:passer()
+    end
+    if jeu:placer(x, y) then
+      return true
+    end
+    local ok, logger = pcall(require, "logger")
+    if ok and logger then
+      logger.warn("go : coup machine refuse, passage a la place")
+    end
+    jeu:passer()
+    return true
   end,
   joueur_au_trait = function()
     return jeu.joueur
+  end,
+  controleur = function(niveau, delai_ms)
+    return Adversaire.nouveau({
+      niveau = niveau,
+      delai_min = delai_ms,
+      moteur = MOD.MOTEUR_TEST or moteur_go
+    })
   end
 }
 local Plateau = BasePlateau.etendre(def)
@@ -497,5 +551,6 @@ return {
   def = def,
   appliquer_taille = appliquer_taille,
   TAILLES = TAILLES,
-  KOMI = KOMI
+  KOMI = KOMI,
+  MOD = MOD
 }
