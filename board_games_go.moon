@@ -38,6 +38,7 @@ _ = require"gettext"
 jeu = require"bg_go"
 Score = require"bg_go_score"
 AiGo = require"ai_go"
+EvalGo = require "bg_eval_go"
 Adversaire = require"adversaire"
 BasePlateau = require("bg_plateau").BasePlateau
 Ouverture = require("bg_ouverture").Ouverture
@@ -706,6 +707,18 @@ def = {
   -- position mediane vaille wp ~ 0,73 (le seuil « position nettement
   -- favorable » de bg_analyse), comme pour l'Othello (K = 31).
   echelle_analyse: 6.5
+
+  -- Evaluateur d'analyse PROPRE au Go : le MCTS `ai_go`, qui n'est pas un
+  -- moteur `bg_search` (une position `AiGo` n'a ni `fin!`, ni `jouer`, ni
+  -- `evaluer!`, ni `hachage!`). `bg_analyse_ui.creer_evaluateur` appelle ce
+  -- crochet en FONCTION SIMPLE avant de retomber sur `bg_eval_search`, qui
+  -- planterait sur une position du Go.
+  evaluateur_analyse: (opts) ->
+    EvalGo.nouveau {
+      uimanager: opts.uimanager
+      echelle: def.echelle_analyse
+      coup_vers_brut: def.coup_vers_brut
+    }
 
   -- Controleur : `moteur_go` plus haut, avec la couture de test
   -- `MOD.MOTEUR_TEST` prioritaire.

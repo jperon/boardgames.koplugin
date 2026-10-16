@@ -847,4 +847,13 @@ AiGo.mortes = Moteur.mortes
 AiGo.SEUIL_MORT = SEUIL_MORT
 AiGo.MORTES_PAR_DEFAUT = MORTES_PAR_DEFAUT
 
+-- Marge de points chinois de la position, du point de vue du camp 1 (le
+-- komi est deja retire au blanc), SANS modifier le plateau : c'est exactement
+-- `score_surface`, l'UNITE de score du moteur, exposee aux consommateurs
+-- (evaluateur d'analyse `bg_eval_go`). Une position sans plateau n'a pas de
+-- marge (nil) plutot que de planter.
+AiGo.marge = (position) ->
+  return nil unless position and position.p and position.g
+  score_surface position.p, position.g, position.komi or KOMI
+
 AiGo

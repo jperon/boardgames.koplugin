@@ -175,8 +175,10 @@ AnalyseUi.evals_fond = (base, def, coups) ->
 -- Choix de l'évaluateur
 -- =========================================================================
 -- Aux échecs : Stockfish. Sans binaire, aucune analyse n'est possible et on
--- le dit (l'appelant n'ouvre rien). Partout ailleurs : notre moteur de
--- recherche, à l'échelle et à la profondeur calibrées du jeu.
+-- le dit (l'appelant n'ouvre rien). Pour un jeu qui fournit son propre
+-- évaluateur (`def.evaluateur_analyse`, cf. `bg_eval_go` pour le Go) : ce
+-- crochet. Partout ailleurs : notre moteur de recherche, à l'échelle et à la
+-- profondeur calibrées du jeu.
 AnalyseUi.creer_evaluateur = (base, opts) ->
   opts or= {}
   def = (base and base.def) or {}
@@ -188,6 +190,17 @@ AnalyseUi.creer_evaluateur = (base, opts) ->
     ok, ev = pcall injecte, base, opts
     return ev if ok and ev
     return nil, "évaluateur indisponible"
+  -- Crochet du jeu : appelé en FONCTION SIMPLE (options en table, pas de
+  -- self). Un jeu sans crochet suit le chemin historique ci-dessous.
+  if type(def.evaluateur_analyse) == "function"
+    ok_g, ev_g = pcall def.evaluateur_analyse, {
+      uimanager: opts.uimanager
+      def: def
+      base: base
+      opts: opts
+    }
+    return ev_g if ok_g and ev_g
+    return nil, "évaluateur du jeu indisponible"
   if def.nom == "chess"
     Uci = require "bg_uci"
     return nil, "Stockfish introuvable" unless Uci.localiser_binaire!
