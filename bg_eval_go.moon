@@ -63,19 +63,19 @@
 -- `budget_ms` est un budget TOTAL par position, et il est transmis au moteur
 -- en écrivant `moteur.temps` (le moteur s'en sert comme échéance) : les
 -- tranches restent courtes (`tranche`), donc l'interface reste réactive.
--- Valeurs mesurées (MCTS 9x9, budget par défaut : voir `BUDGETS`) : une
--- itération coûte ~1,5 ms sur une machine de bureau et ~8 ms sur liseuse ;
--- 300 ms/position => 60 positions en ~20 s, ce qui est l'ordre de grandeur du
--- reste de la session d'analyse (rejeu + tri + courbe). Les trois valeurs
--- couvrent les trois tailles du jeu ; le budget est BORNÉ par construction
--- (pas de recherche non bornée, contrairement au moteur de jeu).
+-- Mesure (`ai_go` 9x9, 2 s de budget : 11 648 itérations, soit ~0,17 ms par
+-- itération sur cette machine de bureau) : le budget de 300 ms laisse ~1 700
+-- simulations, de quoi départager les coups de la racine ; 60 positions
+-- s'analysent donc en ~20 s, l'ordre de grandeur du reste de la session
+-- (rejeu + tri + courbe). Les trois valeurs couvrent les trois tailles du jeu
+-- (une itération 19x19 coûte bien plus cher) ; le budget est BORNÉ par
+-- construction, contrairement au temps du niveau de jeu.
 Analyse = require "bg_analyse"
 AiGo = require "ai_go"
 import sort from table
 
--- Budget total par position, en ms, par taille de goban. Mesuré : une
--- itération de playout 9x9 coûte ~1,5 ms (bureau) ; 300 ms laisse ~200
--- simulations, assez pour departure le meilleur coup de la racine.
+-- Budget total par position, en ms, par taille de goban. Mesuré (voir
+-- l'en-tête) : ~1 700 simulations en 9x9 pour 300 ms.
 BUDGETS = {[9]: 300, [13]: 500, [19]: 800}
 BUDGET_DEFAUT = 300
 
