@@ -922,6 +922,7 @@ BasePlateau = with InputContainer\extend
   --                             reglage Reglages.analyse_fond (DEF AUT VRAI)
   --   Delai de la machine : …  (immediate / 0,3 s / 1 s)
   --   Taille des icones
+  --   … lignes de def.reglages_extra (facultatif, defaut : aucune)
   -- Apres chaque bascule, l'etape est rouverte (le libelle montre l'etat).
   -- Case a cocher : la police d'interface de KOReader (DroidSansMono, scfont)
   -- ne contient ni U+2611 ni U+2610 : on ecrit donc « [x] » / « [ ] ».
@@ -1086,6 +1087,15 @@ BasePlateau = with InputContainer\extend
       lignes[#lignes + 1] = {{text: texte_analyse_fond!, callback: basculer_analyse_fond}} if @def.coups
       lignes[#lignes + 1] = {{text: texte_delai!, callback: choisir_delai}}
       lignes[#lignes + 1] = {{text: "Taille des icônes", callback: choisir_taille}}
+      -- Reglages PROPRES AU JEU (facultatifs) : `def.reglages_extra (base)`
+      -- rend une liste de lignes {text, callback} ajoutees APRES les reglages
+      -- communs. La fonction est appelee en FONCTION SIMPLE (fleche fine chez
+      -- le jeu, argument `base` explicite) : le jeu y lit et ecrit ses reglages
+      -- comme les communs (Reglages.ouvrir / Reglages.sauver). Aucun jeu n'en
+      -- fournit tant qu'il n'a pas de reglage propre.
+      if @def.reglages_extra
+        for l in *@def.reglages_extra @
+          lignes[#lignes + 1] = l
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
     principal!

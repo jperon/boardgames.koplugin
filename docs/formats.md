@@ -289,8 +289,10 @@ f5d6c5
   acceptées à l'import ; `SZ` absent vaut 19 (comme le suppose le standard).
   Export : `config.taille` de la partie si elle en a une (partie importée),
   sinon la taille réellement jouée.
-- **Komi** — `KM[7.5]` en export (constante `KOMI` de
-  `board_games_go.moon`) ; lu mais non réécrit à l'import.
+- **Komi** — `KM[7.5]` en export : c'est le komi **mémorisé** par le
+  réglage « Komi » du Go (0 / 5,5 / 6,5 / 7,5 ; défaut 7,5, constante `KOMI`
+  de `board_games_go.moon`, lue par `komi_courant`), et non une constante ;
+  lu mais non réécrit à l'import.
 - **Résultat** — `RE[B+]` (les noirs gagnent), `RE[W+]`, `RE[0]` ; absent
   pour une partie non terminée. Les joueurs viennent des en-têtes de
   l'archive : `PB` = `partie.noirs` (camp 1), `PW` = `partie.blancs`

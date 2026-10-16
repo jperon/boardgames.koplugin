@@ -55,8 +55,10 @@ local Reglages = require("bg_ouverture").Reglages
 local store = { }
 Reglages.data_dir = "./tests/tmp"
 Reglages.new_settings = function(chemin)
-  local _update_0 = chemin
-  store[_update_0] = store[_update_0] or { }
+  if not (store[chemin]) then
+    store[chemin] = { }
+  end
+  local _scrap_0 = store[chemin]
   local d = store[chemin]
   return {
     readSetting = function(_, cle)
@@ -929,6 +931,402 @@ push(helpers.runTest("go : le texte de regles existe et est substantiel", functi
     local sujet = _list_0[_index_0]
     helpers.assertTrue(t:find(sujet, 1, true) ~= nil, "le texte parle de « " .. tostring(sujet) .. " »")
   end
+end))
+local construire_position_komi
+construire_position_komi = function()
+  jeu:commencer(9)
+  local _list_0 = {
+    {
+      1,
+      2
+    },
+    {
+      1,
+      3
+    },
+    {
+      2,
+      1
+    },
+    {
+      3,
+      1
+    },
+    {
+      2,
+      4
+    },
+    {
+      3,
+      4
+    },
+    {
+      4,
+      2
+    },
+    {
+      4,
+      3
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local _des_0 = _list_0[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 1)
+  end
+  local _list_1 = {
+    {
+      6,
+      6
+    },
+    {
+      6,
+      7
+    },
+    {
+      7,
+      6
+    },
+    {
+      7,
+      7
+    },
+    {
+      6,
+      8
+    },
+    {
+      8,
+      6
+    }
+  }
+  for _index_0 = 1, #_list_1 do
+    local _des_0 = _list_1[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 2)
+  end
+  return true
+end
+local reglages_go
+reglages_go = function()
+  local chemin = tostring(Reglages.repertoire()) .. "/" .. tostring(Reglages.nom_fichier("go"))
+  if not (store[chemin]) then
+    store[chemin] = { }
+  end
+  return store[chemin]
+end
+local avec_komi
+avec_komi = function(k, fn)
+  local s = reglages_go()
+  local avant = s.komi
+  s.komi = k
+  local ok, valeur = pcall(fn)
+  s.komi = avant
+  if not (ok) then
+    error(valeur)
+  end
+  return valeur
+end
+push(helpers.runTest("go : komi — le reglage decide du verdict (position a 1 point d'ecart)", function()
+  construire_position_komi()
+  local base = base_factice()
+  local verdict_pour
+  verdict_pour = function(k)
+    return avec_komi(k, function()
+      def.action_extra("Passer", base)
+      def.action_extra("Passer", base)
+      local v = lignes_verdict(def.texte_statut())
+      helpers.assertEqual(#v, 1, "un seul verdict (komi " .. tostring(k) .. ")")
+      return v[1]
+    end)
+  end
+  helpers.assertTrue(verdict_pour(6.5):find("Noirs gagnent", 1, true) ~= nil, "komi 6,5 : les noirs gagnent")
+  return helpers.assertTrue(verdict_pour(7.5):find("Blancs gagnent", 1, true) ~= nil, "komi 7,5 : les blancs gagnent")
+end))
+push(helpers.runTest("go : komi — defaut 7,5, et valeur hors liste rejetee", function()
+  helpers.assertEqual(Go.KOMI, 7.5, "komi par defaut")
+  avec_komi(nil, function()
+    return helpers.assertEqual(Go.komi_courant(), 7.5, "sans reglage : 7,5")
+  end)
+  avec_komi(3.5, function()
+    return helpers.assertEqual(Go.komi_courant(), 7.5, "3,5 n'est pas propose : 7,5")
+  end)
+  return avec_komi("beaucoup", function()
+    return helpers.assertEqual(Go.komi_courant(), 7.5, "texte illisible : 7,5")
+  end)
+end))
+push(helpers.runTest("go : komi — le reglage est PERSISTE et repris partout", function()
+  local s = reglages_go()
+  local avant = s.komi
+  local ok, err = pcall(function()
+    Go.poser_komi(5.5)
+    helpers.assertEqual(s.komi, 5.5, "valeur ecrite dans les reglages")
+    helpers.assertEqual(Go.komi_courant(), 5.5, "valeur relue")
+    construire_position_komi()
+    local base = base_factice()
+    def.action_extra("Passer", base)
+    def.action_extra("Passer", base)
+    local lignes = table.concat(def.texte_statut(), "\n")
+    helpers.assertTrue(lignes:find("komi 5,5", 1, true) ~= nil, "komi affiche dans le texte d'etat (lignes : " .. tostring(lignes) .. ")")
+    helpers.assertEqual(def.position_ia().komi, 5.5, "komi transmis au moteur")
+    local texte = def.convertir_export("sgf", require("bg_partie").nouvelle({
+      jeu = "go",
+      coups = {
+        "e5"
+      }
+    }))
+    helpers.assertTrue(texte:find("KM[5.5]", 1, true) ~= nil, "komi dans l'export SGF (texte : " .. tostring(texte) .. ")")
+    helpers.assertEqual(def.resultat_partie(), "1-0", "13 contre 6 + 5,5 : les noirs")
+    s.komi = avant
+  end)
+  s.komi = avant
+  if not (ok) then
+    return error(err)
+  end
+end))
+local avec_mortes
+avec_mortes = function(v, fn)
+  local s = reglages_go()
+  local avant = s.mortes
+  s.mortes = v
+  local ok, valeur = pcall(fn)
+  s.mortes = avant
+  if not (ok) then
+    error(valeur)
+  end
+  return valeur
+end
+local construire_marquage
+construire_marquage = function()
+  jeu:commencer(9)
+  local _list_0 = {
+    {
+      1,
+      2
+    },
+    {
+      2,
+      1
+    },
+    {
+      2,
+      2
+    },
+    {
+      1,
+      3
+    },
+    {
+      3,
+      3
+    },
+    {
+      3,
+      2
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local _des_0 = _list_0[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 2)
+  end
+  poser(2, 2, 1)
+  local _list_1 = {
+    {
+      5,
+      4
+    },
+    {
+      4,
+      5
+    },
+    {
+      5,
+      5
+    },
+    {
+      5,
+      6
+    },
+    {
+      6,
+      5
+    }
+  }
+  for _index_0 = 1, #_list_1 do
+    local _des_0 = _list_1[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 1)
+  end
+  local base = base_factice()
+  def.action_extra("Passer", base)
+  def.action_extra("Passer", base)
+  return base
+end
+local marques
+marques = function()
+  local liste = { }
+  local m = Go.liste_morts()
+  for _index_0 = 1, #m do
+    local _des_0 = m[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    liste[#liste + 1] = tostring(x) .. "," .. tostring(y)
+  end
+  table.sort(liste)
+  return liste
+end
+local marquage_vide
+marquage_vide = function()
+  Go.vider_marquage()
+  return true
+end
+push(helpers.runTest("go : sans le reglage, rien ne change (marquage inactif)", function()
+  marquage_vide()
+  local base = construire_marquage()
+  return avec_mortes(false, function()
+    helpers.assertFalse(Go.phase_marquage(), "phase de marquage inactive")
+    helpers.assertEqual(#Go.liste_morts(), 0, "aucune pierre marquee")
+    local avant = def.coups_joues()
+    def.tap(2, 2)
+    helpers.assertEqual(#Go.liste_morts(), 0, "toujours aucune pierre marquee")
+    return helpers.assertEqual(def.coups_joues(), avant, "aucun coup joue")
+  end)
+end))
+push(helpers.runTest("go : marquage — un tap bascule le GROUPE entier", function()
+  marquage_vide()
+  local base = construire_marquage()
+  return avec_mortes(true, function()
+    helpers.assertTrue(Go.phase_marquage(), "phase de marquage active")
+    helpers.assertEqual(#Go.liste_morts(), 0, "rien de marque au depart")
+    helpers.assertTrue(def.tap(2, 2, "tap sur la pierre morte"))
+    local m = marques()
+    helpers.assertEqual(#m, 1, "une seule pierre marquee (" .. tostring(table.concat(m, ' ')) .. ")")
+    helpers.assertEqual(m[1], "2,2", "la pierre est marquee")
+    helpers.assertTrue(def.tap(2, 2, "second tap : on annule"))
+    helpers.assertEqual(#Go.liste_morts(), 0, "plus rien de marque")
+    jeu:commencer(9)
+    for x = 1, 3 do
+      poser(x, 9, 1)
+      poser(x, 8, 1)
+    end
+    for x = 1, 3 do
+      poser(x, 7, 2)
+    end
+    local base2 = base_factice()
+    def.action_extra("Passer", base2)
+    def.action_extra("Passer", base2)
+    def.tap(2, 9)
+    helpers.assertEqual(#Go.liste_morts(), 6, "les 6 pierres du groupe sont marquees")
+    return helpers.assertFalse(def.tap(5, 5, "tap sur une case vide : rien ne change"))
+  end)
+end))
+push(helpers.runTest("go : marquage — le score retire les pierres MARQUEES", function()
+  marquage_vide()
+  construire_position_komi()
+  local base = base_factice()
+  return avec_mortes(true, function()
+    return avec_komi(6.5, function()
+      def.action_extra("Passer", base)
+      def.action_extra("Passer", base)
+      local v = lignes_verdict(def.texte_statut())
+      helpers.assertEqual(#v, 1, "un seul verdict avant marquage")
+      helpers.assertTrue(v[1]:find("Noirs gagnent", 1, true) ~= nil, "sans marquage : les noirs gagnent (ligne : " .. tostring(v[1]) .. ")")
+      helpers.assertTrue(def.tap(1, 2, "le groupe noir est marque d'un tap"))
+      local m = Go.liste_morts()
+      helpers.assertEqual(#m, 2, "les deux pierres du groupe sont marquees")
+      for _index_0 = 1, #m do
+        local _des_0 = m[_index_0]
+        local x, y
+        x, y = _des_0[1], _des_0[2]
+        helpers.assertEqual(jeu.plateau[y][x], 1, "la pierre (" .. tostring(x) .. ", " .. tostring(y) .. ") est bien noire")
+      end
+      v = lignes_verdict(def.texte_statut())
+      helpers.assertEqual(#v, 1, "un seul verdict apres marquage")
+      helpers.assertTrue(v[1]:find("Blancs gagnent", 1, true) ~= nil, "une fois marque, les blancs gagnent (ligne : " .. tostring(v[1]) .. ")")
+      helpers.assertTrue(v[1]:find("Noirs 6", 1, true) ~= nil, "les pierres retirees ne comptent plus (ligne : " .. tostring(v[1]) .. ")")
+      helpers.assertEqual(def.resultat_partie(), "0-1", "resultat de partie 0-1")
+      helpers.assertTrue(def.tap(1, 2, "second tap : le marquage s'annule"))
+      helpers.assertEqual(#Go.liste_morts(), 0, "plus rien de marque")
+      v = lignes_verdict(def.texte_statut())
+      helpers.assertTrue(v[1]:find("Noirs gagnent", 1, true) ~= nil, "retour au decompte du plateau brut (ligne : " .. tostring(v[1]) .. ")")
+      helpers.assertTrue(def.tap(1, 2))
+      helpers.assertEqual(#Go.liste_morts(), 2, "marque")
+      def.importer(def.exporter())
+      return helpers.assertEqual(#Go.liste_morts(), 0, "l'annulation efface le marquage")
+    end)
+  end)
+end))
+push(helpers.runTest("go : marquage — le texte d'etat invite a marquer, UN seul verdict", function()
+  marquage_vide()
+  construire_marquage()
+  return avec_mortes(true, function()
+    local lignes = def.texte_statut()
+    local texte = table.concat(lignes, "\n")
+    helpers.assertTrue(texte:find("Marquez les pierres mortes", 1, true) ~= nil, "consigne de marquage (lignes : " .. tostring(texte) .. ")")
+    local verdicts = lignes_verdict(lignes)
+    helpers.assertEqual(#verdicts, 1, "un seul verdict (" .. tostring(table.concat(verdicts, ' | ')) .. ")")
+    local g = jeu:groupe(1, 2)
+    helpers.assertTrue(def.tap(1, 2, "tap sur la pierre"))
+    local m = Go.liste_morts()
+    helpers.assertEqual(#m, #g, "le groupe entier est marque (" .. tostring(table.concat((function()
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _index_0 = 1, #g do
+        local _ = g[_index_0]
+        _accum_0[_len_0] = ""
+        _len_0 = _len_0 + 1
+      end
+      return _accum_0
+    end)(), ' ')) .. ")")
+    texte = table.concat(def.texte_statut(), "\n")
+    helpers.assertTrue(texte:find(tostring(#m) .. " pierre(s) morte(s)", 1, true) ~= nil, "compteur de pierres marquees (lignes : " .. tostring(texte) .. ")")
+    verdicts = lignes_verdict(def.texte_statut())
+    return helpers.assertEqual(#verdicts, 1, "toujours un seul verdict")
+  end)
+end))
+push(helpers.runTest("go : marquage — le bouton « Estimer » n'existe qu'en phase", function()
+  marquage_vide()
+  local base = construire_marquage()
+  local noms_extras
+  noms_extras = function()
+    local liste = { }
+    local _list_0 = def.boutons_extra(base)
+    for _index_0 = 1, #_list_0 do
+      local b = _list_0[_index_0]
+      liste[#liste + 1] = b.nom
+    end
+    return liste
+  end
+  avec_mortes(false, function()
+    helpers.assertTrue(table.concat(noms_extras(), ","):find("Estimer", 1, true) == nil, "reglage desactive : pas de bouton Estimer")
+    return helpers.assertFalse(def.extra_actif("Estimer", "bouton inactif"))
+  end)
+  return avec_mortes(true, function()
+    helpers.assertTrue(table.concat(noms_extras(), ","):find("Estimer", 1, true) ~= nil, "phase de marquage : bouton Estimer")
+    helpers.assertTrue(def.action_extra("Estimer", base), "estimation effectuee")
+    local m = marques()
+    helpers.assertTrue(table.concat(m, ","):find("2,2", 1, true) ~= nil, "la pierre morte est estimee (marques : " .. tostring(table.concat(m, ' ')) .. ")")
+    for _index_0 = 1, #m do
+      local cle = m[_index_0]
+      local x, y = cle:match("^(%d+),(%d+)$")
+      helpers.assertNotEqual(jeu.plateau[tonumber(y)][tonumber(x)], 0, "seule une pierre ESTIMEEe est marquee")
+    end
+  end)
+end))
+push(helpers.runTest("go : marquage — une nouvelle partie l'efface", function()
+  marquage_vide()
+  construire_marquage()
+  return avec_mortes(true, function()
+    def.tap(2, 2)
+    helpers.assertEqual(#Go.liste_morts(), 1, "marque")
+    def.nouvelle_partie_humaine()
+    return helpers.assertEqual(#Go.liste_morts(), 0, "nouvelle partie : marquage efface")
+  end)
 end))
 if not helpers.report(results) then
   os.exit(1)

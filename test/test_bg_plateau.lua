@@ -869,6 +869,64 @@ push(helpers.runTest("réglages : « Un joueur » décoché par défaut, lignes 
   helpers.assertTrue(bouton(d2, "Niveau : 5"), "ligne niveau contre la machine")
   return vider_unjoueur()
 end))
+local recu = nil
+local reglages_extra_faux
+reglages_extra_faux = function(base)
+  recu = base
+  return {
+    {
+      {
+        text = "Komi : 7,5",
+        callback = function()
+          return nil
+        end
+      }
+    },
+    {
+      {
+        text = "[ ] Pierres mortes",
+        callback = function()
+          return nil
+        end
+      }
+    }
+  }
+end
+local verifier_reglages_extra
+verifier_reglages_extra = function()
+  vider_unjoueur()
+  def.reglages_extra = reglages_extra_faux
+  recu = nil
+  local ok, err = pcall(function()
+    local o = construire({
+      machine = false,
+      joueur = 1,
+      niveau = 5
+    })
+    local d = ouvrir_reglages(o)
+    helpers.assertEqual(recu, o, "le jeu recoit la base en argument")
+    helpers.assertTrue(bouton(d, "Komi : 7,5"), "ligne propre au jeu presente")
+    helpers.assertTrue(bouton(d, "[ ] Pierres mortes"), "les deux lignes propres")
+    helpers.assertEqual(d.buttons[#d.buttons][1].text, "[ ] Pierres mortes", "les reglages propres viennent APRES les communs")
+    return helpers.assertTrue(bouton(d, "Taille des icônes"), "les reglages communs restent")
+  end)
+  def.reglages_extra = nil
+  local o2 = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local d2 = ouvrir_reglages(o2)
+  helpers.assertEqual(bouton(d2, "Komi : 7,5"), nil, "aucune ligne propre sans def.reglages_extra")
+  vider_unjoueur()
+  if not ok then
+    error(err)
+  end
+  return true
+end
+push(helpers.runTest("réglages : def.reglages_extra ajoute les lignes PROPRES au jeu", function()
+  return verifier_reglages_extra()
+end))
 push(helpers.runTest("réglages : « Un joueur » absente quand machine_possible est faux", function()
   vider_unjoueur()
   def.machine_possible = false
@@ -1492,7 +1550,7 @@ push(helpers.runTest("ecrire_config : le format propre au jeu est utilisé", fun
   return os.remove(CSAV)
 end))
 push(helpers.runTest("extra : routé vers def.action_extra (nom, base)", function()
-  local recu = nil
+  recu = nil
   def.boutons_extra = {
     {
       icone = "check",
@@ -1555,7 +1613,7 @@ push(helpers.runTest("jouer_humain + extra_actif : instantané, maj du bouton ex
   def.extra_actif = nil
 end))
 push(helpers.runTest("attacher : appelé à l'init avec l'instance", function()
-  local recu = nil
+  recu = nil
   def.attacher = function(p)
     recu = p
   end
@@ -1574,7 +1632,7 @@ push(helpers.runTest("avant_fermeture : appelé une fois à la fermeture", funct
   def.avant_fermeture = nil
 end))
 push(helpers.runTest("config_lire / config_ecrire : format propre au jeu", function()
-  local recu = nil
+  recu = nil
   def.config_lire = function(p)
     p.config = {
       machine = true,
@@ -1619,7 +1677,7 @@ push(helpers.runTest("boutons_extra fonction : rafraichir_barre suit l'état", f
   def.boutons_extra = nil
 end))
 push(helpers.runTest("nouvelle_partie_humaine reçoit la config", function()
-  local recu = nil
+  recu = nil
   local original = def.nouvelle_partie_humaine
   def.nouvelle_partie_humaine = function(cfg)
     recu = cfg, reset()

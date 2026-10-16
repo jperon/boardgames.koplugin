@@ -23,7 +23,7 @@
 import abs, floor, log, sqrt from math
 import char from string
 import clock from os
-import concat from table
+import concat, remove from table
 
 KOMI = 7.5
 -- Constante d'exploration UCT.
@@ -758,5 +758,93 @@ Moteur.avancer = (ms) =>
     @fini = true
     return true, @meilleur
   false
+
+AiGo
+
+-- ---------------------------------------------------------------------------
+-- Pierres mortes (marquage, regle chinoise)
+-- ---------------------------------------------------------------------------
+
+-- Seuil de majorite : un groupe est mort quand il a perdu PLUS DE 70 % de ses
+-- pierres dans les fins de partie simulees.
+SEUIL_MORT = 0.7
+-- Nombre de fins de partie simulees quand l'appelant n'en impose pas.
+MORTES_PAR_DEFAUT = 40
+
+-- Copie du plateau plat (les simulations modifient le plateau : la position
+-- de depart, elle, n'est jamais touchee).
+copier_plateau = (P, n) ->
+  C = {}
+  for i = 1, n
+    C[i] = P[i]
+  C
+
+-- Groupe ENTIER de la pierre i (liste de cases), sans sortie precoce : ici on
+-- veut TOUTES les cases du groupe, pas son nombre de libertes. `vus` marque les
+-- cases deja traitees.
+groupe_entier = (P, g, i, vus) ->
+  couleur = P[i]
+  pile = {i}
+  vus[i] = true
+  cases = {}
+  while #pile > 0
+    c = remove pile
+    cases[#cases + 1] = c
+    for v in *g.vois[c]
+      if P[v] == couleur and not vus[v]
+        vus[v] = true
+        pile[#pile + 1] = v
+  cases
+
+-- Estimation des pierres MORTES d'une position : `position` est une
+-- `AiGo.nouveau` (le tableau plat est lu, jamais modifie), `nb_playouts` le
+-- nombre de fins de partie tirees au hasard (defaut MORTES_PAR_DEFAUT).
+-- Un groupe est mort s'il perd plus de SEUIL_MORT de ses pierres de depart
+-- dans ces fins de partie ; la couleur n'entre pas dans le critere (les deux
+-- camps sont estimes). Renvoie la liste des {x, y} de TOUTES les pierres des
+-- groupes morts, liste directement exploitable par `bg_go_score.score`.
+--
+-- Le tirage utilise le generateur PROPRE du module : meme graine de position,
+-- memes fins de partie, donc resultat REPRODUCTIBLE (graine absente : graine
+-- fixe 20261015, cf. `aleatoire`).
+Moteur.mortes = (position, nb_playouts) ->
+  P, g = position.p, position.g
+  return {} unless P and g
+  nb = nb_playouts or MORTES_PAR_DEFAUT
+  nb = 1 if nb < 1
+  -- Groupes de la position de depart.
+  vus = {}
+  groupes = {}
+  for i = 1, g.n
+    continue if P[i] == 0 or vus[i]
+    groupes[#groupes + 1] = groupe_entier P, g, i, vus
+  return {} if #groupes == 0
+  perdus = {}
+  for k = 1, #groupes
+    perdus[k] = 0
+  for t = 1, nb
+    C = copier_plateau P, g.n
+    rnd = aleatoire if position.graine then position.graine + t else nil
+    playout C, position.joueur, g, rnd, g.n * 2, g.centre
+    for k = 1, #groupes
+      n = 0
+      for c in *groupes[k]
+        n += 1 if C[c] ~= P[c]
+      perdus[k] += n
+  morts = {}
+  for k = 1, #groupes
+    continue if perdus[k] <= SEUIL_MORT * nb * #groupes[k]
+    for c in *groupes[k]
+      x = c % g.taille
+      x = g.taille if x == 0 else x
+      morts[#morts + 1] = {x, floor((c - 1) / g.taille) + 1}
+  morts
+
+-- Meme estimation, appelee par le jeu sur une position FRAICHEMENT construite
+-- (`AiGo.mortes position [, nb_playouts]`).
+AiGo.mortes = Moteur.mortes
+-- Seuil et nombre de simulations par defaut (tests, mise au point).
+AiGo.SEUIL_MORT = SEUIL_MORT
+AiGo.MORTES_PAR_DEFAUT = MORTES_PAR_DEFAUT
 
 AiGo

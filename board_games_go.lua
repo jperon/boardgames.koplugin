@@ -26,6 +26,12 @@ local TAILLES = {
 }
 local TAILLE_DEFAUT = 9
 local KOMI = 7.5
+local KOMIS = {
+  0,
+  5.5,
+  6.5,
+  7.5
+}
 local joueurs = {
   "noirs",
   "blancs"
@@ -126,13 +132,194 @@ local HOSHI = {
 local message = nil
 local taille_courante = TAILLE_DEFAUT
 local def
+local trace
+trace = function(prefixe, ...)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.warn then
+    logger.warn("TRACE boardgames :", prefixe, ...)
+  end
+  return true
+end
 local fr
 fr = function(v)
   return tostring(v):gsub("%.", ",")
 end
+local komi_courant
+komi_courant = function()
+  local v = nil
+  local ok, err = pcall(function()
+    v = tonumber((Reglages.ouvrir("go")):readSetting("komi"))
+  end)
+  if not (ok and v) then
+    return KOMI
+  end
+  for _index_0 = 1, #KOMIS do
+    local k = KOMIS[_index_0]
+    if k == v then
+      return v
+    end
+  end
+  return KOMI
+end
+local marquage = { }
+local mortes_memorisees
+mortes_memorisees = function()
+  local v = nil
+  local ok, err = pcall(function()
+    v = (Reglages.ouvrir("go")):readSetting("mortes")
+  end)
+  if not (ok) then
+    return false
+  end
+  return v == true or v == 1 or v == "1"
+end
+local mortes_autorisees
+mortes_autorisees = function()
+  return mortes_memorisees() == true
+end
+local phase_marquage
+phase_marquage = function()
+  return mortes_autorisees() and jeu:deux_passes()
+end
+local compte_mortes
+compte_mortes = function()
+  local n = 0
+  for _ in pairs(marquage) do
+    n = n + 1
+  end
+  return n
+end
+local est_morte
+est_morte = function(x, y)
+  return marquage[tostring(x) .. "," .. tostring(y)] == true
+end
+local liste_morts
+liste_morts = function()
+  local liste = { }
+  for cle in pairs(marquage) do
+    local x, y = cle:match("^(%d+),(%d+)$")
+    if x then
+      liste[#liste + 1] = {
+        tonumber(x),
+        tonumber(y)
+      }
+    end
+  end
+  return liste
+end
+local vider_marquage
+vider_marquage = function()
+  marquage = { }
+  return true
+end
+local basculer_morte
+basculer_morte = function(x, y)
+  if not (jeu:dans_plateau(x, y)) then
+    return false
+  end
+  if jeu.plateau[y][x] == 0 then
+    return false
+  end
+  local cases = jeu:groupe(x, y)
+  local mort = est_morte(x, y)
+  for _index_0 = 1, #cases do
+    local _des_0 = cases[_index_0]
+    local cx, cy
+    cx, cy = _des_0[1], _des_0[2]
+    local cle = tostring(cx) .. "," .. tostring(cy)
+    if mort then
+      marquage[cle] = nil
+    else
+      marquage[cle] = true
+    end
+  end
+  return true
+end
+local texte_mortes
+texte_mortes = function()
+  return "[" .. tostring(mortes_autorisees() and "x" or " ") .. "] Pierres mortes"
+end
+local basculer_mortes
+basculer_mortes = function(base)
+  Reglages.sauver("go", {
+    mortes = not mortes_autorisees()
+  })
+  vider_marquage()
+  trace("go : pierres mortes", mortes_autorisees())
+  base:redessiner()
+  base:ouvrir_reglages()
+  return true
+end
+local estimer
+estimer = function()
+  if not (phase_marquage()) then
+    return false
+  end
+  local position = AiGo.nouveau({
+    taille = jeu.taille,
+    plateau = jeu.plateau,
+    joueur = jeu.joueur,
+    vues = jeu.vues,
+    komi = komi_courant()
+  })
+  vider_marquage()
+  local n = 0
+  local _list_0 = AiGo.mortes(position)
+  for _index_0 = 1, #_list_0 do
+    local _des_0 = _list_0[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    marquage[tostring(x) .. "," .. tostring(y)] = true
+    n = n + 1
+  end
+  if n == 0 then
+    message = "Estimation : aucune pierre morte."
+  else
+    message = "Estimation : " .. tostring(n) .. " pierre(s) morte(s), à corriger au toucher."
+  end
+  return true
+end
 local score_courant
 score_courant = function()
-  return Score:score(jeu.plateau, KOMI)
+  return Score:score(jeu.plateau, komi_courant(), liste_morts())
+end
+local texte_komi
+texte_komi = function()
+  return "Komi : " .. tostring(fr(komi_courant()))
+end
+local poser_komi
+poser_komi = function(k)
+  Reglages.sauver("go", {
+    komi = k
+  })
+  trace("go : komi", k)
+  return k
+end
+local choisir_komi
+choisir_komi = function(base)
+  local ButtonDialog = require("ui/widget/buttondialog")
+  local poser
+  poser = function(k)
+    poser_komi(k)
+    base:redessiner()
+    return base:ouvrir_reglages()
+  end
+  local lignes = { }
+  for _index_0 = 1, #KOMIS do
+    local k = KOMIS[_index_0]
+    lignes[#lignes + 1] = {
+      text = "Komi : " .. tostring(fr(k)),
+      callback = function()
+        return poser(k)
+      end
+    }
+  end
+  UIManager:show(ButtonDialog:new({
+    title = def.titre,
+    modal = true,
+    buttons = lignes
+  }))
+  return true
 end
 local taille_memorise
 taille_memorise = function()
@@ -168,6 +355,7 @@ end
 local appliquer_taille
 appliquer_taille = function(base, t)
   fixer_taille(t)
+  vider_marquage()
   jeu:commencer(t)
   message = nil
   if base.historique then
@@ -225,10 +413,12 @@ def = {
   noms_camps = joueurs,
   nouvelle_partie_humaine = function()
     message = nil
+    vider_marquage()
     fixer_taille(def.colonnes)
     return jeu:commencer(def.colonnes)
   end,
   charger_sauvegarde = function()
+    vider_marquage()
     fixer_taille(taille_memorise())
     do
       local f = io.open(tostring(DataStorage:getDataDir()) .. "/go.sav", "r")
@@ -249,6 +439,7 @@ def = {
     return jeu:exporter()
   end,
   importer = function(s)
+    vider_marquage()
     return jeu:importer(s)
   end,
   coups = function()
@@ -290,7 +481,7 @@ def = {
     return Sgf.exporter({
       coups = partie.coups or { },
       taille = taille,
-      komi = KOMI,
+      komi = komi_courant(),
       resultat = partie.resultat,
       noir = partie.noirs,
       blanc = partie.blancs
@@ -391,6 +582,9 @@ def = {
             bb:paintCircle(cx, cy, rayon_pierre, clair)
             bb:paintCircle(cx, cy, rayon_pierre, trait, 1)
           end
+          if phase_marquage() and est_morte(x, y) then
+            bb:paintCircle(cx, cy, max(1, floor(u / 6)), couleur == 1 and clair or trait)
+          end
           _continue_0 = true
         until true
         if not _continue_0 then
@@ -436,6 +630,14 @@ def = {
     return true
   end,
   tap = function(x, y)
+    if phase_marquage() then
+      if basculer_morte(x, y) then
+        message = nil
+        return true
+      end
+      message = "Touchez une pierre pour la marquer morte ou vivante."
+      return false
+    end
     if jeu:deux_passes() then
       message = "La partie est finie (deux passages)."
       return false
@@ -450,16 +652,45 @@ def = {
       return false
     end
   end,
-  boutons_extra = {
-    {
-      icone = "chevron.right",
-      nom = "Passer"
-    },
-    {
-      icone = "appbar.crop",
-      nom = "Taille du goban"
+  reglages_extra = function(base)
+    local lignes = { }
+    lignes[#lignes + 1] = {
+      {
+        text = texte_komi(),
+        callback = function()
+          return choisir_komi(base)
+        end
+      }
     }
-  },
+    lignes[#lignes + 1] = {
+      {
+        text = texte_mortes(),
+        callback = function()
+          return basculer_mortes(base)
+        end
+      }
+    }
+    return lignes
+  end,
+  boutons_extra = function(base)
+    local liste = {
+      {
+        icone = "chevron.right",
+        nom = "Passer"
+      },
+      {
+        icone = "appbar.crop",
+        nom = "Taille du goban"
+      }
+    }
+    if phase_marquage() then
+      liste[#liste + 1] = {
+        icone = "appbar.search",
+        nom = "Estimer"
+      }
+    end
+    return liste
+  end,
   action_extra = function(nom, base)
     if nom == "Passer" then
       return base:jouer_humain(function()
@@ -475,11 +706,18 @@ def = {
       if nom == "Taille du goban" then
         return demander_taille(base)
       else
-        return false
+        if nom == "Estimer" then
+          return base:jouer_humain(estimer)
+        else
+          return false
+        end
       end
     end
   end,
   extra_actif = function(nom)
+    if nom == "Estimer" then
+      return phase_marquage()
+    end
     return nom ~= "Passer" or not jeu:deux_passes()
   end,
   texte_statut = function()
@@ -500,11 +738,19 @@ def = {
           verdict = "Match nul"
         end
       end
-      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(KOMI)) .. ") — " .. tostring(verdict)
+      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(komi_courant())) .. ") — " .. tostring(verdict)
+      if phase_marquage() then
+        local nb = compte_mortes()
+        if nb == 0 then
+          lignes[#lignes + 1] = "Marquez les pierres mortes (touchez un groupe) — verdict provisoire."
+        else
+          lignes[#lignes + 1] = "Marquez les pierres mortes (touchez un groupe) — " .. tostring(nb) .. " pierre(s) morte(s)."
+        end
+      end
     else
       lignes[#lignes + 1] = "Les " .. tostring(joueurs[jeu.joueur]) .. " jouent."
     end
-    lignes[#lignes + 1] = "Goban " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(KOMI))
+    lignes[#lignes + 1] = "Goban " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(komi_courant()))
     lignes[#lignes + 1] = "Captures : noirs " .. tostring(jeu.captures[1]) .. ", blancs " .. tostring(jeu.captures[2])
     if jeu.passes == 1 then
       lignes[#lignes + 1] = "Passage : " .. tostring(joueurs[3 - jeu.joueur]) .. " a passé"
@@ -527,7 +773,7 @@ def = {
       plateau = jeu.plateau,
       joueur = jeu.joueur,
       vues = jeu.vues,
-      komi = KOMI,
+      komi = komi_courant(),
       adversaire_a_passe = jeu.journal[#jeu.journal] == "pass"
     })
   end,
@@ -617,5 +863,15 @@ return {
   appliquer_taille = appliquer_taille,
   TAILLES = TAILLES,
   KOMI = KOMI,
+  KOMIS = KOMIS,
+  komi_courant = komi_courant,
+  poser_komi = poser_komi,
+  estimer = estimer,
+  basculer_morte = basculer_morte,
+  compte_mortes = compte_mortes,
+  vider_marquage = vider_marquage,
+  liste_morts = liste_morts,
+  phase_marquage = phase_marquage,
+  marquage = marquage,
   MOD = MOD
 }

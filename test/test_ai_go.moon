@@ -437,5 +437,77 @@ push helpers.runTest "ai_go : 19x19, le plafond par défaut borne l'arbre et res
         "#{math.floor(duree * 1000)} ms (plafond #{AiGo.NOEUDS_MAX})"
   verifier_legal plateau, m.meilleur, "19x19"
 
+-- ===========================================================================
+-- Pierres mortes : estimation par simulation (`AiGo.mortes`)
+-- ===========================================================================
+
+-- Position de reference : sur 9x9, un groupe NOIR d'une pierre (2, 2)
+-- entoure de blanc — donc mort — et un groupe noir VIVANT a quatre yeux, au
+-- centre du goban. Le marquage doit retenir le premier et laisser le second.
+plateau_mortes = ->
+  plateau = goban 9
+  for _, c in ipairs {{1, 2}, {2, 1}, {2, 2}, {1, 3}, {3, 3}, {3, 2}}
+    plateau[c[2]][c[1]] = 2
+  plateau[2][2] = 1
+  for _, c in ipairs {{5, 4}, {4, 5}, {5, 5}, {5, 6}, {6, 5}}
+    plateau[c[2]][c[1]] = 1
+  plateau
+
+position_mortes = (plateau, graine) ->
+  AiGo.nouveau {taille: 9, plateau: plateau, joueur: 1, komi: 7.5, graine: graine}
+
+liste = (m) ->
+  sortie = {}
+  for _, c in ipairs m
+    sortie[#sortie + 1] = "#{c[1]},#{c[2]}"
+  table.sort sortie
+  sortie
+
+push helpers.runTest "ai_go :AiGo.mortes marque la pierre NOIRE entouree, pas le groupe vivant", ->
+  plateau = plateau_mortes!
+  m = AiGo.mortes position_mortes(plateau, 20261016), 40
+  l = liste m
+  helpers.assertEqual #l, 1, "une seule pierre estimee morte (#{concat l, ' '})"
+  helpers.assertEqual l[1], "2,2", "la pierre noire entouree de blanc"
+  -- La position n'est pas modifiee par l'estimation.
+  helpers.assertEqual plateau[2][2], 1, "la pierre est toujours la"
+
+push helpers.runTest "ai_go :AiGo.mortes est DETERMINISTE (graine fixe)", ->
+  plateau = plateau_mortes!
+  p = position_mortes plateau, 20261016
+  l1 = liste AiGo.mortes p, 40
+  l2 = liste AiGo.mortes p, 40
+  helpers.assertEqual concat(l1, ","), concat(l2, ","),
+    "meme graine, memes fins de partie, meme resultat"
+  -- Sans graine, le tirage utilise la graine fixe du module : la suite reste
+  -- donc elle aussi reproductible.
+  q = AiGo.nouveau {taille: 9, plateau: plateau, joueur: 1, komi: 7.5}
+  helpers.assertEqual concat(liste(AiGo.mortes q, 40), ","), concat(l1, ","),
+    "sans graine explicite, meme resultat"
+
+push helpers.runTest "ai_go :AiGo.mortes est ROBUSTE aux graines et au nombre de simulations", ->
+  plateau = plateau_mortes!
+  for _, graine in ipairs {1, 2, 42, 777, 987654}
+    for _, n in ipairs {20, 40, 60}
+      l = liste AiGo.mortes position_mortes(plateau, graine), n
+      helpers.assertEqual concat(l, ","), "2,2",
+        "graine #{graine}, #{n} simulations : #{concat l, ' '} (seuil #{AiGo.SEUIL_MORT})"
+
+push helpers.runTest "ai_go :AiGo.mortes rend une liste exploitable par Score.score", ->
+  plateau = plateau_mortes!
+  m = AiGo.mortes position_mortes(plateau, 20261016), 40
+  avant = Score\score plateau, 7.5
+  apres = Score\score plateau, 7.5, m
+  helpers.assertEqual apres.noir, avant.noir - 1,
+    "la pierre estimee morte sort du decompte chinois (#{avant.noir} -> #{apres.noir})"
+
+push helpers.runTest "ai_go :AiGo.mortes tolere un goban vide et un nombre aberrant", ->
+  vide = goban 9
+  helpers.assertEqual #AiGo.mortes(position_mortes(vide, 1), 10), 0, "goban vide : rien a marquer"
+  helpers.assertEqual #AiGo.mortes(position_mortes(plateau_mortes!, 1), 0), 1,
+    "zero simulation : on prend la majorite des groupes (0/1 = mort)"
+  helpers.assertEqual #AiGo.mortes(position_mortes(plateau_mortes!, 1), -3), 1,
+    "nombre negatif : ramene a 1"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

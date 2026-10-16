@@ -560,6 +560,43 @@ push helpers.runTest "réglages : « Un joueur » décoché par défaut, lignes 
   helpers.assertTrue bouton(d2, "Niveau : 5"), "ligne niveau contre la machine"
   vider_unjoueur!
 
+-- Lignes du jeu : `def.reglages_extra (base)` est appele en FONCTION SIMPLE
+-- par la base et rend une liste de LIGNES de boutons, ajoutees apres les
+-- reglages communs. `recu` note l'argument recu pour le controler.
+recu = nil
+reglages_extra_faux = (base) ->
+  recu = base
+  {
+    {{text: "Komi : 7,5", callback: -> nil}}
+    {{text: "[ ] Pierres mortes", callback: -> nil}}
+  }
+
+-- Le corps est dans un pcall : def.reglages_extra est toujours retire, meme
+-- en cas d'echec, sinon tous les reglages suivants seraient pollues.
+verifier_reglages_extra = ->
+  vider_unjoueur!
+  def.reglages_extra = reglages_extra_faux
+  recu = nil
+  ok, err = pcall ->
+    o = construire {machine: false, joueur: 1, niveau: 5}
+    d = ouvrir_reglages o
+    helpers.assertEqual recu, o, "le jeu recoit la base en argument"
+    helpers.assertTrue bouton(d, "Komi : 7,5"), "ligne propre au jeu presente"
+    helpers.assertTrue bouton(d, "[ ] Pierres mortes"), "les deux lignes propres"
+    helpers.assertEqual d.buttons[#d.buttons][1].text, "[ ] Pierres mortes",
+      "les reglages propres viennent APRES les communs"
+    helpers.assertTrue bouton(d, "Taille des icônes"), "les reglages communs restent"
+  def.reglages_extra = nil
+  o2 = construire {machine: false, joueur: 1, niveau: 5}
+  d2 = ouvrir_reglages o2
+  helpers.assertEqual bouton(d2, "Komi : 7,5"), nil, "aucune ligne propre sans def.reglages_extra"
+  vider_unjoueur!
+  error err if not ok
+  true
+
+push helpers.runTest "réglages : def.reglages_extra ajoute les lignes PROPRES au jeu", ->
+  verifier_reglages_extra!
+
 push helpers.runTest "réglages : « Un joueur » absente quand machine_possible est faux", ->
   vider_unjoueur!
   def.machine_possible = false

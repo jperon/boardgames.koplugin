@@ -1160,6 +1160,13 @@ do
           callback = choisir_taille
         }
       }
+      if self.def.reglages_extra then
+        local _list_0 = self.def.reglages_extra(self)
+        for _index_0 = 1, #_list_0 do
+          local l = _list_0[_index_0]
+          lignes[#lignes + 1] = l
+        end
+      end
       etape = ButtonDialog:new({
         title = self.def.titre,
         modal = true,
