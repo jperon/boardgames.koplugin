@@ -2366,6 +2366,224 @@ push(helpers.runTest("fond : annuler un coup invalide l'entrée de la position a
   helpers.assertTrue(r2.evals[1] ~= nil, "la position initiale est réutilisée")
   return vider_analyse_fond()
 end))
+local def_camps
+do
+  local _tbl_0 = { }
+  for k, v in pairs(def) do
+    _tbl_0[k] = v
+  end
+  def_camps = _tbl_0
+end
+def_camps.nom = "fauxcamps"
+def_camps.titre = "Faux camps inverses"
+def_camps.noms_camps = {
+  "noirs",
+  "blancs"
+}
+def_camps.coups = function()
+  return { }
+end
+local PlateauCamps = Bg.BasePlateau.etendre(def_camps)
+local SAV_CAMPS = "./tests/tmp/fauxcamps.sav"
+local CSAV_CAMPS = "./tests/tmp/fauxcamps_config.sav"
+local construire_camps
+construire_camps = function(config)
+  os.remove(SAV_CAMPS)
+  os.remove(CSAV_CAMPS)
+  local o = PlateauCamps:new({
+    parent = nil
+  })
+  o:appliquer_config((config or {
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  }), true)
+  return o
+end
+local vider_camps
+vider_camps = function()
+  local d = store[Reglages.chemin("fauxcamps")]
+  if d then
+    d.un_joueur = nil
+    d.couleur = nil
+  end
+end
+push(helpers.runTest("noms_camps : boutons de couleur « Noirs » / « Blancs » (camp 1 = noirs)", function()
+  vider_camps()
+  local o = construire_camps({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "Couleur : noirs"), "le camp 1 s'affiche « noirs »")
+  helpers.assertEqual(bouton(d, "Couleur : blancs"), nil)
+  bouton(d, "Couleur : noirs").callback()
+  local d2 = dernier_dialogue()
+  helpers.assertEqual(#d2.buttons, 3, "deux camps et le hasard")
+  helpers.assertEqual(d2.buttons[1][1].text, "Noirs")
+  helpers.assertEqual(d2.buttons[2][1].text, "Blancs")
+  helpers.assertEqual(d2.buttons[3][1].text, "Hasard")
+  return vider_camps()
+end))
+push(helpers.runTest("noms_camps : le libellé de la couleur traduite en camp", function()
+  vider_camps()
+  local o = construire_camps({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  Reglages.sauver("fauxcamps", {
+    couleur = "blancs"
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "Couleur : noirs"), "« blancs » (clé interne) s'affiche « noirs »")
+  Reglages.sauver("fauxcamps", {
+    couleur = "noirs"
+  })
+  d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "Couleur : blancs"), "« noirs » (clé interne) s'affiche « blancs »")
+  return vider_camps()
+end))
+push(helpers.runTest("noms_camps : le bouton affiché « Noirs » donne le camp 1", function()
+  vider_camps()
+  Reglages.sauver("fauxcamps", {
+    couleur = "noirs"
+  })
+  local o = construire_camps({
+    machine = true,
+    joueur = 2,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "Couleur : blancs"), "l'état courant est affiché « blancs »")
+  helpers.assertTrue(bouton(d, "[x] Un joueur"), "contre la machine")
+  bouton(d, "[x] Un joueur").callback()
+  d = dernier_dialogue()
+  bouton(d, "[ ] Un joueur").callback()
+  d = dernier_dialogue()
+  helpers.assertEqual(o.config.joueur, 2, "l'humain prend le camp 2 (affiché « blancs »)")
+  bouton(d, "Couleur : blancs").callback()
+  d = dernier_dialogue()
+  d.buttons[1][1].callback()
+  d = dernier_dialogue()
+  helpers.assertTrue(bouton(d, "Couleur : noirs"), "« Noirs » memorandum")
+  helpers.assertEqual(Reglages.charger("fauxcamps").couleur, "blancs", "la valeur mémorisée reste la clé interne du camp 1")
+  bouton(d, "[x] Un joueur").callback()
+  d = dernier_dialogue()
+  bouton(d, "[ ] Un joueur").callback()
+  d = dernier_dialogue()
+  helpers.assertEqual(o.config.joueur, 1, "l'humain prend le camp 1 (affiché « noirs »)")
+  helpers.assertTrue(bouton(d, "Couleur : noirs"), "l'état suit le camp de l'humain")
+  bouton(d, "Couleur : noirs").callback()
+  d = dernier_dialogue()
+  d.buttons[2][1].callback()
+  d = dernier_dialogue()
+  helpers.assertTrue(bouton(d, "Couleur : blancs"))
+  helpers.assertEqual(Reglages.charger("fauxcamps").couleur, "noirs", "clé interne du camp 2")
+  bouton(d, "[x] Un joueur").callback()
+  d = dernier_dialogue()
+  bouton(d, "[ ] Un joueur").callback()
+  helpers.assertEqual(o.config.joueur, 2, "l'humain prend le camp 2 (affiché « blancs »)")
+  return vider_camps()
+end))
+push(helpers.runTest("noms_camps : aide « Noirs : » / « Blancs : » à deux joueurs", function()
+  vider_camps()
+  store[Reglages.chemin("fauxcamps")].aide = nil
+  local o = construire_camps({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  faux.UIManager.affichages = { }
+  o:action_bouton("reglages")
+  local d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  local entree = nil
+  local _list_0 = d1.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == "Mouvements possibles…" then
+        entree = b
+      end
+    end
+  end
+  helpers.assertTrue(entree, "entrée « Mouvements possibles… »")
+  entree.callback()
+  local d2 = dernier_dialogue()
+  helpers.assertEqual(d2.buttons[1][1].text, "Noirs : non", "libellé du camp 1")
+  helpers.assertEqual(d2.buttons[2][1].text, "Blancs : non", "libellé du camp 2")
+  d2.buttons[1][1].callback()
+  local d3 = dernier_dialogue()
+  helpers.assertEqual(d3.buttons[1][1].text, "Noirs : oui", "camp 1 activé")
+  helpers.assertEqual(o.config.aide.j1, true, "j1 = camp 1")
+  vider_camps()
+  store[Reglages.chemin("fauxcamps")].aide = nil
+end))
+push(helpers.runTest("noms_camps : en-têtes d'archive indexés par le camp réel", function()
+  vider_camps()
+  local o = construire_camps({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  local e = o:entetes_partie()
+  helpers.assertEqual(e.noirs, "Humain", "le camp 1 (affiché « noirs ») est l'humain")
+  helpers.assertEqual(e.blancs, "Machine (niveau 5)", "le camp 2 est la machine")
+  o.config.joueur = 2
+  e = o:entetes_partie()
+  helpers.assertEqual(e.blancs, "Humain")
+  helpers.assertEqual(e.noirs, "Machine (niveau 5)")
+  local p = o:partie_courante()
+  helpers.assertEqual(p.blancs, "Humain", "l'en-tête « Blancs » est bien le camp blanc")
+  helpers.assertEqual(p.noirs, "Machine (niveau 5)")
+  return vider_camps()
+end))
+push(helpers.runTest("noms_camps : SANS le crochet, les libellés ne bougent pas", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "Couleur : blancs"), "camp 1 affiché « blancs »")
+  bouton(d, "Couleur : blancs").callback()
+  local d2 = dernier_dialogue()
+  helpers.assertEqual(d2.buttons[1][1].text, "Blancs")
+  helpers.assertEqual(d2.buttons[2][1].text, "Noirs")
+  local e = o:entetes_partie()
+  helpers.assertEqual(e.blancs, "Humain", "camp 1 = « blancs »")
+  helpers.assertEqual(e.noirs, "Machine (niveau 5)")
+  local o2 = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  store[Reglages.chemin("fauxjeu")].aide = nil
+  faux.UIManager.affichages = { }
+  o2:action_bouton("reglages")
+  local d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  local entree = nil
+  local _list_0 = d1.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == "Mouvements possibles…" then
+        entree = b
+      end
+    end
+  end
+  helpers.assertTrue(entree, "entrée « Mouvements possibles… »")
+  entree.callback()
+  d2 = dernier_dialogue()
+  helpers.assertEqual(d2.buttons[1][1].text, "Blancs : non")
+  helpers.assertEqual(d2.buttons[2][1].text, "Noirs : non")
+  vider_unjoueur()
+  store[Reglages.chemin("fauxjeu")].aide = nil
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

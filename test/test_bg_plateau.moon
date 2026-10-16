@@ -1598,5 +1598,179 @@ push helpers.runTest "fond : annuler un coup invalide l'entrée de la position a
   helpers.assertTrue r2.evals[1] ~= nil, "la position initiale est réutilisée"
   vider_analyse_fond!
 
+-- ==========================================================================
+-- def.noms_camps : AFFICHAGE seul des noms de camps (le Go, dont le camp 1
+-- est le camp des NOIRS). Un faux jeu a camps inverses ; un faux jeu sans le
+-- crochet doit rester STRICTEMENT inchangé.
+-- ==========================================================================
+
+def_camps = {k, v for k, v in pairs def}
+def_camps.nom = "fauxcamps"
+def_camps.titre = "Faux camps inverses"
+-- Le camp 1 s'affiche « noirs », le camp 2 « blancs ».
+def_camps.noms_camps = {"noirs", "blancs"}
+-- Un journal (vide) : l'archive de la partie en cours est alors disponible.
+def_camps.coups = -> {}
+
+PlateauCamps = Bg.BasePlateau.etendre def_camps
+SAV_CAMPS = "./tests/tmp/fauxcamps.sav"
+CSAV_CAMPS = "./tests/tmp/fauxcamps_config.sav"
+
+construire_camps = (config) ->
+  os.remove SAV_CAMPS
+  os.remove CSAV_CAMPS
+  o = PlateauCamps\new parent: nil
+  o\appliquer_config (config or {machine: true, joueur: 1, niveau: 5}), true
+  o
+
+vider_camps = ->
+  d = store[Reglages.chemin "fauxcamps"]
+  if d
+    d.un_joueur = nil
+    d.couleur = nil
+
+push helpers.runTest "noms_camps : boutons de couleur « Noirs » / « Blancs » (camp 1 = noirs)", ->
+  vider_camps!
+  o = construire_camps {machine: true, joueur: 1, niveau: 5}
+  d = ouvrir_reglages o
+  helpers.assertTrue bouton(d, "Couleur : noirs"), "le camp 1 s'affiche « noirs »"
+  helpers.assertEqual bouton(d, "Couleur : blancs"), nil
+  -- La liste de choix propose les noms AFFICHES, dans l'ordre des camps.
+  bouton(d, "Couleur : noirs").callback!
+  d2 = dernier_dialogue!
+  helpers.assertEqual #d2.buttons, 3, "deux camps et le hasard"
+  helpers.assertEqual d2.buttons[1][1].text, "Noirs"
+  helpers.assertEqual d2.buttons[2][1].text, "Blancs"
+  helpers.assertEqual d2.buttons[3][1].text, "Hasard"
+  vider_camps!
+
+push helpers.runTest "noms_camps : le libellé de la couleur traduite en camp", ->
+  vider_camps!
+  o = construire_camps {machine: true, joueur: 1, niveau: 5}
+  -- Couleur mémorisée « blancs » = camp 1, affiché « noirs ».
+  Reglages.sauver "fauxcamps", {couleur: "blancs"}
+  d = ouvrir_reglages o
+  helpers.assertTrue bouton(d, "Couleur : noirs"), "« blancs » (clé interne) s'affiche « noirs »"
+  Reglages.sauver "fauxcamps", {couleur: "noirs"}
+  d = ouvrir_reglages o
+  helpers.assertTrue bouton(d, "Couleur : blancs"), "« noirs » (clé interne) s'affiche « blancs »"
+  vider_camps!
+
+-- Choisir une couleur ne déplace PAS le camp en cours : elle est mémorisée,
+-- et c'est le re-cochage de « Un joueur » qui l'applique à l'humain. On vérifie
+-- donc les deux liens : libellé affiché <-> valeur mémorisée, puis camp obtenu.
+push helpers.runTest "noms_camps : le bouton affiché « Noirs » donne le camp 1", ->
+  vider_camps!
+  -- Couleur mémorisée : camp 2 (clé interne « noirs »), affichée « blancs ».
+  Reglages.sauver "fauxcamps", {couleur: "noirs"}
+  o = construire_camps {machine: true, joueur: 2, niveau: 5}
+  d = ouvrir_reglages o
+  helpers.assertTrue bouton(d, "Couleur : blancs"), "l'état courant est affiché « blancs »"
+  helpers.assertTrue bouton(d, "[x] Un joueur"), "contre la machine"
+  -- On décoche puis on rechèque pour appliquer la couleur mémorisée.
+  bouton(d, "[x] Un joueur").callback!
+  d = dernier_dialogue!
+  bouton(d, "[ ] Un joueur").callback!
+  d = dernier_dialogue!
+  helpers.assertEqual o.config.joueur, 2, "l'humain prend le camp 2 (affiché « blancs »)"
+  -- Choix du bouton AFFICHÉ « Noirs » : il mémorise la clé interne du camp 1.
+  bouton(d, "Couleur : blancs").callback!
+  d = dernier_dialogue!
+  d.buttons[1][1].callback!
+  d = dernier_dialogue!
+  helpers.assertTrue bouton(d, "Couleur : noirs"), "« Noirs » memorandum"
+  helpers.assertEqual Reglages.charger("fauxcamps").couleur, "blancs",
+    "la valeur mémorisée reste la clé interne du camp 1"
+  -- On décoche puis on rechèque : le camp mémorisé s'applique.
+  bouton(d, "[x] Un joueur").callback!
+  d = dernier_dialogue!
+  bouton(d, "[ ] Un joueur").callback!
+  d = dernier_dialogue!
+  helpers.assertEqual o.config.joueur, 1, "l'humain prend le camp 1 (affiché « noirs »)"
+  helpers.assertTrue bouton(d, "Couleur : noirs"), "l'état suit le camp de l'humain"
+  -- Et le bouton affiché « Blancs » donne bien le camp 2.
+  bouton(d, "Couleur : noirs").callback!
+  d = dernier_dialogue!
+  d.buttons[2][1].callback!
+  d = dernier_dialogue!
+  helpers.assertTrue bouton(d, "Couleur : blancs")
+  helpers.assertEqual Reglages.charger("fauxcamps").couleur, "noirs",
+    "clé interne du camp 2"
+  bouton(d, "[x] Un joueur").callback!
+  d = dernier_dialogue!
+  bouton(d, "[ ] Un joueur").callback!
+  helpers.assertEqual o.config.joueur, 2, "l'humain prend le camp 2 (affiché « blancs »)"
+  vider_camps!
+
+push helpers.runTest "noms_camps : aide « Noirs : » / « Blancs : » à deux joueurs", ->
+  vider_camps!
+  store[Reglages.chemin "fauxcamps"].aide = nil
+  o = construire_camps {machine: false, joueur: 1, niveau: 5}
+  faux.UIManager.affichages = {}
+  o\action_bouton "reglages"
+  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  entree = nil
+  for ligne in *d1.buttons
+    for b in *ligne
+      entree = b if b.text == "Mouvements possibles…"
+  helpers.assertTrue entree, "entrée « Mouvements possibles… »"
+  entree.callback!
+  d2 = dernier_dialogue!
+  helpers.assertEqual d2.buttons[1][1].text, "Noirs : non", "libellé du camp 1"
+  helpers.assertEqual d2.buttons[2][1].text, "Blancs : non", "libellé du camp 2"
+  d2.buttons[1][1].callback!
+  d3 = dernier_dialogue!
+  helpers.assertEqual d3.buttons[1][1].text, "Noirs : oui", "camp 1 activé"
+  helpers.assertEqual o.config.aide.j1, true, "j1 = camp 1"
+  vider_camps!
+  store[Reglages.chemin "fauxcamps"].aide = nil
+
+push helpers.runTest "noms_camps : en-têtes d'archive indexés par le camp réel", ->
+  vider_camps!
+  o = construire_camps {machine: true, joueur: 1, niveau: 5}
+  -- Les en-têtes sont indexés par le NOM AFFICHÉ du camp : l'humain est le
+  -- camp 1, affiché « noirs ».
+  e = o\entetes_partie!
+  helpers.assertEqual e.noirs, "Humain", "le camp 1 (affiché « noirs ») est l'humain"
+  helpers.assertEqual e.blancs, "Machine (niveau 5)", "le camp 2 est la machine"
+  o.config.joueur = 2
+  e = o\entetes_partie!
+  helpers.assertEqual e.blancs, "Humain"
+  helpers.assertEqual e.noirs, "Machine (niveau 5)"
+  -- L'archive elle-même porte les bons noms de camps.
+  p = o\partie_courante!
+  helpers.assertEqual p.blancs, "Humain", "l'en-tête « Blancs » est bien le camp blanc"
+  helpers.assertEqual p.noirs, "Machine (niveau 5)"
+  vider_camps!
+
+push helpers.runTest "noms_camps : SANS le crochet, les libellés ne bougent pas", ->
+  vider_unjoueur!
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  d = ouvrir_reglages o
+  helpers.assertTrue bouton(d, "Couleur : blancs"), "camp 1 affiché « blancs »"
+  bouton(d, "Couleur : blancs").callback!
+  d2 = dernier_dialogue!
+  helpers.assertEqual d2.buttons[1][1].text, "Blancs"
+  helpers.assertEqual d2.buttons[2][1].text, "Noirs"
+  e = o\entetes_partie!
+  helpers.assertEqual e.blancs, "Humain", "camp 1 = « blancs »"
+  helpers.assertEqual e.noirs, "Machine (niveau 5)"
+  o2 = construire {machine: false, joueur: 1, niveau: 5}
+  store[Reglages.chemin "fauxjeu"].aide = nil
+  faux.UIManager.affichages = {}
+  o2\action_bouton "reglages"
+  d1 = faux.UIManager.affichages[#faux.UIManager.affichages]
+  entree = nil
+  for ligne in *d1.buttons
+    for b in *ligne
+      entree = b if b.text == "Mouvements possibles…"
+  helpers.assertTrue entree, "entrée « Mouvements possibles… »"
+  entree.callback!
+  d2 = dernier_dialogue!
+  helpers.assertEqual d2.buttons[1][1].text, "Blancs : non"
+  helpers.assertEqual d2.buttons[2][1].text, "Noirs : non"
+  vider_unjoueur!
+  store[Reglages.chemin "fauxjeu"].aide = nil
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
