@@ -553,6 +553,17 @@ def = {
   joueur_au_trait = function()
     return jeu.joueur
   end,
+  coup_vers_brut = function(coup, position)
+    if coup == 0 then
+      return "pass"
+    end
+    local x, y = position:vers_xy(coup)
+    if not (x) then
+      return nil
+    end
+    return jeu:nom_case(x, y)
+  end,
+  echelle_analyse = 6.5,
   controleur = function(niveau, delai_ms)
     return Adversaire.nouveau({
       niveau = niveau,

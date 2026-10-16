@@ -464,6 +464,41 @@ def = {
 
   joueur_au_trait: -> jeu.joueur
 
+  -- Crochets d'analyse. Le journal du Go est en NOMS de cases ("d4"), avec le
+  -- passage ecrit "pass" (contrairement a l'Othello, ou un passage ne laisse
+  -- rien au journal) : le crochet rend donc la chaine telle qu'elle est
+  -- enregistree, ce qui permet a `bg_analyse` de comparer le coup joue au
+  -- meilleur coup rendu par l'evaluateur.
+  coup_vers_brut: (coup, position) ->
+    return "pass" if coup == 0
+    x, y = position\vers_xy coup
+    return nil unless x
+    -- Notation Go : colonnes a..t SANS le 'i', rangee 1 EN BAS — c'est
+    -- exactement `jeu\nom_case`, dont la table de jeu fait foi pendant le
+    -- rejeu de la session d'analyse.
+    jeu\nom_case x, y
+
+  -- Echelle logistique K de l'analyse (wp = 1/(1 + exp(-score/K))) : CALIBREE
+  -- par mesure (test/echelle_go.moon), pas inventee.
+  --
+  -- UNITE : le decompte chinois de l'unique juge disponible — notre propre
+  -- moteur `ai_go`, qui evalue chaque position par la MARGE DE POINTS, komi
+  -- compris (`ai_go.score_surface` : points[noir] - (points[blanc] + komi)).
+  -- Aucun autre evaluateur n'existe pour le Go (ni Stockfish, ni recherche
+  -- alpha-beta : `AiGo` ne parle pas le contrat de jeu de `bg_search`, cf.
+  -- rapport du lot 5).
+  --
+  -- MESURE : 3 parties MCTS contre MCTS en 9x9, komi 7,5, 400 simulations par
+  -- demi-coup, 60 demi-coups par partie, graines 20261016 / 20261017 / 20261018
+  -- (graine d'une position = graine de la partie + 100 x numero du demi-coup ;
+  -- aucune dependance a `math.random`). 180 positions : on releve, pour le
+  -- meilleur coup rendu par le moteur, la marge chinoise en points du joueur au
+  -- trait apres ce coup ; mediane des |score| = 6,5 points (moyenne 7,8 ;
+  -- min 0,5, max 73,5 ; duree 38 s). K vaut cette mediane, de sorte que la
+  -- position mediane vaille wp ~ 0,73 (le seuil « position nettement
+  -- favorable » de bg_analyse), comme pour l'Othello (K = 31).
+  echelle_analyse: 6.5
+
   -- Controleur : `moteur_go` plus haut, avec la couture de test
   -- `MOD.MOTEUR_TEST` prioritaire.
   controleur: (niveau, delai_ms) ->

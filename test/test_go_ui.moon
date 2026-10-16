@@ -112,8 +112,13 @@ push helpers.runTest "go : def minimal conforme au contrat de la base", ->
   helpers.assertEqual def.orientation, nil, "le goban n'est jamais retourne"
   helpers.assertTrue type(def.position_ia) == "function", "crochet de position IA"
   helpers.assertTrue type(def.appliquer_coup_machine) == "function", "crochet de coup machine"
-  helpers.assertEqual def.formats_echange, nil, "pas de format d'echange dans ce lot"
-  helpers.assertEqual def.echelle_analyse, nil, "pas d'analyse dans ce lot"
+  -- Lot 5 : le Go publie un format d'echange (SGF, cf. bg_sgf) et une echelle
+  -- d'analyse calibree (cf. test/echelle_go.moon) ; les conversions sont
+  -- verifiees dans test/test_go_sgf_archive.moon.
+  helpers.assertTrue type(def.formats_echange) == "function", "format d'echange (SGF)"
+  helpers.assertEqual def.formats_echange![1].id, "sgf", "format d'echange : SGF"
+  helpers.assertTrue type(def.echelle_analyse) == "number" and def.echelle_analyse > 0, "echelle d'analyse"
+  helpers.assertTrue type(def.coup_vers_brut) == "function", "crochet coup_vers_brut"
   -- A DEUX JOUEURS : `cfg` sans machine ni camp ne vaut rien : le trait est au
   -- camp 1 (les noirs), le coup appartient donc a un joueur.joeur absent ->
   -- ni l'un ni l'autre. Contre la machine, voir test_go_machine.moon.
