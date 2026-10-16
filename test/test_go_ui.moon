@@ -955,7 +955,7 @@ push helpers.runTest "go : marquage — le texte d'etat invite a marquer, UN seu
     verdicts = lignes_verdict def.texte_statut!
     helpers.assertEqual #verdicts, 1, "toujours un seul verdict"
 
-push helpers.runTest "go : marquage — le bouton « Estimer » n'existe qu'en phase", ->
+push helpers.runTest "go : marquage — le bouton Estimer est toujours dans la barre, actif seulement en phase de marquage", ->
   marquage_vide!
   base = construire_marquage!
   noms_extras = ->
@@ -964,8 +964,8 @@ push helpers.runTest "go : marquage — le bouton « Estimer » n'existe qu'en p
       liste[#liste + 1] = b.nom
     liste
   avec_mortes false, ->
-    helpers.assertTrue table.concat(noms_extras!, ",")\find("Estimer", 1, true) == nil,
-      "reglage desactive : pas de bouton Estimer"
+    helpers.assertTrue table.concat(noms_extras!, ",")\find("Estimer", 1, true) ~= nil,
+      "Estimer toujours present dans la barre"
     helpers.assertFalse def.extra_actif "Estimer", "bouton inactif"
   avec_mortes true, ->
     helpers.assertTrue table.concat(noms_extras!, ",")\find("Estimer", 1, true) ~= nil,
@@ -1033,40 +1033,16 @@ contient = (liste, nom) ->
     return true if n == nom
   false
 
-push helpers.runTest "go : « Estimer » dans la barre a l'arrivee puis a la sortie du marquage", ->
+push helpers.runTest "go : extra_actif \"Estimer\" suit la phase de marquage", ->
   marquage_vide!
   base, aide = position_marquage!
-  n = 0
-  compter_rafraichir = -> n += 1
-  -- Ce que fait la base : le crochet du def peut demander la reconstruction.
-  -- Le booleen qui decide est celui du crochet ; `rafraichir_barre!` ne
-  -- renvoie rien (son compteur est un effet de bord), donc le wrapper rend
-  -- vrai explicitement — sinon `assertTrue maj_barre!` verrait nil.
-  maj_barre = ->
-    if def.maj_barre base
-      base\rafraichir_barre!
-      true
-    else
-      false
+  helpers.assertFalse def.extra_actif("Estimer"), "au depart : inactif"
   avec_mortes true, ->
-    -- Etat de depart : la phase vient de s'ouvrir (deux passages) alors que la
-    -- barre ne connait encore rien -> une reconstruction, et « Estimer » existe.
-    helpers.assertTrue maj_barre!, "phase de marquage : reconstruction demandee"
-    helpers.assertEqual n, 1, "une seule reconstruction"
-    -- Parenthèses obligatoires : `contient(noms_barre base, "Estimer")`
-    -- avalerait « Estimer » comme 2e arg de `noms_barre` (appel implicite),
-    -- et `contient` recevrait la liste avec `nom` = nil.
-    helpers.assertTrue contient(noms_barre(base), "Estimer"),
-      "bouton « Estimer » present en phase de marquage"
-    helpers.assertTrue maj_barre! == false, "rien de nouveau : pas de reconstruction"
-    helpers.assertEqual n, 1, "toujours une seule reconstruction"
-    -- L'annulation du dernier passage fait quitter la phase : le bouton doit
-    -- disparaitre de la barre.
-    jeu\importer aide
-    helpers.assertTrue maj_barre!, "sortie de phase : reconstruction demandee"
-    helpers.assertEqual n, 2
-    helpers.assertFalse contient(noms_barre(base), "Estimer"),
-      "bouton « Estimer » absent hors phase de marquage"
+    helpers.assertTrue def.extra_actif("Estimer"), "deux passages : actif"
+  jeu\importer aide
+  helpers.assertFalse def.extra_actif("Estimer"), "apres annulation : inactif"
+  def.nouvelle_partie_humaine!
+  helpers.assertFalse def.extra_actif("Estimer"), "nouvelle partie : inactif"
   compter_rafraichir = nil
 
 -- ===========================================================================

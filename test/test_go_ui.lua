@@ -1289,7 +1289,7 @@ push(helpers.runTest("go : marquage — le texte d'etat invite a marquer, UN seu
     return helpers.assertEqual(#verdicts, 1, "toujours un seul verdict")
   end)
 end))
-push(helpers.runTest("go : marquage — le bouton « Estimer » n'existe qu'en phase", function()
+push(helpers.runTest("go : marquage — le bouton Estimer est toujours dans la barre, actif seulement en phase de marquage", function()
   marquage_vide()
   local base = construire_marquage()
   local noms_extras
@@ -1303,7 +1303,7 @@ push(helpers.runTest("go : marquage — le bouton « Estimer » n'existe qu'en p
     return liste
   end
   avec_mortes(false, function()
-    helpers.assertTrue(table.concat(noms_extras(), ","):find("Estimer", 1, true) == nil, "reglage desactive : pas de bouton Estimer")
+    helpers.assertTrue(table.concat(noms_extras(), ","):find("Estimer", 1, true) ~= nil, "Estimer toujours present dans la barre")
     return helpers.assertFalse(def.extra_actif("Estimer", "bouton inactif"))
   end)
   return avec_mortes(true, function()
@@ -1423,33 +1423,17 @@ contient = function(liste, nom)
   end
   return false
 end
-push(helpers.runTest("go : « Estimer » dans la barre a l'arrivee puis a la sortie du marquage", function()
+push(helpers.runTest("go : extra_actif \"Estimer\" suit la phase de marquage", function()
   marquage_vide()
   local base, aide = position_marquage()
-  local n = 0
-  compter_rafraichir = function()
-    n = n + 1
-  end
-  local maj_barre
-  maj_barre = function()
-    if def.maj_barre(base) then
-      base:rafraichir_barre()
-      return true
-    else
-      return false
-    end
-  end
+  helpers.assertFalse(def.extra_actif("Estimer"), "au depart : inactif")
   avec_mortes(true, function()
-    helpers.assertTrue(maj_barre(), "phase de marquage : reconstruction demandee")
-    helpers.assertEqual(n, 1, "une seule reconstruction")
-    helpers.assertTrue(contient(noms_barre(base), "Estimer"), "bouton « Estimer » present en phase de marquage")
-    helpers.assertTrue(maj_barre() == false, "rien de nouveau : pas de reconstruction")
-    helpers.assertEqual(n, 1, "toujours une seule reconstruction")
-    jeu:importer(aide)
-    helpers.assertTrue(maj_barre(), "sortie de phase : reconstruction demandee")
-    helpers.assertEqual(n, 2)
-    return helpers.assertFalse(contient(noms_barre(base), "Estimer"), "bouton « Estimer » absent hors phase de marquage")
+    return helpers.assertTrue(def.extra_actif("Estimer"), "deux passages : actif")
   end)
+  jeu:importer(aide)
+  helpers.assertFalse(def.extra_actif("Estimer"), "apres annulation : inactif")
+  def.nouvelle_partie_humaine()
+  helpers.assertFalse(def.extra_actif("Estimer"), "nouvelle partie : inactif")
   compter_rafraichir = nil
 end))
 local UI = require("ui/uimanager")
