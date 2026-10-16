@@ -16,6 +16,15 @@
 --
 -- `position` est un objet jeu respectant le contrat de recherche de
 -- bg_search.moon (coups / jouer / annuler / evaluer / hachage / fini).
+--
+-- MOTEUR INJECTABLE : `opts.moteur` est une FABRIQUE
+-- `(position, niveau, horloge) -> recherche`, de MEME contrat que `Recherche`
+-- (champs `temps` et `stop`, méthode `avancer ms` -> fini, coup). Elle permet
+-- de brancher un moteur de jeu (MCTS du Go…) sans toucher au contrôleur, et
+-- aux tests de vérifier l'appel et l'annulation. ABSENTE (defaut, et
+-- comportement inchangé) : `Recherche.nouveau position, niveau: …,
+-- horloge: h`.
+--
 -- Options : `horloge` (fonction ms, injectable pour les tests), `tranche`
 -- (durée de calcul par tranche, en ms ; défaut 100) et `delai_min` (délai
 -- MINIMUM de rendu du coup, en ms ; défaut 300). Quand la recherche aboutit
@@ -41,6 +50,7 @@ Adversaire.nouveau = (opts={}) ->
     tranche: opts.tranche or 100
     delai_min: opts.delai_min or 300
     horloge: opts.horloge
+    moteur: opts.moteur
   }, Adversaire
 
 -- UIManager réel, requis paresseusement (permettra un faux dans les tests).
@@ -69,7 +79,12 @@ Adversaire.reflechir = (position, rappel) =>
   @position = position
   @rappel = rappel
   h = @_horloge!
-  @recherche = Recherche.nouveau position, niveau: @niveau, horloge: h
+  -- Fabrique de moteur injectable (option `moteur`) ; sans elle, le comportement
+  -- historique : bg_search.Recherche.
+  @recherche = if @moteur
+    (@moteur)(@position, @niveau, h)   -- (@moteur) : appel FONCTION SIMPLE
+  else
+    Recherche.nouveau @position, niveau: @niveau, horloge: h
   @debut = h!
   @echeance = @debut + @recherche.temps
   @programmer 0

@@ -17,7 +17,8 @@ Adversaire.nouveau = function(opts)
     echeance = nil,
     tranche = opts.tranche or 100,
     delai_min = opts.delai_min or 300,
-    horloge = opts.horloge
+    horloge = opts.horloge,
+    moteur = opts.moteur
   }, Adversaire)
 end
 Adversaire._uim = function(self)
@@ -48,10 +49,14 @@ Adversaire.reflechir = function(self, position, rappel)
   self.position = position
   self.rappel = rappel
   local h = self:_horloge()
-  self.recherche = Recherche.nouveau(position, {
-    niveau = self.niveau,
-    horloge = h
-  })
+  if self.moteur then
+    self.recherche = (self.moteur)(self.position, self.niveau, h)
+  else
+    self.recherche = Recherche.nouveau(self.position, {
+      niveau = self.niveau,
+      horloge = h
+    })
+  end
   self.debut = h()
   self.echeance = self.debut + self.recherche.temps
   return self:programmer(0)
