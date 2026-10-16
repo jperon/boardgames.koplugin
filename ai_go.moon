@@ -548,7 +548,7 @@ liberer_arbre = ->
 AiGo.moteur = (position, niveau, horloge) ->
   itmax, noeuds_max = nil, nil
   horloge = horloge or maintenant
-  if type horloge == "table"
+  if type(horloge) == "table"
     itmax = horloge.iterations_max
     noeuds_max = horloge.noeuds_max
     horloge = horloge.horloge or maintenant
