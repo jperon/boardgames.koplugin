@@ -109,7 +109,10 @@ propres passent par le crochet `def.reglages_extra (base)` de la base
 (lignes ajoutees apres les reglages communs). Le `def` publie le format
 d'echange **SGF** (`bg_sgf`, cf. docs/formats.md §6) et les crochets
 d'analyse `coup_vers_brut` / `echelle_analyse` (K = 6,5 points, mesure par
-`test/echelle_go.moon`).
+`test/echelle_go.moon`) / `evaluateur_analyse` : l'analyse des parties du Go
+passe par `bg_eval_go.moon` (MCTS `ai_go`, score = marge chinoise du joueur au
+trait, budget borne), et NON par `bg_eval_search`, qui exige le contrat de jeu
+de `bg_search`.
 
 Points d'attention :
 

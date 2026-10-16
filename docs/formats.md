@@ -332,8 +332,27 @@ dans `bg_analyse.moon` :
 - `wp_depuis_score(score, K) = 1 / (1 + exp(-score / K))` — logistique, pour
   le moteur de recherche (`bg_eval_search.moon` + `bg_search.moon`). L'échelle
   `K` (`def.echelle_analyse`, calibrée) vaut : Dames 10×10 = 12, Checkers 8×8 =
-  110, Othello = 31, Latrunculorum = 9, Rithmomachie = 267. Aux échecs,
-  l'échelle n'est pas utilisée : Stockfish fournit `cp` ou `mate` directement.
+  110, Othello = 31, Latrunculorum = 9, Rithmomachie = 267, **Go = 6,5**.
+  Aux échecs, l'échelle n'est pas utilisée : Stockfish fournit `cp` ou `mate`
+  directement.
+
+**Choix de l'évaluateur** (`AnalyseUi.creer_evaluateur`) : `opts.evaluateur`
+injecté, sinon le crochet **du jeu** `def.evaluateur_analyse (opts) ->
+evaluateur` (fonction simple), sinon Stockfish aux échecs, sinon
+`bg_eval_search` partout ailleurs. Le Go fournit ce crochet : son juge est le
+MCTS `ai_go`, qui ne parle pas le contrat de jeu de `bg_search` (une position
+`AiGo` n'a ni `fin!`, ni `jouer`, ni `evaluer!`, ni `hachage!`).
+
+**Go** (`bg_eval_go.moon`) : le score est la **marge de points chinois** du
+joueur au trait après le meilleur coup (`Moteur.classement`, komi compris,
+comme `ai_go.score_surface`) — donc la même unité que `K = 6,5`, mesurée par
+`test/echelle_go.moon`. `meilleur` est le coup le plus visité à la racine,
+rendu par `def.coup_vers_brut` ("pass" pour le coup 0). Fin de partie (les
+deux camps ont passé et plus aucun coup de pierre n'est légal) : aucun moteur,
+`meilleur` nil, `wp` = logistique de la marge du plateau. Budget BORNÉ par
+position, conduit par tranches (`EvalGo.BUDGETS` : 300 ms en 9×9, 500 ms en
+13×13, 800 ms en 19×19, soit ~1 700 simulations en 9×9 — mesuré : ~0,17 ms par
+itération), donc 60 coups s'analysent en une vingtaine de secondes.
 
 **Perte** — `Analyse.classer` (`bg_analyse.moon` ligne 109) :
 
