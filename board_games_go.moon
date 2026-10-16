@@ -145,7 +145,7 @@ phase_marquage = -> mortes_autorisees! and jeu\deux_passes!
 -- memorisation, le bouton « Estimer » — qui n'existe qu'en phase de marquage —
 -- n'apparaitrait jamais, la base ne relisant `boutons_extra` qu'a l'init et
 -- dans `rafraichir_barre`.
-phase_barre = nil
+phase_barre = {}
 
 -- Crochet `def.maj_barre (base)` : appele par la base a CHAQUE `_maj_barre`,
 -- donc apres chaque coup, annulation, reglage ou nouvelle partie — c'est le
@@ -183,6 +183,7 @@ liste_morts = ->
 -- taille) : le decompte redevient celui du plateau BRUT.
 vider_marquage = ->
   marquage = {}
+  phase_barre = {}
   true
 
 -- Bascule le GROUPE entier de la pierre touchee (mort <-> vivant). Renvoie

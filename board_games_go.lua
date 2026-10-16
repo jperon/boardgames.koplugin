@@ -182,7 +182,7 @@ local phase_marquage
 phase_marquage = function()
   return mortes_autorisees() and jeu:deux_passes()
 end
-local phase_barre = nil
+local phase_barre = { }
 local surveiller_phase
 surveiller_phase = function(base)
   local p = phase_marquage()
@@ -222,6 +222,7 @@ end
 local vider_marquage
 vider_marquage = function()
   marquage = { }
+  phase_barre = { }
   return true
 end
 local basculer_morte

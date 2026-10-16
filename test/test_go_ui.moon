@@ -1144,7 +1144,7 @@ push helpers.runTest "go : « Pierres mortes » ne laisse pas deux dialogues", -
   s.mortes = nil
   base = base_reglages!
   base\ouvrir_reglages!
-  b = bouton pile_dialogues[1], "[ ] Pierres morts"
+  b = bouton pile_dialogues[1], "[ ] Pierres mortes"
   helpers.assertTrue b, "ligne « Pierres mortes » presente"
   b.callback!
   helpers.assertEqual #pile_dialogues, 1, "un seul dialogue apres la bascule"
