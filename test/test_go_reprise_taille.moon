@@ -45,6 +45,7 @@ Reglages.new_settings = (chemin) ->
   }
 os.execute "mkdir -p tests/tmp"
 
+Notation = require "bg_notation"
 Plateau = require("bg_plateau").BasePlateau
 Historique = require("bg_historique").Historique
 Partie = require "bg_partie"
@@ -147,6 +148,7 @@ push helpers.runTest "archive : un fichier ancien sans en-tête Taille se relit"
 -- ===========================================================================
 
 push helpers.runTest "reprise : un 13x13 archivé se rejoue sur un goban 9x9", ->
+  Go.appliquer_taille base_factice!, 9
   etat = jouer 4, 13
   taille_avant = def.colonnes
   helpers.assertEqual taille_avant, 9, "le goban courant est 9x9"
@@ -176,6 +178,7 @@ push helpers.runTest "reprise : un 9x9 archivé se rejoue sur un goban 19x19", -
   helpers.assertEqual jeu\exporter!, etat, "plateau et journal de la partie"
 
 push helpers.runTest "reprise : archive SANS taille -> goban courant, rien de neuf", ->
+  Go.appliquer_taille base_factice!, 13
   etat = jouer 2, 13
   base = base_avec_reprise!
   p = Partie.nouvelle {jeu: "go", config: {machine: false}, coups: jeu\coups!}
@@ -186,6 +189,7 @@ push helpers.runTest "reprise : archive SANS taille -> goban courant, rien de ne
   helpers.assertEqual jeu\exporter!, etat, "partie rejouee"
 
 push helpers.runTest "reprise : taille INVALIDE -> refus propre, partie en cours intacte", ->
+  Go.appliquer_taille base_factice!, 9
   etat = jouer 3, 9
   for _, taille in ipairs {7, "x"}
     base = base_avec_reprise!
@@ -198,6 +202,7 @@ push helpers.runTest "reprise : taille INVALIDE -> refus propre, partie en cours
     helpers.assertEqual base.appels.recalculer, nil, "aucune reconstruction"
 
 push helpers.runTest "reprise : taille invalide en texte ('x13') -> refus", ->
+  Go.appliquer_taille base_factice!, 9
   etat = jouer 2, 9
   base = base_avec_reprise!
   p = Partie.nouvelle {jeu: "go", config: {taille: "x13"}, coups: jeu\coups!}
@@ -207,6 +212,7 @@ push helpers.runTest "reprise : taille invalide en texte ('x13') -> refus", ->
   helpers.assertEqual jeu\exporter!, etat, "partie en cours intacte"
 
 push helpers.runTest "reprise : coup illegal sur la taille de l'archive -> goban restaure", ->
+  Go.appliquer_taille base_factice!, 9
   etat = jouer 3, 9
   base = base_avec_reprise!
   -- Coups illegaux a cette taille (intersections hors goban 13).
@@ -224,7 +230,7 @@ push helpers.runTest "archive : une partie du jeu Go porte sa taille", ->
   helpers.assertEqual p.config.taille, 13, "la taille est archivee"
   r = Partie.parser Partie.serialiser(p)
   helpers.assertEqual r.config.taille, 13, "et elle survit au fichier"
-  helpers.assertEqual r.coups, jeu\coups!, "coups archives"
+  helpers.assertEqual Notation.joindre(r.coups), Notation.joindre(jeu\coups!), "coups archives"
   Go.appliquer_taille base_factice!, 9
 
 helpers.report results

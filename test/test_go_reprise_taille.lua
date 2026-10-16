@@ -61,6 +61,7 @@ Reglages.new_settings = function(chemin)
   }
 end
 os.execute("mkdir -p tests/tmp")
+local Notation = require("bg_notation")
 local Plateau = require("bg_plateau").BasePlateau
 local Historique = require("bg_historique").Historique
 local Partie = require("bg_partie")
@@ -210,6 +211,7 @@ push(helpers.runTest("archive : un fichier ancien sans en-tête Taille se relit"
   return helpers.assertEqual(r.config.taille, nil, "taille absente")
 end))
 push(helpers.runTest("reprise : un 13x13 archivé se rejoue sur un goban 9x9", function()
+  Go.appliquer_taille(base_factice(), 9)
   local etat = jouer(4, 13)
   local taille_avant = def.colonnes
   helpers.assertEqual(taille_avant, 9, "le goban courant est 9x9")
@@ -250,6 +252,7 @@ push(helpers.runTest("reprise : un 9x9 archivé se rejoue sur un goban 19x19", f
   return helpers.assertEqual(jeu:exporter(), etat, "plateau et journal de la partie")
 end))
 push(helpers.runTest("reprise : archive SANS taille -> goban courant, rien de neuf", function()
+  Go.appliquer_taille(base_factice(), 13)
   local etat = jouer(2, 13)
   local base = base_avec_reprise()
   local p = Partie.nouvelle({
@@ -266,6 +269,7 @@ push(helpers.runTest("reprise : archive SANS taille -> goban courant, rien de ne
   return helpers.assertEqual(jeu:exporter(), etat, "partie rejouee")
 end))
 push(helpers.runTest("reprise : taille INVALIDE -> refus propre, partie en cours intacte", function()
+  Go.appliquer_taille(base_factice(), 9)
   local etat = jouer(3, 9)
   for _, taille in ipairs({
     7,
@@ -288,6 +292,7 @@ push(helpers.runTest("reprise : taille INVALIDE -> refus propre, partie en cours
   end
 end))
 push(helpers.runTest("reprise : taille invalide en texte ('x13') -> refus", function()
+  Go.appliquer_taille(base_factice(), 9)
   local etat = jouer(2, 9)
   local base = base_avec_reprise()
   local p = Partie.nouvelle({
@@ -303,6 +308,7 @@ push(helpers.runTest("reprise : taille invalide en texte ('x13') -> refus", func
   return helpers.assertEqual(jeu:exporter(), etat, "partie en cours intacte")
 end))
 push(helpers.runTest("reprise : coup illegal sur la taille de l'archive -> goban restaure", function()
+  Go.appliquer_taille(base_factice(), 9)
   local etat = jouer(3, 9)
   local base = base_avec_reprise()
   local p = Partie.nouvelle({
@@ -328,7 +334,7 @@ push(helpers.runTest("archive : une partie du jeu Go porte sa taille", function(
   helpers.assertEqual(p.config.taille, 13, "la taille est archivee")
   local r = Partie.parser(Partie.serialiser(p))
   helpers.assertEqual(r.config.taille, 13, "et elle survit au fichier")
-  helpers.assertEqual(r.coups, jeu:coups(), "coups archives")
+  helpers.assertEqual(Notation.joindre(r.coups), Notation.joindre(jeu:coups()), "coups archives")
   return Go.appliquer_taille(base_factice(), 9)
 end))
 helpers.report(results)

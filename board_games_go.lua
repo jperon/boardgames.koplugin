@@ -446,8 +446,54 @@ def = {
   coups = function()
     return jeu:coups()
   end,
-  rejouer = function(liste)
-    return jeu:rejouer(liste or false)
+  rejouer = function(liste, config)
+    local v = (config or { }).taille
+    local taille = tonumber(v)
+    local connue = false
+    for _index_0 = 1, #TAILLES do
+      local t = TAILLES[_index_0]
+      if t == taille then
+        connue = true
+      end
+    end
+    if v ~= nil and not connue then
+      return false, "taille de goban inconnue dans cette archive"
+    end
+    local avant = taille_courante
+    if taille == avant then
+      taille = nil
+    end
+    if taille then
+      fixer_taille(taille)
+      vider_marquage()
+    end
+    local aide = jeu:exporter()
+    if taille then
+      jeu.taille = taille
+    end
+    local ok, erreur = jeu:rejouer(liste)
+    if not (ok) then
+      fixer_taille(avant)
+      jeu:importer(aide)
+      return false, erreur
+    end
+    if taille then
+      Reglages.sauver("go", {
+        taille = taille
+      })
+    end
+    return true
+  end,
+  apres_reprise = function(base)
+    base:_recalculer()
+    base:init_gestes()
+    base:_maj_barre()
+    return true
+  end,
+  config_archive = function()
+    return {
+      taille = jeu.taille
+    }
   end,
   noter_dernier = function()
     local n = #jeu.journal

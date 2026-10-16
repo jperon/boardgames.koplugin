@@ -522,17 +522,27 @@ do
       resultat = r or "*"
     end
     local entetes = self:entetes_partie() or { }
+    local config = {
+      machine = cfg.machine and true or false,
+      joueur = cfg.joueur,
+      niveau = cfg.niveau
+    }
+    local propres
+    if type(self.def.config_archive) == "function" then
+      propres = self.def.config_archive() or { }
+    else
+      propres = { }
+    end
+    for cle, valeur in pairs(propres) do
+      config[cle] = valeur
+    end
     return Partie.nouvelle({
       jeu = self.def.nom,
       date = self:_horodatage(),
       blancs = entetes.blancs,
       noirs = entetes.noirs,
       resultat = resultat,
-      config = {
-        machine = cfg.machine and true or false,
-        joueur = cfg.joueur,
-        niveau = cfg.niveau
-      },
+      config = config,
       coups = self.def.coups() or { }
     })
   end
@@ -574,8 +584,16 @@ do
     if not (self.def.rejouer) then
       return false, "ce jeu ne sait pas rejouer une partie archivée"
     end
-    if not (self.def.rejouer(partie.coups)) then
-      return false, "coup illégal dans la partie archivée"
+    local avant = {
+      self.def.colonnes,
+      self.def.lignes
+    }
+    local ok, err = self.def.rejouer(partie.coups, partie.config)
+    if not (ok) then
+      return false, err or "coup illégal dans la partie archivée"
+    end
+    if type(self.def.apres_reprise) == "function" and (avant[1] ~= self.def.colonnes or avant[2] ~= self.def.lignes) then
+      self.def.apres_reprise(self)
     end
     self.historique = Historique.nouveau()
     self.machine_reflechit = false
