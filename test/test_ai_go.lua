@@ -1,6 +1,8 @@
 local helpers = require("test.helpers")
 local concat
 concat = table.concat
+local floor
+floor = math.floor
 local AiGo = require("ai_go")
 local BgGo = require("bg_go")
 local Score = require("bg_go_score")
@@ -679,6 +681,158 @@ push(helpers.runTest("ai_go : même graine et même budget donnent le même coup
   return helpers.assertTrue(contient(position(plateau, {
     joueur = 1
   }):coups(), c))
+end))
+local moteur_complet
+moteur_complet = function(pos, niveau, options)
+  local m = AiGo.moteur(pos, niveau, options)
+  local fini, coup = false, nil
+  while true do
+    fini, coup = m:avancer(1e9)
+    if fini then
+      break
+    end
+  end
+  helpers.assertTrue(coup ~= nil, "le moteur doit toujours rendre un coup")
+  return m
+end
+local partie_en_cours
+partie_en_cours = function(n)
+  local plateau = goban(n)
+  local liste = {
+    {
+      n - 1,
+      n - 1,
+      1
+    },
+    {
+      n,
+      n - 2,
+      1
+    },
+    {
+      n - 2,
+      n - 1,
+      1
+    },
+    {
+      n - 1,
+      n - 2,
+      2
+    },
+    {
+      2,
+      2,
+      2
+    },
+    {
+      2,
+      3,
+      2
+    },
+    {
+      3,
+      2,
+      2
+    }
+  }
+  for _index_0 = 1, #liste do
+    local _des_0 = liste[_index_0]
+    local x, y, c
+    x, y, c = _des_0[1], _des_0[2], _des_0[3]
+    plateau[y][x] = c
+  end
+  return plateau
+end
+local verifier_legal
+verifier_legal = function(plateau, coup, etiquette)
+  helpers.assertTrue(coup ~= 0, tostring(etiquette) .. " : le moteur doit rendre un coup, pas la passe")
+  local taille = #plateau
+  local jeu = BgGo:commencer(taille)
+  jeu.plateau = plateau
+  local x, y = (coup - 1) % taille + 1, floor((coup - 1) / taille) + 1
+  return helpers.assertTrue(jeu:verifier_coup(x, y, tostring(etiquette) .. " : coup " .. tostring(coup) .. " (" .. tostring(x) .. "," .. tostring(y) .. ") refusé par bg_go"))
+end
+push(helpers.runTest("ai_go : le plafond de noeuds est exporté et vaut 200000", function()
+  return helpers.assertEqual(AiGo.NOEUDS_MAX, 200000)
+end))
+push(helpers.runTest("ai_go : un plafond minuscule borne l'arbre et rend un coup légal", function()
+  local plateau = partie_en_cours(9)
+  local pos = position(plateau, {
+    joueur = 1,
+    graine = 31337
+  })
+  local m = moteur_complet(pos, 5, {
+    iterations_max = 400,
+    noeuds_max = 50
+  })
+  helpers.assertTrue(m.noeuds <= 50, "l'arbre doit rester sous le plafond (il en a " .. tostring(m.noeuds) .. ")")
+  helpers.assertTrue(m.iterations >= 400, "le budget de simulations doit être respecté (" .. tostring(m.iterations) .. ")")
+  return verifier_legal(plateau, m.meilleur, "plafond 50")
+end))
+push(helpers.runTest("ai_go : plafond atteint dès la racine, le moteur rend quand même un coup", function()
+  local plateau = partie_en_cours(9)
+  local pos = position(plateau, {
+    joueur = 1,
+    graine = 4242
+  })
+  local m = moteur_complet(pos, 5, {
+    iterations_max = 50,
+    noeuds_max = 1
+  })
+  helpers.assertTrue(m.noeuds <= 1, "aucun nœud ne doit être créé (" .. tostring(m.noeuds) .. ")")
+  return verifier_legal(plateau, m.meilleur, "plafond 1")
+end))
+push(helpers.runTest("ai_go : deux recherches successives ne se polluent pas", function()
+  local p9 = partie_en_cours(9)
+  local m9 = moteur_complet(position(p9, {
+    joueur = 1,
+    graine = 555
+  }), 5, {
+    iterations_max = 200,
+    noeuds_max = 2000
+  })
+  helpers.assertTrue(m9.noeuds > 1, "la première recherche a bien construit un arbre")
+  local p13 = partie_en_cours(13)
+  local pos13 = position(p13, {
+    joueur = 1,
+    graine = 555
+  })
+  local m13 = AiGo.moteur(pos13, 5, {
+    iterations_max = 300
+  })
+  helpers.assertEqual(m13.noeuds, 1, "la seconde recherche repart d'un arbre vide (noeuds = " .. tostring(m13.noeuds) .. ")")
+  local fini, coup = false, nil
+  while true do
+    fini, coup = m13:avancer(1e9)
+    if fini then
+      break
+    end
+  end
+  helpers.assertTrue(m13.noeuds < AiGo.NOEUDS_MAX, "13x13 : l'arbre de la seconde recherche reste sous le plafond (" .. tostring(m13.noeuds) .. ")")
+  verifier_legal(p13, coup, "13x13")
+  local m9b = AiGo.moteur(position(p9, {
+    joueur = 1,
+    graine = 555
+  }), 5, {
+    iterations_max = 10
+  })
+  return helpers.assertEqual(m9b.noeuds, 1, "une troisième recherche repart encore d'un arbre vide (" .. tostring(m9b.noeuds) .. ")")
+end))
+push(helpers.runTest("ai_go : 19x19, le plafond par défaut borne l'arbre et reste rapide", function()
+  local plateau = goban(19)
+  local pos = position(plateau, {
+    joueur = 1,
+    graine = 20261015
+  })
+  local t0 = os.clock()
+  local m = moteur_complet(pos, 5, {
+    iterations_max = 300
+  })
+  local duree = os.clock() - t0
+  helpers.assertTrue(m.noeuds <= AiGo.NOEUDS_MAX, "l'arbre doit rester sous le plafond par défaut (il en a " .. tostring(m.noeuds) .. ")")
+  helpers.assertTrue(duree < 120, "300 simulations en 19x19 doivent rester rapides (" .. tostring(math.floor(duree)) .. " s)")
+  print(("\n  19x19 : " .. tostring(m.iterations) .. " simulations, " .. tostring(m.noeuds) .. " nœuds, ") .. tostring(math.floor(duree * 1000)) .. " ms (plafond " .. tostring(AiGo.NOEUDS_MAX) .. ")")
+  return verifier_legal(plateau, m.meilleur, "19x19")
 end))
 if not helpers.report(results) then
   os.exit(1)

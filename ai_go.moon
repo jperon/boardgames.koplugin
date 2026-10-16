@@ -14,9 +14,12 @@
 -- RÉEL quand `horloge` est une horloge murale) et `stop` (le mettre à true
 -- puis appeler `avancer 0` rend le meilleur coup connu), et la méthode
 -- `avancer ms` -> `false` tant que la recherche n'est pas finie, `true, coup`
--- sinon. `horloge` peut aussi être une table `{horloge: f, iterations_max: n}` :
+-- sinon. `horloge` peut aussi être une table `{horloge: f, iterations_max: n,
+-- noeuds_max: n}` :
 -- `iterations_max` REMPLACE le budget de temps par un nombre de simulations
--- (mode déterministe des tests).
+-- (mode déterministe des tests) ; `noeuds_max` remplace le plafond de nœuds
+-- `NOEUDS_MAX` de l'arbre (défaut : 200000). Le moteur expose `noeuds`, le
+-- nombre de nœuds de l'arbre courant.
 import abs, floor, log, sqrt from math
 import char from string
 import clock from os
@@ -365,7 +368,15 @@ Position.coups = =>
   liste[#liste + 1] = 0
   liste
 
-AiGo = {KOMI: KOMI, NIVEAUX: NIVEAUX}
+-- Plafond de NŒUDS de l'arbre. En 19x19 aux niveaux longs (10 s, ~600
+-- simulations/s, ~360 nœuds créés par expansion) l'arbre dépasserait plusieurs
+-- millions de nœuds, soit des centaines de Mo : inacceptable sur une liseuse.
+-- Une fois le plafond atteint, `developper` ne crée PLUS de nœud : les
+-- itérations continuent (sélection, simulation, remontée du résultat) sur
+-- l'arbre déjà bâti, et le moteur rend toujours son meilleur coup connu.
+NOEUDS_MAX = 200000
+
+AiGo = {KOMI: KOMI, NIVEAUX: NIVEAUX, NOEUDS_MAX: NOEUDS_MAX}
 
 -- Constructeur : {taille, plateau, joueur, vues, komi, graine,
 -- adversaire_a_passe}. `plateau` et `vues` sont COPIÉS.
@@ -524,23 +535,31 @@ a_tactique = (P, c, g) ->
       return true if en_atari P, v, vois
   false
 
+-- Vide entièrement l'arbre. `FILS[k]` est une table d'indices (jamais une
+-- chaîne d'arêtes), la libérer suffit donc à tout libérer : aucune table ne
+-- survit d'une recherche à l'autre, quelle que soit la taille du goban.
+liberer_arbre = ->
+  for k = 1, dernier
+    NV[k], VW[k], FILS[k], CCOUP[k] = nil, nil, nil, nil
+  dernier = 0
+
 -- `horloge` : fonction sans argument (ms) OU table d'options
--- {horloge: fonction, iterations_max: entier}.
+-- {horloge: fonction, iterations_max: entier, noeuds_max: entier}.
 AiGo.moteur = (position, niveau, horloge) ->
-  itmax = nil
+  itmax, noeuds_max = nil, nil
   horloge = horloge or maintenant
-  if type horloge == "table"
+  if type(horloge) == "table"
     itmax = horloge.iterations_max
+    noeuds_max = horloge.noeuds_max
     horloge = horloge.horloge or maintenant
+  noeuds_max or= NOEUDS_MAX
   n = niveau or 5
   n = 10 if n > 10
   n = 1 if n < 1
   cfg = NIVEAUX[n]
   g = position.g
-  -- Libération de l'arbre précédent.
-  for k = 1, dernier
-    NV[k], VW[k], FILS[k], CCOUP[k] = nil, nil, nil, nil
-  dernier = 0
+  -- Libération complète de l'arbre précédent.
+  liberer_arbre!
   m = setmetatable {
     temps: cfg.temps
     niveau: n
@@ -548,6 +567,8 @@ AiGo.moteur = (position, niveau, horloge) ->
     fini: false
     horloge: horloge
     iterations_max: itmax
+    noeuds_max: noeuds_max
+    noeuds: 0
     iterations: 0
     position: position
     p: position.p
@@ -566,6 +587,7 @@ Moteur.nouveau_noeud = (soi, coup) ->
   VW[dernier] = 0
   CCOUP[dernier] = coup
   FILS[dernier] = nil
+  soi.noeuds = dernier
   dernier
 
 contient = (liste, v) ->
@@ -604,12 +626,18 @@ Moteur.doit_passer = =>
   true
 
 -- Développement en largeur : tous les coups légaux de la position du nœud.
+-- PLAFOND DE MÉMOIRE : au-delà de `noeuds_max` nœuds, plus aucun nœud n'est
+-- créé (ni même la liste des coups légaux n'est calculée). `FILS[noeud]` reste
+-- alors nil : la sélection s'arrêtera à ce nœud à la prochaine itération, qui
+-- se poursuivra normalement (simulation et remontée du résultat).
 Moteur.developper = (noeud, ply) =>
+  return if dernier >= @noeuds_max
   c = if ply == 0 then @joueur else 3 - @joueur
   fils = {}
   for i in *coups_legaux @p, c, @g, nil, false
     continue if @interdits[i]
     fils[#fils + 1] = @nouveau_noeud i
+    break if dernier >= @noeuds_max
   FILS[noeud] = fils
 
 -- Sélection UCT parmi les enfants d'un nœud visité. Les valeurs sont stockées
