@@ -185,8 +185,8 @@ EvalGo.evaluer = (demande, rappel) =>
   @programmer!
   true
 
--- wp d'une marge de points
-
+-- Planifie la tranche suivante dans la boucle de l'UIManager (délai nul :
+-- l'interface reste réactive).
 EvalGo.programmer = =>
   @tache = -> @avancer_tranche!
   (@uim_reel!)\scheduleIn 0, @tache
@@ -206,7 +206,8 @@ EvalGo.avancer_tranche = =>
 
 -- Liste des coups de la racine, triée comme `meilleur_coup` : le plus
 -- VISITÉ d'abord, à égalité la meilleure moyenne ; la passe (0) est écartée
--- (elle n'est jamais dans l'arbre). La passe reçue peut être nil (arbre vide).
+-- (elle n'est jamais dans l'arbre). La liste peut être VIDE (arbre non
+-- développé : voir `EvalGo.rendre`).
 EvalGo.classement = =>
   liste = [e for e in *(@moteur\classement!) when e.coup != 0]
   moyenne = (e) -> e.moyenne or -1e18
