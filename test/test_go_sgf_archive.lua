@@ -305,22 +305,22 @@ push(helpers.runTest("go : coup_vers_brut rend un nom rejouable par jeu\\case", 
     helpers.assertTrue(x ~= nil, tostring(nom) .. " est un nom de case ({=nom})")
     helpers.assertEqual(x + (y - 1) * 9, coup, tostring(nom) .. " redonne le coup " .. tostring(coup))
   end
-  helpers.assertEqual(def.coup_vers_brut(0, position), "pass", "le coup 0 est un passage")
-  helpers.assertEqual(def.coup_vers_brut(0, "pass", "appel en fonction simple (def)"))
+  helpers.assertEqual((def.coup_vers_brut(0, position)), "pass", "le coup 0 est un passage")
+  helpers.assertEqual((def.coup_vers_brut(0)), "pass", "appel en fonction simple (def)")
   for x = 1, 9 do
     for y = 1, 9 do
-      helpers.assertEqual(def.coup_vers_brut((y - 1) * 9 + x, position), jeu:nom_case(x, y), "(" .. tostring(x) .. "," .. tostring(y) .. ")")
+      helpers.assertEqual((def.coup_vers_brut((y - 1) * 9 + x, position)), jeu:nom_case(x, y), "(" .. tostring(x) .. "," .. tostring(y) .. ")")
     end
   end
 end))
 push(helpers.runTest("go : coup_vers_brut suit la taille du goban", function()
   jeu:commencer(13)
   local position = def.position_ia()
-  helpers.assertEqual(def.coup_vers_brut(1, position, "a13"))
+  helpers.assertEqual((def.coup_vers_brut(1, position)), "a13")
   jeu:commencer(19)
   position = def.position_ia()
-  helpers.assertEqual(def.coup_vers_brut(1, position, "a19"))
-  return helpers.assertEqual(def.coup_vers_brut(9, position, "j19 (colonne 9 = « j », sans « i »)"))
+  helpers.assertEqual((def.coup_vers_brut(1, position)), "a19")
+  return helpers.assertEqual((def.coup_vers_brut(9, position)), "j19", "colonne 9 = « j », sans « i »")
 end))
 if not helpers.report(results) then
   os.exit(1)

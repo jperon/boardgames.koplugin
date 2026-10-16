@@ -225,21 +225,21 @@ push helpers.runTest "go : coup_vers_brut rend un nom rejouable par jeu\\case", 
     x, y = jeu\case nom
     helpers.assertTrue x ~= nil, "#{nom} est un nom de case ({=nom})"
     helpers.assertEqual x + (y - 1) * 9, coup, "#{nom} redonne le coup #{coup}"
-  helpers.assertEqual def.coup_vers_brut(0, position), "pass", "le coup 0 est un passage"
-  helpers.assertEqual def.coup_vers_brut 0, "pass", "appel en fonction simple (def)"
+  helpers.assertEqual (def.coup_vers_brut 0, position), "pass", "le coup 0 est un passage"
+  helpers.assertEqual (def.coup_vers_brut 0), "pass", "appel en fonction simple (def)"
   -- Aller-retour sur TOUTE la surface 9x9 : nom_case / case.
   for x = 1, 9
     for y = 1, 9
-      helpers.assertEqual def.coup_vers_brut((y - 1) * 9 + x, position), jeu\nom_case(x, y), "(#{x},#{y})"
+      helpers.assertEqual (def.coup_vers_brut (y - 1) * 9 + x, position), jeu\nom_case(x, y), "(#{x},#{y})"
 
 push helpers.runTest "go : coup_vers_brut suit la taille du goban", ->
   jeu\commencer 13
   position = def.position_ia!
-  helpers.assertEqual def.coup_vers_brut 1, position, "a13"
+  helpers.assertEqual (def.coup_vers_brut 1, position), "a13"
   jeu\commencer 19
   position = def.position_ia!
-  helpers.assertEqual def.coup_vers_brut 1, position, "a19"
-  helpers.assertEqual def.coup_vers_brut 9, position, "j19 (colonne 9 = « j », sans « i »)"
+  helpers.assertEqual (def.coup_vers_brut 1, position), "a19"
+  helpers.assertEqual (def.coup_vers_brut 9, position), "j19", "colonne 9 = « j », sans « i »"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
