@@ -33,6 +33,12 @@ Notation.joindre liste  -> "a|b|c"     Notation.separer texte -> {"a","b","c"}
 - **Exception Othello** : notation standard, `depuis_haut = true`, donc la
   rangée 1 est **en haut** : `a1` est le coin haut-gauche, et l'ouverture
   noire est `f5`.
+- **Exception Go** : goban 9×9, 13×13 ou 19×19, notation **du camp des
+  noirs** (les noirs jouent en premier et les noirs sont « en bas »), donc
+  rangée 1 **en bas** et colonnes `a`..`t` **sans la lettre `i`**
+  (`bg_go.lettre` / `bg_go.nom_case` : la colonne 9 se nomme `j`). Le plateau
+  n'est jamais retourné. À l'inverse de l'Othello, un **passage s'écrit**
+  (`"pass"`).
 - **Rithmomachie** : plateau 8×16, `case_nom x, y` =
   `Notation.nom COLS + 1 - x, y, ROWS, true`, c'est-à-dire la **colonne est
   inversée** (la colonne moteur 1 se nomme `h`) et la rangée vaut `y`.
@@ -100,6 +106,18 @@ d1e3               (mouvement)
 d1e3xe4,f5         (prise)
 d1e3xe4:2,f5       (prise d'un étage précis)
 +e3=<clé>          (réintroduction)
+```
+
+### Go (`board_games_go.moon`)
+
+La case jouée seule, en notation locale (§1), ou la chaîne `pass` pour un
+passage (qui **est** un coup du journal : il est joué, écrit, sauvegardé et
+annulable). Les coups d'index impair sont **noirs**.
+
+```
+e5                (les noirs jouent)
+pass              (passage du camp au trait)
+j1                (colonne 9 : le « i » n'existe pas chez nous)
 ```
 
 ## 3. Où le journal est sérialisé
@@ -252,8 +270,46 @@ rejoue avant d'accepter. Exemple réel extrait de `test/test_f5.moon` :
 f5d6c5
 ```
 
+**SGF (Go)** — `bg_sgf.moon`, format `def` dans `board_games_go.moon`
+(`{id: "sgf", extension: "sgf", libelle: "SGF"}`). Format FF[4] :
+
+```
+(;GM[1]FF[4]CA[UTF-8]SZ[9]KM[7.5]RU[Chinese]PB[Humain]PW[Machine];B[ee];W[fe];B[])
+```
+
+- **Coordonnées** — deux lettres minuscules, sans séparation. Notre colonne `x`
+  (colonnes sans `i`) vaut l'index SGF de rang `x`, écrit en lettres
+  **contiguës** : notre `j` (colonne 9) s'écrit donc `i` en SGF. Nos rangées
+  sont inversées : la rangée SGF vaut `taille + 1 - rang`, la rangée `a` est
+  **en haut** (FF[4), chez nous la rangée 1 est **en bas**. Le coup `B[ee]`
+  d'un 9×9 est donc notre `e5`.
+- **Passages** — `B[]` / `W[]`, valeur vide (FF[4]). On tolère aussi `tt`
+  comme passe (cf. `Sgf.depuis_sgf`), comme le veut FF[3].
+- **Taille** — `SZ[9]`, `SZ[13]`, `SZ[19]` : ce sont les seules tailles
+  acceptées à l'import ; `SZ` absent vaut 19 (comme le suppose le standard).
+  Export : `config.taille` de la partie si elle en a une (partie importée),
+  sinon la taille réellement jouée.
+- **Komi** — `KM[7.5]` en export (constante `KOMI` de
+  `board_games_go.moon`) ; lu mais non réécrit à l'import.
+- **Résultat** — `RE[B+]` (les noirs gagnent), `RE[W+]`, `RE[0]` ; absent
+  pour une partie non terminée. Les joueurs viennent des en-têtes de
+  l'archive : `PB` = `partie.noirs` (camp 1), `PW` = `partie.blancs`
+  (camp 2) — les en-têtes étant indexés par le nom **affiché** du camp, ce
+  sont bien les noirs et les blancs réels.
+- **Tolérances à l'import** — espaces et retours à la ligne entre nœuds,
+  casse indifférente sur les coordonnées, propriétés inconnues et
+  commentaires `C[…]` ignorés (échappements compris), **variations
+  `( … )` ignorées en entier** (seule la ligne principale est suivie).
+  **Refus** : `GM` ≠ 1, `SZ` hors {9, 13, 19}, position initiale (`AB`, `AW`,
+  `AE`) ou `HA` > 1 (handicap non pris en charge), coordonnée hors goban.
+  `bg_sgf` ne vérifie pas la **légalité** des coups : c'est
+  `def.convertir_import` qui rejoue la suite sur une copie de la partie (la
+  partie en cours est restaurée intégralement, succès comme échec) et refuse
+  un coup illégal. Deux coups de la même couleur d'affilée sont donc acceptés
+  tels quels, le rejeu ne jouant qu'au trait du camp.
+
 **Latrunculorum et Rithmomachie** : aucun format d'échange standard connu,
-aucune conversion disponible.
+aucune conversion connue.
 
 Les fichiers d'échange sont écrits dans `<datadir>/bg_export/`
 (`Parties.dossier_export` dans `bg_parties_ui.moon`), nommés

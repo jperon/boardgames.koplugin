@@ -101,7 +101,10 @@ sauvegarde `go.sav` dont la premiere ligne est la TAILLE), `bg_go_score`
 (decompte chinois par surface, komi, retrait eventuel des pierres mortes) et
 `board_games_go` (un `def` branche sur `BasePlateau.etendre`, exactement comme
 l'Othello). Regle chinoise : suicides interdits, fin sur deux passages, komi
-7,5 ; pas de marquage des pierres mortes.
+7,5 ; pas de marquage des pierres mortes. Le `def` publie le format d'echange
+**SGF** (`bg_sgf`, cf. docs/formats.md §6) et les crochets d'analyse
+`coup_vers_brut` / `echelle_analyse` (K = 6,5 points, mesure par
+`test/echelle_go.moon`).
 
 Points d'attention :
 
