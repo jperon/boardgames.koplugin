@@ -13,8 +13,8 @@
 -- test_go_ui.moon (injection des Reglages).
 --
 -- BUDGET REDUIT : le moteur est un VRAi AiGo, mais le nombre d'iterations
--- est borne par la couture de test `MOTEUR_TEST` de board_games_go
--- (exportee avec le reste du module) : nil en usage normal, le `def.controleur`
+-- est borne par la couture de test `MOD.MOTEUR_TEST` de board_games_go
+-- (table exportee par le module) : nil en usage normal, le `def.controleur`
 -- y passe alors `AiGo.moteur`. Les tests y injectent
 --   (position, niveau, horloge) -> AiGo.moteur position, niveau, {iterations_max: 200}
 -- et restaurent nil ensuite. Les coups rendus sont donc bien produits par le
@@ -30,15 +30,20 @@ push = (v) -> results[#results + 1] = v
 -- `test.faux_uimanager\avancer`), le temps de la reflexion restant VIRTUEL
 -- pour que le test soit rapide et deterministe.
 UI = require "ui/uimanager"
-UI.avancer = (max=1000) ->
+UI.avancer = (soi, max=1000) ->
   n = 0
   while #UI.planifies > 0 and n < max
     f = table.remove UI.planifies, 1
     f!
     n += 1
   n
-UI\avancer 0   -- vide la file de tout ce qu'aurait pu rester avant le test
-vider_ui = (max=1000) -> UI\avancer max
+UI\avancer!   -- vide la file de tout ce qu'aurait pu rester avant le test
+-- Borne de securite : la reflexion doit toujours se terminer en quelques
+-- tranches (200 iterations de MCTS), jamais boucler.
+vider_ui = (max=50) ->
+  n = UI\avancer max
+  helpers.assertEqual #UI.planifies, 0, "des taches restent planifiees (boucle ?)"
+  n
 
 -- Reglages injectes (pas de LuaSettings en test pur) : meme injection que
 -- test_go_ui.moon.
@@ -66,8 +71,8 @@ def = Go.def
 
 ITERATIONS = 200
 moteur_test = nil
--- Fabrique de MCTS a budget borne, Injectee par la couture MOTEUR_TEST.
-Go.MOTEUR_TEST = (position, niveau, horloge) ->
+-- Fabrique de MCTS a budget borne, injectee par la couture MOD.MOTEUR_TEST.
+Go.MOD.MOTEUR_TEST = (position, niveau, horloge) ->
   AiGo.moteur position, niveau, {iterations_max: ITERATIONS}
 
 -- Pose une pierre directement (construction de positions a la main).
@@ -243,10 +248,10 @@ push helpers.runTest "go : annulation pendant la reflexion, aucun coup tardif", 
   helpers.assertTrue base.machine_reflechit, "la machine reflete"
   base\annuler!
   helpers.assertFalse base.machine_reflechit, "reflexion annulee"
-  helpers.assertEqual #jeu.journal, 1, "le coup humain est defait"
+  helpers.assertEqual #jeu.journal, 0, "le coup humain est defait"
   vider_ui!
-  helpers.assertEqual #jeu.journal, 1, "aucun coup tardif de la machine"
-  helpers.assertEqual jeu.joueur, 2, "trait au blanc"
+  helpers.assertEqual #jeu.journal, 0, "aucun coup tardif de la machine"
+  helpers.assertEqual jeu.joueur, 1, "trait au noir"
   helpers.assertFalse base.machine_reflechit, "toujours pas de reflexion"
 
 -- ===========================================================================
@@ -276,8 +281,13 @@ push helpers.runTest "go : cote_humain et a_la_machine", ->
 push helpers.runTest "go : couleur memorisee « blancs » = camp 1 (noirs)", ->
   jeu\commencer 9
   base = base_factice {machine: true, joueur: 2, niveau: 1, delai: 0, aide: {}}
-  helpers.assertEqual base\camp_de_couleur "blancs", 1, "« blancs » memorise = camp 1"
-  helpers.assertEqual base\camp_de_couleur "noirs", 2, "« noirs » memorise = camp 2"
+  -- ATTENTION : un appel de methode SANS parentheses avale les arguments
+  -- suivants (`base\camp_de_couleur "blancs", 1, msg` passerait 1 et msg a la
+  -- methode) : on recupere la valeur avant d'asserter.
+  camp_blancs = base\camp_de_couleur "blancs"
+  camp_noirs = base\camp_de_couleur "noirs"
+  helpers.assertEqual camp_blancs, 1, "« blancs » memorise = camp 1"
+  helpers.assertEqual camp_noirs, 2, "« noirs » memorise = camp 2"
   noms = base\noms_camps!
   helpers.assertTrue noms[1] == "noirs" and noms[2] == "blancs", "noms affiches"
   -- Dialogue « Couleur : … » : le PREMIER bouton est « Noirs » (camp 1) et il
@@ -325,7 +335,7 @@ push helpers.runTest "go : en-tetes d'archive (humain noir, machine blanc)", ->
 
 -- Fin : la couture de test est restauree et le vrai crochet remis en place.
 def.appliquer_coup_machine = orig_appliquer
-Go.MOTEUR_TEST = nil
+Go.MOD.MOTEUR_TEST = nil
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

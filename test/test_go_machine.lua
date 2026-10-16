@@ -6,7 +6,7 @@ push = function(v)
   results[#results + 1] = v
 end
 local UI = require("ui/uimanager")
-UI.avancer = function(max)
+UI.avancer = function(soi, max)
   if max == nil then
     max = 1000
   end
@@ -18,13 +18,15 @@ UI.avancer = function(max)
   end
   return n
 end
-UI:avancer(0)
+UI:avancer()
 local vider_ui
 vider_ui = function(max)
   if max == nil then
-    max = 1000
+    max = 50
   end
-  return UI:avancer(max)
+  local n = UI:avancer(max)
+  helpers.assertEqual(#UI.planifies, 0, "des taches restent planifiees (boucle ?)")
+  return n
 end
 local Reglages = require("bg_ouverture").Reglages
 local store = { }
@@ -58,7 +60,7 @@ local Go = require("board_games_go")
 local def = Go.def
 local ITERATIONS = 200
 local moteur_test = nil
-Go.MOTEUR_TEST = function(position, niveau, horloge)
+Go.MOD.MOTEUR_TEST = function(position, niveau, horloge)
   return AiGo.moteur(position, niveau, {
     iterations_max = ITERATIONS
   })
@@ -252,10 +254,10 @@ push(helpers.runTest("go : annulation pendant la reflexion, aucun coup tardif", 
   helpers.assertTrue(base.machine_reflechit, "la machine reflete")
   base:annuler()
   helpers.assertFalse(base.machine_reflechit, "reflexion annulee")
-  helpers.assertEqual(#jeu.journal, 1, "le coup humain est defait")
+  helpers.assertEqual(#jeu.journal, 0, "le coup humain est defait")
   vider_ui()
-  helpers.assertEqual(#jeu.journal, 1, "aucun coup tardif de la machine")
-  helpers.assertEqual(jeu.joueur, 2, "trait au blanc")
+  helpers.assertEqual(#jeu.journal, 0, "aucun coup tardif de la machine")
+  helpers.assertEqual(jeu.joueur, 1, "trait au noir")
   return helpers.assertFalse(base.machine_reflechit, "toujours pas de reflexion")
 end))
 push(helpers.runTest("go : cote_humain et a_la_machine", function()
@@ -287,8 +289,10 @@ push(helpers.runTest("go : couleur memorisee « blancs » = camp 1 (noirs)", fun
     delai = 0,
     aide = { }
   })
-  helpers.assertEqual(base:camp_de_couleur("blancs", 1, "« blancs » memorise = camp 1"))
-  helpers.assertEqual(base:camp_de_couleur("noirs", 2, "« noirs » memorise = camp 2"))
+  local camp_blancs = base:camp_de_couleur("blancs")
+  local camp_noirs = base:camp_de_couleur("noirs")
+  helpers.assertEqual(camp_blancs, 1, "« blancs » memorise = camp 1")
+  helpers.assertEqual(camp_noirs, 2, "« noirs » memorise = camp 2")
   local noms = base:noms_camps()
   helpers.assertTrue(noms[1] == "noirs" and noms[2] == "blancs", "noms affiches")
   base:ouvrir_reglages()
@@ -344,7 +348,7 @@ push(helpers.runTest("go : en-tetes d'archive (humain noir, machine blanc)", fun
   return helpers.assertEqual(entetes2.blancs, "Humain")
 end))
 def.appliquer_coup_machine = orig_appliquer
-Go.MOTEUR_TEST = nil
+Go.MOD.MOTEUR_TEST = nil
 if not helpers.report(results) then
   os.exit(1)
 end
