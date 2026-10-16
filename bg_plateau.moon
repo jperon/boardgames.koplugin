@@ -88,6 +88,9 @@
 --                            fichier de partie (compatibilite des anciennes
 --                            sauvegardes ou la config y etait stockee) ; prime
 --                            sur <nom>_config.sav en mode « reprendre »
+--   def.config_archive!      (option) -> table d'ENTREES de config en plus pour
+--                            la partie en cours archivee (Go : taille). La base
+--                            y ajoute machine / joueur / niveau.
 --   def.nouvelle_partie_humaine!   remet le jeu a neuf ; recoit la config
 --                            (machine/joueur/niveau) en argument
 --   def.exporter!            -> chaine (instantane complet pour l'annulation)
@@ -110,9 +113,18 @@
 --                            journal fait partie de l'etat : il est serialize
 --                            par def.exporter!/def.importer! (l'annulation le
 --                            raccourcit donc d'elle-meme) et par le .sav
---   def.rejouer! liste       (option) liste de coups bruts -> repart de la
---                            position initiale et rejoue la liste ; vrai, ou
---                            faux au premier coup illegal
+--   def.rejouer! liste, config (option) liste de coups bruts + config de la
+--                            partie archivee -> repart de la position initiale
+--                            et rejoue la liste ; vrai, ou faux (+ message
+--                            facultatif) au premier coup illegal. Le second
+--                            argument est IGNORE par les jeux qui n'en ont pas
+--                            besoin ; un jeu a taille variable (Go) s'en sert
+--                            pour recaler son plateau sur `config.taille`.
+--                            Si `def.rejouer` a change `def.colonnes` /
+--                            `def.lignes` et que le jeu fournit
+--                            `def.apres_reprise` (option) base, la base lui
+--                            demande de reconstruire l'interface (tampon,
+--                            gestes, barre) AVANT d'appliquer la config.
 --   def.noter_dernier!       (option) -> texte du dernier coup (« Dernier coup :
 --                            blancs e2e4 ») ou nil ; la base l'ajoute comme
 --                            DERNIERE ligne d'etat, avant « La machine
@@ -629,13 +641,19 @@ BasePlateau = with InputContainer\extend
     -- relit par ces memes noms, pour que `blancs` porte bien le camp blanc
     -- (Go : le camp 2).
     entetes = @entetes_partie! or {}
+    config = {machine: cfg.machine and true or false, joueur: cfg.joueur, niveau: cfg.niveau}
+    -- Le jeu peutpublier une config propre : sans elle, une partie archivee
+    -- du Go ne porterait pas sa taille et serait rejouee a la taille courante.
+    propres = if type(@def.config_archive) == "function" then @def.config_archive! or {} else {}
+    for cle, valeur in pairs propres
+      config[cle] = valeur
     Partie.nouvelle {
       jeu: @def.nom
       date: @_horodatage!
       blancs: entetes.blancs
       noirs: entetes.noirs
       resultat: resultat
-      config: {machine: cfg.machine and true or false, joueur: cfg.joueur, niveau: cfg.niveau}
+      config: config
       coups: @def.coups! or {}
     }
 
@@ -677,8 +695,17 @@ BasePlateau = with InputContainer\extend
     return false, "partie illisible" unless type(partie) == "table" and type(partie.coups) == "table"
     unless @def.rejouer
       return false, "ce jeu ne sait pas rejouer une partie archivée"
-    unless @def.rejouer partie.coups
-      return false, "coup illégal dans la partie archivée"
+    -- La config de la partie est passee au jeu : c'est lui qui sait la remettre
+    -- dans les etats qu'il archive (taille du goban, par exemple).
+    avant = {@def.colonnes, @def.lignes}
+    ok, err = @def.rejouer partie.coups, partie.config
+    unless ok
+      return false, err or "coup illégal dans la partie archivée"
+    -- Geometrie changee par le rejeu (plateau a taille variable) : le jeu
+    -- reconstruit tampon, gestes et barre AVANT l'application de la config.
+    if type(@def.apres_reprise) == "function" and
+       (avant[1] ~= @def.colonnes or avant[2] ~= @def.lignes)
+      @def.apres_reprise @
     @historique = Historique.nouveau!
     @machine_reflechit = false
     cfg = @config_de_partie partie

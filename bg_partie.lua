@@ -109,6 +109,9 @@ Partie.serialiser = function(partie)
   if p.config.niveau ~= nil then
     entete("Niveau", p.config.niveau)
   end
+  if p.config.taille ~= nil then
+    entete("Taille", p.config.taille)
+  end
   lignes[#lignes + 1] = "Coups " .. tostring(Notation.joindre(p.coups))
   return concat(lignes, "\n")
 end
@@ -149,6 +152,10 @@ Partie.parser = function(texte)
                     else
                       if cle == "Niveau" then
                         p.config.niveau = tonumber(valeur)
+                      else
+                        if cle == "Taille" then
+                          p.config.taille = tonumber(valeur)
+                        end
                       end
                     end
                   end

@@ -5,8 +5,9 @@
 --
 --   Partie.nouvelle {jeu, date, blancs, noirs, resultat, config, coups}
 --     -> table partie ; `resultat` vaut "1-0" | "0-1" | "1/2-1/2" | "*"
---        (partie en cours), `config` = {machine, joueur, niveau}, `coups` =
---        liste des coups BRUTS du jeu (voir docs/formats.md).
+--        (partie en cours), `config` = {machine, joueur, niveau} et, pour les
+--        jeux à taille variable (Go), `taille`, `coups` = liste des coups BRUTS
+--        du jeu (voir docs/formats.md).
 --   Partie.serialiser partie -> texte
 --   Partie.parser texte -> partie | nil, erreur
 --   Partie.resultat_connu resultat -> vrai | faux
@@ -83,6 +84,9 @@ Partie.serialiser = (partie) ->
   entete "Machine", p.config.machine and "1" or "0" if p.config.machine ~= nil
   entete "Joueur", p.config.joueur if p.config.joueur ~= nil
   entete "Niveau", p.config.niveau if p.config.niveau ~= nil
+  -- Taille du plateau (Go) : ABSENTE tant que le jeu ne la publie pas, ce qui
+  -- laisse le texte d'une partie sans taille inchange.
+  entete "Taille", p.config.taille if p.config.taille ~= nil
   lignes[#lignes + 1] = "Coups #{Notation.joindre p.coups}"
   concat lignes, "\n"
 
@@ -114,6 +118,8 @@ Partie.parser = (texte) ->
           p.config.joueur = tonumber valeur
         else if cle == "Niveau"
           p.config.niveau = tonumber valeur
+        else if cle == "Taille"
+          p.config.taille = tonumber valeur
         -- tout autre en-tête est ignoré
     else if reste = ligne\match "^%s*Coups%s*(.*)$"
       p.coups = Notation.separer reste

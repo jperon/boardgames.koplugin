@@ -371,7 +371,47 @@ def = {
 
   -- Contrat commun du journal : noms de cases ("d4") et "pass".
   coups: -> jeu\coups!
-  rejouer: (liste) -> jeu\rejouer liste or false
+  -- Rejeu d'une partie ARCHIVEE : `config` est celle de l'archive, qui porte
+  -- `taille` (`[Taille]` du fichier .bgp). Le goban est recale sur elle avant
+  -- le rejeu ; en cas d'echec, l'instantane pris avant est restaure (donc la
+  -- partie en cours, et sa taille, restent intactes).
+  rejouer: (liste, config) ->
+    v = (config or {}).taille
+    taille = tonumber v
+    connue = false
+    for t in *TAILLES
+      connue = true if t == taille
+    if v ~= nil and not connue
+      return false, "taille de goban inconnue dans cette archive"
+    avant = taille_courante
+    taille = nil if taille == avant
+    if taille
+      fixer_taille taille
+      vider_marquage!
+    aide = jeu\exporter!
+    jeu.taille = taille if taille
+    ok, erreur = jeu\rejouer liste
+    unless ok
+      fixer_taille avant
+      jeu\importer aide
+      return false, erreur
+    if taille
+      Reglages.sauver "go", {taille: taille}
+    true
+
+  -- La base appelle ce crochet quand `rejouer` a change la taille du goban :
+  -- meme reconstruction que `appliquer_taille` (tampon, gestes, barre) ; le
+  -- redessin et la sauvegarde suivent, via `appliquer_config`.
+  apres_reprise: (base) ->
+    base\_recalculer!
+    base\init_gestes!
+    base\_maj_barre!
+    true
+
+  -- La taille reellement jouee fait partie de la config de la partie archivee
+  -- (`[Taille]` du .bgp) : sans elle, la reprise se ferait a la taille
+  -- courante. `charger_sauvegarde` (le .sav) reste le fait foi a l'ouverture.
+  config_archive: -> {taille: jeu.taille}
   noter_dernier: ->
     n = #jeu.journal
     return nil if n == 0

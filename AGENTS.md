@@ -112,7 +112,10 @@ d'analyse `coup_vers_brut` / `echelle_analyse` (K = 6,5 points, mesure par
 `test/echelle_go.moon`) / `evaluateur_analyse` : l'analyse des parties du Go
 passe par `bg_eval_go.moon` (MCTS `ai_go`, score = marge chinoise du joueur au
 trait, budget borne), et NON par `bg_eval_search`, qui exige le contrat de jeu
-de `bg_search`.
+de `bg_search`. Reprise d'une partie ARCHIVEE : l'archive porte la taille
+(`[Taille]` du `.bgp`, publie par `def.config_archive`), la base la passe a
+`def.rejouer liste, config`, qui recale le goban (9/13/19) et fait reconstruire
+l'interface via `def.apres_reprise base` ; cf. `test/test_go_reprise_taille.moon`.
 
 Points d'attention :
 
