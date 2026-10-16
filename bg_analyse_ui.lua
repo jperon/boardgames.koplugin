@@ -162,6 +162,18 @@ AnalyseUi.creer_evaluateur = function(base, opts)
     end
     return nil, "évaluateur indisponible"
   end
+  if type(def.evaluateur_analyse) == "function" then
+    local ok_g, ev_g = pcall(def.evaluateur_analyse, {
+      uimanager = opts.uimanager,
+      def = def,
+      base = base,
+      opts = opts
+    })
+    if ok_g and ev_g then
+      return ev_g
+    end
+    return nil, "évaluateur du jeu indisponible"
+  end
   if def.nom == "chess" then
     local Uci = require("bg_uci")
     if not (Uci.localiser_binaire()) then

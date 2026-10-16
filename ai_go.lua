@@ -1185,4 +1185,10 @@ end
 AiGo.mortes = Moteur.mortes
 AiGo.SEUIL_MORT = SEUIL_MORT
 AiGo.MORTES_PAR_DEFAUT = MORTES_PAR_DEFAUT
+AiGo.marge = function(position)
+  if not (position and position.p and position.g) then
+    return nil
+  end
+  return score_surface(position.p, position.g, position.komi or KOMI)
+end
 return AiGo

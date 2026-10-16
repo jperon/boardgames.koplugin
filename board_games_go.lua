@@ -13,6 +13,7 @@ local _ = require("gettext")
 local jeu = require("bg_go")
 local Score = require("bg_go_score")
 local AiGo = require("ai_go")
+local EvalGo = require("bg_eval_go")
 local Adversaire = require("adversaire")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Ouverture = require("bg_ouverture").Ouverture
@@ -810,6 +811,13 @@ def = {
     return jeu:nom_case(x, y)
   end,
   echelle_analyse = 6.5,
+  evaluateur_analyse = function(opts)
+    return EvalGo.nouveau({
+      uimanager = opts.uimanager,
+      echelle = def.echelle_analyse,
+      coup_vers_brut = def.coup_vers_brut
+    })
+  end,
   controleur = function(niveau, delai_ms)
     return Adversaire.nouveau({
       niveau = niveau,
