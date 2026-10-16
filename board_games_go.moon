@@ -42,6 +42,8 @@ Adversaire = require"adversaire"
 BasePlateau = require("bg_plateau").BasePlateau
 Ouverture = require("bg_ouverture").Ouverture
 Reglages = require("bg_ouverture").Reglages
+Sgf = require "bg_sgf"
+Partie = require "bg_partie"
 
 -- Tailles propostees, dans l'ordre du cycle du bouton « Taille ».
 TAILLES = {9, 13, 19}
@@ -217,6 +219,63 @@ def = {
       "Dernier coup : #{camp} passe"
     else
       "Dernier coup : #{camp} #{nom}"
+
+  -- Format d'echange : SGF (FF[4]) via `bg_sgf`, module PUR qui ne manipule
+  -- que des NOMS de cases et la taille — jamais le moteur. La partie en cours
+  -- n'est donc pas touchee par l'export ; l'import, lui, REJOUE la suite (sur
+  -- une copie restauree apres coup) pour verifier la legalite.
+  --
+  --   def.convertir_export format, partie -> texte
+  --   def.convertir_import format, texte   -> table partie (bg_partie), ou
+  --                                           nil + message
+  --
+  -- Les en-tetes de la partie sont indexes par le nom AFFICHE du camp : chez
+  -- nous (`def.noms_camps = {"noirs", "blancs"}`) `partie.blancs` est bien le
+  -- camp reellement blanc (le camp 2) et `partie.noirs` le camp 1 — ils sont
+  -- donc repris tels quels pour `PW` / `PB` (cf. `BasePlateau.partie_courante`,
+  -- qui relit les entetes par ces memes noms).
+  formats_echange: ->
+    {{id: "sgf", extension: "sgf", libelle: "SGF"}}
+
+  convertir_export: (format, partie) ->
+    return nil, "format d'echange inconnu : #{tostring format}" unless format == "sgf"
+    return nil, "partie inexportable" unless type(partie) == "table"
+    -- Taille : `config.taille` d'une partie importee prime, sinon la taille
+    -- REELLEMENT jouee (le goban courant).
+    taille = tonumber((partie.config or {}).taille) or jeu.taille
+    Sgf.exporter {
+      coups: partie.coups or {}
+      taille: taille
+      komi: KOMI
+      resultat: partie.resultat
+      noir: partie.noirs
+      blanc: partie.blancs
+    }
+
+  -- Import : lecture SGF, rejeu de la suite sur une COPIE (l'instantane pris
+  -- avant est toujours restaure, la partie en cours ne change donc jamais),
+  -- puis restitution d'une table `bg_partie` qui porte la TAILLE du fichier
+  -- dans `config.taille`.
+  convertir_import: (format, texte) ->
+    return nil, "format d'echange inconnu : #{tostring format}" unless format == "sgf"
+    r, err = Sgf.importer texte
+    return nil, err unless r
+    -- `jeu\rejouer` rejoue a la taille COURANTE : on la force le temps du
+    -- controle, et `importer aide` (dont la premiere ligne est la taille)
+    -- restaure integralement l'etat precedent — y compris en cas d'echec.
+    aide = jeu\exporter!
+    jeu.taille = r.taille
+    ok, erreur = jeu\rejouer r.coups
+    jeu\importer aide
+    return nil, (erreur or "partie SGF illegale") unless ok
+    Partie.nouvelle {
+      jeu: "go"
+      coups: r.coups
+      resultat: r.resultat
+      blancs: r.blanc
+      noirs: r.noir
+      config: {taille: r.taille}
+    }
 
   -- Fin de partie : deux passages consecutifs. Le resultat est calcule en
   -- regle chinoise sur le plateau TEL QUEL (pas de marquage des pierres

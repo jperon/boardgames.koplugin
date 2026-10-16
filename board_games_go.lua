@@ -17,6 +17,8 @@ local Adversaire = require("adversaire")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Ouverture = require("bg_ouverture").Ouverture
 local Reglages = require("bg_ouverture").Reglages
+local Sgf = require("bg_sgf")
+local Partie = require("bg_partie")
 local TAILLES = {
   9,
   13,
@@ -267,6 +269,58 @@ def = {
     else
       return "Dernier coup : " .. tostring(camp) .. " " .. tostring(nom)
     end
+  end,
+  formats_echange = function()
+    return {
+      {
+        id = "sgf",
+        extension = "sgf",
+        libelle = "SGF"
+      }
+    }
+  end,
+  convertir_export = function(format, partie)
+    if not (format == "sgf") then
+      return nil, "format d'echange inconnu : " .. tostring(tostring(format))
+    end
+    if not (type(partie) == "table") then
+      return nil, "partie inexportable"
+    end
+    local taille = tonumber((partie.config or { }).taille) or jeu.taille
+    return Sgf.exporter({
+      coups = partie.coups or { },
+      taille = taille,
+      komi = KOMI,
+      resultat = partie.resultat,
+      noir = partie.noirs,
+      blanc = partie.blancs
+    })
+  end,
+  convertir_import = function(format, texte)
+    if not (format == "sgf") then
+      return nil, "format d'echange inconnu : " .. tostring(tostring(format))
+    end
+    local r, err = Sgf.importer(texte)
+    if not (r) then
+      return nil, err
+    end
+    local aide = jeu:exporter()
+    jeu.taille = r.taille
+    local ok, erreur = jeu:rejouer(r.coups)
+    jeu:importer(aide)
+    if not (ok) then
+      return nil, (erreur or "partie SGF illegale")
+    end
+    return Partie.nouvelle({
+      jeu = "go",
+      coups = r.coups,
+      resultat = r.resultat,
+      blancs = r.blanc,
+      noirs = r.noir,
+      config = {
+        taille = r.taille
+      }
+    })
   end,
   est_finie = function()
     return jeu:deux_passes()
