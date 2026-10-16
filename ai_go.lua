@@ -735,6 +735,13 @@ a_tactique = function(P, c, g)
   end
   return false
 end
+local liberer_arbre
+liberer_arbre = function()
+  for k = 1, dernier do
+    NV[k], VW[k], FILS[k], CCOUP[k] = nil, nil, nil, nil
+  end
+  dernier = 0
+end
 AiGo.moteur = function(position, niveau, horloge)
   local itmax, noeuds_max = nil, nil
   horloge = horloge or maintenant
@@ -753,10 +760,7 @@ AiGo.moteur = function(position, niveau, horloge)
   end
   local cfg = NIVEAUX[n]
   local g = position.g
-  for k = 1, dernier do
-    NV[k], VW[k], FILS[k], CCOUP[k] = nil, nil, nil, nil
-  end
-  dernier = 0
+  liberer_arbre()
   local m = setmetatable({
     temps = cfg.temps,
     niveau = n,

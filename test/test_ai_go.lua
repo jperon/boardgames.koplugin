@@ -809,7 +809,14 @@ push(helpers.runTest("ai_go : deux recherches successives ne se polluent pas", f
     end
   end
   helpers.assertTrue(m13.noeuds < AiGo.NOEUDS_MAX, "13x13 : l'arbre de la seconde recherche reste sous le plafond (" .. tostring(m13.noeuds) .. ")")
-  return verifier_legal(p13, coup, "13x13")
+  verifier_legal(p13, coup, "13x13")
+  local m9b = AiGo.moteur(position(p9, {
+    joueur = 1,
+    graine = 555
+  }), 5, {
+    iterations_max = 10
+  })
+  return helpers.assertEqual(m9b.noeuds, 1, "une troisième recherche repart encore d'un arbre vide (" .. tostring(m9b.noeuds) .. ")")
 end))
 push(helpers.runTest("ai_go : 19x19, le plafond par défaut borne l'arbre et reste rapide", function()
   local plateau = goban(19)

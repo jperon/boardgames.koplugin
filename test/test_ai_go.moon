@@ -418,6 +418,10 @@ push helpers.runTest "ai_go : deux recherches successives ne se polluent pas", -
   helpers.assertTrue m13.noeuds < AiGo.NOEUDS_MAX,
     "13x13 : l'arbre de la seconde recherche reste sous le plafond (#{m13.noeuds})"
   verifier_legal p13, coup, "13x13"
+  -- Et de même en revenant à la première taille.
+  m9b = AiGo.moteur position(p9, joueur: 1, graine: 555), 5, {iterations_max: 10}
+  helpers.assertEqual m9b.noeuds, 1,
+    "une troisième recherche repart encore d'un arbre vide (#{m9b.noeuds})"
 
 push helpers.runTest "ai_go : 19x19, le plafond par défaut borne l'arbre et reste rapide", ->
   plateau = goban 19

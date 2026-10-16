@@ -535,8 +535,16 @@ a_tactique = (P, c, g) ->
       return true if en_atari P, v, vois
   false
 
+-- Vide entièrement l'arbre. `FILS[k]` est une table d'indices (jamais une
+-- chaîne d'arêtes), la libérer suffit donc à tout libérer : aucune table ne
+-- survit d'une recherche à l'autre, quelle que soit la taille du goban.
+liberer_arbre = ->
+  for k = 1, dernier
+    NV[k], VW[k], FILS[k], CCOUP[k] = nil, nil, nil, nil
+  dernier = 0
+
 -- `horloge` : fonction sans argument (ms) OU table d'options
--- {horloge: fonction, iterations_max: entier}.
+-- {horloge: fonction, iterations_max: entier, noeuds_max: entier}.
 AiGo.moteur = (position, niveau, horloge) ->
   itmax, noeuds_max = nil, nil
   horloge = horloge or maintenant
@@ -550,10 +558,8 @@ AiGo.moteur = (position, niveau, horloge) ->
   n = 1 if n < 1
   cfg = NIVEAUX[n]
   g = position.g
-  -- Libération de l'arbre précédent.
-  for k = 1, dernier
-    NV[k], VW[k], FILS[k], CCOUP[k] = nil, nil, nil, nil
-  dernier = 0
+  -- Libération complète de l'arbre précédent.
+  liberer_arbre!
   m = setmetatable {
     temps: cfg.temps
     niveau: n
