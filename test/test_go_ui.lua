@@ -1433,19 +1433,22 @@ push(helpers.runTest("go : « Estimer » dans la barre a l'arrivee puis a la sor
   local maj_barre
   maj_barre = function()
     if def.maj_barre(base) then
-      return base:rafraichir_barre()
+      base:rafraichir_barre()
+      return true
+    else
+      return false
     end
   end
   avec_mortes(true, function()
     helpers.assertTrue(maj_barre(), "phase de marquage : reconstruction demandee")
     helpers.assertEqual(n, 1, "une seule reconstruction")
-    helpers.assertTrue(contient(noms_barre(base(), "Estimer")), "bouton « Estimer » present en phase de marquage")
+    helpers.assertTrue(contient(noms_barre(base), "Estimer"), "bouton « Estimer » present en phase de marquage")
     helpers.assertTrue(maj_barre() == false, "rien de nouveau : pas de reconstruction")
     helpers.assertEqual(n, 1, "toujours une seule reconstruction")
     jeu:importer(aide)
     helpers.assertTrue(maj_barre(), "sortie de phase : reconstruction demandee")
     helpers.assertEqual(n, 2)
-    return helpers.assertFalse(contient(noms_barre(base(), "Estimer")), "bouton « Estimer » absent hors phase de marquage")
+    return helpers.assertFalse(contient(noms_barre(base), "Estimer"), "bouton « Estimer » absent hors phase de marquage")
   end)
   compter_rafraichir = nil
 end))

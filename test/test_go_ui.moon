@@ -1039,13 +1039,24 @@ push helpers.runTest "go : « Estimer » dans la barre a l'arrivee puis a la sor
   n = 0
   compter_rafraichir = -> n += 1
   -- Ce que fait la base : le crochet du def peut demander la reconstruction.
-  maj_barre = -> if def.maj_barre base then base\rafraichir_barre!
+  -- Le booleen qui decide est celui du crochet ; `rafraichir_barre!` ne
+  -- renvoie rien (son compteur est un effet de bord), donc le wrapper rend
+  -- vrai explicitement — sinon `assertTrue maj_barre!` verrait nil.
+  maj_barre = ->
+    if def.maj_barre base
+      base\rafraichir_barre!
+      true
+    else
+      false
   avec_mortes true, ->
     -- Etat de depart : la phase vient de s'ouvrir (deux passages) alors que la
     -- barre ne connait encore rien -> une reconstruction, et « Estimer » existe.
     helpers.assertTrue maj_barre!, "phase de marquage : reconstruction demandee"
     helpers.assertEqual n, 1, "une seule reconstruction"
-    helpers.assertTrue contient(noms_barre base!, "Estimer"),
+    -- Parenthèses obligatoires : `contient(noms_barre base, "Estimer")`
+    -- avalerait « Estimer » comme 2e arg de `noms_barre` (appel implicite),
+    -- et `contient` recevrait la liste avec `nom` = nil.
+    helpers.assertTrue contient(noms_barre(base), "Estimer"),
       "bouton « Estimer » present en phase de marquage"
     helpers.assertTrue maj_barre! == false, "rien de nouveau : pas de reconstruction"
     helpers.assertEqual n, 1, "toujours une seule reconstruction"
@@ -1054,7 +1065,7 @@ push helpers.runTest "go : « Estimer » dans la barre a l'arrivee puis a la sor
     jeu\importer aide
     helpers.assertTrue maj_barre!, "sortie de phase : reconstruction demandee"
     helpers.assertEqual n, 2
-    helpers.assertFalse contient(noms_barre base!, "Estimer"),
+    helpers.assertFalse contient(noms_barre(base), "Estimer"),
       "bouton « Estimer » absent hors phase de marquage"
   compter_rafraichir = nil
 
