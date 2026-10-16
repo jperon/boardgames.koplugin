@@ -48,8 +48,11 @@ Partie = require "bg_partie"
 -- Tailles propostees, dans l'ordre du cycle du bouton « Taille ».
 TAILLES = {9, 13, 19}
 TAILLE_DEFAUT = 9
--- Komi (decompte chinois, regle chinoise) : 7,5, comme dans le spec.
+-- Komi : valeur par DEFAUT (le reglage « Komi » peut en choisir une autre,
+-- cf. `komi_courant`). 7,5, comme dans le spec.
 KOMI = 7.5
+-- Komi proposés par le reglage, dans l'ordre du menu ; KOMI est le défaut.
+KOMIS = {0, 5.5, 6.5, 7.5}
 -- Noms des camps, dans l'ordre du moteur : 1 = noirs, 2 = blancs.
 joueurs = {"noirs", "blancs"}
 -- Couture de TEST du moteur : nil en usage normal (le `def.controleur` passe
@@ -85,13 +88,57 @@ taille_courante = TAILLE_DEFAUT
 -- referment (fixer_taille...) le voient comme un local et non comme un global.
 local def
 
+-- Journalisation facultative (comme dans bg_plateau) : sans `logger` de
+-- KOReader, silencieuse.
+trace = (prefixe, ...) ->
+  ok, logger = pcall require, "logger"
+  if ok and logger and logger.warn
+    logger.warn "TRACE boardgames :", prefixe, ...
+  true
+
 -- Un nombre en notation francaise (38.5 -> "38,5").
 fr = (v) ->
   tostring(v)\gsub "%.", ","
 
+-- Komi MEMORISE (reglage « Komi »), ou KOMI si rien n'est memorise, si la
+-- valeur lue n'est pas un nombre, ou si elle n'est pas un des komis proposes.
+komi_courant = ->
+  v = nil
+  ok, err = pcall ->
+    v = tonumber (Reglages.ouvrir "go")\readSetting "komi"
+  return KOMI unless ok and v
+  for k in *KOMIS
+    return v if k == v
+  KOMI
+
 -- Decompte chinois de la position courante, SANS marquage des pierres mortes
--- (lot 5). Komi 7,5, ajoute au blanc par bg_go_score.
-score_courant = -> Score\score jeu.plateau, KOMI
+-- (lot 5). Le komi vient du reglage « Komi » (KOMI par defaut), et il est
+-- ajoute au blanc par bg_go_score.
+score_courant = -> Score\score jeu.plateau, komi_courant!
+
+-- Libelle du reglage « Komi » dans le menu des reglages.
+texte_komi = -> "Komi : #{fr komi_courant!}"
+
+-- Pose le komi memorise ; le decompte, l'affichage, l'export SGF et la
+-- position de recherche le reprennent immediatement.
+poser_komi = (k) ->
+  Reglages.sauver "go", {komi: k}
+  trace "go : komi", k
+  k
+
+-- Choix du komi : dialogue modal, comme les choix de couleur / delai de la
+-- base commune.
+choisir_komi = (base) ->
+  ButtonDialog = require "ui/widget/buttondialog"
+  poser = (k) ->
+    poser_komi k
+    base\redessiner!
+    base\ouvrir_reglages!
+  lignes = {}
+  for k in *KOMIS
+    lignes[#lignes + 1] = {text: "Komi : #{fr k}", callback: -> poser k}
+  UIManager\show ButtonDialog\new {title: def.titre, modal: true, buttons: lignes}
+  true
 
 -- Taille memorisee dans les reglages du jeu ; 9 par defaut.
 taille_memorise = ->
@@ -246,7 +293,7 @@ def = {
     Sgf.exporter {
       coups: partie.coups or {}
       taille: taille
-      komi: KOMI
+      komi: komi_courant!
       resultat: partie.resultat
       noir: partie.noirs
       blanc: partie.blancs
@@ -371,6 +418,14 @@ def = {
       message = messages[raison] or "Coup refusé."
       false
 
+  -- Reglages PROPRES au Go, ajoutes par la base APRES les reglages communs
+  -- (`def.reglages_extra`, cf. bg_plateau) : le komi, puis (lot 5) le marquage
+  -- des pierres mortes.
+  reglages_extra: (base) ->
+    lignes = {}
+    lignes[#lignes + 1] = {{text: texte_komi!, callback: -> choisir_komi base}}
+    lignes
+
   -- Boutons extra : « Passer » (par la machinerie commune : historique,
   -- sauvegarde, redessin) et « Taille » du goban (9 -> 13 -> 19).
   boutons_extra: {
@@ -409,10 +464,10 @@ def = {
         "Blancs gagnent"
       else
         "Match nul"
-      lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr KOMI}) — #{verdict}"
+      lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr komi_courant!}) — #{verdict}"
     else
       lignes[#lignes + 1] = "Les #{joueurs[jeu.joueur]} jouent."
-    lignes[#lignes + 1] = "Goban #{jeu.taille}×#{jeu.taille}, komi #{fr KOMI}"
+    lignes[#lignes + 1] = "Goban #{jeu.taille}×#{jeu.taille}, komi #{fr komi_courant!}"
     lignes[#lignes + 1] = "Captures : noirs #{jeu.captures[1]}, blancs #{jeu.captures[2]}"
     -- Un seul passage : le nom du camp qui vient de passer (c'est le
     -- joueur précédent). Deux passages : les DEUX camps ont passé.
@@ -441,7 +496,7 @@ def = {
       plateau: jeu.plateau
       joueur: jeu.joueur
       vues: jeu.vues
-      komi: KOMI
+      komi: komi_courant!
       adversaire_a_passe: jeu.journal[#jeu.journal] == "pass"
     }
 
@@ -539,5 +594,8 @@ Go = with WidgetContainer\extend
   :appliquer_taille
   :TAILLES
   :KOMI
+  :KOMIS
+  :komi_courant
+  :poser_komi
   :MOD
 }

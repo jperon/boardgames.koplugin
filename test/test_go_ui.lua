@@ -930,6 +930,147 @@ push(helpers.runTest("go : le texte de regles existe et est substantiel", functi
     helpers.assertTrue(t:find(sujet, 1, true) ~= nil, "le texte parle de « " .. tostring(sujet) .. " »")
   end
 end))
+local construire_position_komi
+construire_position_komi = function()
+  jeu:commencer(9)
+  local _list_0 = {
+    {
+      1,
+      2
+    },
+    {
+      1,
+      3
+    },
+    {
+      2,
+      1
+    },
+    {
+      3,
+      1
+    },
+    {
+      2,
+      4
+    },
+    {
+      3,
+      4
+    },
+    {
+      4,
+      2
+    },
+    {
+      4,
+      3
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local _des_0 = _list_0[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 1)
+  end
+  local _list_1 = {
+    {
+      6,
+      6
+    },
+    {
+      6,
+      7
+    },
+    {
+      7,
+      6
+    },
+    {
+      7,
+      7
+    },
+    {
+      6,
+      8
+    },
+    {
+      8,
+      6
+    }
+  }
+  for _index_0 = 1, #_list_1 do
+    local _des_0 = _list_1[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 2)
+  end
+  return true
+end
+local reglages_go
+reglages_go = function()
+  return store[tostring(Reglages.repertoire()) .. "/" .. tostring(Reglages.nom_fichier("go"))]
+end
+local avec_komi
+avec_komi = function(k, fn)
+  local s = reglages_go()
+  local avant = s.komi
+  s.komi = k
+  local valeur = fn()
+  s.komi = avant
+  return valeur
+end
+push(helpers.runTest("go : komi — le reglage decide du verdict (position a 1 point d'ecart)", function()
+  construire_position_komi()
+  local base = base_factice()
+  local verdict_pour
+  verdict_pour = function(k)
+    return avec_komi(k, function()
+      def.action_extra("Passer", base)
+      def.action_extra("Passer", base)
+      local v = lignes_verdict(def.texte_statut())
+      helpers.assertEqual(#v, 1, "un seul verdict (komi " .. tostring(k) .. ")")
+      return v[1]
+    end)
+  end
+  helpers.assertTrue(verdict_pour(6.5):find("Noirs gagnent", 1, true) ~= nil, "komi 6,5 : les noirs gagnent")
+  return helpers.assertTrue(verdict_pour(7.5):find("Blancs gagnent", 1, true) ~= nil, "komi 7,5 : les blancs gagnent")
+end))
+push(helpers.runTest("go : komi — defaut 7,5, et valeur hors liste rejetee", function()
+  helpers.assertEqual(Go.KOMI, 7.5, "komi par defaut")
+  avec_komi(nil, function()
+    return helpers.assertEqual(Go.komi_courant(), 7.5, "sans reglage : 7,5")
+  end)
+  avec_komi(3.5, function()
+    return helpers.assertEqual(Go.komi_courant(), 7.5, "3,5 n'est pas propose : 7,5")
+  end)
+  return avec_komi("beaucoup", function()
+    return helpers.assertEqual(Go.komi_courant(), 7.5, "texte illisible : 7,5")
+  end)
+end))
+push(helpers.runTest("go : komi — le reglage est PERSISTE et repris partout", function()
+  local s = reglages_go()
+  local avant = s.komi
+  Go.poser_komi(5.5)
+  helpers.assertEqual(s.komi, 5.5, "valeur ecrite dans les reglages")
+  helpers.assertEqual(Go.komi_courant(), 5.5, "valeur relue")
+  construire_position_komi()
+  local base = base_factice()
+  def.action_extra("Passer", base)
+  def.action_extra("Passer", base)
+  local lignes = table.concat(def.texte_statut(), "\n")
+  helpers.assertTrue(lignes:find("komi 5,5", 1, true) ~= nil, "komi affiche dans le texte d'etat (lignes : " .. tostring(lignes) .. ")")
+  helpers.assertEqual(def.position_ia().komi, 5.5, "komi transmis au moteur")
+  local texte = def.convertir_export("sgf", require("bg_partie").nouvelle({
+    jeu = "go",
+    coups = {
+      "e5"
+    }
+  }))
+  helpers.assertTrue(texte:find("KM[5.5]", 1, true) ~= nil, "komi dans l'export SGF (texte : " .. tostring(texte) .. ")")
+  helpers.assertEqual(def.resultat_partie(), "1-0", "13 contre 6 + 5,5 : les noirs")
+  s.komi = avant
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

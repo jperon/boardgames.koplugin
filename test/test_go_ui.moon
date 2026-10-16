@@ -723,5 +723,78 @@ push helpers.runTest "go : le texte de regles existe et est substantiel", ->
   for sujet in *{"libertés", "suicide", "Passer", "7,5"}
     helpers.assertTrue t\find(sujet, 1, true) ~= nil, "le texte parle de « #{sujet} »"
 
+-- ===========================================================================
+-- 8) Komi configurable (lot 5)
+-- ===========================================================================
+
+-- Position a UN point d'ecart : un anneau de 8 pierres-noires ferme au coin
+-- un oeil de 5 points (13 points noirs), et 6 pierres blanches dans le grand
+-- reste du goban (6 points blancs) : le reste du plateau est dame. Le decompte
+-- chinois donne donc 13 contre 6, et c'est le komi qui decide du verdict entre
+-- 6,5 (les noirs gagnent) et 7,5 (les blancs gagnent).
+construire_position_komi = ->
+  jeu\commencer 9
+  for {x, y} in *{{1, 2}, {1, 3}, {2, 1}, {3, 1}, {2, 4}, {3, 4}, {4, 2}, {4, 3}}
+    poser x, y, 1
+  for {x, y} in *{{6, 6}, {6, 7}, {7, 6}, {7, 7}, {6, 8}, {8, 6}}
+    poser x, y, 2
+  true
+
+-- Reglages memorises du jeu (store injecte en tete de fichier).
+reglages_go = -> store["#{Reglages.repertoire!}/#{Reglages.nom_fichier "go"}"]
+
+-- Fait tourner `fn` avec un komi memorise, puis rend la valeur memorisee.
+avec_komi = (k, fn) ->
+  s = reglages_go!
+  avant = s.komi
+  s.komi = k
+  valeur = fn!
+  s.komi = avant
+  valeur
+
+push helpers.runTest "go : komi — le reglage decide du verdict (position a 1 point d'ecart)", ->
+  construire_position_komi!
+  base = base_factice!
+  verdict_pour = (k) ->
+    avec_komi k, ->
+      def.action_extra "Passer", base
+      def.action_extra "Passer", base
+      v = lignes_verdict def.texte_statut!
+      helpers.assertEqual #v, 1, "un seul verdict (komi #{k})"
+      v[1]
+  helpers.assertTrue verdict_pour(6.5)\find("Noirs gagnent", 1, true) ~= nil,
+    "komi 6,5 : les noirs gagnent"
+  helpers.assertTrue verdict_pour(7.5)\find("Blancs gagnent", 1, true) ~= nil,
+    "komi 7,5 : les blancs gagnent"
+
+push helpers.runTest "go : komi — defaut 7,5, et valeur hors liste rejetee", ->
+  helpers.assertEqual Go.KOMI, 7.5, "komi par defaut"
+  avec_komi nil, ->
+    helpers.assertEqual Go.komi_courant!, 7.5, "sans reglage : 7,5"
+  avec_komi 3.5, ->
+    helpers.assertEqual Go.komi_courant!, 7.5, "3,5 n'est pas propose : 7,5"
+  avec_komi "beaucoup", ->
+    helpers.assertEqual Go.komi_courant!, 7.5, "texte illisible : 7,5"
+
+push helpers.runTest "go : komi — le reglage est PERSISTE et repris partout", ->
+  s = reglages_go!
+  avant = s.komi
+  Go.poser_komi 5.5
+  helpers.assertEqual s.komi, 5.5, "valeur ecrite dans les reglages"
+  helpers.assertEqual Go.komi_courant!, 5.5, "valeur relue"
+  construire_position_komi!
+  base = base_factice!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  lignes = table.concat def.texte_statut!, "\n"
+  helpers.assertTrue lignes\find("komi 5,5", 1, true) ~= nil,
+    "komi affiche dans le texte d'etat (lignes : #{lignes})"
+  helpers.assertEqual def.position_ia!.komi, 5.5, "komi transmis au moteur"
+  texte = def.convertir_export "sgf", require("bg_partie").nouvelle {jeu: "go", coups: {"e5"}}
+  helpers.assertTrue texte\find("KM[5.5]", 1, true) ~= nil,
+    "komi dans l'export SGF (texte : #{texte})"
+  helpers.assertEqual def.resultat_partie!, "1-0", "13 contre 6 + 5,5 : les noirs"
+  s.komi = avant
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

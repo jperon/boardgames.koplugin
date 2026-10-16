@@ -26,6 +26,12 @@ local TAILLES = {
 }
 local TAILLE_DEFAUT = 9
 local KOMI = 7.5
+local KOMIS = {
+  0,
+  5.5,
+  6.5,
+  7.5
+}
 local joueurs = {
   "noirs",
   "blancs"
@@ -126,13 +132,76 @@ local HOSHI = {
 local message = nil
 local taille_courante = TAILLE_DEFAUT
 local def
+local trace
+trace = function(prefixe, ...)
+  local ok, logger = pcall(require, "logger")
+  if ok and logger and logger.warn then
+    logger.warn("TRACE boardgames :", prefixe, ...)
+  end
+  return true
+end
 local fr
 fr = function(v)
   return tostring(v):gsub("%.", ",")
 end
+local komi_courant
+komi_courant = function()
+  local v = nil
+  local ok, err = pcall(function()
+    v = tonumber((Reglages.ouvrir("go")):readSetting("komi"))
+  end)
+  if not (ok and v) then
+    return KOMI
+  end
+  for _index_0 = 1, #KOMIS do
+    local k = KOMIS[_index_0]
+    if k == v then
+      return v
+    end
+  end
+  return KOMI
+end
 local score_courant
 score_courant = function()
-  return Score:score(jeu.plateau, KOMI)
+  return Score:score(jeu.plateau, komi_courant())
+end
+local texte_komi
+texte_komi = function()
+  return "Komi : " .. tostring(fr(komi_courant()))
+end
+local poser_komi
+poser_komi = function(k)
+  Reglages.sauver("go", {
+    komi = k
+  })
+  trace("go : komi", k)
+  return k
+end
+local choisir_komi
+choisir_komi = function(base)
+  local ButtonDialog = require("ui/widget/buttondialog")
+  local poser
+  poser = function(k)
+    poser_komi(k)
+    base:redessiner()
+    return base:ouvrir_reglages()
+  end
+  local lignes = { }
+  for _index_0 = 1, #KOMIS do
+    local k = KOMIS[_index_0]
+    lignes[#lignes + 1] = {
+      text = "Komi : " .. tostring(fr(k)),
+      callback = function()
+        return poser(k)
+      end
+    }
+  end
+  UIManager:show(ButtonDialog:new({
+    title = def.titre,
+    modal = true,
+    buttons = lignes
+  }))
+  return true
 end
 local taille_memorise
 taille_memorise = function()
@@ -290,7 +359,7 @@ def = {
     return Sgf.exporter({
       coups = partie.coups or { },
       taille = taille,
-      komi = KOMI,
+      komi = komi_courant(),
       resultat = partie.resultat,
       noir = partie.noirs,
       blanc = partie.blancs
@@ -450,6 +519,18 @@ def = {
       return false
     end
   end,
+  reglages_extra = function(base)
+    local lignes = { }
+    lignes[#lignes + 1] = {
+      {
+        text = texte_komi(),
+        callback = function()
+          return choisir_komi(base)
+        end
+      }
+    }
+    return lignes
+  end,
   boutons_extra = {
     {
       icone = "chevron.right",
@@ -500,11 +581,11 @@ def = {
           verdict = "Match nul"
         end
       end
-      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(KOMI)) .. ") — " .. tostring(verdict)
+      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(komi_courant())) .. ") — " .. tostring(verdict)
     else
       lignes[#lignes + 1] = "Les " .. tostring(joueurs[jeu.joueur]) .. " jouent."
     end
-    lignes[#lignes + 1] = "Goban " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(KOMI))
+    lignes[#lignes + 1] = "Goban " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(komi_courant()))
     lignes[#lignes + 1] = "Captures : noirs " .. tostring(jeu.captures[1]) .. ", blancs " .. tostring(jeu.captures[2])
     if jeu.passes == 1 then
       lignes[#lignes + 1] = "Passage : " .. tostring(joueurs[3 - jeu.joueur]) .. " a passé"
@@ -527,7 +608,7 @@ def = {
       plateau = jeu.plateau,
       joueur = jeu.joueur,
       vues = jeu.vues,
-      komi = KOMI,
+      komi = komi_courant(),
       adversaire_a_passe = jeu.journal[#jeu.journal] == "pass"
     })
   end,
@@ -617,5 +698,8 @@ return {
   appliquer_taille = appliquer_taille,
   TAILLES = TAILLES,
   KOMI = KOMI,
+  KOMIS = KOMIS,
+  komi_courant = komi_courant,
+  poser_komi = poser_komi,
   MOD = MOD
 }
