@@ -957,7 +957,14 @@ BasePlateau = with InputContainer\extend
     local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur, basculer_analyse_fond, texte_analyse_fond
     ButtonDialog = require "ui/widget/buttondialog"
     etape = nil
-    fermer = -> UIManager\close etape if etape
+    -- Ferme l'etape courante et OUBLIE ce dialogue : sans cet oubli, un
+    -- reglage propre au jeu qui rouvre les reglages (Go : « Komi », « Pierres
+    -- mortes ») empile deux dialogues — il faut alors deux Escape.
+    fermer = ->
+      if etape
+        UIManager\close etape
+        etape = nil
+      true
     -- Persistance du mode « Un joueur ». `un_joueur` EST l'etat
     -- « contre la machine » : la partie en cours fait foi.
     sauver_unjoueur = ->
@@ -1125,7 +1132,18 @@ BasePlateau = with InputContainer\extend
           lignes[#lignes + 1] = l
       etape = ButtonDialog\new {title: @def.titre, modal: true, buttons: lignes}
       UIManager\show etape
+    -- Rappel du dialogue des reglages courant, pour qu'un reglage PROPRE au jeu
+    -- (Go : « Komi », « Pierres mortes ») puisse le fermer avant de le rouvrir
+    -- au lieu de l'empiler.
+    @_fermer_reglages = fermer
     principal!
+    true
+
+  -- Ferme le dialogue des reglages s'il est ouvert (idempotent). A appeler par
+  -- un reglage propre au jeu AVANT `ouvrir_reglages`, comme les choix de la
+  -- base (`choisir_couleur`, `choisir_delai`…) qui font tous `fermer!`.
+  .fermer_reglages = =>
+    @_fermer_reglages! if @_fermer_reglages
     true
 
   -- -- Affichage -----------------------------------------------------------
@@ -1153,13 +1171,35 @@ BasePlateau = with InputContainer\extend
 
   .redessiner = =>
     @def.dessiner @bb, @u, @ctx!
-    @texte\setText @statut!
+    -- Le TEXTE D'ETAT est une fenetre distincte du plateau, et son refresh est
+    -- lui aussi distinct : `UIManager\setDirty @texte` (fait par KOReader quand
+    -- le TEXTE change) etait absent — un changement de TEXTE SEUL (la ligne
+    -- « La machine reflechit… » au demarrage d'une reflexion, un message de
+    -- refus) n'atteignait donc jamais l'ecran, meme plateau redessine. On ne
+    -- marque que ce qui change vraiment, pour ne pas payer un refresh e-ink a
+    -- chaque redessin.
+    t = @statut!
+    if @texte and t != @_statut_affiche
+      @_statut_affiche = t
+      @texte\setText t
+      UIManager\setDirty @texte
     UIManager\setDirty @, -> "ui", @[1][1].dimen
     -- Une partie finie est archivée une fois pour toutes, dès qu'elle s'affiche.
     @_archiver_si_finie!
     true
 
   ._maj_barre = =>
+    return unless @barre
+    -- Crochet OPTIONNEL du def : `def.maj_barre base` rend vrai quand le jeu
+    -- demande la RECONSTRUCTION de la barre (bouton extra qui APPARAIT ou
+    -- DISPARAIT selon l'etat — Go : « Estimer », qui n'existe qu'en phase de
+    -- marquage). `_maj_barre` est appele apres CHAQUE changement d'etat (coup,
+    -- annulation, reglage, nouvelle partie, coup machine) : c'est donc le seul
+    -- point ou ce genre de bascule peut etre surveille. Le jeu memorise l'etat
+    -- avant de demander la reconstruction, donc l'appel recursif
+    -- (`rafraichir_barre` -> `_maj_barre`) ne boucle pas.
+    if @def.maj_barre and @def.maj_barre @
+      @rafraichir_barre!
     return unless @barre
     annuler = @barre.boutons[2]
     if annuler

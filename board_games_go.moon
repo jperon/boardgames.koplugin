@@ -140,6 +140,26 @@ mortes_autorisees = -> mortes_memorisees! == true
 -- Phase de marquage : reglage actif ET partie finie (deux passages).
 phase_marquage = -> mortes_autorisees! and jeu\deux_passes!
 
+-- Phase de marquage telle que la BARRE l'a vue pour la derniere fois. La barre
+-- n'est reconstruite que sur demande (`maj_barre` ci-dessous) : sans cette
+-- memorisation, le bouton « Estimer » — qui n'existe qu'en phase de marquage —
+-- n'apparaitrait jamais, la base ne relisant `boutons_extra` qu'a l'init et
+-- dans `rafraichir_barre`.
+phase_barre = nil
+
+-- Crochet `def.maj_barre (base)` : appele par la base a CHAQUE `_maj_barre`,
+-- donc apres chaque coup, annulation, reglage ou nouvelle partie — c'est le
+-- seul point par lequel l'etat « phase de marquage » peut changer sans qu'on
+-- disperse des appels. Renvoie vrai pour que la base reconstruise la barre ;
+-- la phase est memorisee AVANT, donc l'appel recursif
+-- (`rafraichir_barre` -> `_maj_barre`) ne boucle pas.
+surveiller_phase = (base) ->
+  p = phase_marquage!
+  return false if p == phase_barre
+  phase_barre = p
+  trace "go : phase de marquage", p
+  true
+
 -- Nombre de pierres marquees (le marquage est une table indexee par cle, son
 -- `#` est donc toujours 0 : on compte les entrees).
 compte_mortes = ->
@@ -185,12 +205,15 @@ texte_mortes = -> "[#{mortes_autorisees! and "x" or " "}] Pierres mortes"
 
 -- Bascule le reglage : le marquage courant est sans objet, on le vide, on
 -- redessine et on rouvre l'etape (comme « analyse en arriere-plan » dans la
--- base).
+-- base, qui appelle `principal` — donc `fermer` — avant de rouvrir). Sans le
+-- `fermer_reglages` ci-dessous, les DEUX dialogues resteraient empiles (il
+-- faudrait deux Escape pour revenir au plateau).
 basculer_mortes = (base) ->
   Reglages.sauver "go", {mortes: not mortes_autorisees!}
   vider_marquage!
   trace "go : pierres mortes", mortes_autorisees!
   base\redessiner!
+  base\fermer_reglages!
   base\ouvrir_reglages!
   true
 
@@ -234,18 +257,28 @@ poser_komi = (k) ->
   trace "go : komi", k
   k
 
--- Choix du komi : dialogue modal, comme les choix de couleur / delai de la
--- base commune.
+-- Choix du komi : dialogue modal, comme les choix de couleur / delai /
+-- taille d'icones de la base commune. Meme contrat : `buttons` est une liste
+-- de LIGNES de boutons (ButtonDialog rejette un bouton pose a plat), et le
+-- dialogue du choix est FERME avant que les reglages ne soient rouvres.
 choisir_komi = (base) ->
   ButtonDialog = require "ui/widget/buttondialog"
+  -- Les reglages s'effacent d'abord, le dialogue du choix prend la place ; a la
+  -- pose d'un komi, c'est le dialogue du CHOIX qui s'efface, puis les reglages
+  -- se rouvrent : jamais deux dialogues empiles.
+  base\fermer_reglages!
+  choix = nil
   poser = (k) ->
+    UIManager\close choix if choix
+    choix = nil
     poser_komi k
     base\redessiner!
     base\ouvrir_reglages!
   lignes = {}
   for k in *KOMIS
-    lignes[#lignes + 1] = {text: "Komi : #{fr k}", callback: -> poser k}
-  UIManager\show ButtonDialog\new {title: def.titre, modal: true, buttons: lignes}
+    lignes[#lignes + 1] = {{text: "Komi : #{fr k}", callback: -> poser k}}
+  choix = ButtonDialog\new {title: def.titre, modal: true, buttons: lignes}
+  UIManager\show choix
   true
 
 -- Taille memorisee dans les reglages du jeu ; 9 par defaut.
@@ -310,15 +343,31 @@ demander_taille = (base) ->
 -- Go (fabrique `moteur` injectable d'adversaire.moon). Le niveau est un
 -- indice 1..10 : `AiGo.moteur` le convertit en budget de temps.
 --
--- `AiGo.moteur` accepte l'horloge soit seule, soit dans une table d'options
+-- -- `AiGo.moteur` accepte l'horloge soit seule, soit dans une table d'options
 -- {horloge, iterations_max} : on la met TOUJOURS dans la table (un seul
 -- chemin de code, et la borne d'iterations des tests). `horloge` vient ici
--- du controleur (fonction murale).
+-- du controleur (fonction murale) ; a defaut on retombe sur la meme horloge
+-- MURALE, jamais sur le `os.clock` (temps CPU) d'`ai_go.maintenant` : le
+-- budget d'iterations compte ici le temps reel, pauses de l'interface
+-- comprises.
+-- Horloge MURALE en ms (monotone si KOReader est la, sinon `os.time` + fraction
+-- d'`os.clock`) : la meme que celle d'`adversaire.moon`. Sert de repli quand
+-- `moteur_go` est appele sans horloge (le controleur en fournit toujours une).
+horloge_murale = nil
+horloge_murale = ->
+  return horloge_murale if horloge_murale
+  ok, time = pcall require, "ui/time"
+  if ok and time and time.now and time.to_ms
+    horloge_murale = -> time.to_ms time.now!
+  else
+    horloge_murale = -> os.time! * 1000 + (os.clock! % 1) * 1000
+  horloge_murale
+
 moteur_go = (position, niveau, horloge) ->
   opts = if type(horloge) == "table"
     horloge
   else
-    {horloge: horloge}
+    {horloge: horloge or horloge_murale!}
   AiGo.moteur position, niveau, opts
 
 def = {
@@ -604,6 +653,10 @@ def = {
   -- Liste d'extras dependent de l'etat : le bouton « Estimer » (marquage
   -- estime par simulation) n'existe qu'en phase de marquage — la base
   -- relit `boutons_extra` a chaque `_maj_barre`.
+  -- Reconstruction demandee de la barre : « Estimer » apparait/disparait avec
+  -- la phase de marquage (cf. `maj_barre`).
+  maj_barre: (base) -> surveiller_phase base
+
   boutons_extra: (base) ->
     liste = {
       {icone: "chevron.right", nom: "Passer"}
@@ -803,6 +856,8 @@ Go = with WidgetContainer\extend
   :KOMIS
   :komi_courant
   :poser_komi
+  :choisir_komi
+  :surveiller_phase
   :estimer
   :basculer_morte
   :compte_mortes

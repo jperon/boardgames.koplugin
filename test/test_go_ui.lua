@@ -1328,6 +1328,236 @@ push(helpers.runTest("go : marquage — une nouvelle partie l'efface", function(
     return helpers.assertEqual(#Go.liste_morts(), 0, "nouvelle partie : marquage efface")
   end)
 end))
+local compter_rafraichir = nil
+local position_marquage
+position_marquage = function()
+  jeu:commencer(9)
+  local _list_0 = {
+    {
+      1,
+      2
+    },
+    {
+      2,
+      1
+    },
+    {
+      2,
+      2
+    },
+    {
+      1,
+      3
+    },
+    {
+      3,
+      3
+    },
+    {
+      3,
+      2
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local _des_0 = _list_0[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 2)
+  end
+  poser(2, 2, 1)
+  local _list_1 = {
+    {
+      5,
+      4
+    },
+    {
+      4,
+      5
+    },
+    {
+      5,
+      5
+    },
+    {
+      5,
+      6
+    },
+    {
+      6,
+      5
+    }
+  }
+  for _index_0 = 1, #_list_1 do
+    local _des_0 = _list_1[_index_0]
+    local x, y
+    x, y = _des_0[1], _des_0[2]
+    poser(x, y, 1)
+  end
+  local aide = jeu:exporter()
+  local base = base_factice()
+  base.rafraichir_barre = function(soi)
+    assert(soi == base, "rafraichir_barre appelé sans self (point au lieu d'un antislash ?)")
+    return compter_rafraichir()
+  end
+  def.action_extra("Passer", base)
+  def.action_extra("Passer", base)
+  return base, aide
+end
+local noms_barre
+noms_barre = function(base)
+  local liste = { }
+  local _list_0 = def.boutons_extra(base)
+  for _index_0 = 1, #_list_0 do
+    local b = _list_0[_index_0]
+    liste[#liste + 1] = b.nom
+  end
+  return liste
+end
+local contient
+contient = function(liste, nom)
+  for _index_0 = 1, #liste do
+    local n = liste[_index_0]
+    if n == nom then
+      return true
+    end
+  end
+  return false
+end
+push(helpers.runTest("go : « Estimer » dans la barre a l'arrivee puis a la sortie du marquage", function()
+  marquage_vide()
+  local base, aide = position_marquage()
+  local n = 0
+  compter_rafraichir = function()
+    n = n + 1
+  end
+  local maj_barre
+  maj_barre = function()
+    if def.maj_barre(base) then
+      return base:rafraichir_barre()
+    end
+  end
+  avec_mortes(true, function()
+    helpers.assertTrue(maj_barre(), "phase de marquage : reconstruction demandee")
+    helpers.assertEqual(n, 1, "une seule reconstruction")
+    helpers.assertTrue(contient(noms_barre(base(), "Estimer")), "bouton « Estimer » present en phase de marquage")
+    helpers.assertTrue(maj_barre() == false, "rien de nouveau : pas de reconstruction")
+    helpers.assertEqual(n, 1, "toujours une seule reconstruction")
+    jeu:importer(aide)
+    helpers.assertTrue(maj_barre(), "sortie de phase : reconstruction demandee")
+    helpers.assertEqual(n, 2)
+    return helpers.assertFalse(contient(noms_barre(base(), "Estimer")), "bouton « Estimer » absent hors phase de marquage")
+  end)
+  compter_rafraichir = nil
+end))
+local UI = require("ui/uimanager")
+local pile_dialogues = { }
+local show_o, close_o = UI.show, UI.close
+UI.show = function(soi, w)
+  assert(soi == UI, "UIManager\\show appelé sans self")
+  pile_dialogues[#pile_dialogues + 1] = w
+  return show_o(UI, w)
+end
+UI.close = function(soi, w)
+  assert(soi == UI, "UIManager\\close appelé sans self")
+  for i = #pile_dialogues, 1, -1 do
+    if pile_dialogues[i] == w then
+      table.remove(pile_dialogues, i)
+      break
+    end
+  end
+  return close_o(UI, w)
+end
+local bouton
+bouton = function(dialogue, texte)
+  local _list_0 = dialogue.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == texte then
+        return b
+      end
+    end
+  end
+  return nil
+end
+local base_reglages
+base_reglages = function()
+  local base = {
+    def = def,
+    config = {
+      machine = false,
+      joueur = 1,
+      niveau = 5,
+      delai = 0.3,
+      aide = {
+        j1 = false,
+        j2 = false
+      }
+    },
+    appels = { }
+  }
+  local meta = {
+    __index = Go.Plateau
+  }
+  setmetatable(base, meta)
+  base.sauver_config = function(soi)
+    base.appels.sauver_config = true
+  end
+  base.redessiner = function(soi)
+    base.appels.redessiner = true
+  end
+  base.tour = function(soi)
+    return true
+  end
+  return base
+end
+push(helpers.runTest("go : komi — la liste s'ouvre (liste de LIGNES) et ne laisse qu'un dialogue", function()
+  pile_dialogues = { }
+  Go.poser_komi(7.5)
+  local base = base_reglages()
+  base:ouvrir_reglages()
+  helpers.assertEqual(#pile_dialogues, 1, "le dialogue des reglages est ouvert")
+  local b = bouton(pile_dialogues[1], "Komi : 7,5")
+  helpers.assertTrue(b, "ligne « Komi : 7,5 » presente")
+  b.callback()
+  helpers.assertEqual(#pile_dialogues, 1, "le dialogue des reglages a cede la place a la liste, sans doublon")
+  local choix = pile_dialogues[1]
+  helpers.assertTrue(choix.modal, "la liste est modale")
+  helpers.assertEqual(#choix.buttons, 4, "quatre valeurs de komi")
+  for i, k in ipairs({
+    0,
+    5.5,
+    6.5,
+    7.5
+  }) do
+    helpers.assertEqual(#choix.buttons[i], 1, "ligne " .. tostring(i) .. " : un seul bouton")
+    helpers.assertEqual(choix.buttons[i][1].text, "Komi : " .. tostring((tostring(k)):gsub("%.", ",")), "valeur " .. tostring(i) .. " de la liste")
+  end
+  choix.buttons[1][1].callback()
+  helpers.assertEqual(#pile_dialogues, 1, "un seul dialogue apres avoir pose le komi")
+  helpers.assertEqual(Go.komi_courant(), 0, "komi memorise")
+  helpers.assertTrue(bouton(pile_dialogues[1], "Komi : 0"), "l'etat affiche suit")
+  base:fermer_reglages()
+  helpers.assertEqual(#pile_dialogues, 0, "plus aucun dialogue")
+  return Go.poser_komi(7.5)
+end))
+push(helpers.runTest("go : « Pierres mortes » ne laisse pas deux dialogues", function()
+  pile_dialogues = { }
+  local s = reglages_go()
+  s.mortes = nil
+  local base = base_reglages()
+  base:ouvrir_reglages()
+  local b = bouton(pile_dialogues[1], "[ ] Pierres morts")
+  helpers.assertTrue(b, "ligne « Pierres mortes » presente")
+  b.callback()
+  helpers.assertEqual(#pile_dialogues, 1, "un seul dialogue apres la bascule")
+  helpers.assertTrue(bouton(pile_dialogues[1], "[x] Pierres mortes"), "etat affiche")
+  base:fermer_reglages()
+  helpers.assertEqual(#pile_dialogues, 0, "plus aucun dialogue")
+  s = reglages_go()
+  s.mortes = nil
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

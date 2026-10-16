@@ -841,8 +841,10 @@ do
     local fermer
     fermer = function()
       if etape then
-        return UIManager:close(etape)
+        UIManager:close(etape)
+        etape = nil
       end
+      return true
     end
     sauver_unjoueur = function()
       return Reglages.sauver(self.def.nom, {
@@ -1192,7 +1194,14 @@ do
       })
       return UIManager:show(etape)
     end
+    self._fermer_reglages = fermer
     principal()
+    return true
+  end
+  _with_0.fermer_reglages = function(self)
+    if self._fermer_reglages then
+      self:_fermer_reglages()
+    end
     return true
   end
   _with_0.joueur_aide = function(self)
@@ -1236,7 +1245,12 @@ do
   end
   _with_0.redessiner = function(self)
     self.def.dessiner(self.bb, self.u, self:ctx())
-    self.texte:setText(self:statut())
+    local t = self:statut()
+    if self.texte and t ~= self._statut_affiche then
+      self._statut_affiche = t
+      self.texte:setText(t)
+      UIManager:setDirty(self.texte)
+    end
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
@@ -1244,6 +1258,12 @@ do
     return true
   end
   _with_0._maj_barre = function(self)
+    if not (self.barre) then
+      return 
+    end
+    if self.def.maj_barre and self.def.maj_barre(self) then
+      self:rafraichir_barre()
+    end
     if not (self.barre) then
       return 
     end

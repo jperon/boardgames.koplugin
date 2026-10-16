@@ -990,5 +990,169 @@ push helpers.runTest "go : marquage — une nouvelle partie l'efface", ->
     def.nouvelle_partie_humaine!
     helpers.assertEqual #Go.liste_morts!, 0, "nouvelle partie : marquage efface"
 
+-- ===========================================================================
+-- 10) Barre : « Estimer » APPARAIT en phase de marquage, et DISPARAIT
+-- ===========================================================================
+-- La barre n'est reconstruite que sur demande explicite : `def.maj_barre base`
+-- (appele par la VRAIE base a chaque `_maj_barre`, cf. test_bg_plateau) rend
+-- vrai exactement quand la phase de marquage change depuis le dernier appel.
+-- Ici on reproduit ce que fait la base — `if def.maj_barre base then
+-- base\rafraichir_barre!` — sur une base factice dont les methodes sont
+-- STRICTES (cf. `base_factice` en tete de fichier).
+
+-- Meme position que `construire_marquage`, mais elle rend aussi l'instantane
+-- d'AVANT les deux passages : c'est lui que l'annulation restaure, et c'est ce
+-- qui fait quitter la phase de marquage.
+compter_rafraichir = nil
+
+position_marquage = ->
+  jeu\commencer 9
+  for {x, y} in *{{1, 2}, {2, 1}, {2, 2}, {1, 3}, {3, 3}, {3, 2}}
+    poser x, y, 2
+  poser 2, 2, 1
+  for {x, y} in *{{5, 4}, {4, 5}, {5, 5}, {5, 6}, {6, 5}}
+    poser x, y, 1
+  aide = jeu\exporter!
+  base = base_factice!
+  base.rafraichir_barre = (soi) ->
+    assert soi == base, "rafraichir_barre appelé sans self (point au lieu d'un antislash ?)"
+    compter_rafraichir!
+  def.action_extra "Passer", base
+  def.action_extra "Passer", base
+  base, aide
+
+-- Les boutons presents dans la barre, lus par leur nom.
+noms_barre = (base) ->
+  liste = {}
+  for b in *def.boutons_extra base
+    liste[#liste + 1] = b.nom
+  liste
+
+contient = (liste, nom) ->
+  for n in *liste
+    return true if n == nom
+  false
+
+push helpers.runTest "go : « Estimer » dans la barre a l'arrivee puis a la sortie du marquage", ->
+  marquage_vide!
+  base, aide = position_marquage!
+  n = 0
+  compter_rafraichir = -> n += 1
+  -- Ce que fait la base : le crochet du def peut demander la reconstruction.
+  maj_barre = -> if def.maj_barre base then base\rafraichir_barre!
+  avec_mortes true, ->
+    -- Etat de depart : la phase vient de s'ouvrir (deux passages) alors que la
+    -- barre ne connait encore rien -> une reconstruction, et « Estimer » existe.
+    helpers.assertTrue maj_barre!, "phase de marquage : reconstruction demandee"
+    helpers.assertEqual n, 1, "une seule reconstruction"
+    helpers.assertTrue contient(noms_barre base!, "Estimer"),
+      "bouton « Estimer » present en phase de marquage"
+    helpers.assertTrue maj_barre! == false, "rien de nouveau : pas de reconstruction"
+    helpers.assertEqual n, 1, "toujours une seule reconstruction"
+    -- L'annulation du dernier passage fait quitter la phase : le bouton doit
+    -- disparaitre de la barre.
+    jeu\importer aide
+    helpers.assertTrue maj_barre!, "sortie de phase : reconstruction demandee"
+    helpers.assertEqual n, 2
+    helpers.assertFalse contient(noms_barre base!, "Estimer"),
+      "bouton « Estimer » absent hors phase de marquage"
+  compter_rafraichir = nil
+
+-- ===========================================================================
+-- 11) Komi : la liste des 4 valeurs, et un seul dialogue a l'ecran
+-- ===========================================================================
+-- On pilote la VRAIE `ouvrir_reglages` de la base (instance a double de
+-- `__index = Go.Plateau`), et le faux UIManager est instrumente pour TENIR LA
+-- PILE des dialogues affiches : c'est elle qui prouve qu'aucun dialogue ne
+-- reste empile.
+
+UI = require "ui/uimanager"
+pile_dialogues = {}
+show_o, close_o = UI.show, UI.close
+UI.show = (soi, w) ->
+  assert soi == UI, "UIManager\\show appelé sans self"
+  pile_dialogues[#pile_dialogues + 1] = w
+  show_o UI, w
+UI.close = (soi, w) ->
+  assert soi == UI, "UIManager\\close appelé sans self"
+  for i = #pile_dialogues, 1, -1
+    if pile_dialogues[i] == w
+      table.remove pile_dialogues, i
+      break
+  close_o UI, w
+
+-- Bouton d'un dialogue, cherche par son libelle exact.
+bouton = (dialogue, texte) ->
+  for ligne in *dialogue.buttons
+    for b in *ligne
+      return b if b.text == texte
+  nil
+
+-- Plateau a double : tout le cycle de vie des reglages est celui de la VRAIE
+-- base ; seules la sauvegarde de config, le redessin et le tour sont doubles
+-- (ils ne sont pas l'objet du test).
+base_reglages = ->
+  base = {
+    def: def
+    config: {machine: false, joueur: 1, niveau: 5, delai: 0.3
+             aide: {j1: false, j2: false}}
+    appels: {}
+  }
+  meta = {__index: Go.Plateau}
+  setmetatable base, meta
+  base.sauver_config = (soi) -> base.appels.sauver_config = true
+
+  base.redessiner = (soi) -> base.appels.redessiner = true
+  base.tour = (soi) -> true
+  base
+
+push helpers.runTest "go : komi — la liste s'ouvre (liste de LIGNES) et ne laisse qu'un dialogue", ->
+  pile_dialogues = {}
+  Go.poser_komi 7.5
+  base = base_reglages!
+  base\ouvrir_reglages!
+  helpers.assertEqual #pile_dialogues, 1, "le dialogue des reglages est ouvert"
+  -- Le bouton « Komi » est bien la, avec son etat courant.
+  b = bouton pile_dialogues[1], "Komi : 7,5"
+  helpers.assertTrue b, "ligne « Komi : 7,5 » presente"
+  b.callback!
+  -- La liste des choix : 4 LIGNES d'UN bouton chacune (ButtonDialog rejette un
+  -- bouton pose a plat — cf. le double `ui/widget/buttondialog`).
+  helpers.assertEqual #pile_dialogues, 1,
+    "le dialogue des reglages a cede la place a la liste, sans doublon"
+  choix = pile_dialogues[1]
+  helpers.assertTrue choix.modal, "la liste est modale"
+  helpers.assertEqual #choix.buttons, 4, "quatre valeurs de komi"
+  for i, k in ipairs {0, 5.5, 6.5, 7.5}
+    helpers.assertEqual #choix.buttons[i], 1, "ligne #{i} : un seul bouton"
+    helpers.assertEqual choix.buttons[i][1].text, "Komi : #{(tostring k)\gsub "%.", ","}",
+      "valeur #{i} de la liste"
+  -- Choix de 0 : la liste se ferme, le komi est pose, les reglages reviennent —
+  -- et il n'y a qu'UN dialogue.
+  choix.buttons[1][1].callback!
+  helpers.assertEqual #pile_dialogues, 1, "un seul dialogue apres avoir pose le komi"
+  helpers.assertEqual Go.komi_courant!, 0, "komi memorise"
+  helpers.assertTrue bouton(pile_dialogues[1], "Komi : 0"), "l'etat affiche suit"
+  -- Et les reglages se ferment normalement (un seul Escape suffira).
+  base\fermer_reglages!
+  helpers.assertEqual #pile_dialogues, 0, "plus aucun dialogue"
+  Go.poser_komi 7.5
+
+push helpers.runTest "go : « Pierres mortes » ne laisse pas deux dialogues", ->
+  pile_dialogues = {}
+  s = reglages_go!
+  s.mortes = nil
+  base = base_reglages!
+  base\ouvrir_reglages!
+  b = bouton pile_dialogues[1], "[ ] Pierres morts"
+  helpers.assertTrue b, "ligne « Pierres mortes » presente"
+  b.callback!
+  helpers.assertEqual #pile_dialogues, 1, "un seul dialogue apres la bascule"
+  helpers.assertTrue bouton(pile_dialogues[1], "[x] Pierres mortes"), "etat affiche"
+  base\fermer_reglages!
+  helpers.assertEqual #pile_dialogues, 0, "plus aucun dialogue"
+  s = reglages_go!
+  s.mortes = nil
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

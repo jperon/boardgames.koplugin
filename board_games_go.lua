@@ -182,6 +182,17 @@ local phase_marquage
 phase_marquage = function()
   return mortes_autorisees() and jeu:deux_passes()
 end
+local phase_barre = nil
+local surveiller_phase
+surveiller_phase = function(base)
+  local p = phase_marquage()
+  if p == phase_barre then
+    return false
+  end
+  phase_barre = p
+  trace("go : phase de marquage", p)
+  return true
+end
 local compte_mortes
 compte_mortes = function()
   local n = 0
@@ -248,6 +259,7 @@ basculer_mortes = function(base)
   vider_marquage()
   trace("go : pierres mortes", mortes_autorisees())
   base:redessiner()
+  base:fermer_reglages()
   base:ouvrir_reglages()
   return true
 end
@@ -299,8 +311,14 @@ end
 local choisir_komi
 choisir_komi = function(base)
   local ButtonDialog = require("ui/widget/buttondialog")
+  base:fermer_reglages()
+  local choix = nil
   local poser
   poser = function(k)
+    if choix then
+      UIManager:close(choix)
+    end
+    choix = nil
     poser_komi(k)
     base:redessiner()
     return base:ouvrir_reglages()
@@ -309,17 +327,20 @@ choisir_komi = function(base)
   for _index_0 = 1, #KOMIS do
     local k = KOMIS[_index_0]
     lignes[#lignes + 1] = {
-      text = "Komi : " .. tostring(fr(k)),
-      callback = function()
-        return poser(k)
-      end
+      {
+        text = "Komi : " .. tostring(fr(k)),
+        callback = function()
+          return poser(k)
+        end
+      }
     }
   end
-  UIManager:show(ButtonDialog:new({
+  choix = ButtonDialog:new({
     title = def.titre,
     modal = true,
     buttons = lignes
-  }))
+  })
+  UIManager:show(choix)
   return true
 end
 local taille_memorise
@@ -393,6 +414,23 @@ demander_taille = function(base)
   appliquer_taille(base, t)
   return true
 end
+local horloge_murale = nil
+horloge_murale = function()
+  if horloge_murale then
+    return horloge_murale
+  end
+  local ok, time = pcall(require, "ui/time")
+  if ok and time and time.now and time.to_ms then
+    horloge_murale = function()
+      return time.to_ms(time.now())
+    end
+  else
+    horloge_murale = function()
+      return os.time() * 1000 + (os.clock() % 1) * 1000
+    end
+  end
+  return horloge_murale
+end
 local moteur_go
 moteur_go = function(position, niveau, horloge)
   local opts
@@ -400,7 +438,7 @@ moteur_go = function(position, niveau, horloge)
     opts = horloge
   else
     opts = {
-      horloge = horloge
+      horloge = horloge or horloge_murale()
     }
   end
   return AiGo.moteur(position, niveau, opts)
@@ -719,6 +757,9 @@ def = {
     }
     return lignes
   end,
+  maj_barre = function(base)
+    return surveiller_phase(base)
+  end,
   boutons_extra = function(base)
     local liste = {
       {
@@ -920,6 +961,8 @@ return {
   KOMIS = KOMIS,
   komi_courant = komi_courant,
   poser_komi = poser_komi,
+  choisir_komi = choisir_komi,
+  surveiller_phase = surveiller_phase,
   estimer = estimer,
   basculer_morte = basculer_morte,
   compte_mortes = compte_mortes,
