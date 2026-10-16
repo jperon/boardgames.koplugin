@@ -155,7 +155,7 @@ demander_taille = (base) ->
 -- indice 1..10 : `AiGo.moteur` le convertit en budget de temps.
 --
 -- `AiGo.moteur` accepte l'horloge soit seule, soit dans une table d'options
--- {horloge, iterations_max} : on la.package TOUJOURS dans la table (un seul
+-- {horloge, iterations_max} : on la met TOUJOURS dans la table (un seul
 -- chemin de code, et la borne d'iterations des tests). `horloge` vient ici
 -- du controleur (fonction murale).
 moteur_go = (position, niveau, horloge) ->
@@ -446,7 +446,7 @@ def = {
     }
 
   -- Coup rendu par le moteur : 0 = passe, sinon le codage public (1..n²),
-  -- converti par `position\vers_xy` (methode : ANTLASLAV, jamais un point).
+  -- converti par `position\vers_xy` (appel de METHODE : antislash, jamais un point).
   appliquer_coup_machine: (coup, position) ->
     if coup == 0
       jeu\passer!
