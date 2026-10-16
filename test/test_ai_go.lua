@@ -834,6 +834,137 @@ push(helpers.runTest("ai_go : 19x19, le plafond par défaut borne l'arbre et res
   print(("\n  19x19 : " .. tostring(m.iterations) .. " simulations, " .. tostring(m.noeuds) .. " nœuds, ") .. tostring(math.floor(duree * 1000)) .. " ms (plafond " .. tostring(AiGo.NOEUDS_MAX) .. ")")
   return verifier_legal(plateau, m.meilleur, "19x19")
 end))
+local plateau_mortes
+plateau_mortes = function()
+  local plateau = goban(9)
+  for _, c in ipairs({
+    {
+      1,
+      2
+    },
+    {
+      2,
+      1
+    },
+    {
+      2,
+      2
+    },
+    {
+      1,
+      3
+    },
+    {
+      3,
+      3
+    },
+    {
+      3,
+      2
+    }
+  }) do
+    plateau[c[2]][c[1]] = 2
+  end
+  plateau[2][2] = 1
+  for _, c in ipairs({
+    {
+      5,
+      4
+    },
+    {
+      4,
+      5
+    },
+    {
+      5,
+      5
+    },
+    {
+      5,
+      6
+    },
+    {
+      6,
+      5
+    }
+  }) do
+    plateau[c[2]][c[1]] = 1
+  end
+  return plateau
+end
+local position_mortes
+position_mortes = function(plateau, graine)
+  return AiGo.nouveau({
+    taille = 9,
+    plateau = plateau,
+    joueur = 1,
+    komi = 7.5,
+    graine = graine
+  })
+end
+local liste
+liste = function(m)
+  local sortie = { }
+  for _, c in ipairs(m) do
+    sortie[#sortie + 1] = tostring(c[1]) .. "," .. tostring(c[2])
+  end
+  table.sort(sortie)
+  return sortie
+end
+push(helpers.runTest("ai_go :AiGo.mortes marque la pierre NOIRE entouree, pas le groupe vivant", function()
+  local plateau = plateau_mortes()
+  local m = AiGo.mortes(position_mortes(plateau, 20261016), 40)
+  local l = liste(m)
+  helpers.assertEqual(#l, 1, "une seule pierre estimee morte (" .. tostring(concat(l, ' ')) .. ")")
+  helpers.assertEqual(l[1], "2,2", "la pierre noire entouree de blanc")
+  return helpers.assertEqual(plateau[2][2], 1, "la pierre est toujours la")
+end))
+push(helpers.runTest("ai_go :AiGo.mortes est DETERMINISTE (graine fixe)", function()
+  local plateau = plateau_mortes()
+  local p = position_mortes(plateau, 20261016)
+  local l1 = liste(AiGo.mortes(p, 40))
+  local l2 = liste(AiGo.mortes(p, 40))
+  helpers.assertEqual(concat(l1, ","), concat(l2, ","), "meme graine, memes fins de partie, meme resultat")
+  local q = AiGo.nouveau({
+    taille = 9,
+    plateau = plateau,
+    joueur = 1,
+    komi = 7.5
+  })
+  return helpers.assertEqual(concat(liste(AiGo.mortes(q, 40)), ","), concat(l1, ","), "sans graine explicite, meme resultat")
+end))
+push(helpers.runTest("ai_go :AiGo.mortes est ROBUSTE aux graines et au nombre de simulations", function()
+  local plateau = plateau_mortes()
+  for _, graine in ipairs({
+    1,
+    2,
+    42,
+    777,
+    987654
+  }) do
+    for _, n in ipairs({
+      20,
+      40,
+      60
+    }) do
+      local l = liste(AiGo.mortes(position_mortes(plateau, graine), n))
+      helpers.assertEqual(concat(l, ","), "2,2", "graine " .. tostring(graine) .. ", " .. tostring(n) .. " simulations : " .. tostring(concat(l, ' ')) .. " (seuil " .. tostring(AiGo.SEUIL_MORT) .. ")")
+    end
+  end
+end))
+push(helpers.runTest("ai_go :AiGo.mortes rend une liste exploitable par Score.score", function()
+  local plateau = plateau_mortes()
+  local m = AiGo.mortes(position_mortes(plateau, 20261016), 40)
+  local avant = Score:score(plateau, 7.5)
+  local apres = Score:score(plateau, 7.5, m)
+  return helpers.assertEqual(apres.noir, avant.noir - 1, "la pierre estimee morte sort du decompte chinois (" .. tostring(avant.noir) .. " -> " .. tostring(apres.noir) .. ")")
+end))
+push(helpers.runTest("ai_go :AiGo.mortes tolere un goban vide et un nombre aberrant", function()
+  local vide = goban(9)
+  helpers.assertEqual(#AiGo.mortes(position_mortes(vide, 1), 10), 0, "goban vide : rien a marquer")
+  helpers.assertEqual(#AiGo.mortes(position_mortes(plateau_mortes(), 1), 0), 1, "zero simulation : on prend la majorite des groupes (0/1 = mort)")
+  return helpers.assertEqual(#AiGo.mortes(position_mortes(plateau_mortes(), 1), -3), 1, "nombre negatif : ramene a 1")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

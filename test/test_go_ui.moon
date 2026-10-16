@@ -51,7 +51,8 @@ Reglages = require("bg_ouverture").Reglages
 store = {}
 Reglages.data_dir = "./tests/tmp"
 Reglages.new_settings = (chemin) ->
-  store[chemin] or= {}
+  store[chemin] = {} unless store[chemin]
+  store[chemin]
   d = store[chemin]
   {
     readSetting: (_, cle) -> d[cle]
@@ -740,16 +741,22 @@ construire_position_komi = ->
     poser x, y, 2
   true
 
--- Reglages memorises du jeu (store injecte en tete de fichier).
-reglages_go = -> store["#{Reglages.repertoire!}/#{Reglages.nom_fichier "go"}"]
+-- Reglages memorises du jeu (store injecte en tete de fichier) : la table
+-- n'existe qu'apres le premier `Reglages.ouvrir`, on la cree donc ici
+-- (c'est la meme table que celle qu'`ouvrir` reutilise).
+reglages_go = ->
+  chemin = "#{Reglages.repertoire!}/#{Reglages.nom_fichier "go"}"
+  store[chemin] = {} unless store[chemin]
+  store[chemin]
 
 -- Fait tourner `fn` avec un komi memorise, puis rend la valeur memorisee.
 avec_komi = (k, fn) ->
   s = reglages_go!
   avant = s.komi
   s.komi = k
-  valeur = fn!
+  ok, valeur = pcall fn
   s.komi = avant
+  error valeur unless ok
   valeur
 
 push helpers.runTest "go : komi — le reglage decide du verdict (position a 1 point d'ecart)", ->
@@ -779,22 +786,209 @@ push helpers.runTest "go : komi — defaut 7,5, et valeur hors liste rejetee", -
 push helpers.runTest "go : komi — le reglage est PERSISTE et repris partout", ->
   s = reglages_go!
   avant = s.komi
-  Go.poser_komi 5.5
-  helpers.assertEqual s.komi, 5.5, "valeur ecrite dans les reglages"
-  helpers.assertEqual Go.komi_courant!, 5.5, "valeur relue"
-  construire_position_komi!
+  ok, err = pcall ->
+    Go.poser_komi 5.5
+    helpers.assertEqual s.komi, 5.5, "valeur ecrite dans les reglages"
+    helpers.assertEqual Go.komi_courant!, 5.5, "valeur relue"
+    construire_position_komi!
+    base = base_factice!
+    def.action_extra "Passer", base
+    def.action_extra "Passer", base
+    lignes = table.concat def.texte_statut!, "\n"
+    helpers.assertTrue lignes\find("komi 5,5", 1, true) ~= nil,
+      "komi affiche dans le texte d'etat (lignes : #{lignes})"
+    helpers.assertEqual def.position_ia!.komi, 5.5, "komi transmis au moteur"
+    texte = def.convertir_export "sgf", require("bg_partie").nouvelle {jeu: "go", coups: {"e5"}}
+    helpers.assertTrue texte\find("KM[5.5]", 1, true) ~= nil,
+      "komi dans l'export SGF (texte : #{texte})"
+    helpers.assertEqual def.resultat_partie!, "1-0", "13 contre 6 + 5,5 : les noirs"
+    s.komi = avant
+  s.komi = avant
+  error err unless ok
+
+-- ===========================================================================
+-- 9) Pierres mortes : marquage facultatif (lot 5)
+-- ===========================================================================
+
+-- Fait tourner `fn` avec le reglage « Pierres morts » a `v`, puis rend la
+-- valeur memorisee (les reglages sont partages par tous les tests du fichier).
+avec_mortes = (v, fn) ->
+  s = reglages_go!
+  avant = s.mortes
+  s.mortes = v
+  ok, valeur = pcall fn
+  s.mortes = avant
+  error valeur unless ok
+  valeur
+
+-- Position de marquage : deux groupes noirs, l'un mort (entoure de blanc),
+-- l'autre vivant a deux yeux. Terminee par deux passages.
+construire_marquage = ->
+  jeu\commencer 9
+  for {x, y} in *{{1, 2}, {2, 1}, {2, 2}, {1, 3}, {3, 3}, {3, 2}}
+    poser x, y, 2
+  poser 2, 2, 1
+  for {x, y} in *{{5, 4}, {4, 5}, {5, 5}, {5, 6}, {6, 5}}
+    poser x, y, 1
   base = base_factice!
   def.action_extra "Passer", base
   def.action_extra "Passer", base
-  lignes = table.concat def.texte_statut!, "\n"
-  helpers.assertTrue lignes\find("komi 5,5", 1, true) ~= nil,
-    "komi affiche dans le texte d'etat (lignes : #{lignes})"
-  helpers.assertEqual def.position_ia!.komi, 5.5, "komi transmis au moteur"
-  texte = def.convertir_export "sgf", require("bg_partie").nouvelle {jeu: "go", coups: {"e5"}}
-  helpers.assertTrue texte\find("KM[5.5]", 1, true) ~= nil,
-    "komi dans l'export SGF (texte : #{texte})"
-  helpers.assertEqual def.resultat_partie!, "1-0", "13 contre 6 + 5,5 : les noirs"
-  s.komi = avant
+  base
+
+-- Liste des pierres marquees, dans un ordre stable.
+marques = ->
+  liste = {}
+  m = Go.liste_morts!
+  for {x, y} in *m
+    liste[#liste + 1] = "#{x},#{y}"
+  table.sort liste
+  liste
+
+-- Le marquage est un etat TRANSITOIRE partage par tous les tests du fichier :
+-- chaque test de cette section repart d'un marquage vide.
+marquage_vide = ->
+  Go.vider_marquage!
+  true
+
+push helpers.runTest "go : sans le reglage, rien ne change (marquage inactif)", ->
+  marquage_vide!
+  base = construire_marquage!
+  avec_mortes false, ->
+    helpers.assertFalse Go.phase_marquage!, "phase de marquage inactive"
+    -- Le decompte porte sur le plateau BRUT : le groupe noir (2, 2) compte.
+    helpers.assertEqual #Go.liste_morts!, 0, "aucune pierre marquee"
+    -- Un tap ne marque rien, et ne pose pas non plus de pierre (partie finie).
+    avant = def.coups_joues!
+    def.tap 2, 2
+    helpers.assertEqual #Go.liste_morts!, 0, "toujours aucune pierre marquee"
+    helpers.assertEqual def.coups_joues!, avant, "aucun coup joue"
+
+push helpers.runTest "go : marquage — un tap bascule le GROUPE entier", ->
+  marquage_vide!
+  base = construire_marquage!
+  avec_mortes true, ->
+    helpers.assertTrue Go.phase_marquage!, "phase de marquage active"
+    helpers.assertEqual #Go.liste_morts!, 0, "rien de marque au depart"
+    helpers.assertTrue def.tap 2, 2, "tap sur la pierre morte"
+    -- (assertEqual compare avec `!=` : deux tables ne sont JAMAIS egales, on
+    -- compare donc la liste elt par elt.)
+    m = marques!
+    helpers.assertEqual #m, 1, "une seule pierre marquee (#{table.concat m, ' '})"
+    helpers.assertEqual m[1], "2,2", "la pierre est marquee"
+    helpers.assertTrue def.tap 2, 2, "second tap : on annule"
+    helpers.assertEqual #Go.liste_morts!, 0, "plus rien de marque"
+    -- Le GROUPE entier : les deux pierres du groupe sont marquees d'un coup.
+    jeu\commencer 9
+    for x = 1, 3
+      poser x, 9, 1
+      poser x, 8, 1
+    for x = 1, 3
+      poser x, 7, 2
+    base2 = base_factice!
+    def.action_extra "Passer", base2
+    def.action_extra "Passer", base2
+    def.tap 2, 9
+    helpers.assertEqual #Go.liste_morts!, 6, "les 6 pierres du groupe sont marquees"
+    helpers.assertFalse def.tap 5, 5, "tap sur une case vide : rien ne change"
+
+push helpers.runTest "go : marquage — le score retire les pierres MARQUEES", ->
+  -- Position a oeil + pierres noires (cf. construire_position_komi), komi 6,5 :
+  -- sans marquage les NOIRS gagnent 13 a 12,5. Les deux pierres noires du
+  -- groupe de (2, 2) sont MORTES : une fois marquees, elles sont retirees du
+  -- decompte (13 - 7 = 6) et les BLANCS gagnent — le marquage change donc bien
+  -- le verdict, il ne fait pas qu'un detail d'affichage.
+  marquage_vide!
+  construire_position_komi!
+  base = base_factice!
+  avec_mortes true, ->
+    avec_komi 6.5, ->
+      def.action_extra "Passer", base
+      def.action_extra "Passer", base
+      v = lignes_verdict def.texte_statut!
+      helpers.assertEqual #v, 1, "un seul verdict avant marquage"
+      helpers.assertTrue v[1]\find("Noirs gagnent", 1, true) ~= nil,
+        "sans marquage : les noirs gagnent (ligne : #{v[1]})"
+      helpers.assertTrue def.tap 1, 2, "le groupe noir est marque d'un tap"
+      -- Le groupe de (2, 2) est le couple (1, 2)-(1, 3) : un tap marque le
+      -- GROUPE entier, pas la seule pierre touchee.
+      m = Go.liste_morts!
+      helpers.assertEqual #m, 2, "les deux pierres du groupe sont marquees"
+      for {x, y} in *m
+        helpers.assertEqual jeu.plateau[y][x], 1, "la pierre (#{x}, #{y}) est bien noire"
+      v = lignes_verdict def.texte_statut!
+      helpers.assertEqual #v, 1, "un seul verdict apres marquage"
+      helpers.assertTrue v[1]\find("Blancs gagnent", 1, true) ~= nil,
+        "une fois marque, les blancs gagnent (ligne : #{v[1]})"
+      helpers.assertTrue v[1]\find("Noirs 6", 1, true) ~= nil,
+        "les pierres retirees ne comptent plus (ligne : #{v[1]})"
+      helpers.assertEqual def.resultat_partie!, "0-1", "resultat de partie 0-1"
+      helpers.assertTrue def.tap 1, 2, "second tap : le marquage s'annule"
+      helpers.assertEqual #Go.liste_morts!, 0, "plus rien de marque"
+      v = lignes_verdict def.texte_statut!
+      helpers.assertTrue v[1]\find("Noirs gagnent", 1, true) ~= nil,
+        "retour au decompte du plateau brut (ligne : #{v[1]})"
+      -- L'annulation passe par l'importeur, qui vide aussi le marquage.
+      helpers.assertTrue def.tap 1, 2
+      helpers.assertEqual #Go.liste_morts!, 2, "marque"
+      def.importer def.exporter!
+      helpers.assertEqual #Go.liste_morts!, 0, "l'annulation efface le marquage"
+
+push helpers.runTest "go : marquage — le texte d'etat invite a marquer, UN seul verdict", ->
+  marquage_vide!
+  construire_marquage!
+  avec_mortes true, ->
+    lignes = def.texte_statut!
+    texte = table.concat lignes, "\n"
+    helpers.assertTrue texte\find("Marquez les pierres mortes", 1, true) ~= nil,
+      "consigne de marquage (lignes : #{texte})"
+    verdicts = lignes_verdict lignes
+    helpers.assertEqual #verdicts, 1, "un seul verdict (#{table.concat verdicts, ' | '})"
+    -- Le tap marque le GROUPE entier de la pierre touchee : on compare au
+    -- groupe rendu par le moteur, sans figer un nombre.
+    g = jeu\groupe 1, 2
+    helpers.assertTrue def.tap 1, 2, "tap sur la pierre"
+    m = Go.liste_morts!
+    helpers.assertEqual #m, #g, "le groupe entier est marque (#{table.concat ["" for _ in *g], ' '})"
+    texte = table.concat def.texte_statut!, "\n"
+    helpers.assertTrue texte\find("#{#m} pierre(s) morte(s)", 1, true) ~= nil,
+      "compteur de pierres marquees (lignes : #{texte})"
+    verdicts = lignes_verdict def.texte_statut!
+    helpers.assertEqual #verdicts, 1, "toujours un seul verdict"
+
+push helpers.runTest "go : marquage — le bouton « Estimer » n'existe qu'en phase", ->
+  marquage_vide!
+  base = construire_marquage!
+  noms_extras = ->
+    liste = {}
+    for b in *def.boutons_extra base
+      liste[#liste + 1] = b.nom
+    liste
+  avec_mortes false, ->
+    helpers.assertTrue table.concat(noms_extras!, ",")\find("Estimer", 1, true) == nil,
+      "reglage desactive : pas de bouton Estimer"
+    helpers.assertFalse def.extra_actif "Estimer", "bouton inactif"
+  avec_mortes true, ->
+    helpers.assertTrue table.concat(noms_extras!, ",")\find("Estimer", 1, true) ~= nil,
+      "phase de marquage : bouton Estimer"
+    -- Estimation : la pierre noire entouree est morte, le groupe a deux yeux
+    -- reste vivant (tirage deterministe du moteur, cf. test_ai_go).
+    helpers.assertTrue def.action_extra("Estimer", base), "estimation effectuee"
+    m = marques!
+    helpers.assertTrue table.concat(m, ",")\find("2,2", 1, true) ~= nil,
+      "la pierre morte est estimee (marques : #{table.concat m, ' '})"
+    for cle in *m
+      x, y = cle\match "^(%d+),(%d+)$"
+      helpers.assertNotEqual jeu.plateau[tonumber y][tonumber x], 0,
+        "seule une pierre ESTIMEEe est marquee"
+
+push helpers.runTest "go : marquage — une nouvelle partie l'efface", ->
+  marquage_vide!
+  construire_marquage!
+  avec_mortes true, ->
+    def.tap 2, 2
+    helpers.assertEqual #Go.liste_morts!, 1, "marque"
+    def.nouvelle_partie_humaine!
+    helpers.assertEqual #Go.liste_morts!, 0, "nouvelle partie : marquage efface"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

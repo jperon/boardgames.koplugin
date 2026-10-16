@@ -7,8 +7,11 @@ local char
 char = string.char
 local clock
 clock = os.clock
-local concat
-concat = table.concat
+local concat, remove
+do
+  local _obj_0 = table
+  concat, remove = _obj_0.concat, _obj_0.remove
+end
 local KOMI = 7.5
 local C_EXPL = 0.7
 local W_PRISE, W_SAUV = 6, 3
@@ -1061,4 +1064,125 @@ Moteur.avancer = function(self, ms)
   end
   return false
 end
+local _scrap_0 = AiGo
+local SEUIL_MORT = 0.7
+local MORTES_PAR_DEFAUT = 40
+local copier_plateau
+copier_plateau = function(P, n)
+  local C = { }
+  for i = 1, n do
+    C[i] = P[i]
+  end
+  return C
+end
+local groupe_entier
+groupe_entier = function(P, g, i, vus)
+  local couleur = P[i]
+  local pile = {
+    i
+  }
+  vus[i] = true
+  local cases = { }
+  while #pile > 0 do
+    local c = remove(pile)
+    cases[#cases + 1] = c
+    local _list_0 = g.vois[c]
+    for _index_0 = 1, #_list_0 do
+      local v = _list_0[_index_0]
+      if P[v] == couleur and not vus[v] then
+        vus[v] = true
+        pile[#pile + 1] = v
+      end
+    end
+  end
+  return cases
+end
+Moteur.mortes = function(position, nb_playouts)
+  local P, g = position.p, position.g
+  if not (P and g) then
+    return { }
+  end
+  local nb = nb_playouts or MORTES_PAR_DEFAUT
+  if nb < 1 then
+    nb = 1
+  end
+  local vus = { }
+  local groupes = { }
+  for i = 1, g.n do
+    local _continue_0 = false
+    repeat
+      if P[i] == 0 or vus[i] then
+        _continue_0 = true
+        break
+      end
+      groupes[#groupes + 1] = groupe_entier(P, g, i, vus)
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  if #groupes == 0 then
+    return { }
+  end
+  local perdus = { }
+  for k = 1, #groupes do
+    perdus[k] = 0
+  end
+  for t = 1, nb do
+    local C = copier_plateau(P, g.n)
+    local rnd = aleatoire((function()
+      if position.graine then
+        return position.graine + t
+      else
+        return nil
+      end
+    end)())
+    playout(C, position.joueur, g, rnd, g.n * 2, g.centre)
+    for k = 1, #groupes do
+      local n = 0
+      local _list_0 = groupes[k]
+      for _index_0 = 1, #_list_0 do
+        local c = _list_0[_index_0]
+        if C[c] ~= P[c] then
+          n = n + 1
+        end
+      end
+      local _update_0 = k
+      perdus[_update_0] = perdus[_update_0] + n
+    end
+  end
+  local morts = { }
+  for k = 1, #groupes do
+    local _continue_0 = false
+    repeat
+      if perdus[k] <= SEUIL_MORT * nb * #groupes[k] then
+        _continue_0 = true
+        break
+      end
+      local _list_0 = groupes[k]
+      for _index_0 = 1, #_list_0 do
+        local c = _list_0[_index_0]
+        local x = c % g.taille
+        if x == 0 then
+          x = g.taille
+        else
+          local _scrap_1 = x
+        end
+        morts[#morts + 1] = {
+          x,
+          floor((c - 1) / g.taille) + 1
+        }
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return morts
+end
+AiGo.mortes = Moteur.mortes
+AiGo.SEUIL_MORT = SEUIL_MORT
+AiGo.MORTES_PAR_DEFAUT = MORTES_PAR_DEFAUT
 return AiGo

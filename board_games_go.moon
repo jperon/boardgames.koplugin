@@ -111,10 +111,117 @@ komi_courant = ->
     return v if k == v
   KOMI
 
--- Decompte chinois de la position courante, SANS marquage des pierres mortes
--- (lot 5). Le komi vient du reglage « Komi » (KOMI par defaut), et il est
--- ajoute au blanc par bg_go_score.
-score_courant = -> Score\score jeu.plateau, komi_courant!
+-- ===========================================================================
+-- Pierres mortes (marquage facultatif)
+-- ===========================================================================
+-- Reglage « Pierres mortes » : OUI ou NON, NON par defaut (comportement
+-- d'origine : decompte chinois sur le plateau BRUT, sans marquage). Quand le
+-- reglage est actif et que la partie est finie (deux passages), le joueur
+-- marque les groupes morts : un tap bascule le GROULE entier, et le decompte
+-- les retire (`Score.score plateau, komi, morts`). Le marquage est
+-- TRANSITOIRE : il est efface par l'annulation, par une nouvelle partie et
+-- par tout nouveau coup (cf. `def.importer`, `nouvelle_partie_humaine`,
+-- `appliquer_taille`) ; il ne va donc jamais dans une sauvegarde.
+
+-- Marquage courant : table "x,y" -> vrai (une entree = une pierre morte).
+marquage = {}
+-- Reglage « Pierres mortes » : seul un booleen VRAI l'active (une valeur
+-- absente vaut NON, comme le reste des reglages du jeu).
+mortes_memorisees = ->
+  v = nil
+  ok, err = pcall ->
+    v = (Reglages.ouvrir "go")\readSetting "mortes"
+  return false unless ok
+  v == true or v == 1 or v == "1"
+
+mortes_autorisees = -> mortes_memorisees! == true
+
+-- Phase de marquage : reglage actif ET partie finie (deux passages).
+phase_marquage = -> mortes_autorisees! and jeu\deux_passes!
+
+-- Nombre de pierres marquees (le marquage est une table indexee par cle, son
+-- `#` est donc toujours 0 : on compte les entrees).
+compte_mortes = ->
+  n = 0
+  for _ in pairs marquage
+    n += 1
+  n
+
+-- La pierre (x, y) est-elle marquee morte ?
+est_morte = (x, y) -> marquage["#{x},#{y}"] == true
+
+-- Liste {x, y} attendue par `Score.score` (liste de {x, y}).
+liste_morts = ->
+  liste = {}
+  for cle in pairs marquage
+    x, y = cle\match "^(%d+),(%d+)$"
+    liste[#liste + 1] = {tonumber(x), tonumber(y)} if x
+  liste
+
+-- Vide le marquage (nouvelle partie, annulation, nouveau coup, changement de
+-- taille) : le decompte redevient celui du plateau BRUT.
+vider_marquage = ->
+  marquage = {}
+  true
+
+-- Bascule le GROUPE entier de la pierre touchee (mort <-> vivant). Renvoie
+-- faux si la case touchee est vide (l'affichage ne changerait pas).
+basculer_morte = (x, y) ->
+  return false unless jeu\dans_plateau x, y
+  return false if jeu.plateau[y][x] == 0
+  cases = jeu\groupe x, y
+  mort = est_morte x, y
+  for {cx, cy} in *cases
+    cle = "#{cx},#{cy}"
+    if mort
+      marquage[cle] = nil
+    else
+      marquage[cle] = true
+  true
+
+-- Libelle du reglage « Pierres mortes » dans le menu des reglages.
+texte_mortes = -> "[#{mortes_autorisees! and "x" or " "}] Pierres mortes"
+
+-- Bascule le reglage : le marquage courant est sans objet, on le vide, on
+-- redessine et on rouvre l'etape (comme « analyse en arriere-plan » dans la
+-- base).
+basculer_mortes = (base) ->
+  Reglages.sauver "go", {mortes: not mortes_autorisees!}
+  vider_marquage!
+  trace "go : pierres mortes", mortes_autorisees!
+  base\redessiner!
+  base\ouvrir_reglages!
+  true
+
+-- Bouton « Estimer » : pre-remplit le marquage par SIMULATION de fins de
+-- partie (`ai_go.AiGo.mortes`), le joueur corrige ensuite a la main. Le
+-- bouton n'existe qu'en phase de marquage (cf. `boutons_extra`), qui suppose
+-- deja deux passages : aucun coup machine n'est possible a ce stade.
+estimer = ->
+  return false unless phase_marquage!
+  position = AiGo.nouveau {
+    taille: jeu.taille
+    plateau: jeu.plateau
+    joueur: jeu.joueur
+    vues: jeu.vues
+    komi: komi_courant!
+  }
+  vider_marquage!
+  n = 0
+  for {x, y} in *AiGo.mortes position
+    marquage["#{x},#{y}"] = true
+    n += 1
+  message = if n == 0
+    "Estimation : aucune pierre morte."
+  else
+    "Estimation : #{n} pierre(s) morte(s), à corriger au toucher."
+  true
+
+-- Decompte chinois de la position courante : decompte sur le plateau BRUT,
+-- moins les pierres MARQUEES mortes si le reglage « Pierres morts » est actif et
+-- que le joueur en a marque (sinon la liste est vide). Le komi vient du reglage
+-- « Komi » (KOMI par defaut) et il est ajoute au blanc par bg_go_score.
+score_courant = -> Score\score jeu.plateau, komi_courant!, liste_morts!
 
 -- Libelle du reglage « Komi » dans le menu des reglages.
 texte_komi = -> "Komi : #{fr komi_courant!}"
@@ -170,6 +277,7 @@ taille_suivante = ->
 -- `_recalculer`, `init_gestes`, `_maj_barre`, `redessiner` et `sauver`).
 appliquer_taille = (base, t) ->
   fixer_taille t
+  vider_marquage!
   jeu\commencer t
   message = nil
   base.historique\vider! if base.historique
@@ -229,6 +337,7 @@ def = {
   -- Partie neuve a la taille courante.
   nouvelle_partie_humaine: ->
     message = nil
+    vider_marquage!
     fixer_taille def.colonnes
     jeu\commencer def.colonnes
 
@@ -239,6 +348,7 @@ def = {
   -- AVANT son premier `_recalculer` : c'est ici que les dimensions du plateau
   -- deviennent justes.
   charger_sauvegarde: ->
+    vider_marquage!
     fixer_taille taille_memorise!
     if f = io.open "#{DataStorage\getDataDir!}/go.sav", "r"
       f\close!
@@ -252,7 +362,11 @@ def = {
 
   -- Instantane complet pour l'annulation (le journal en fait partie).
   exporter: -> jeu\exporter!
-  importer: (s) -> jeu\importer s
+  -- Le marquage n'est PAS dans l'instantane : l'annulation (qui repasse par
+  -- ici) l'efface, comme le fait toute nouvelle partie.
+  importer: (s) ->
+    vider_marquage!
+    jeu\importer s
 
   -- Contrat commun du journal : noms de cases ("d4") et "pass".
   coups: -> jeu\coups!
@@ -381,6 +495,13 @@ def = {
           -- trait par-dessus (5e argument = 1).
           bb\paintCircle cx, cy, rayon_pierre, clair
           bb\paintCircle cx, cy, rayon_pierre, trait, 1
+        -- Pierre MARQUEE MORTE : meme dessin, plus un petit disque PLEIN de
+        -- la couleur opposee a celle de la pierre (clair sur une pierre noire,
+        -- trait sur une pierre blanche) — donc toujours visible, et lisible
+        -- sur e-ink (aucune couleur, seulement trait / clair).
+        if phase_marquage! and est_morte x, y
+          bb\paintCircle cx, cy, max(1, floor(u / 6)),
+            couleur == 1 and clair or trait
     -- Derniere pierre jouee : un petit anneau de la couleur OPPOSEE a celle de
     -- la pierre (clair sur une pierre noire, trait sur une pierre blanche),
     -- donc visible dans les deux cas.
@@ -406,6 +527,15 @@ def = {
   -- Interaction : une pierre sur l'intersection (case) touchee. Un coup
   -- refuse ne change rien et laisse un message de raison dans l'etat.
   tap: (x, y) ->
+    -- Phase de marquage (reglage « Pierres mortes » actif, deux passages) :
+    -- plus aucune pierre ne se pose ; un tap sur une pierre bascule son
+    -- GROUPE entier entre mort et vivant.
+    if phase_marquage!
+      if basculer_morte x, y
+        message = nil
+        return true
+      message = "Touchez une pierre pour la marquer morte ou vivante."
+      return false
     if jeu\deux_passes!
       message = "La partie est finie (deux passages)."
       return false
@@ -424,14 +554,22 @@ def = {
   reglages_extra: (base) ->
     lignes = {}
     lignes[#lignes + 1] = {{text: texte_komi!, callback: -> choisir_komi base}}
+    lignes[#lignes + 1] = {{text: texte_mortes!, callback: -> basculer_mortes base}
+    }
     lignes
 
   -- Boutons extra : « Passer » (par la machinerie commune : historique,
   -- sauvegarde, redessin) et « Taille » du goban (9 -> 13 -> 19).
-  boutons_extra: {
-    {icone: "chevron.right", nom: "Passer"}
-    {icone: "appbar.crop", nom: "Taille du goban"}
-  }
+  -- Liste d'extras dependent de l'etat : le bouton « Estimer » (marquage
+  -- estime par simulation) n'existe qu'en phase de marquage — la base
+  -- relit `boutons_extra` a chaque `_maj_barre`.
+  boutons_extra: (base) ->
+    liste = {
+      {icone: "chevron.right", nom: "Passer"}
+      {icone: "appbar.crop", nom: "Taille du goban"}
+    }
+    liste[#liste + 1] = {icone: "appbar.search", nom: "Estimer"} if phase_marquage!
+    liste
   action_extra: (nom, base) ->
     if nom == "Passer"
       -- Appel de METHODE de la base : il faut `base\jouer_humain` (fleche
@@ -446,9 +584,15 @@ def = {
         true
     else if nom == "Taille du goban"
       demander_taille base
+    else if nom == "Estimer"
+      -- Comme « Passer » : la machinerie commune (historique, sauvegarde,
+      -- redessin) passe par `base\jouer_humain`.
+      base\jouer_humain estimer
     else
       false
-  extra_actif: (nom) -> nom != "Passer" or not jeu\deux_passes!
+  extra_actif: (nom) ->
+    return phase_marquage! if nom == "Estimer"
+    nom != "Passer" or not jeu\deux_passes!
 
   -- Texte d'etat : refus en cours, trait, goban, captures, passages et, en
   -- fin de partie, le decompte chinois detaille.
@@ -465,6 +609,15 @@ def = {
       else
         "Match nul"
       lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr komi_courant!}) — #{verdict}"
+      -- Phase de marquage : le decompte ci-dessus retire les pierres marquees
+      -- mortes. UNE SEULE ligne de verdict (les deux lignes ci-dessous n'en
+      -- sont pas une : elles rappellent le verdict et la marche a suivre).
+      if phase_marquage!
+        nb = compte_mortes!
+        lignes[#lignes + 1] = if nb == 0
+          "Marquez les pierres mortes (touchez un groupe) — verdict provisoire."
+        else
+          "Marquez les pierres mortes (touchez un groupe) — #{nb} pierre(s) morte(s)."
     else
       lignes[#lignes + 1] = "Les #{joueurs[jeu.joueur]} jouent."
     lignes[#lignes + 1] = "Goban #{jeu.taille}×#{jeu.taille}, komi #{fr komi_courant!}"
@@ -597,5 +750,12 @@ Go = with WidgetContainer\extend
   :KOMIS
   :komi_courant
   :poser_komi
+  :estimer
+  :basculer_morte
+  :compte_mortes
+  :vider_marquage
+  :liste_morts
+  :phase_marquage
+  :marquage
   :MOD
 }
