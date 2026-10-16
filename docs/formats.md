@@ -190,10 +190,13 @@ Une partie archivée est une table `bg_partie` sérialisée par `Partie.serialis
 dans `bg_partie.moon` : des en-têtes `[Cle "valeur"]` (chaque champ sur sa
 ligne), puis une ligne `Coups a|b|c` (séparateur `Notation.joindre`). Les
 en-têtes reconnus sont `[Jeu "…"]`, `[Date "AAAAMMJJ-HHMMSS"]`, `[Blancs]`,
-`[Noirs]`, `[Resultat]`, `[Machine]`, `[Joueur]`, `[Niveau]` ; les autres
+`[Noirs]`, `[Resultat]`, `[Machine]`, `[Joueur]`, `[Niveau]`, `[Taille]` ; les autres
 en-têtes sont ignorés à la lecture. Un fichier sans en-tête
-`[Jeu]` est refusé. Les trois valeurs de configuration (Machine, Joueur,
-Niveau) sont optionnelles : présentes seulement si `config` les définit.
+`[Jeu]` est refusé. Les valeurs de configuration (Machine, Joueur,
+Niveau, Taille) sont optionnelles : présentes seulement si `config` les définit.
+`[Taille]` (taille du plateau, pour le **Go** : 9, 13 ou 19) est absente des
+archives antérieures et des jeux à taille fixe ; sa lecture se fait par
+`tonumber`, une valeur illisible reste donc `nil`.
 
 ```
 [Jeu "chess"]
