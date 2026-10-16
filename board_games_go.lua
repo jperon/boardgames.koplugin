@@ -182,17 +182,6 @@ local phase_marquage
 phase_marquage = function()
   return mortes_autorisees() and jeu:deux_passes()
 end
-local phase_barre = { }
-local surveiller_phase
-surveiller_phase = function(base)
-  local p = phase_marquage()
-  if p == phase_barre then
-    return false
-  end
-  phase_barre = p
-  trace("go : phase de marquage", p)
-  return true
-end
 local compte_mortes
 compte_mortes = function()
   local n = 0
@@ -222,7 +211,6 @@ end
 local vider_marquage
 vider_marquage = function()
   marquage = { }
-  phase_barre = { }
   return true
 end
 local basculer_morte
@@ -741,9 +729,6 @@ def = {
     }
     return lignes
   end,
-  maj_barre = function(base)
-    return surveiller_phase(base)
-  end,
   boutons_extra = function(base)
     local liste = {
       {
@@ -755,12 +740,10 @@ def = {
         nom = "Taille du goban"
       }
     }
-    if phase_marquage() then
-      liste[#liste + 1] = {
-        icone = "appbar.search",
-        nom = "Estimer"
-      }
-    end
+    liste[#liste + 1] = {
+      icone = "appbar.search",
+      nom = "Estimer"
+    }
     return liste
   end,
   action_extra = function(nom, base)
@@ -946,7 +929,6 @@ return {
   komi_courant = komi_courant,
   poser_komi = poser_komi,
   choisir_komi = choisir_komi,
-  surveiller_phase = surveiller_phase,
   estimer = estimer,
   basculer_morte = basculer_morte,
   compte_mortes = compte_mortes,

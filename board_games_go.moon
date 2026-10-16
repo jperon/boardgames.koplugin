@@ -140,26 +140,6 @@ mortes_autorisees = -> mortes_memorisees! == true
 -- Phase de marquage : reglage actif ET partie finie (deux passages).
 phase_marquage = -> mortes_autorisees! and jeu\deux_passes!
 
--- Phase de marquage telle que la BARRE l'a vue pour la derniere fois. La barre
--- n'est reconstruite que sur demande (`maj_barre` ci-dessous) : sans cette
--- memorisation, le bouton « Estimer » — qui n'existe qu'en phase de marquage —
--- n'apparaitrait jamais, la base ne relisant `boutons_extra` qu'a l'init et
--- dans `rafraichir_barre`.
-phase_barre = {}
-
--- Crochet `def.maj_barre (base)` : appele par la base a CHAQUE `_maj_barre`,
--- donc apres chaque coup, annulation, reglage ou nouvelle partie — c'est le
--- seul point par lequel l'etat « phase de marquage » peut changer sans qu'on
--- disperse des appels. Renvoie vrai pour que la base reconstruise la barre ;
--- la phase est memorisee AVANT, donc l'appel recursif
--- (`rafraichir_barre` -> `_maj_barre`) ne boucle pas.
-surveiller_phase = (base) ->
-  p = phase_marquage!
-  return false if p == phase_barre
-  phase_barre = p
-  trace "go : phase de marquage", p
-  true
-
 -- Nombre de pierres marquees (le marquage est une table indexee par cle, son
 -- `#` est donc toujours 0 : on compte les entrees).
 compte_mortes = ->
@@ -183,7 +163,6 @@ liste_morts = ->
 -- taille) : le decompte redevient celui du plateau BRUT.
 vider_marquage = ->
   marquage = {}
-  phase_barre = {}
   true
 
 -- Bascule le GROUPE entier de la pierre touchee (mort <-> vivant). Renvoie
@@ -643,14 +622,12 @@ def = {
   -- relit `boutons_extra` a chaque `_maj_barre`.
   -- Reconstruction demandee de la barre : « Estimer » apparait/disparait avec
   -- la phase de marquage (cf. `maj_barre`).
-  maj_barre: (base) -> surveiller_phase base
-
   boutons_extra: (base) ->
     liste = {
       {icone: "chevron.right", nom: "Passer"}
       {icone: "appbar.crop", nom: "Taille du goban"}
     }
-    liste[#liste + 1] = {icone: "appbar.search", nom: "Estimer"} if phase_marquage!
+    liste[#liste + 1] = {icone: "appbar.search", nom: "Estimer"}
     liste
   action_extra: (nom, base) ->
     if nom == "Passer"
@@ -845,7 +822,6 @@ Go = with WidgetContainer\extend
   :komi_courant
   :poser_komi
   :choisir_komi
-  :surveiller_phase
   :estimer
   :basculer_morte
   :compte_mortes

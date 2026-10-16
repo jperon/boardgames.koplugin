@@ -1261,9 +1261,6 @@ do
     if not (self.barre) then
       return 
     end
-    if self.def.maj_barre and self.def.maj_barre(self) then
-      self:rafraichir_barre()
-    end
     if not (self.barre) then
       return 
     end

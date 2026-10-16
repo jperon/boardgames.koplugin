@@ -1190,16 +1190,6 @@ BasePlateau = with InputContainer\extend
 
   ._maj_barre = =>
     return unless @barre
-    -- Crochet OPTIONNEL du def : `def.maj_barre base` rend vrai quand le jeu
-    -- demande la RECONSTRUCTION de la barre (bouton extra qui APPARAIT ou
-    -- DISPARAIT selon l'etat — Go : « Estimer », qui n'existe qu'en phase de
-    -- marquage). `_maj_barre` est appele apres CHAQUE changement d'etat (coup,
-    -- annulation, reglage, nouvelle partie, coup machine) : c'est donc le seul
-    -- point ou ce genre de bascule peut etre surveille. Le jeu memorise l'etat
-    -- avant de demander la reconstruction, donc l'appel recursif
-    -- (`rafraichir_barre` -> `_maj_barre`) ne boucle pas.
-    if @def.maj_barre and @def.maj_barre @
-      @rafraichir_barre!
     return unless @barre
     annuler = @barre.boutons[2]
     if annuler
