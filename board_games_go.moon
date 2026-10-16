@@ -1,6 +1,6 @@
 -- board_games_go.moon
--- Go, adopte de la base factorisee bg_plateau (lot 3 : DEUX JOUEURS, pas
--- d'IA — celle-ci arrive au lot 4 avec ai_go).
+-- Go, adopte de la base factorisee bg_plateau (lot 4 : contre la MACHINE,
+-- moteur MCTS `ai_go` ; le mode a deux joueurs reste disponible).
 --
 -- Ce module ne contient QUE ce qui est propre au goban : le dessin du
 -- goban et des pierres, l'interaction (toucher une intersection), la taille
@@ -37,6 +37,8 @@ import floor, max from math
 _ = require"gettext"
 jeu = require"bg_go"
 Score = require"bg_go_score"
+AiGo = require"ai_go"
+Adversaire = require"adversaire"
 BasePlateau = require("bg_plateau").BasePlateau
 Ouverture = require("bg_ouverture").Ouverture
 Reglages = require("bg_ouverture").Reglages
@@ -48,6 +50,16 @@ TAILLE_DEFAUT = 9
 KOMI = 7.5
 -- Noms des camps, dans l'ordre du moteur : 1 = noirs, 2 = blancs.
 joueurs = {"noirs", "blancs"}
+-- Couture de TEST du moteur : nil en usage normal (le `def.controleur` passe
+-- alors `AiGo.moteur`). Les tests y injectent une fabrique de meme contrat
+-- bornee en iterations — le test ecrit
+--   Mo.MOD.MOTEUR_TEST = (position, niveau, horloge) ->
+--     AiGo.moteur position, niveau, {iterations_max: 200}
+-- (`Mo` = le module retourne par `require "board_games_go"`) — pour que la
+-- reflexion soit immediate et deterministe tout en passant par le VRAI MCTS.
+-- Le module exporte cette table : la couture est lisible et modifiable depuis
+-- l'exterieur, sans jamais toucher a `def.controleur`.
+MOD = {MOTEUR_TEST: nil}
 -- Motifs de refus d'un coup, tels que rendus par `bg_go.verifier_coup`
 -- ("occupée", "suicide", "ko", "hors plateau").
 messages = {
@@ -136,6 +148,21 @@ demander_taille = (base) ->
   appliquer_taille base, t
   true
 
+-- Controleur : le controleur d'adversaire COMMUN, branche sur le moteur du
+-- Go (fabrique `moteur` injectable d'adversaire.moon). Le niveau est un
+-- indice 1..10 : `AiGo.moteur` le convertit en budget de temps.
+--
+-- `AiGo.moteur` accepte l'horloge soit seule, soit dans une table d'options
+-- {horloge, iterations_max} : on la.package TOUJOURS dans la table (un seul
+-- chemin de code, et la borne d'iterations des tests). `horloge` vient ici
+-- du controleur (fonction murale).
+moteur_go = (position, niveau, horloge) ->
+  opts = if type(horloge) == "table"
+    horloge
+  else
+    {horloge: horloge}
+  AiGo.moteur position, niveau, opts
+
 def = {
   nom: "go"
   titre: "Go"
@@ -144,8 +171,11 @@ def = {
   -- reellement jouee AVANT le premier `_recalculer`.
   colonnes: TAILLE_DEFAUT
   lignes: TAILLE_DEFAUT
-  -- L'IA arrive au lot 4 : ce lot est a deux joueurs.
-  machine_possible: false
+  -- Contre la machine : le MCTS de ai_go, plus le mode a deux joueurs.
+  machine_possible: true
+  -- AFFICHAGE seulement : les valeurs memorisees et les numeros de camp ne
+  -- changent pas (« blancs » = camp 1 = les NOIRS au Go).
+  noms_camps: joueurs
 
   -- Partie neuve a la taille courante.
   nouvelle_partie_humaine: ->
@@ -333,11 +363,56 @@ def = {
       lignes[#lignes + 1] = "Passages : noirs et blancs ont passé"
     lignes
 
-  -- A deux joueurs : le coup refuse n'appartient a personne ; l'aide montre
-  -- les coups LEGALS du joueur au trait (fourni par def.joueur_au_trait).
-  cote_humain: -> true
-  a_la_machine: -> false
+  -- Contre la machine. Les crochets sont appeles par la base en FONCTION
+  -- SIMPLE (argument explicite, jamais de self) : fleches fines partout.
+  --
+  -- Au trait ? Le camp 1 joue les NOIRS : la config ne stocke que des numeros
+  -- de camp. Deux passages terminent la partie : plus aucun coup, humain ou
+  -- machine.
+  cote_humain: (cfg) -> not jeu\deux_passes! and jeu.joueur == cfg.joueur
+  a_la_machine: (cfg) ->
+    cfg.machine and not jeu\deux_passes! and jeu.joueur == (3 - cfg.joueur)
+
+  -- Position de recherche : copie du plateau et des positions vues (le moteur
+  -- ne touche jamais a la partie). `adversaire_a_passe` : le dernier element
+  -- du journal est une passe — le MCTS passe alors s'il mene.
+  position_ia: ->
+    AiGo.nouveau {
+      taille: jeu.taille
+      plateau: jeu.plateau
+      joueur: jeu.joueur
+      vues: jeu.vues
+      komi: KOMI
+      adversaire_a_passe: jeu.journal[#jeu.journal] == "pass"
+    }
+
+  -- Coup rendu par le moteur : 0 = passe, sinon le codage public (1..n²),
+  -- converti par `position\vers_xy` (methode : ANTLASLAV, jamais un point).
+  appliquer_coup_machine: (coup, position) ->
+    if coup == 0
+      jeu\passer!
+      return true
+    x, y = position\vers_xy coup
+    return jeu\passer! unless x
+    return true if jeu\placer x, y
+    -- `placer` refuse le coup (il ne devrait jamais le faire : le moteur ne
+    -- propose que des coups legaux, superko compris) : on passe plutot que de
+    -- planter, et on le trace.
+    ok, logger = pcall require, "logger"
+    logger.warn "go : coup machine refuse, passage a la place" if ok and logger
+    jeu\passer!
+    true
+
   joueur_au_trait: -> jeu.joueur
+
+  -- Controleur : `moteur_go` plus haut, avec la couture de test
+  -- `MOD.MOTEUR_TEST` prioritaire.
+  controleur: (niveau, delai_ms) ->
+    Adversaire.nouveau {
+      niveau: niveau
+      delai_min: delai_ms
+      moteur: MOD.MOTEUR_TEST or moteur_go
+    }
 }
 
 Plateau = BasePlateau.etendre def
@@ -362,11 +437,13 @@ Go = with WidgetContainer\extend
 
   .onGoShow = => @newGo!
 
--- Export Plateau + le `def` lui-meme (tests : dessin, taille, contrat).
+-- Export Plateau + le `def` lui-meme (tests : dessin, taille, contrat) et la
+-- table des options de module (test : `MOTEUR_TEST`).
 {
   :Plateau
   :def
   :appliquer_taille
   :TAILLES
   :KOMI
+  :MOD
 }
