@@ -48,6 +48,15 @@ Each game has two layers:
 - `test/` contains unit tests
 - `test/helpers.moon` provides test utilities
 - Tests follow MoonScript conventions
+- `bash test/run.sh <noms>` compile et lance les suites nommées (sans le
+  préfixe `test_`) ; sans argument, il lance toute la suite.
+- **Réserver `test_arene` pour la fin.** C'est de loin le test le plus long
+  (une dizaine de minutes : il oppose deux moteurs avec un budget de temps par
+  coup). Pendant le développement, ne lancer que les suites ciblées par la
+  modification (p. ex. `bash test/run.sh bg_plateau analyse_fond visionneuse`) ;
+  ne lancer la suite complète, `test_arene` compris, qu'une seule fois, en
+  dernière vérification avant de fusionner. Ne jamais la relancer à chaque
+  retouche, ni la lancer deux fois de suite.
 
 ### Dual File Structure
 
