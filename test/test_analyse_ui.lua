@@ -812,7 +812,7 @@ push(helpers.runTest("annulation en cours : partie restituée, évaluateur ferm�
   })
   while not session.fini and uim:pending() > 0 do
     horloge_ms = horloge_ms + 1000
-    uim:avancer()
+    uim:avancer(1)
   end
   helpers.assertFalse(session.fini, "l'analyse attend l'évaluateur")
   helpers.assertEqual(ev.appels, 3, "trois positions demandées")
@@ -872,11 +872,11 @@ push(helpers.runTest("dialogue de progression : un seul dialogue, titre rafraîc
   })
   local tours = 0
   while not session.fini and tours < 5000 do
-    horloge_ms = horloge_ms + 100
+    horloge_ms = horloge_ms + 50
     if not (uim:pending() > 0) then
       break
     end
-    uim:avancer()
+    uim:avancer(1)
     tours = tours + 1
   end
   helpers.assertTrue(session.fini, "session terminée")

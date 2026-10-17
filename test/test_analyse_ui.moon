@@ -597,6 +597,9 @@ push helpers.runTest "annulation en cours : partie restituée, évaluateur ferm�
   ev.uim = uim
   -- Horloge injectable avançant de 1 s par position : le titre est alors
   -- rafraîchi à chaque position (le throttle de 500 ms est écoulé).
+  -- Une position = deux tâches (étape + réponse de l'évaluateur) : on avance
+  -- d'une tâche à la fois (`avancer 1`) pour que l'horloge progresse entre
+  -- les positions au lieu d'être figée pendant que `avancer` vide la file.
   horloge_ms = 0
   horloge = -> horloge_ms
   fins = {}
@@ -608,7 +611,7 @@ push helpers.runTest "annulation en cours : partie restituée, évaluateur ferm�
   }
   while not session.fini and uim\pending! > 0
     horloge_ms += 1000
-    uim\avancer!
+    uim\avancer 1
   helpers.assertFalse session.fini, "l'analyse attend l'évaluateur"
   helpers.assertEqual ev.appels, 3, "trois positions demandées"
   helpers.assertEqual ev\attentes!, 1, "une évaluation en attente"
@@ -640,6 +643,9 @@ push helpers.runTest "dialogue de progression : un seul dialogue, titre rafraîc
     coups: construire_30!
   }
   -- 100 ms par position (10 positions/s) : plus rapide que le pas de 500 ms.
+  -- Une position = deux tâches (étape + réponse) : 50 ms par tâche, et on
+  -- n'exécute qu'une tâche par appel (`avancer 1`) pour que l'horloge avance
+  -- entre les positions (sinon `avancer` vide toute la file d'un coup).
   horloge_ms = 0
   horloge = -> horloge_ms
   ev = FauxEval.nouveau [{meilleur: nil, wp: 0.5, second_wp: nil, terminale: false} for _ = 1, 31]
@@ -652,9 +658,9 @@ push helpers.runTest "dialogue de progression : un seul dialogue, titre rafraîc
   }
   tours = 0
   while not session.fini and tours < 5000
-    horloge_ms += 100
+    horloge_ms += 50
     break unless uim\pending! > 0
-    uim\avancer!
+    uim\avancer 1
     tours += 1
   helpers.assertTrue session.fini, "session terminée"
   helpers.assertEqual ev.appels, 31, "31 positions évaluées (30 coups + position initiale)"
