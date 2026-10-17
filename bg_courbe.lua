@@ -42,7 +42,7 @@ local y_depuis_valeur
 y_depuis_valeur = function(d, hauteur)
   local y_top = MARGE
   local y_bot = hauteur - MARGE
-  return floor(y_top + (1 - d) / 2 * (y_bot - y_top))
+  return floor(y_top + (1 + d) / 2 * (y_bot - y_top))
 end
 local ligne
 ligne = function(bb, x0, y0, x1, y1, couleur, epaisseur)

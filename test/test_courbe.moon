@@ -85,20 +85,20 @@ push helpers.runTest "courbe : liste vide → axe zéro dessiné, rien d'autre",
   helpers.assertEqual #bb.cercles, 0, "aucun marqueur"
 
 -- ===========================================================================
--- dessiner : extrêmes (+1 en haut, -1 en bas).
+-- dessiner : extrêmes (+1 blancs en BAS, -1 noirs en HAUT).
 -- ===========================================================================
-push helpers.runTest "courbe : extrêmes (+1 en haut, -1 en bas)", ->
+push helpers.runTest "courbe : extrêmes (+1 blancs en bas, -1 noirs en haut)", ->
   bb = nouveau_bb!
   Courbe.dessiner bb, 320, 240, {1, -1}, {}, nil
-  -- y(1) = marge = 8 (haut) ; y(-1) = hauteur - marge = 232 (bas).
+  -- y(1) = hauteur - marge = 232 (bas) ; y(-1) = marge = 8 (haut).
   ymin = nil
   ymax = nil
   for r in *bb.rects
     v = r[2]
     ymin = v if ymin == nil or v < ymin
     ymax = v if ymax == nil or v > ymax
-  helpers.assertEqual ymin, 8, "extrémité haute (+1) atteinte"
-  helpers.assertEqual ymax, 232, "extrémité basse (-1) atteinte"
+  helpers.assertEqual ymin, 8, "extrémité haute (-1, noirs) atteinte"
+  helpers.assertEqual ymax, 232, "extrémité basse (+1, blancs) atteinte"
 
 -- ===========================================================================
 -- dessiner : curseur vertical sur k_courant.
@@ -128,8 +128,9 @@ push helpers.runTest "courbe : un seul point → aucune erreur, curseur présent
 -- ===========================================================================
 push helpers.runTest "courbe : marqueurs pleins (erreur/gaffe/occasion_manquee) et anneaux (grand_coup/brillant)", ->
   bb = nouveau_bb!
-  -- domination {1, 0, -1} : 3 points en (8,8), (160,120), (312,232).
-  -- {0,"erreur"}    → plein  au point 0 → (8, 8)
+  -- domination {1, 0, -1} : 3 points en (8,232), (160,120), (312,8)
+  -- (axe vertical inversé : +1 blancs en bas, -1 noirs en haut).
+  -- {0,"erreur"}    → plein  au point 0 → (8, 232)
   -- {1,"grand_coup"}→ anneau au point 1 → (160, 120)
   -- {2,"excellent"} → PAS de marqueur (classe non critique)
   Courbe.dessiner bb, 320, 240, {1, 0, -1}, {
@@ -141,11 +142,11 @@ push helpers.runTest "courbe : marqueurs pleins (erreur/gaffe/occasion_manquee) 
   plein = nil
   anneau = nil
   for c in *bb.cercles
-    if c[1] == 8 and c[2] == 8 and c[3] == 3 and c[4] == Blitbuffer.COLOR_BLACK
+    if c[1] == 8 and c[2] == 232 and c[3] == 3 and c[4] == Blitbuffer.COLOR_BLACK
       plein = c if c[5] == nil
     elseif c[1] == 160 and c[2] == 120 and c[3] == 3 and c[4] == Blitbuffer.COLOR_BLACK
       anneau = c if c[5] ~= nil and c[5] > 0
-  helpers.assertTrue plein, "marqueur PLEIN (erreur) en (8,8) rayon 3, w=nil"
+  helpers.assertTrue plein, "marqueur PLEIN (erreur) en (8,232) rayon 3, w=nil"
   helpers.assertTrue anneau, "marqueur ANNEAU (grand_coup) en (160,120) rayon 3, w>0"
 
 push helpers.runTest "courbe : classe brillant dessinée en anneau au bon point", ->
@@ -156,7 +157,7 @@ push helpers.runTest "courbe : classe brillant dessinée en anneau au bon point"
   helpers.assertEqual #bb.cercles, 2, "disque blanc + marqueur"
   c = bb.cercles[2]
   helpers.assertEqual c[1], 8, "x du marqueur brillant (point 0)"
-  helpers.assertEqual c[2], 8, "y du marqueur brillant (dominant 1 → haut)"
+  helpers.assertEqual c[2], 232, "y du marqueur brillant (dominant 1 → bas)"
   helpers.assertTrue c[5] ~= nil and c[5] > 0, "brillant → anneau (w > 0)"
 
 push helpers.runTest "courbe : marqueur hors plage k ignoré (n=3, k=5)", ->
@@ -197,6 +198,31 @@ push helpers.runTest "courbe : remplissage n<2 absent", ->
       if r[3] == 1 and r[4] > 2 and r[4] < 230
         gros += 1
     helpers.assertEqual gros, 0, "pas de remplissage pour n=" .. n
+
+push helpers.runTest "courbe : zone noire proportionnelle à la domination des noirs", ->
+  -- Axe vertical inversé : la zone noire est SOUS la courbe. Noirs dominants
+  -- (-1) → courbe en haut → presque tout le tampon noir ; blancs dominants
+  -- (+1) → courbe en bas → presque tout blanc. On mesure la surface noire
+  -- des colonnes de remplissage (paintRect noirs de largeur 1).
+  cas = {
+    {dom: {-1, -1, -1}, seuil: 0.80, sens: ">", msg: "noirs écrasants → > 80 % noir"}
+    {dom: {1, 1, 1}, seuil: 0.20, sens: "<", msg: "blancs écrasants → < 20 % noir"}
+  }
+  for c in *cas
+    bb = nouveau_bb!
+    Courbe.dessiner bb, 320, 240, c.dom, {}, nil
+    colonnes = 0
+    surface = 0
+    for r in *bb.rects
+      if r[3] == 1 and r[5] == Blitbuffer.COLOR_BLACK
+        colonnes += 1
+        surface += r[4]
+    helpers.assertTrue colonnes > 0, "des colonnes de remplissage existent (" .. c.msg .. ")"
+    ratio = surface / (colonnes * 240)
+    if c.sens == ">"
+      helpers.assertTrue ratio > c.seuil, c.msg .. " (ratio=" .. string.format("%.3f", ratio) .. ")"
+    else
+      helpers.assertTrue ratio < c.seuil, c.msg .. " (ratio=" .. string.format("%.3f", ratio) .. ")"
 
 push helpers.runTest "courbe : marqueur précédé d'un disque blanc", ->
   bb = nouveau_bb!

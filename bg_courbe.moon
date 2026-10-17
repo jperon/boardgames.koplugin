@@ -8,8 +8,11 @@
 -- API
 -- =========================================================================
 -- Courbe.dessiner bb, largeur, hauteur, domination, annotations, k_courant -> vrai
---      ligne de domination [-1,1] (joueur 1/blancs en haut), axe 0, marqueurs
---      des coups critiques, curseur sur le point k_courant (0..n-1)
+--      ligne de domination [-1,1] (joueur 1/blancs EN BAS, joueur 2/noirs EN
+--      HAUT), axe 0, marqueurs des coups critiques, curseur sur le point
+--      k_courant (0..n-1). La zone noire est celle SOUS la courbe : elle est
+--      donc grande quand les noirs dominent (courbe haute) et petite quand les
+--      blancs dominent (courbe basse).
 -- Courbe.case_depuis_x x, largeur, n -> k   -- toucher -> indice de point
 -- Courbe.x_depuis_case k, largeur, n -> x   -- indice de point -> centre x
 --
@@ -57,11 +60,15 @@ est_dans = (liste, valeur) ->
     return true if v == valeur
   false
 
--- y en pixels d’une valeur de domination d ∈ [-1,1] : +1 en haut, -1 en bas.
+-- y en pixels d’une valeur de domination d ∈ [-1,1] : +1 (blancs) en BAS
+-- (y_bot), -1 (noirs) en HAUT (y_top). La zone noire étant dessinée SOUS la
+-- courbe (de la courbe jusqu'au bas du tampon), une domination noire (courbe
+-- haute) remplit presque tout le tampon, une domination blanche (courbe basse)
+-- presque rien.
 y_depuis_valeur = (d, hauteur) ->
   y_top = MARGE
   y_bot = hauteur - MARGE
-  floor y_top + (1 - d) / 2 * (y_bot - y_top)
+  floor y_top + (1 + d) / 2 * (y_bot - y_top)
 
 -- Segment de droite (Bresenham) de épaisseur epaisseur, dessiné comme une suite
 -- de petits paintRect (convenant à tout Blitbuffer raster).

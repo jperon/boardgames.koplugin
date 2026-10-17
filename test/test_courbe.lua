@@ -107,7 +107,7 @@ push(helpers.runTest("courbe : liste vide → axe zéro dessiné, rien d'autre",
   helpers.assertEqual(axis[4], 1, "axe : fin (1 px)")
   return helpers.assertEqual(#bb.cercles, 0, "aucun marqueur")
 end))
-push(helpers.runTest("courbe : extrêmes (+1 en haut, -1 en bas)", function()
+push(helpers.runTest("courbe : extrêmes (+1 blancs en bas, -1 noirs en haut)", function()
   local bb = nouveau_bb()
   Courbe.dessiner(bb, 320, 240, {
     1,
@@ -126,8 +126,8 @@ push(helpers.runTest("courbe : extrêmes (+1 en haut, -1 en bas)", function()
       ymax = v
     end
   end
-  helpers.assertEqual(ymin, 8, "extrémité haute (+1) atteinte")
-  return helpers.assertEqual(ymax, 232, "extrémité basse (-1) atteinte")
+  helpers.assertEqual(ymin, 8, "extrémité haute (-1, noirs) atteinte")
+  return helpers.assertEqual(ymax, 232, "extrémité basse (+1, blancs) atteinte")
 end))
 push(helpers.runTest("courbe : curseur vertical sur le point k_courant", function()
   local bb = nouveau_bb()
@@ -179,7 +179,7 @@ push(helpers.runTest("courbe : marqueurs pleins (erreur/gaffe/occasion_manquee) 
   local _list_0 = bb.cercles
   for _index_0 = 1, #_list_0 do
     local c = _list_0[_index_0]
-    if c[1] == 8 and c[2] == 8 and c[3] == 3 and c[4] == Blitbuffer.COLOR_BLACK then
+    if c[1] == 8 and c[2] == 232 and c[3] == 3 and c[4] == Blitbuffer.COLOR_BLACK then
       if c[5] == nil then
         plein = c
       end
@@ -189,7 +189,7 @@ push(helpers.runTest("courbe : marqueurs pleins (erreur/gaffe/occasion_manquee) 
       end
     end
   end
-  helpers.assertTrue(plein, "marqueur PLEIN (erreur) en (8,8) rayon 3, w=nil")
+  helpers.assertTrue(plein, "marqueur PLEIN (erreur) en (8,232) rayon 3, w=nil")
   return helpers.assertTrue(anneau, "marqueur ANNEAU (grand_coup) en (160,120) rayon 3, w>0")
 end))
 push(helpers.runTest("courbe : classe brillant dessinée en anneau au bon point", function()
@@ -207,7 +207,7 @@ push(helpers.runTest("courbe : classe brillant dessinée en anneau au bon point"
   helpers.assertEqual(#bb.cercles, 2, "disque blanc + marqueur")
   local c = bb.cercles[2]
   helpers.assertEqual(c[1], 8, "x du marqueur brillant (point 0)")
-  helpers.assertEqual(c[2], 8, "y du marqueur brillant (dominant 1 → haut)")
+  helpers.assertEqual(c[2], 232, "y du marqueur brillant (dominant 1 → bas)")
   return helpers.assertTrue(c[5] ~= nil and c[5] > 0, "brillant → anneau (w > 0)")
 end))
 push(helpers.runTest("courbe : marqueur hors plage k ignoré (n=3, k=5)", function()
@@ -278,6 +278,52 @@ push(helpers.runTest("courbe : remplissage n<2 absent", function()
       end
     end
     helpers.assertEqual(gros, 0, "pas de remplissage pour n=" .. n)
+  end
+end))
+push(helpers.runTest("courbe : zone noire proportionnelle à la domination des noirs", function()
+  local cas = {
+    {
+      dom = {
+        -1,
+        -1,
+        -1
+      },
+      seuil = 0.80,
+      sens = ">",
+      msg = "noirs écrasants → > 80 % noir"
+    },
+    {
+      dom = {
+        1,
+        1,
+        1
+      },
+      seuil = 0.20,
+      sens = "<",
+      msg = "blancs écrasants → < 20 % noir"
+    }
+  }
+  for _index_0 = 1, #cas do
+    local c = cas[_index_0]
+    local bb = nouveau_bb()
+    Courbe.dessiner(bb, 320, 240, c.dom, { }, nil)
+    local colonnes = 0
+    local surface = 0
+    local _list_0 = bb.rects
+    for _index_1 = 1, #_list_0 do
+      local r = _list_0[_index_1]
+      if r[3] == 1 and r[5] == Blitbuffer.COLOR_BLACK then
+        colonnes = colonnes + 1
+        surface = surface + r[4]
+      end
+    end
+    helpers.assertTrue(colonnes > 0, "des colonnes de remplissage existent (" .. c.msg .. ")")
+    local ratio = surface / (colonnes * 240)
+    if c.sens == ">" then
+      helpers.assertTrue(ratio > c.seuil, c.msg .. " (ratio=" .. string.format("%.3f", ratio) .. ")")
+    else
+      helpers.assertTrue(ratio < c.seuil, c.msg .. " (ratio=" .. string.format("%.3f", ratio) .. ")")
+    end
   end
 end))
 push(helpers.runTest("courbe : marqueur précédé d'un disque blanc", function()
