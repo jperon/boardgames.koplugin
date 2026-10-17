@@ -57,7 +57,8 @@ EvalSearch.evaluer = function(self, demande, rappel)
   self.recherche = Recherche.scores_nouveau(position, {
     niveau = self.niveau,
     profondeur = self.profondeur,
-    horloge = self.horloge
+    horloge = self.horloge,
+    elaguer = true
   })
   self:programmer()
   return true

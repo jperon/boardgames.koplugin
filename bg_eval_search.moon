@@ -93,6 +93,10 @@ EvalSearch.evaluer = (demande, rappel) =>
     niveau: @niveau
     profondeur: @profondeur
     horloge: @horloge
+    -- seuls le meilleur et le deuxième meilleur score sont rendus : on peut
+    -- élaguer entre les coups de la racine (fenêtre (alpha, +INF)), le gain
+    -- est alors bien plus grand qu'en fenêtre pleine.
+    elaguer: true
   }
   @programmer!
   true

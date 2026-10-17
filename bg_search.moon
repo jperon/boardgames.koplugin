@@ -110,6 +110,15 @@ Recherche.verifier = =>
 -- `avancer` / `meilleur_coup`) n'est pas touchée — instance et coroutine
 -- dédiés, et `jouer`/`annuler` sont équilibrés coup par coup comme dans
 -- `racine`.
+--
+-- `opts.elaguer` (défaut FAUX = comportement historique inchangé) : au lieu
+-- d'évaluer chaque coup en fenêtre pleine, on fait monter l'alpha de la
+-- racine au deuxieme meilleur score déjà trouvé. Un coup dont le score
+-- rendu est <= alpha est alors une BORNE SUPÉRIEURE (fail-soft), signalée
+-- par `borne: true` ; la liste conserve un élément par coup légal, dans
+-- l'ordre de génération, mais le meilleur et le deuxième meilleur score
+-- — ainsi que l'indice du meilleur (égalité : le premier coup généré) —
+-- restent EXACTS, identiques à la version sans élagage.
 Recherche.scores_nouveau = (jeu, opts={}) ->
   prof = opts.profondeur or Recherche.NIVEAUX[opts.niveau or 5].profondeur
   r = Recherche.nouveau jeu, {
@@ -118,11 +127,13 @@ Recherche.scores_nouveau = (jeu, opts={}) ->
     bruit: 0
     horloge: opts.horloge
   }
+  r.elaguer = opts.elaguer or false
   r.scores = {}
   r.fini_scores = false
-  r.co_scores = create -> r\_scores!
+  r.co_scores = create -> r\_scores_lancer!
   r
 
+-- Sans élagage : chaque coup en fenêtre pleine, score EXACT.
 Recherche._scores = =>
   prof = @profondeur_max
   for coup in *@jeu\coups!
@@ -135,6 +146,81 @@ Recherche._scores = =>
     break if @stop
     @scores[#@scores + 1] = {coup: coup, score: s}
   @scores
+
+-- Avec élagage : fenêtre racine (alpha, +INF) avec alpha = deuxieme meilleur
+-- score déjà trouvé. Le fail-soft de `negamax` garantit alors un score EXACT
+-- si s > alpha, et une borne SUPERIEURE sinon — borne qui ne peut donc pas
+-- dépasser alpha, c'est-à-dire le deuxième meilleur exact : le tri final
+-- reste inchangé en tête.
+--
+-- Les coups de la racine sont en outre SONDE d'abord à profondeur réduite
+-- (`prof - 2`, un seul coup joué puis annulé, sans table de scores : c'est un
+-- simple classement, la sonde ne change aucun résultat) et sont ensuite
+-- cherchés dans cet ordre, pour trouver le bon alpha tout de suite. Les
+-- résultats sont rangés par rang de GÉNÉRATION : la liste rendue garde donc
+-- l'ordre de génération, et l'égalité est tranchée comme sans élagage (le
+-- premier coup généré reste le premier du tri).
+-- Bonde : `s <= b2 <= b1`. Si `s == b1` (coup dont la borne égale le
+-- meilleur score connu), la borne ne dit RIEN de sa vraie valeur : on la
+-- relance en fenêtre pleine pour obtenir un score exact — sans quoi un coup
+-- borné pourrait égaler le meilleur sur un rang antérieur et fausser l'indice
+-- du premier ex æquo.
+Recherche._scores_elague = =>
+  prof = @profondeur_max
+  coups = @jeu\coups!
+  n = #coups
+  res = {}
+  exact = {}
+  ordre = nil
+  if prof >= 4
+    -- Sonde d'ordre : profondeur réduite, fenêtre pleine, un coup à la fois.
+    cles = {}
+    for i = 1, n
+      @noeuds += 1
+      @verifier!
+      break if @stop
+      @jeu\jouer coups[i]
+      cles[i] = -@negamax prof - 3, -INF, INF, 1
+      @jeu\annuler!
+      break if @stop
+    unless @stop
+      ordre = [i for i = 1, n]
+      sort ordre, (a, b) -> cles[a] > cles[b]
+  ordre or= [i for i = 1, n]
+  for i in *ordre
+    @noeuds += 1
+    @verifier!
+    break if @stop
+    -- alpha = deuxième meilleur score EXACT déjà connu.
+    b1, b2 = -INF, -INF
+    for k = 1, n
+      v = exact[k]
+      if v != nil
+        if v > b1
+          b1, b2 = v, b1
+        elseif v > b2
+          b2 = v
+    coup = coups[i]
+    @jeu\jouer coup
+    s = -@negamax prof - 1, -INF, -b2, 1
+    if s == b1 and b1 > -INF
+      s = -@negamax prof - 1, -INF, INF, 1
+    @jeu\annuler!
+    break if @stop
+    if s > b2
+      exact[i] = s
+      res[i] = {coup: coup, score: s}
+    else
+      res[i] = {coup: coup, score: s, borne: true}
+  for i = 1, n
+    @scores[#@scores + 1] = res[i] if res[i]
+  @scores
+
+Recherche._scores_lancer = =>
+  if @elaguer
+    @_scores_elague!
+  else
+    @_scores!
 
 -- Une tranche de calcul ; vrai (et la liste des scores) quand c'est fini.
 Recherche.avancer_scores = (ms) =>

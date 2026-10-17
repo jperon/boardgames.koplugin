@@ -153,10 +153,11 @@ Recherche.scores_nouveau = function(jeu, opts)
     bruit = 0,
     horloge = opts.horloge
   })
+  r.elaguer = opts.elaguer or false
   r.scores = { }
   r.fini_scores = false
   r.co_scores = create(function()
-    return r:_scores()
+    return r:_scores_lancer()
   end)
   return r
 end
@@ -182,6 +183,108 @@ Recherche._scores = function(self)
     }
   end
   return self.scores
+end
+Recherche._scores_elague = function(self)
+  local prof = self.profondeur_max
+  local coups = self.jeu:coups()
+  local n = #coups
+  local res = { }
+  local exact = { }
+  local ordre = nil
+  if prof >= 4 then
+    local cles = { }
+    for i = 1, n do
+      self.noeuds = self.noeuds + 1
+      self:verifier()
+      if self.stop then
+        break
+      end
+      self.jeu:jouer(coups[i])
+      cles[i] = -self:negamax(prof - 3, -INF, INF, 1)
+      self.jeu:annuler()
+      if self.stop then
+        break
+      end
+    end
+    if not (self.stop) then
+      do
+        local _accum_0 = { }
+        local _len_0 = 1
+        for i = 1, n do
+          _accum_0[_len_0] = i
+          _len_0 = _len_0 + 1
+        end
+        ordre = _accum_0
+      end
+      sort(ordre, function(a, b)
+        return cles[a] > cles[b]
+      end)
+    end
+  end
+  ordre = ordre or (function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, n do
+      _accum_0[_len_0] = i
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)()
+  for _index_0 = 1, #ordre do
+    local i = ordre[_index_0]
+    self.noeuds = self.noeuds + 1
+    self:verifier()
+    if self.stop then
+      break
+    end
+    local b1, b2 = -INF, -INF
+    for k = 1, n do
+      local v = exact[k]
+      if v ~= nil then
+        if v > b1 then
+          b1, b2 = v, b1
+        elseif v > b2 then
+          b2 = v
+        end
+      end
+    end
+    local coup = coups[i]
+    self.jeu:jouer(coup)
+    local s = -self:negamax(prof - 1, -INF, -b2, 1)
+    if s == b1 and b1 > -INF then
+      s = -self:negamax(prof - 1, -INF, INF, 1)
+    end
+    self.jeu:annuler()
+    if self.stop then
+      break
+    end
+    if s > b2 then
+      exact[i] = s
+      res[i] = {
+        coup = coup,
+        score = s
+      }
+    else
+      res[i] = {
+        coup = coup,
+        score = s,
+        borne = true
+      }
+    end
+  end
+  for i = 1, n do
+    if res[i] then
+      self.scores[#self.scores + 1] = res[i]
+    end
+  end
+  return self.scores
+end
+Recherche._scores_lancer = function(self)
+  if self.elaguer then
+    return self:_scores_elague()
+  else
+    return self:_scores()
+  end
 end
 Recherche.avancer_scores = function(self, ms)
   if self.fini_scores then
