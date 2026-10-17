@@ -13,6 +13,7 @@ local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Barre = require("bg_barre").Barre
 local Disposition = require("bg_disposition").Disposition
 local Courbe = require("bg_courbe")
+local Annotations = require("bg_annotations").Annotations
 local floor, max, min
 do
   local _obj_0 = math
@@ -90,27 +91,12 @@ construire_barre = function(dispo, analyse)
     disposition = dispo
   }
 end
-local CLASSE_FR = {
-  meilleur = "meilleur coup",
-  excellent = "excellent",
-  bon = "bon coup",
-  imprecision = "imprécision",
-  erreur = "erreur",
-  gaffe = "gaffe",
-  grand_coup = "grand coup",
-  occasion_manquee = "occasion manquée",
-  brillant = "brillant"
-}
+local CLASSE_FR = Annotations.CLASSE_FR
 local PAR_CAMP = {
   "blancs",
   "noirs"
 }
-local nombre_fr
-nombre_fr = function(v)
-  local s = string.format("%.2f", tonumber(v) or 0)
-  s = s:gsub("%.", ",")
-  return s == "0,00" and s or "−" .. s
-end
+local nombre_fr = Annotations.nombre_fr
 local annotation
 annotation = function(analyse, k)
   local liste = (analyse or { }).annotations or { }

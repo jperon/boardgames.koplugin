@@ -19,6 +19,12 @@
 --     uimanager  = <UIManager injectable>
 --     actif      = () -> vrai|faux   -- réglage « analyse en arrière-plan »
 --     occupe     = () -> vrai|faux   -- la machine réfléchit : on attend
+--     apres_eval = () -> rien         -- (option) appelée dans un pcall chaque
+--                                    -- fois qu'une évaluation vient d'être
+--                                    -- enregistrée dans une entrée : la base
+--                                    -- s'en sert pour rafraîchir le TEXTE
+--                                    -- d'état (qualification du dernier coup)
+--                                    -- sans jamais redessiner le plateau
 --     intervalle = 0.5               -- seconde de replanification (réglage
 --                                    -- inactif ou machine occupée)
 --   }
@@ -72,6 +78,9 @@ Fond.nouveau = (opts={}) ->
     uim: opts.uimanager
     actif: opts.actif or (-> true)
     occupe: opts.occupe or (-> false)
+    -- Rappel « une évaluation vient d'arriver » (option) : la base y rafraîchit
+    -- son TEXTE d'état. Protégé par un pcall, comme tout le reste.
+    apres_eval: opts.apres_eval
     intervalle: opts.intervalle or 0.5
     -- Entrées indexées par k (position obtenue après k coups) ; une seule
     -- entrée par k : l'entrée courante de la partie en cours.
@@ -288,7 +297,16 @@ Fond.recevoir = (k, generation, resultat) =>
       entree.echec = true
   else
     entree.eval = resultat
+    @prevenir!
   @relancer!
+  true
+
+-- Prévient la base qu'une évaluation vient d'être enregistrée (jamais si le
+-- Fond est fermé, et sans jamais laisser une exception sortir).
+Fond.prevenir = =>
+  return true if @ferme
+  if @apres_eval
+    pcall @apres_eval
   true
 
 -- =========================================================================

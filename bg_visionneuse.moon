@@ -79,6 +79,10 @@ Barre = require("bg_barre").Barre
 Disposition = require("bg_disposition").Disposition
 -- Le module bg_courbe rend directement sa table (Courbe.dessiner, …).
 Courbe = require "bg_courbe"
+-- Libellés français des classes et format de la perte : PARTAGÉS avec le
+-- plateau de jeu (bg_plateau, options « Évaluer chaque coup » / « Montrer le
+-- meilleur coup »), qui affiche la qualification du dernier coup.
+Annotations = require("bg_annotations").Annotations
 
 import floor, max, min from math
 
@@ -132,29 +136,16 @@ construire_barre = (dispo, analyse) ->
 -- Analyse : classe en français, perte, meilleur coup alternatif, critiques
 -- ---------------------------------------------------------------------------
 -- Libellés français des classes de bg_analyse (mêmes chaînes que celles du
--- plan, tâche 21).
-CLASSE_FR = {
-  meilleur: "meilleur coup"
-  excellent: "excellent"
-  bon: "bon coup"
-  imprecision: "imprécision"
-  erreur: "erreur"
-  gaffe: "gaffe"
-  grand_coup: "grand coup"
-  occasion_manquee: "occasion manquée"
-  brillant: "brillant"
-}
+-- plan, tâche 21) : voir bg_annotations, module partagé avec bg_plateau.
+CLASSE_FR = Annotations.CLASSE_FR
 
 -- Camp du joueur qui joue le k-ième coup (k >= 1) : alternance stricte, les
 -- blancs commencent. Même règle que `_ligne_coup` pour le coup brut.
 PAR_CAMP = {"blancs", "noirs"}
 
 -- Perte écrite à la française : « (0,00) » sans signe lorsqu'elle s'annule,
--- « (−0,12) » avec le signe moins (U+2212) sinon.
-nombre_fr = (v) ->
-  s = string.format("%.2f", tonumber(v) or 0)
-  s = s\gsub "%.", ","
-  s == "0,00" and s or "−" .. s
+-- « (−0,12) » avec le signe moins (U+2212) sinon (voir bg_annotations).
+nombre_fr = Annotations.nombre_fr
 
 -- Annotation de la position k (k ≥ 1) : c'est l'annotation d'index k, qui porte
 -- donc a.k = k-1. Une jeune annotation mal formée donne nil (pas de ligne).

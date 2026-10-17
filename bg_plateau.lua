@@ -21,6 +21,8 @@ local Historique = require("bg_historique").Historique
 local Fond = require("bg_analyse_fond")
 local Notation = require("bg_notation")
 local Archive = require("bg_archive")
+local Analyse = require("bg_analyse")
+local Annotations = require("bg_annotations").Annotations
 local Partie = require("bg_partie")
 local Reglages = bg_ouverture.Reglages
 local Ouverture = bg_ouverture.Ouverture
@@ -119,6 +121,9 @@ do
       end,
       occupe = function()
         return self.machine_reflechit
+      end,
+      apres_eval = function()
+        return base:apres_eval_fond()
       end
     })
     if (Reglages.charger(self.def.nom)).analyse_fond then
@@ -835,7 +840,7 @@ do
     return true
   end
   _with_0.ouvrir_reglages = function(self)
-    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur, basculer_analyse_fond, texte_analyse_fond
+    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur, basculer_analyse_fond, texte_analyse_fond, texte_eval_coup, texte_meilleur_coup, basculer_option, basculer_eval_coup, basculer_meilleur_coup
     local ButtonDialog = require("ui/widget/buttondialog")
     local etape = nil
     local fermer
@@ -1123,6 +1128,30 @@ do
       principal()
       return true
     end
+    texte_eval_coup = function()
+      local r = Reglages.charger(self.def.nom)
+      return (tostring(r.eval_coup and "[x]" or "[ ]") .. " Évaluer chaque coup") .. (r.analyse_fond and "" or " (nécessite l'analyse en arrière-plan)")
+    end
+    texte_meilleur_coup = function()
+      local r = Reglages.charger(self.def.nom)
+      return (tostring(r.meilleur_coup and "[x]" or "[ ]") .. " Montrer le meilleur coup") .. (r.analyse_fond and "" or " (nécessite l'analyse en arrière-plan)")
+    end
+    basculer_option = function(cle)
+      local r = Reglages.charger(self.def.nom)
+      r[cle] = not r[cle]
+      Reglages.sauver(self.def.nom, {
+        [cle] = r[cle]
+      })
+      trace(self.def.nom, ": " .. tostring(cle), r[cle])
+      principal()
+      return true
+    end
+    basculer_eval_coup = function()
+      return basculer_option("eval_coup")
+    end
+    basculer_meilleur_coup = function()
+      return basculer_option("meilleur_coup")
+    end
     principal = function()
       fermer()
       local lignes = { }
@@ -1165,6 +1194,22 @@ do
           {
             text = texte_analyse_fond(),
             callback = basculer_analyse_fond
+          }
+        }
+      end
+      if self.def.coups then
+        lignes[#lignes + 1] = {
+          {
+            text = texte_eval_coup(),
+            callback = basculer_eval_coup
+          }
+        }
+      end
+      if self.def.coups then
+        lignes[#lignes + 1] = {
+          {
+            text = texte_meilleur_coup(),
+            callback = basculer_meilleur_coup
           }
         }
       end
@@ -1230,8 +1275,88 @@ do
       aide = aide["j" .. tostring(j)] and true or false
     }
   end
+  _with_0.lignes_analyse = function(self)
+    local lignes = { }
+    if not (self.fond and self.def and self.def.coups) then
+      return lignes
+    end
+    local r = Reglages.charger(self.def.nom)
+    local eval_coup = r.eval_coup
+    local meilleur = r.meilleur_coup
+    if not (eval_coup or meilleur) then
+      return lignes
+    end
+    if not (r.analyse_fond) then
+      return lignes
+    end
+    local ok_c, coups = pcall((function()
+      return self.def.coups()
+    end))
+    if not (ok_c and type(coups) == "table") then
+      return lignes
+    end
+    local n = #coups
+    if n < 1 then
+      return lignes
+    end
+    local ok_e, res = pcall((function()
+      return self.fond:evals_pour(coups)
+    end))
+    if not (ok_e and type(res) == "table") then
+      return lignes
+    end
+    local evals = res.evals or { }
+    local ev_avant = evals[n]
+    local ev_apres = evals[n + 1]
+    if not (ev_avant and ev_apres) then
+      return lignes
+    end
+    local traits = res.traits or { }
+    local trait_avant = traits[n]
+    local ok_a, annotations = pcall(Analyse.classer, {
+      ev_avant,
+      ev_apres
+    }, {
+      coups[n]
+    }, {
+      trait = function(k)
+        return trait_avant or 1
+      end
+    })
+    local a = ok_a and type(annotations) == "table" and annotations[1] or nil
+    if not (a) then
+      return lignes
+    end
+    local qualification
+    if eval_coup then
+      qualification = Annotations.libelle_classe(a)
+    else
+      qualification = nil
+    end
+    local coup
+    if meilleur and a.meilleur and a.coup and a.meilleur ~= a.coup then
+      coup = "meilleur : " .. tostring(a.meilleur)
+    end
+    if qualification and coup then
+      lignes[#lignes + 1] = tostring(qualification) .. " — " .. tostring(coup)
+    else
+      if qualification then
+        lignes[#lignes + 1] = qualification
+      else
+        if coup then
+          lignes[#lignes + 1] = coup
+        end
+      end
+    end
+    return lignes
+  end
   _with_0.statut = function(self)
     local lignes = self.def.texte_statut() or { }
+    local _list_0 = self:lignes_analyse()
+    for _index_0 = 1, #_list_0 do
+      local l = _list_0[_index_0]
+      lignes[#lignes + 1] = l
+    end
     if self.def.noter_dernier then
       local texte = self.def.noter_dernier()
       if texte and texte ~= "" then
@@ -1243,14 +1368,22 @@ do
     end
     return table.concat(lignes, "\n")
   end
+  _with_0.apres_eval_fond = function(self)
+    if self._fenetre_fermee then
+      return false
+    end
+    local t = self:statut()
+    if not (self.texte and t ~= self._statut_affiche) then
+      return false
+    end
+    self._statut_affiche = t
+    self.texte:setText(t)
+    UIManager:setDirty(self.texte)
+    return true
+  end
   _with_0.redessiner = function(self)
     self.def.dessiner(self.bb, self.u, self:ctx())
-    local t = self:statut()
-    if self.texte and t ~= self._statut_affiche then
-      self._statut_affiche = t
-      self.texte:setText(t)
-      UIManager:setDirty(self.texte)
-    end
+    self:apres_eval_fond()
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen
     end)
@@ -1423,6 +1556,7 @@ do
       self.def.avant_fermeture(self)
     end
     self:_annuler_reflexion()
+    self._fenetre_fermee = true
     if self.fond then
       self.fond:fermer()
     end

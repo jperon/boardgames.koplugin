@@ -166,6 +166,7 @@ nouveau_fond = (opts={}) ->
     uimanager: uim
     actif: -> etat.actif
     occupe: -> etat.occupe
+    apres_eval: opts.apres_eval
     intervalle: 0.5
   }
   f, uim, ev
@@ -527,6 +528,48 @@ push helpers.runTest "robustesse : aucun crochet cassé ni évaluateur en panne 
   helpers.assertEqual uim3\pending!, 0, "la boucle s'arrête"
   r3 = f3\evals_pour def.coups!
   helpers.assertFalse r3.complet, "aucune évaluation"
+
+push helpers.runTest "apres_eval : appelé à chaque évaluation enregistrée", ->
+  raz_jeu!
+  appels = 0
+  f, uim = nouveau_fond {apres_eval: -> appels += 1}
+  ouvrir f
+  helpers.assertEqual appels, 0, "rien avant la première évaluation"
+  vider uim
+  helpers.assertEqual appels, 1, "un appel pour la position initiale"
+  jouer "c1"
+  f\enregistrer!
+  vider uim
+  helpers.assertEqual appels, 2, "un appel par évaluation reçue"
+  r = f\evals_pour def.coups!
+  helpers.assertTrue r.complet, "les deux positions sont évaluées"
+  -- Rejouer la boucle NE rappelle pas `apres_eval` : seules les NOUVELLES
+  -- évaluations le déclenchent.
+  vider uim
+  helpers.assertEqual appels, 2, "aucun appel supplémentaire"
+  f\fermer!
+
+push helpers.runTest "apres_eval : une exception ne sort pas, rien après fermeture", ->
+  raz_jeu!
+  appels = 0
+  -- Rappel qui LÈVE : le Fond doit l'absorber (pcall) et continuer.
+  f, uim = nouveau_fond {apres_eval: -> error "rappel en panne"}
+  ouvrir f
+  vider uim
+  r = f\evals_pour def.coups!
+  helpers.assertTrue r.complet, "l'évaluation est bien enregistrée malgré le rappel en panne"
+  f\fermer!
+  -- Après fermeture, plus aucun appel (une évaluation tardive est ignorée).
+  appels_fonds = 0
+  raz_jeu!
+  f2, uim2 = nouveau_fond {apres_eval: -> appels_fonds += 1}
+  ouvrir f2
+  vider uim2
+  helpers.assertEqual appels_fonds, 1, "une évaluation avant fermeture"
+  f2\fermer!
+  f2\enregistrer!
+  vider uim2
+  helpers.assertEqual appels_fonds, 1, "aucun appel après fermeture"
 
 push helpers.runTest "def absent : rien à faire, aucune exception", ->
   raz_jeu!

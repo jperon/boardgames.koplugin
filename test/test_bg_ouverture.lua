@@ -333,6 +333,54 @@ push(helpers.runTest("analyse_fond : valeur absente ou non booléenne -> vrai", 
   }
   return helpers.assertEqual(Reglages.charger("jeu_af_table").analyse_fond, true, "table -> vrai")
 end))
+push(helpers.runTest("eval_coup / meilleur_coup : défaut FAUX", function()
+  local r = Reglages.charger("jeu_sans_options")
+  helpers.assertEqual(r.eval_coup, false, "évaluer chaque coup désactivé par défaut")
+  helpers.assertEqual(r.meilleur_coup, false, "meilleur coup désactivé par défaut")
+  helpers.assertEqual(Reglages.defauts.eval_coup, false, "défaut du module")
+  return helpers.assertEqual(Reglages.defauts.meilleur_coup, false, "défaut du module")
+end))
+push(helpers.runTest("eval_coup / meilleur_coup : sauvegarde puis rechargement", function()
+  Reglages.sauver("dames_opts", {
+    eval_coup = true
+  })
+  local r = Reglages.charger("dames_opts")
+  helpers.assertEqual(r.eval_coup, true, "option activée mémorisée")
+  helpers.assertEqual(r.meilleur_coup, false, "l'autre option reste désactivée (indépendantes)")
+  Reglages.sauver("dames_opts", {
+    meilleur_coup = true
+  })
+  r = Reglages.charger("dames_opts")
+  helpers.assertEqual(r.eval_coup, true, "la première option n'est pas écrasée")
+  helpers.assertEqual(r.meilleur_coup, true, "seconde option activée mémorisée")
+  Reglages.sauver("dames_opts", {
+    eval_coup = false,
+    meilleur_coup = false
+  })
+  r = Reglages.charger("dames_opts")
+  helpers.assertEqual(r.eval_coup, false, "désactivation mémorisée")
+  return helpers.assertEqual(r.meilleur_coup, false, "désactivation mémorisée")
+end))
+push(helpers.runTest("eval_coup / meilleur_coup : valeur absente ou non booléenne -> faux", function()
+  helpers.assertEqual(Reglages.charger("jeu_opts_absent").eval_coup, false, "absente -> faux")
+  helpers.assertEqual(Reglages.charger("jeu_opts_absent").meilleur_coup, false, "absente -> faux")
+  faux_stores[Reglages.chemin("jeu_opts_chaine")] = {
+    eval_coup = "oui",
+    meilleur_coup = "non"
+  }
+  helpers.assertEqual(Reglages.charger("jeu_opts_chaine").eval_coup, false, "chaîne -> faux")
+  helpers.assertEqual(Reglages.charger("jeu_opts_chaine").meilleur_coup, false, "chaîne -> faux")
+  faux_stores[Reglages.chemin("jeu_opts_zero")] = {
+    eval_coup = 0,
+    meilleur_coup = 1
+  }
+  helpers.assertEqual(Reglages.charger("jeu_opts_zero").eval_coup, false, "0 -> faux")
+  helpers.assertEqual(Reglages.charger("jeu_opts_zero").meilleur_coup, false, "1 -> faux")
+  faux_stores[Reglages.chemin("jeu_opts_table")] = {
+    eval_coup = { }
+  }
+  return helpers.assertEqual(Reglages.charger("jeu_opts_table").eval_coup, false, "table -> faux")
+end))
 require("test.faux_koreader")
 push(helpers.runTest("bouton_nouvelle_partie : texte et rappel transmis", function()
   local appele = false

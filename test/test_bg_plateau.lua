@@ -2424,6 +2424,279 @@ push(helpers.runTest("fond : annuler un coup invalide l'entrée de la position a
   helpers.assertTrue(r2.evals[1] ~= nil, "la position initiale est réutilisée")
   return vider_analyse_fond()
 end))
+local poser_options
+poser_options = function(eval_coup, meilleur_coup)
+  local _update_0 = Reglages.chemin("fauxfond")
+  store[_update_0] = store[_update_0] or { }
+  store[Reglages.chemin("fauxfond")].eval_coup = eval_coup
+  store[Reglages.chemin("fauxfond")].meilleur_coup = meilleur_coup
+end
+local vider_options
+vider_options = function()
+  return poser_options(nil, nil)
+end
+local faux_fond
+faux_fond = function(coups, evals, meilleur)
+  evals = evals or { }
+  return {
+    evals_pour = function(soi, liste)
+      if #liste ~= #coups then
+        return {
+          evals = { },
+          traits = { },
+          materiaux = { },
+          complet = false
+        }
+      end
+      return {
+        evals = evals,
+        traits = {
+          [#coups] = 2
+        },
+        materiaux = { },
+        complet = true
+      }
+    end,
+    meilleur = meilleur
+  }
+end
+local plateau_analyse
+plateau_analyse = function(evals, meilleur)
+  vider_analyse_fond()
+  local o = construire_fond()
+  jouer_trois(o)
+  o.fond = faux_fond((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #journal do
+      local c = journal[_index_0]
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), evals, meilleur)
+  return o
+end
+local evals_bon = {
+  [1] = {
+    meilleur = "c1",
+    wp = 0.5,
+    second_wp = nil,
+    terminale = false
+  },
+  [2] = {
+    meilleur = "c2",
+    wp = 0.5,
+    second_wp = nil,
+    terminale = false
+  },
+  [3] = {
+    meilleur = "c9",
+    wp = 0.5,
+    second_wp = nil,
+    terminale = false
+  },
+  [4] = {
+    meilleur = "c1",
+    wp = 0.53,
+    second_wp = nil,
+    terminale = false
+  }
+}
+push(helpers.runTest("analyse-coup : aucune option -> texte d'état inchangé", function()
+  vider_options()
+  local o = plateau_analyse(evals_bon, "c9")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "aucune ligne ajoutée")
+  poser_options(false, false)
+  return helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "options explicitement fausses : rien")
+end))
+push(helpers.runTest("analyse-coup : « Évaluer chaque coup » seule -> qualification", function()
+  poser_options(true, nil)
+  local o = plateau_analyse(evals_bon, "c9")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur) .. "\nbon coup (−0,03)", "classe et perte du dernier coup")
+  local texte = o:statut()
+  helpers.assertEqual(texte:find("meilleur", nil, "pas de ligne « meilleur »"))
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : « Montrer le meilleur coup » seule", function()
+  poser_options(nil, true)
+  local o = plateau_analyse(evals_bon, "c9")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur) .. "\nmeilleur : c9", "meilleur coup du moteur")
+  local texte = o:statut()
+  helpers.assertEqual(texte:find("bon coup", nil, "pas de qualification"))
+  local evals_egal = { }
+  for k, v in pairs(evals_bon) do
+    evals_egal[k] = {
+      meilleur = ((function()
+        if k == 3 then
+          return "c3"
+        else
+          return v.meilleur
+        end
+      end)()),
+      wp = v.wp,
+      second_wp = v.second_wp,
+      terminale = v.terminale
+    }
+  end
+  local o2 = plateau_analyse(evals_egal, "c3")
+  helpers.assertEqual(o2:statut(), "statut " .. tostring(joueur), "rien si le coup joué est le meilleur")
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : les deux options -> UNE seule ligne", function()
+  poser_options(true, true)
+  local o = plateau_analyse(evals_bon, "c9")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur) .. "\nbon coup (−0,03) — meilleur : c9", "une seule ligne")
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : ordre état / analyse / dernier coup / réflexion", function()
+  poser_options(true, true)
+  def_fond.texte_statut = function()
+    return {
+      "état"
+    }
+  end
+  def_fond.noter_dernier = function()
+    return "Dernier coup : " .. tostring(journal[#journal])
+  end
+  local o = plateau_analyse(evals_bon, "c9")
+  o.machine_reflechit = true
+  local statut = o:statut()
+  def_fond.texte_statut = function()
+    return {
+      "statut " .. tostring(joueur)
+    }
+  end
+  def_fond.noter_dernier = nil
+  local lignes = { }
+  for l in statut:gmatch("([^\n]+)") do
+    lignes[#lignes + 1] = l
+  end
+  helpers.assertEqual(#lignes, 4, "quatre lignes")
+  helpers.assertEqual(lignes[1], "état", "1re ligne : l'état de la partie")
+  helpers.assertEqual(lignes[2], "bon coup (−0,03) — meilleur : c9", "2e ligne : l'analyse")
+  helpers.assertEqual(lignes[3], "Dernier coup : c3", "3e ligne : le dernier coup noté")
+  helpers.assertEqual(lignes[4], "La machine réfléchit…", "4e ligne : la réflexion de la machine")
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : évaluation absente (retard) -> rien, sans erreur", function()
+  poser_options(true, true)
+  local o = plateau_analyse(evals_bon, "c9")
+  o.fond = faux_fond((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #journal do
+      local c = journal[_index_0]
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), { }, "c9")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "rien avant l'évaluation")
+  local partiels = { }
+  for k, v in pairs(evals_bon) do
+    if k ~= 4 then
+      partiels[k] = v
+    end
+  end
+  o.fond = faux_fond((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #journal do
+      local c = journal[_index_0]
+      _accum_0[_len_0] = c
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), partiels, "c9")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "rien tant que la position d'après manque")
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : analyse en arrière-plan désactivée -> rien", function()
+  poser_options(true, true)
+  local o = plateau_analyse(evals_bon, "c9")
+  poser_analyse_fond(false)
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "les options n'ont aucun effet")
+  vider_analyse_fond()
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : jeu sans journal -> rien", function()
+  poser_options(true, true)
+  vider_unjoueur()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertEqual(o.fond, nil, "aucun Fond sans journal")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur), "texte inchangé")
+  vider_unjoueur()
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : la ligne arrive avec l'évaluation (retard)", function()
+  poser_options(true, true)
+  vider_analyse_fond()
+  local o = construire_fond()
+  jouer_trois(o)
+  local avant = o:statut()
+  helpers.assertTrue((not (avant:find("coup"))), "rien tant que l'analyse n'a pas rendu")
+  local dessins_avant = dessine_appels
+  pomper()
+  local texte = o:statut()
+  helpers.assertTrue((texte:find("excellent")), "la qualification finit par apparaître")
+  helpers.assertTrue((texte:find("meilleur : c1")), "et le meilleur coup du moteur")
+  helpers.assertEqual(dessine_appels, dessins_avant, "seul le texte est rafraîchi")
+  helpers.assertEqual(o._statut_affiche, texte, "le texte affiché porte la qualification")
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : fenêtre fermée -> aucun rafraîchissement", function()
+  local o = construire_fond()
+  o:onCloseWidget()
+  local ecrit = false
+  o.texte = {
+    setText = function()
+      ecrit = true
+    end
+  }
+  helpers.assertEqual(o:apres_eval_fond(), false, "rien après fermeture")
+  helpers.assertEqual(ecrit, false, "le texte n'est pas touché")
+  return vider_options()
+end))
+push(helpers.runTest("menu : les deux lignes d'entraînement quand def.coups", function()
+  vider_options()
+  vider_analyse_fond()
+  local o = construire_fond()
+  local d = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d, "[ ] Évaluer chaque coup"), "ligne présente, décochée par défaut")
+  helpers.assertTrue(bouton(d, "[ ] Montrer le meilleur coup"), "ligne présente, décochée par défaut")
+  bouton(d, "[ ] Évaluer chaque coup").callback()
+  local d2 = dernier_dialogue()
+  helpers.assertTrue(bouton(d2, "[x] Évaluer chaque coup"), "état affiché après bascule")
+  helpers.assertEqual(Reglages.charger("fauxfond").eval_coup, true, "réglage persisté à vrai")
+  helpers.assertEqual(Reglages.charger("fauxfond").meilleur_coup, false, "l'autre option est indépendante")
+  bouton(d2, "[ ] Montrer le meilleur coup").callback()
+  local d3 = dernier_dialogue()
+  helpers.assertTrue(bouton(d3, "[x] Montrer le meilleur coup"), "seconde option cochée")
+  helpers.assertEqual(Reglages.charger("fauxfond").eval_coup, true, "la première option est conservée")
+  poser_analyse_fond(false)
+  local d4 = ouvrir_reglages(o)
+  helpers.assertTrue(bouton(d4, "[x] Évaluer chaque coup (nécessite l'analyse en arrière-plan)"), "libellé complété quand l'analyse en arrière-plan est désactivée")
+  vider_analyse_fond()
+  return vider_options()
+end))
+push(helpers.runTest("menu : sans def.coups, aucune ligne d'entraînement", function()
+  vider_unjoueur()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  local d = ouvrir_reglages(o)
+  helpers.assertEqual(bouton(d, "[ ] Évaluer chaque coup"), nil, "pas de ligne sans journal")
+  helpers.assertEqual(bouton(d, "[ ] Montrer le meilleur coup"), nil)
+  vider_unjoueur()
+  return vider_options()
+end))
 local def_camps
 do
   local _tbl_0 = { }
