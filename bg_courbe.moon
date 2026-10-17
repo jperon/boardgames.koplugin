@@ -109,9 +109,30 @@ Courbe.case_depuis_x = (x, largeur, n) ->
 -- Dessine la courbe. renvoie vrai.
 Courbe.dessiner = (bb, largeur, hauteur, domination, annotations, k_courant) ->
   n = #(domination or {})
-  -- Axe zéro : ligne horizontale fine au milieu.
+  -- Remplissage noir : de la courbe jusqu'au bas du tampon (zone des noirs).
+  if n >= 2
+    x_first = Courbe.x_depuis_case 0, largeur, n
+    x_last = Courbe.x_depuis_case n - 1, largeur, n
+    util = max 0, largeur - 2 * MARGE
+    pas = util / (n - 1)
+    for x = floor(x_first), floor(x_last)
+      k = floor((x - MARGE) / pas)
+      if k < 0
+        k = 0
+      if k > n - 2
+        k = n - 2
+      x0 = Courbe.x_depuis_case k, largeur, n
+      x1 = Courbe.x_depuis_case k + 1, largeur, n
+      y0 = y_depuis_valeur domination[k + 1], hauteur
+      y1 = y_depuis_valeur domination[k + 2], hauteur
+      t = 0
+      if x1 != x0
+        t = (x - x0) / (x1 - x0)
+      yc = y0 + (y1 - y0) * t
+      bb\paintRect x, floor(yc), 1, hauteur - floor(yc), COULEUR_COURBE
+  -- Axe zéro : ligne horizontale fine au milieu (dessiné après remplissage).
   bb\paintRect 0, floor(hauteur / 2), largeur, 1, COULEUR_AXE
-  -- Courbe : segments droits entre points consécutifs (pas de zones remplies).
+  -- Courbe : segments droits entre points consécutifs.
   if n >= 2
     for k = 0, n - 2
       x0 = Courbe.x_depuis_case k, largeur, n
@@ -119,17 +140,19 @@ Courbe.dessiner = (bb, largeur, hauteur, domination, annotations, k_courant) ->
       x1 = Courbe.x_depuis_case k + 1, largeur, n
       y1 = y_depuis_valeur domination[k + 2], hauteur
       ligne bb, x0, y0, x1, y1, COULEUR_COURBE, EPAISSEUR
-  -- Curseur : barre verticale sur le point k_courant (0..n-1).
+  -- Curseur : barre verticale sur le point k_courant (0..n-1), liseré blanc.
   if k_courant != nil and k_courant >= 0 and k_courant < n
     xc = floor Courbe.x_depuis_case k_courant, largeur, n
+    bb\paintRect xc - 1, 0, 1, hauteur, Blitbuffer.COLOR_WHITE
     bb\paintRect xc, 0, 1, hauteur, COULEUR_CURSEUR
-  -- Marqueurs des coups critiques (cercles pleins / anneaux).
+  -- Marqueurs des coups critiques (disque blanc puis marqueur).
   if n >= 1
     for a in *(annotations or {})
       classe = a.classe
       if classe and est_dans(CRITIQUES, classe) and a.k != nil and a.k >= 0 and a.k < n
         cx = Courbe.x_depuis_case a.k, largeur, n
         cy = y_depuis_valeur domination[a.k + 1], hauteur
+        bb\paintCircle floor(cx), floor(cy), RAYON + 1, Blitbuffer.COLOR_WHITE
         if PLEIN[classe]
           bb\paintCircle floor(cx), floor(cy), RAYON, COULEUR_COURBE
         else

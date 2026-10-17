@@ -553,10 +553,6 @@ do
   end
   _with_0.statut = function(self)
     local lignes = { }
-    local entete = self:entete()
-    if entete ~= "" then
-      lignes[#lignes + 1] = entete
-    end
     if self.erreur then
       lignes[#lignes + 1] = self.erreur
     else
@@ -574,6 +570,10 @@ do
           lignes[#lignes + 1] = libelle_annotation(a)
         end
       end
+    end
+    local entete = self:entete()
+    if entete ~= "" then
+      lignes[#lignes + 1] = entete
     end
     return table.concat(lignes, "\n")
   end

@@ -173,7 +173,7 @@ push(helpers.runTest("courbe : marqueurs pleins (erreur/gaffe/occasion_manquee) 
       classe = "excellent"
     }
   }, nil)
-  helpers.assertEqual(#bb.cercles, 2, "un marqueur par coup critique (excellent ignoré)")
+  helpers.assertEqual(#bb.cercles, 4, "deux marqueurs + disques blancs")
   local plein = nil
   local anneau = nil
   local _list_0 = bb.cercles
@@ -204,8 +204,8 @@ push(helpers.runTest("courbe : classe brillant dessinée en anneau au bon point"
       classe = "brillant"
     }
   }, nil)
-  helpers.assertEqual(#bb.cercles, 1, "un seul marqueur")
-  local c = bb.cercles[1]
+  helpers.assertEqual(#bb.cercles, 2, "disque blanc + marqueur")
+  local c = bb.cercles[2]
   helpers.assertEqual(c[1], 8, "x du marqueur brillant (point 0)")
   helpers.assertEqual(c[2], 8, "y du marqueur brillant (dominant 1 → haut)")
   return helpers.assertTrue(c[5] ~= nil and c[5] > 0, "brillant → anneau (w > 0)")
@@ -234,6 +234,67 @@ push(helpers.runTest("courbe : les segments de la courbe sont des rectangles 2x2
     return r[3] == 2 and r[4] == 2
   end)
   return helpers.assertTrue(trouve, "segment de courbe de taille 2x2")
+end))
+push(helpers.runTest("courbe : remplissage noir n=3 colonne point 1", function()
+  local bb = nouveau_bb()
+  Courbe.dessiner(bb, 320, 240, {
+    1,
+    0,
+    -1
+  }, { }, nil)
+  local trouve = false
+  local _list_0 = bb.rects
+  for _index_0 = 1, #_list_0 do
+    local r = _list_0[_index_0]
+    if r[1] == 160 and r[3] == 1 and r[2] + r[4] == 240 then
+      trouve = true
+    end
+  end
+  return helpers.assertTrue(trouve, "paintRect noir largeur 1 de y_courbe au bas")
+end))
+push(helpers.runTest("courbe : remplissage n<2 absent", function()
+  local _list_0 = {
+    0,
+    1
+  }
+  for _index_0 = 1, #_list_0 do
+    local n = _list_0[_index_0]
+    local dom
+    if n == 1 then
+      dom = {
+        0
+      }
+    else
+      dom = { }
+    end
+    local bb = nouveau_bb()
+    Courbe.dessiner(bb, 320, 240, dom, { }, nil)
+    local gros = 0
+    local _list_1 = bb.rects
+    for _index_1 = 1, #_list_1 do
+      local r = _list_1[_index_1]
+      if r[3] == 1 and r[4] > 2 and r[4] < 230 then
+        gros = gros + 1
+      end
+    end
+    helpers.assertEqual(gros, 0, "pas de remplissage pour n=" .. n)
+  end
+end))
+push(helpers.runTest("courbe : marqueur précédé d'un disque blanc", function()
+  local bb = nouveau_bb()
+  Courbe.dessiner(bb, 320, 240, {
+    1,
+    0,
+    -1
+  }, {
+    {
+      k = 0,
+      classe = "erreur"
+    }
+  }, nil)
+  helpers.assertTrue(#bb.cercles >= 2, "au moins 2 cercles")
+  helpers.assertEqual(bb.cercles[1][3], 4, "disque blanc rayon RAYON+1 en premier")
+  return helpers.assertEqual(bb.cercles[2][3], 3, "marqueur noir ensuite")
 end))
 if not helpers.report(results) then
   os.exit(1)

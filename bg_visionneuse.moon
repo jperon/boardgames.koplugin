@@ -474,8 +474,6 @@ Visionneuse = with InputContainer\extend
 
   .statut = =>
     lignes = {}
-    entete = @entete!
-    lignes[#lignes + 1] = entete if entete ~= ""
     lignes[#lignes + 1] = if @erreur then @erreur else @_ligne_coup!
     if @opts.annotations
       a = @opts.annotations @k
@@ -484,6 +482,8 @@ Visionneuse = with InputContainer\extend
     else if @analyse and @k > 0
       a = annotation @analyse, @k
       lignes[#lignes + 1] = libelle_annotation a if a
+    entete = @entete!
+    lignes[#lignes + 1] = entete if entete ~= ""
     table.concat lignes, "\n"
 
   -- -- Écran « Courbe » ------------------------------------------------------

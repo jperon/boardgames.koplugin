@@ -101,6 +101,31 @@ Courbe.case_depuis_x = function(x, largeur, n)
 end
 Courbe.dessiner = function(bb, largeur, hauteur, domination, annotations, k_courant)
   local n = #(domination or { })
+  if n >= 2 then
+    local x_first = Courbe.x_depuis_case(0, largeur, n)
+    local x_last = Courbe.x_depuis_case(n - 1, largeur, n)
+    local util = max(0, largeur - 2 * MARGE)
+    local pas = util / (n - 1)
+    for x = floor(x_first), floor(x_last) do
+      local k = floor((x - MARGE) / pas)
+      if k < 0 then
+        k = 0
+      end
+      if k > n - 2 then
+        k = n - 2
+      end
+      local x0 = Courbe.x_depuis_case(k, largeur, n)
+      local x1 = Courbe.x_depuis_case(k + 1, largeur, n)
+      local y0 = y_depuis_valeur(domination[k + 1], hauteur)
+      local y1 = y_depuis_valeur(domination[k + 2], hauteur)
+      local t = 0
+      if x1 ~= x0 then
+        t = (x - x0) / (x1 - x0)
+      end
+      local yc = y0 + (y1 - y0) * t
+      bb:paintRect(x, floor(yc), 1, hauteur - floor(yc), COULEUR_COURBE)
+    end
+  end
   bb:paintRect(0, floor(hauteur / 2), largeur, 1, COULEUR_AXE)
   if n >= 2 then
     for k = 0, n - 2 do
@@ -113,6 +138,7 @@ Courbe.dessiner = function(bb, largeur, hauteur, domination, annotations, k_cour
   end
   if k_courant ~= nil and k_courant >= 0 and k_courant < n then
     local xc = floor(Courbe.x_depuis_case(k_courant, largeur, n))
+    bb:paintRect(xc - 1, 0, 1, hauteur, Blitbuffer.COLOR_WHITE)
     bb:paintRect(xc, 0, 1, hauteur, COULEUR_CURSEUR)
   end
   if n >= 1 then
@@ -123,6 +149,7 @@ Courbe.dessiner = function(bb, largeur, hauteur, domination, annotations, k_cour
       if classe and est_dans(CRITIQUES, classe) and a.k ~= nil and a.k >= 0 and a.k < n then
         local cx = Courbe.x_depuis_case(a.k, largeur, n)
         local cy = y_depuis_valeur(domination[a.k + 1], hauteur)
+        bb:paintCircle(floor(cx), floor(cy), RAYON + 1, Blitbuffer.COLOR_WHITE)
         if PLEIN[classe] then
           bb:paintCircle(floor(cx), floor(cy), RAYON, COULEUR_COURBE)
         else
