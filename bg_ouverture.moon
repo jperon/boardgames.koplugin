@@ -13,7 +13,8 @@
 --     -> {mode: "nouvelle_humaine", config: {machine: false, joueur: 1, niveau: …}}
 --   Ouverture.camp_depuis_couleur couleur [, tirage] -> 1|2
 --   Ouverture.doit_confirmer {coups_joues, finie} -> vrai si >0 coups et non finie
---   Reglages.charger nom_jeu [, echelle] -> {niveau, joueur, victoires?, analyse_fond}
+--   Reglages.charger nom_jeu [, echelle] -> {niveau, joueur, victoires?, analyse_fond,
+--                                            eval_coup, meilleur_coup}
 --   Reglages.sauver nom_jeu, table
 --   Ouverture.bouton_nouvelle_partie {texte, rappel} -> Button KOReader
 --
@@ -147,6 +148,11 @@ Reglages = {}
 -- `analyse_fond` : vrai si l'analyse en arrière-plan de la partie en cours est
 -- active (par defaut OUI, contrairement a `un_joueur` : seule une valeur FAUSSE
 -- explicite la desactive, une valeur absente ou non booleenne valant vrai).
+-- `eval_coup` / `meilleur_coup` : options d'ENTRAINEMENT, INDEPENDANTES et
+-- DESACTIVEES par defaut (contrairement a `analyse_fond` : seule une valeur
+-- VRAIE explicite les active, une valeur absente ou non booleenne valant
+-- faux). Elles n'ont d'effet QUE si `analyse_fond` est actif, et seulement
+-- pour un jeu qui tient un journal (def.coups).
 Reglages.defauts = {
   niveau: 5
   joueur: 1
@@ -154,6 +160,8 @@ Reglages.defauts = {
   un_joueur: false
   couleur: "blancs"
   analyse_fond: true
+  eval_coup: false
+  meilleur_coup: false
 }
 
 -- Normalise la couleur memorisee : "noirs" | "hasard" | sinon "blancs".
@@ -188,7 +196,7 @@ Reglages.ouvrir = (nom_jeu) ->
 Reglages.charger = (nom_jeu, echelle) ->
   s = Reglages.ouvrir nom_jeu
   r = {}
-  for cle in *{"niveau", "joueur", "victoires", "delai", "aide", "un_joueur", "couleur", "analyse_fond"}
+  for cle in *{"niveau", "joueur", "victoires", "delai", "aide", "un_joueur", "couleur", "analyse_fond", "eval_coup", "meilleur_coup"}
     v = s\readSetting cle
     r[cle] = v if v != nil
   r.niveau = Ouverture.niveau_propre(echelle, r.niveau) if echelle
@@ -198,6 +206,8 @@ Reglages.charger = (nom_jeu, echelle) ->
   r.un_joueur = false unless r.un_joueur == true
   r.couleur = Reglages.couleur_propre r.couleur
   r.analyse_fond = Reglages.analyse_fond_propre r.analyse_fond
+  r.eval_coup = Reglages.bouton_propre r.eval_coup
+  r.meilleur_coup = Reglages.bouton_propre r.meilleur_coup
   r
 
 -- Normalise l'option « mouvements possibles » en {j1, j2} booleens : copie
@@ -214,6 +224,13 @@ Reglages.aide_propre = (a) ->
 -- le booléen faux (chaîne, nombre, table…), vaut vrai.
 Reglages.analyse_fond_propre = (a) ->
   if a == false then false else true
+
+-- Normalise une option booleenne DESACTIVEE par defaut (`eval_coup`,
+-- `meilleur_coup`) : seule la valeur VRAIE explicite l'active ; une valeur
+-- absente, ou qui n'est pas le booleen vrai (chaine, nombre, table…), vaut
+-- faux.
+Reglages.bouton_propre = (a) ->
+  if a == true then true else false
 
 Reglages.sauver = (nom_jeu, valeurs) ->
   s = Reglages.ouvrir nom_jeu

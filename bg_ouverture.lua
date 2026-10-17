@@ -119,7 +119,9 @@ Reglages.defauts = {
   },
   un_joueur = false,
   couleur = "blancs",
-  analyse_fond = true
+  analyse_fond = true,
+  eval_coup = false,
+  meilleur_coup = false
 }
 Reglages.couleur_propre = function(c)
   if c == "noirs" or c == "hasard" then
@@ -158,7 +160,9 @@ Reglages.charger = function(nom_jeu, echelle)
     "aide",
     "un_joueur",
     "couleur",
-    "analyse_fond"
+    "analyse_fond",
+    "eval_coup",
+    "meilleur_coup"
   }
   for _index_0 = 1, #_list_0 do
     local cle = _list_0[_index_0]
@@ -182,6 +186,8 @@ Reglages.charger = function(nom_jeu, echelle)
   end
   r.couleur = Reglages.couleur_propre(r.couleur)
   r.analyse_fond = Reglages.analyse_fond_propre(r.analyse_fond)
+  r.eval_coup = Reglages.bouton_propre(r.eval_coup)
+  r.meilleur_coup = Reglages.bouton_propre(r.meilleur_coup)
   return r
 end
 Reglages.aide_propre = function(a)
@@ -202,6 +208,13 @@ Reglages.analyse_fond_propre = function(a)
     return false
   else
     return true
+  end
+end
+Reglages.bouton_propre = function(a)
+  if a == true then
+    return true
+  else
+    return false
   end
 end
 Reglages.sauver = function(nom_jeu, valeurs)

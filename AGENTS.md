@@ -515,3 +515,26 @@ flèche épaisse `=>` (le premier argument serait injecté).
   nouvelle ressource).
 - Sauvegardes : restent `<nom>.sav` + `<nom>_config.sav` pour que les
   anciennes parties restent lisibles.
+
+### Options d'entraînement (« Évaluer chaque coup » / « Montrer le meilleur coup »)
+
+Deux options **indépendantes**, **désactivées par défaut** (seule la valeur
+vraie les active ; absente ou non booléenne = faux :
+`Reglages.bouton_propre`), offered dans les réglages de tout jeu qui tient un
+journal (`def.coups`) :
+
+- `eval_coup` : après chaque coup, la zone de texte d'état affiche la
+  qualification du **dernier** coup, au format de la visionneuse
+  (`bg_annotations.libelle_classe`, ex. « bon coup (−0,03) ») ;
+- `meilleur_coup` : affiche « meilleur : `<coup>` », le meilleur coup du
+  moteur dans la position **d'avant** le coup, seulement s'il diffère du coup
+  joué.
+
+Les deux sont calculées par le Fond d'analyse en arrière-plan
+(`BasePlateau.lignes_analyse` : `evals[n]` et `evals[n+1]` de
+`Fond\evals_pour`, `Analyse.classer` sur le seul coup joué, **sans**
+`materiel` — donc pas de classe « brillant »). Rien ne s'affiche avant que
+l'évaluation soit arrivée : le Fond prévient la base via son option
+`apres_eval`, qui ne rafraîchit que le TEXTE d'état
+(`BasePlateau.apres_eval_fond`). Si l'analyse en arrière-plan est désactivée,
+ces options n'ont aucun effet et leur libellé le rappelle.

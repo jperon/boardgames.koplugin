@@ -200,6 +200,7 @@ nouveau_fond = function(opts)
     occupe = function()
       return etat.occupe
     end,
+    apres_eval = opts.apres_eval,
     intervalle = 0.5
   })
   return f, uim, ev
@@ -584,6 +585,56 @@ push(helpers.runTest("robustesse : aucun crochet cassé ni évaluateur en panne 
   helpers.assertEqual(uim3:pending(), 0, "la boucle s'arrête")
   local r3 = f3:evals_pour(def.coups())
   return helpers.assertFalse(r3.complet, "aucune évaluation")
+end))
+push(helpers.runTest("apres_eval : appelé à chaque évaluation enregistrée", function()
+  raz_jeu()
+  local appels = 0
+  local f, uim = nouveau_fond({
+    apres_eval = function()
+      appels = appels + 1
+    end
+  })
+  ouvrir(f)
+  helpers.assertEqual(appels, 0, "rien avant la première évaluation")
+  vider(uim)
+  helpers.assertEqual(appels, 1, "un appel pour la position initiale")
+  jouer("c1")
+  f:enregistrer()
+  vider(uim)
+  helpers.assertEqual(appels, 2, "un appel par évaluation reçue")
+  local r = f:evals_pour(def.coups())
+  helpers.assertTrue(r.complet, "les deux positions sont évaluées")
+  vider(uim)
+  helpers.assertEqual(appels, 2, "aucun appel supplémentaire")
+  return f:fermer()
+end))
+push(helpers.runTest("apres_eval : une exception ne sort pas, rien après fermeture", function()
+  raz_jeu()
+  local appels = 0
+  local f, uim = nouveau_fond({
+    apres_eval = function()
+      return error("rappel en panne")
+    end
+  })
+  ouvrir(f)
+  vider(uim)
+  local r = f:evals_pour(def.coups())
+  helpers.assertTrue(r.complet, "l'évaluation est bien enregistrée malgré le rappel en panne")
+  f:fermer()
+  local appels_fonds = 0
+  raz_jeu()
+  local f2, uim2 = nouveau_fond({
+    apres_eval = function()
+      appels_fonds = appels_fonds + 1
+    end
+  })
+  ouvrir(f2)
+  vider(uim2)
+  helpers.assertEqual(appels_fonds, 1, "une évaluation avant fermeture")
+  f2:fermer()
+  f2:enregistrer()
+  vider(uim2)
+  return helpers.assertEqual(appels_fonds, 1, "aucun appel après fermeture")
 end))
 push(helpers.runTest("def absent : rien à faire, aucune exception", function()
   raz_jeu()

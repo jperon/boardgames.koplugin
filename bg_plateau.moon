@@ -212,6 +212,8 @@ Historique = require("bg_historique").Historique
 Fond = require "bg_analyse_fond"
 Notation = require "bg_notation"
 Archive = require "bg_archive"
+Analyse = require "bg_analyse"
+Annotations = require("bg_annotations").Annotations
 Partie = require "bg_partie"
 Reglages = bg_ouverture.Reglages
 Ouverture = bg_ouverture.Ouverture
@@ -318,6 +320,9 @@ BasePlateau = with InputContainer\extend
       uimanager: UIManager
       actif: -> (Reglages.charger @def.nom).analyse_fond
       occupe: -> @machine_reflechit
+      -- Une évaluation vient d'arriver : seule la zone de texte d'état est
+      -- rafraîchie (qualification du dernier coup), jamais le plateau.
+      apres_eval: -> base\apres_eval_fond!
     }
     trace @def.nom, ": analyse en arrière-plan branchée" if (Reglages.charger @def.nom).analyse_fond
     @fond
@@ -945,8 +950,14 @@ BasePlateau = with InputContainer\extend
   --                             change PAS les camps en cours
   --   Niveau : N               (idem) ; SpinWidget KOReader 1..10
   --   Mouvements possibles…
-  --   [x]/[ ] Analyse en arrière-plan  (seulement si def.coups) ; bascule le
+--   [x]/[ ] Analyse en arrière-plan  (seulement si def.coups) ; bascule le
   --                             reglage Reglages.analyse_fond (DEF AUT VRAI)
+  --   [x]/[ ] Évaluer chaque coup    (idem) ; qualification du dernier coup
+  --                             dans le texte d'etat (Reglages.eval_coup, DEF
+  --                             AUT FAUX)
+  --   [x]/[ ] Montrer le meilleur coup (idem) ; « meilleur : <coup> » quand le
+  --                             coup joue differe du meilleur (Reglages.meilleur_coup,
+  --                             DEF AUT FAUX)
   --   Delai de la machine : …  (immediate / 0,3 s / 1 s)
   --   Taille des icones
   --   … lignes de def.reglages_extra (facultatif, defaut : aucune)
@@ -954,7 +965,7 @@ BasePlateau = with InputContainer\extend
   -- Case a cocher : la police d'interface de KOReader (DroidSansMono, scfont)
   -- ne contient ni U+2611 ni U+2610 : on ecrit donc « [x] » / « [ ] ».
   .ouvrir_reglages = =>
-    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur, basculer_analyse_fond, texte_analyse_fond
+    local basculer_aide, choisir_aide, choisir_taille, choisir_couleur, choisir_delai, choisir_niveau, poser_niveau, poser_delai, principal, basculer_unjoueur, sauver_unjoueur, texte_delai, texte_couleur, basculer_analyse_fond, texte_analyse_fond, texte_eval_coup, texte_meilleur_coup, basculer_option, basculer_eval_coup, basculer_meilleur_coup
     ButtonDialog = require "ui/widget/buttondialog"
     etape = nil
     -- Ferme l'etape courante et OUBLIE ce dialogue : sans cet oubli, un
@@ -1108,6 +1119,29 @@ BasePlateau = with InputContainer\extend
       trace @def.nom, ": analyse en arrière-plan", actif
       principal!
       true
+    -- Options d'ENTRAINEMENT, INDEPENDANTES et désactivées par défaut (seule la
+    -- valeur VRAIE les active), pour les jeux qui tiennent un journal :
+    --   « Évaluer chaque coup »  : qualification du dernier coup dans la zone de
+    --                             texte d'état (« bon coup (−0,03) »)
+    --   « Montrer le meilleur coup » : « meilleur : <coup> » quand le meilleur
+    --                             coup du moteur diffère du coup joué
+    -- Elles n'ont d'effet que si l'analyse en arrière-plan est active : le
+    -- libellé le rappelle quand elle est désactivée.
+    texte_eval_coup = ->
+      r = Reglages.charger @def.nom
+      "#{r.eval_coup and "[x]" or "[ ]"} Évaluer chaque coup" .. (r.analyse_fond and "" or " (nécessite l'analyse en arrière-plan)")
+    texte_meilleur_coup = ->
+      r = Reglages.charger @def.nom
+      "#{r.meilleur_coup and "[x]" or "[ ]"} Montrer le meilleur coup" .. (r.analyse_fond and "" or " (nécessite l'analyse en arrière-plan)")
+    basculer_option = (cle) ->
+      r = Reglages.charger @def.nom
+      r[cle] = not r[cle]
+      Reglages.sauver @def.nom, {[cle]: r[cle]}
+      trace @def.nom, ": #{cle}", r[cle]
+      principal!
+      true
+    basculer_eval_coup = -> basculer_option "eval_coup"
+    basculer_meilleur_coup = -> basculer_option "meilleur_coup"
     principal = ->
       fermer!
       lignes = {}
@@ -1119,6 +1153,8 @@ BasePlateau = with InputContainer\extend
         lignes[#lignes + 1] = {{text: @texte_niveau!, callback: choisir_niveau}}
       lignes[#lignes + 1] = {{text: "Mouvements possibles…", callback: choisir_aide}}
       lignes[#lignes + 1] = {{text: texte_analyse_fond!, callback: basculer_analyse_fond}} if @def.coups
+      lignes[#lignes + 1] = {{text: texte_eval_coup!, callback: basculer_eval_coup}} if @def.coups
+      lignes[#lignes + 1] = {{text: texte_meilleur_coup!, callback: basculer_meilleur_coup}} if @def.coups
       lignes[#lignes + 1] = {{text: texte_delai!, callback: choisir_delai}}
       lignes[#lignes + 1] = {{text: "Taille des icônes", callback: choisir_taille}}
       -- Reglages PROPRES AU JEU (facultatifs) : `def.reglages_extra (base)`
@@ -1161,13 +1197,77 @@ BasePlateau = with InputContainer\extend
     j = @joueur_aide!
     {nuit: Device.screen.night_mode, orientation: @orien, u: @u, aide: aide["j#{j}"] and true or false}
 
+  -- Lignes d'analyse du DERNIER coup, dues aux deux options d'ENTRAINEMENT
+  -- « Évaluer chaque coup » (qualification « classe (perte) ») et « Montrer le
+  -- meilleur coup » (« meilleur : <coup> », seulement s'il diffère du coup
+  -- joué), INDEPENDANTES et désactivées par défaut (Reglages.eval_coup /
+  -- Reglages.meilleur_coup).
+  --
+  -- Elles ne s'affichent qu'APRÈS le coup, jamais avant, et avec RETARD : les
+  -- deux positions nécessaires (avant et après le coup) sont fournies par le
+  -- Fond d'analyse en arrière-plan, qui les calcule plus tard, par tranches.
+  -- Tant qu'elles manquent, la liste est VIDE — le jeu n'est jamais bloqué, et
+  -- la ligne apparaît d'elle-même quand l'évaluation arrive (voir
+  -- `.apres_eval_fond`, branché sur l'option `apres_eval` du Fond).
+  --
+  -- Rien ne s'affiche non plus si l'analyse en arrière-plan est désactivée
+  -- (Reglages.analyse_fond), les deux options n'ayant alors aucun effet.
+  .lignes_analyse = =>
+    lignes = {}
+    return lignes unless @fond and @def and @def.coups
+    r = Reglages.charger @def.nom
+    eval_coup = r.eval_coup
+    meilleur = r.meilleur_coup
+    return lignes unless eval_coup or meilleur
+    return lignes unless r.analyse_fond
+    ok_c, coups = pcall (-> @def.coups!)
+    return lignes unless ok_c and type(coups) == "table"
+    n = #coups
+    return lignes if n < 1
+    ok_e, res = pcall (-> @fond\evals_pour coups)
+    return lignes unless ok_e and type(res) == "table"
+    evals = res.evals or {}
+    -- Position AVANT le coup n et position APRÈS : il faut les deux.
+    ev_avant = evals[n]
+    ev_apres = evals[n + 1]
+    return lignes unless ev_avant and ev_apres
+    traits = res.traits or {}
+    -- `matériel` n'est PAS fourni : la classe « brillant » n'est donc pas
+    -- calculée (elle exige deux demi-coups et le matériel des deux camps).
+    trait_avant = traits[n]
+    ok_a, annotations = pcall Analyse.classer, {ev_avant, ev_apres}, {coups[n]}, {trait: (k) -> trait_avant or 1}
+    a = ok_a and type(annotations) == "table" and annotations[1] or nil
+    return lignes unless a
+    if eval_coup
+      libelle = Annotations.libelle_classe a
+      lignes[#lignes + 1] = libelle if libelle
+    -- Meilleur coup du moteur dans la position D'AVANT le coup (ev_avant) ;
+    -- rien à dire s'il s'agit du coup joué.
+    if meilleur and a.meilleur and a.coup and a.meilleur ~= a.coup
+      lignes[#lignes + 1] = "meilleur : #{a.meilleur}"
+    lignes
+
   .statut = =>
     lignes = @def.texte_statut! or {}
     if @def.noter_dernier
       texte = @def.noter_dernier!
       lignes[#lignes + 1] = texte if texte and texte != ""
     lignes[#lignes + 1] = "La machine réfléchit…" if @machine_reflechit
+    for l in *@lignes_analyse!
+      lignes[#lignes + 1] = l
     table.concat lignes, "\n"
+
+  -- Une évaluation du Fond vient d'arriver : on ne rafraichit que le TEXTE
+  -- d'état (le plateau n'a pas bougé). Sans effet si la fenêtre est fermée ou
+  -- si le texte est déjà celui affiché — donc aucun refresh e-ink inutile.
+  .apres_eval_fond = =>
+    return false if @_fenetre_fermee
+    t = @statut!
+    return false unless @texte and t != @_statut_affiche
+    @_statut_affiche = t
+    @texte\setText t
+    UIManager\setDirty @texte
+    true
 
   .redessiner = =>
     @def.dessiner @bb, @u, @ctx!
@@ -1178,11 +1278,7 @@ BasePlateau = with InputContainer\extend
     -- refus) n'atteignait donc jamais l'ecran, meme plateau redessine. On ne
     -- marque que ce qui change vraiment, pour ne pas payer un refresh e-ink a
     -- chaque redessin.
-    t = @statut!
-    if @texte and t != @_statut_affiche
-      @_statut_affiche = t
-      @texte\setText t
-      UIManager\setDirty @texte
+    @apres_eval_fond!
     UIManager\setDirty @, -> "ui", @[1][1].dimen
     -- Une partie finie est archivée une fois pour toutes, dès qu'elle s'affiche.
     @_archiver_si_finie!
@@ -1304,6 +1400,9 @@ BasePlateau = with InputContainer\extend
   .onCloseWidget = =>
     @def.avant_fermeture @ if @def.avant_fermeture
     @_annuler_reflexion!
+    -- La fenêtre est fermée : plus aucun rafraîchissement de texte d'état (le
+    -- Fond peut encore rendre une évaluation en``.
+    @_fenetre_fermee = true
     -- L'analyse en arrière-plan s'arrête avec le plateau (évaluation annulée,
     -- boucle déprogrammée, évaluateur refermé).
     @fond\fermer! if @fond

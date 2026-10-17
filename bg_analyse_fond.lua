@@ -34,6 +34,7 @@ Fond.nouveau = function(opts)
     occupe = opts.occupe or (function()
       return false
     end),
+    apres_eval = opts.apres_eval,
     intervalle = opts.intervalle or 0.5,
     entrees = { },
     file = { },
@@ -325,8 +326,18 @@ Fond.recevoir = function(self, k, generation, resultat)
     end
   else
     entree.eval = resultat
+    self:prevenir()
   end
   self:relancer()
+  return true
+end
+Fond.prevenir = function(self)
+  if self.ferme then
+    return true
+  end
+  if self.apres_eval then
+    pcall(self.apres_eval)
+  end
   return true
 end
 Fond.evals_pour = function(self, coups)
