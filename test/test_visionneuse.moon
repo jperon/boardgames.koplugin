@@ -163,10 +163,14 @@ actif = (v, action) ->
     return b.actif if b.action == action
   nil
 
+-- statut() place l'en-tête en DERNIÈRE ligne : une zone de texte tronquée
+-- garde l'essentiel ; ce helper la remet en tête pour lire les tests.
 lignes = (v) ->
   l = {}
   for s in (v\statut!)\gmatch "[^\n]+"
     l[#l + 1] = s
+  if v\entete! ~= "" and l[#l] == v\entete!
+    table.insert l, 1, table.remove l
   l
 
 dernier = -> faux.UIManager.affichages[#faux.UIManager.affichages]
@@ -228,6 +232,14 @@ push helpers.runTest "ouverture : affiche la position initiale (coup 0)", ->
   helpers.assertTrue l[1]\match("Alice"), "noms des joueurs"
   helpers.assertTrue l[1]\match("Machine")
   helpers.assertEqual #dessins, 1, "plateau dessiné à l'ouverture"
+
+push helpers.runTest "statut : l'en-tête de partie est la DERNIÈRE ligne", ->
+  base = construire_base!
+  dessins = {}
+  v = ouvrir base, PARTIE
+  brutes = [s for s in (v\statut!)\gmatch "[^\n]+"]
+  helpers.assertEqual brutes[1], "Position initiale (0 / 3)"
+  helpers.assertTrue brutes[#brutes]\match("Alice"), "en-tête de partie en dernière ligne : #{brutes[#brutes]}"
 
 push helpers.runTest "navigation : suivant / précédent, bornes et boutons inactifs", ->
   base = construire_base!

@@ -278,6 +278,9 @@ lignes = function(v)
   for s in (v:statut()):gmatch("[^\n]+") do
     l[#l + 1] = s
   end
+  if v:entete() ~= "" and l[#l] == v:entete() then
+    table.insert(l, 1, table.remove(l))
+  end
   return l
 end
 local dernier
@@ -375,6 +378,23 @@ push(helpers.runTest("ouverture : affiche la position initiale (coup 0)", functi
   helpers.assertTrue(l[1]:match("Alice"), "noms des joueurs")
   helpers.assertTrue(l[1]:match("Machine"))
   return helpers.assertEqual(#dessins, 1, "plateau dessiné à l'ouverture")
+end))
+push(helpers.runTest("statut : l'en-tête de partie est la DERNIÈRE ligne", function()
+  local base = construire_base()
+  dessins = { }
+  local v = ouvrir(base, PARTIE)
+  local brutes
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for s in (v:statut()):gmatch("[^\n]+") do
+      _accum_0[_len_0] = s
+      _len_0 = _len_0 + 1
+    end
+    brutes = _accum_0
+  end
+  helpers.assertEqual(brutes[1], "Position initiale (0 / 3)")
+  return helpers.assertTrue(brutes[#brutes]:match("Alice"), "en-tête de partie en dernière ligne : " .. tostring(brutes[#brutes]))
 end))
 push(helpers.runTest("navigation : suivant / précédent, bornes et boutons inactifs", function()
   local base = construire_base()
