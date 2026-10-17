@@ -1327,19 +1327,36 @@ do
     if not (a) then
       return lignes
     end
+    local qualification
     if eval_coup then
-      local libelle = Annotations.libelle_classe(a)
-      if libelle then
-        lignes[#lignes + 1] = libelle
-      end
+      qualification = Annotations.libelle_classe(a)
+    else
+      qualification = nil
     end
+    local coup
     if meilleur and a.meilleur and a.coup and a.meilleur ~= a.coup then
-      lignes[#lignes + 1] = "meilleur : " .. tostring(a.meilleur)
+      coup = "meilleur : " .. tostring(a.meilleur)
+    end
+    if qualification and coup then
+      lignes[#lignes + 1] = tostring(qualification) .. " — " .. tostring(coup)
+    else
+      if qualification then
+        lignes[#lignes + 1] = qualification
+      else
+        if coup then
+          lignes[#lignes + 1] = coup
+        end
+      end
     end
     return lignes
   end
   _with_0.statut = function(self)
     local lignes = self.def.texte_statut() or { }
+    local _list_0 = self:lignes_analyse()
+    for _index_0 = 1, #_list_0 do
+      local l = _list_0[_index_0]
+      lignes[#lignes + 1] = l
+    end
     if self.def.noter_dernier then
       local texte = self.def.noter_dernier()
       if texte and texte ~= "" then
@@ -1348,11 +1365,6 @@ do
     end
     if self.machine_reflechit then
       lignes[#lignes + 1] = "La machine réfléchit…"
-    end
-    local _list_0 = self:lignes_analyse()
-    for _index_0 = 1, #_list_0 do
-      local l = _list_0[_index_0]
-      lignes[#lignes + 1] = l
     end
     return table.concat(lignes, "\n")
   end

@@ -2543,10 +2543,40 @@ push(helpers.runTest("analyse-coup : « Montrer le meilleur coup » seule", func
   helpers.assertEqual(o2:statut(), "statut " .. tostring(joueur), "rien si le coup joué est le meilleur")
   return vider_options()
 end))
-push(helpers.runTest("analyse-coup : les deux options -> deux lignes", function()
+push(helpers.runTest("analyse-coup : les deux options -> UNE seule ligne", function()
   poser_options(true, true)
   local o = plateau_analyse(evals_bon, "c9")
-  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur) .. "\nbon coup (−0,03)\nmeilleur : c9", "les deux lignes")
+  helpers.assertEqual(o:statut(), "statut " .. tostring(joueur) .. "\nbon coup (−0,03) — meilleur : c9", "une seule ligne")
+  return vider_options()
+end))
+push(helpers.runTest("analyse-coup : ordre état / analyse / dernier coup / réflexion", function()
+  poser_options(true, true)
+  def_fond.texte_statut = function()
+    return {
+      "état"
+    }
+  end
+  def_fond.noter_dernier = function()
+    return "Dernier coup : " .. tostring(journal[#journal])
+  end
+  local o = plateau_analyse(evals_bon, "c9")
+  o.machine_reflechit = true
+  local statut = o:statut()
+  def_fond.texte_statut = function()
+    return {
+      "statut " .. tostring(joueur)
+    }
+  end
+  def_fond.noter_dernier = nil
+  local lignes = { }
+  for l in statut:gmatch("([^\n]+)") do
+    lignes[#lignes + 1] = l
+  end
+  helpers.assertEqual(#lignes, 4, "quatre lignes")
+  helpers.assertEqual(lignes[1], "état", "1re ligne : l'état de la partie")
+  helpers.assertEqual(lignes[2], "bon coup (−0,03) — meilleur : c9", "2e ligne : l'analyse")
+  helpers.assertEqual(lignes[3], "Dernier coup : c3", "3e ligne : le dernier coup noté")
+  helpers.assertEqual(lignes[4], "La machine réfléchit…", "4e ligne : la réflexion de la machine")
   return vider_options()
 end))
 push(helpers.runTest("analyse-coup : évaluation absente (retard) -> rien, sans erreur", function()

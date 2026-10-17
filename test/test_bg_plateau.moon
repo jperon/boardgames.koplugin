@@ -1710,10 +1710,34 @@ push helpers.runTest "analyse-coup : « Montrer le meilleur coup » seule", ->
   helpers.assertEqual o2\statut!, "statut #{joueur}", "rien si le coup joué est le meilleur"
   vider_options!
 
-push helpers.runTest "analyse-coup : les deux options -> deux lignes", ->
+push helpers.runTest "analyse-coup : les deux options -> UNE seule ligne", ->
   poser_options true, true
   o = plateau_analyse evals_bon, "c9"
-  helpers.assertEqual o\statut!, "statut #{joueur}\nbon coup (−0,03)\nmeilleur : c9", "les deux lignes"
+  -- La zone de texte est de hauteur fixe : les deux informations tiennent sur
+  -- UNE ligne, séparées par « — » (comme le libellé de la visionneuse).
+  helpers.assertEqual o\statut!, "statut #{joueur}\nbon coup (−0,03) — meilleur : c9", "une seule ligne"
+  vider_options!
+
+push helpers.runTest "analyse-coup : ordre état / analyse / dernier coup / réflexion", ->
+  poser_options true, true
+  -- `texte_statut` ne rend qu'UNE ligne, comme un jeu à l'écran étroit.
+  def_fond.texte_statut = -> {"état"}
+  def_fond.noter_dernier = -> "Dernier coup : #{journal[#journal]}"
+  o = plateau_analyse evals_bon, "c9"
+  o.machine_reflechit = true
+  statut = o\statut!
+  -- Le `def` partagé est RESTAURÉ avant toute assertion : un échec ne doit pas
+  -- laisser le faux jeu modifié pour les tests suivants.
+  def_fond.texte_statut = -> {"statut #{joueur}"}
+  def_fond.noter_dernier = nil
+  lignes = {}
+  for l in statut\gmatch "([^\n]+)"
+    lignes[#lignes + 1] = l
+  helpers.assertEqual #lignes, 4, "quatre lignes"
+  helpers.assertEqual lignes[1], "état", "1re ligne : l'état de la partie"
+  helpers.assertEqual lignes[2], "bon coup (−0,03) — meilleur : c9", "2e ligne : l'analyse"
+  helpers.assertEqual lignes[3], "Dernier coup : c3", "3e ligne : le dernier coup noté"
+  helpers.assertEqual lignes[4], "La machine réfléchit…", "4e ligne : la réflexion de la machine"
   vider_options!
 
 push helpers.runTest "analyse-coup : évaluation absente (retard) -> rien, sans erreur", ->

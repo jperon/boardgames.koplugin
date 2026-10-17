@@ -950,7 +950,7 @@ BasePlateau = with InputContainer\extend
   --                             change PAS les camps en cours
   --   Niveau : N               (idem) ; SpinWidget KOReader 1..10
   --   Mouvements possibles…
---   [x]/[ ] Analyse en arrière-plan  (seulement si def.coups) ; bascule le
+  --   [x]/[ ] Analyse en arrière-plan  (seulement si def.coups) ; bascule le
   --                             reglage Reglages.analyse_fond (DEF AUT VRAI)
   --   [x]/[ ] Évaluer chaque coup    (idem) ; qualification du dernier coup
   --                             dans le texte d'etat (Reglages.eval_coup, DEF
@@ -1212,6 +1212,12 @@ BasePlateau = with InputContainer\extend
   --
   -- Rien ne s'affiche non plus si l'analyse en arrière-plan est désactivée
   -- (Reglages.analyse_fond), les deux options n'ayant alors aucun effet.
+  --
+  -- UNE SEULE LIGNE, même quand les deux options s'appliquent : « bon coup
+  -- (−0,03) — meilleur : d4 », le séparateur « — » étant celui de la
+  -- visionneuse (`bg_visionneuse.libelle_annotation`). La zone de texte d'état
+  -- est de HAUTEUR FIXE (bg_disposition) et ne tient que deux ou trois lignes :
+  -- chaque ligne prise est une ligne de moins pour l'état de la partie.
   .lignes_analyse = =>
     lignes = {}
     return lignes unless @fond and @def and @def.coups
@@ -1238,23 +1244,32 @@ BasePlateau = with InputContainer\extend
     ok_a, annotations = pcall Analyse.classer, {ev_avant, ev_apres}, {coups[n]}, {trait: (k) -> trait_avant or 1}
     a = ok_a and type(annotations) == "table" and annotations[1] or nil
     return lignes unless a
-    if eval_coup
-      libelle = Annotations.libelle_classe a
-      lignes[#lignes + 1] = libelle if libelle
-    -- Meilleur coup du moteur dans la position D'AVANT le coup (ev_avant) ;
-    -- rien à dire s'il s'agit du coup joué.
-    if meilleur and a.meilleur and a.coup and a.meilleur ~= a.coup
-      lignes[#lignes + 1] = "meilleur : #{a.meilleur}"
+    -- Qualification (« classe (perte) ») si l'option est active…
+    qualification = if eval_coup then Annotations.libelle_classe a else nil
+    -- …et meilleur coup du moteur dans la position D'AVANT (ev_avant), UNIQUEMENT
+    -- s'il diffère du coup joué (rien à dire sinon).
+    coup = if meilleur and a.meilleur and a.coup and a.meilleur ~= a.coup
+      "meilleur : #{a.meilleur}"
+    -- UNE seule ligne : les deux infos, séparées par « — » (format visionneuse).
+    if qualification and coup
+      lignes[#lignes + 1] = "#{qualification} — #{coup}"
+    else if qualification
+      lignes[#lignes + 1] = qualification
+    else if coup
+      lignes[#lignes + 1] = coup
     lignes
 
+  -- ORDRE D'AFFICHAGE (la zone de texte est de hauteur fixe : ce qui déborde
+  -- est COUPÉ) : l'état de la partie d'abord, l'analyse du dernier coup ensuite,
+  -- puis le dernier coup noté, puis la réflexion de la machine.
   .statut = =>
     lignes = @def.texte_statut! or {}
+    for l in *@lignes_analyse!
+      lignes[#lignes + 1] = l
     if @def.noter_dernier
       texte = @def.noter_dernier!
       lignes[#lignes + 1] = texte if texte and texte != ""
     lignes[#lignes + 1] = "La machine réfléchit…" if @machine_reflechit
-    for l in *@lignes_analyse!
-      lignes[#lignes + 1] = l
     table.concat lignes, "\n"
 
   -- Une évaluation du Fond vient d'arriver : on ne rafraichit que le TEXTE
@@ -1400,8 +1415,8 @@ BasePlateau = with InputContainer\extend
   .onCloseWidget = =>
     @def.avant_fermeture @ if @def.avant_fermeture
     @_annuler_reflexion!
-    -- La fenêtre est fermée : plus aucun rafraîchissement de texte d'état (le
-    -- Fond peut encore rendre une évaluation en``.
+    -- La fenêtre est fermée : plus aucun rafraîchissement de texte d'état — le
+    -- Fond peut encore rendre une évaluation après la fermeture du plateau.
     @_fenetre_fermee = true
     -- L'analyse en arrière-plan s'arrête avec le plateau (évaluation annulée,
     -- boucle déprogrammée, évaluateur refermé).
