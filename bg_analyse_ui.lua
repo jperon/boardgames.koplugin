@@ -6,6 +6,7 @@ local AnalyseUi = { }
 AnalyseUi.suffixe_cache = ".analyse"
 AnalyseUi.suffixe_signature = ".sig"
 AnalyseUi.entete_signature = "bg-analyse-sig 1"
+AnalyseUi.pas_titre_ms = 500
 AnalyseUi.chemin_cache = function(partie)
   local chemin = partie and partie.chemin
   if chemin and #tostring(chemin) > 0 then
@@ -248,6 +249,9 @@ Session.nouveau = function(champs)
     casse_materiel = false,
     tache = nil,
     dialog = nil,
+    titre_affiche = nil,
+    titre_ms = nil,
+    fn_horloge = nil,
     fini = false,
     annule = false,
     restaure = false,
@@ -276,29 +280,74 @@ Session.deprogrammer = function(self)
 end
 Session.afficher_progression = function(self)
   local session = self
-  self:fermer_progression()
-  local ok, ButtonDialog = pcall(require, "ui/widget/buttondialog")
-  if ok and ButtonDialog then
-    self.dialog = ButtonDialog:new({
-      title = "Analyse… " .. tostring(self.k) .. " / " .. tostring(self.n),
-      modal = true,
-      buttons = {
-        {
+  local titre = "Analyse… " .. tostring(self.k) .. " / " .. tostring(self.n)
+  if self.dialog then
+    if self.titre_affiche ~= titre and self:titre_doit_rafraichir() then
+      self:maj_titre(titre)
+    end
+  else
+    local ok, ButtonDialog = pcall(require, "ui/widget/buttondialog")
+    if ok and ButtonDialog then
+      self.dialog = ButtonDialog:new({
+        title = titre,
+        modal = true,
+        buttons = {
           {
-            text = "Annuler",
-            callback = function()
-              return session:annuler()
-            end
+            {
+              text = "Annuler",
+              callback = function()
+                return session:annuler()
+              end
+            }
           }
         }
-      }
-    })
-    if self.uim and self.uim.show then
-      self.uim:show(self.dialog)
+      })
+      if self.uim and self.uim.show then
+        self.uim:show(self.dialog)
+      end
+      self.titre_affiche = titre
+      self.titre_ms = self:maintenant()
     end
   end
   if self.opts.progression then
     pcall(self.opts.progression, self.k, self.n)
+  end
+  return true
+end
+Session.maintenant = function(self)
+  if self.fn_horloge then
+    return (self.fn_horloge)()
+  end
+  local injecte = self.opts and self.opts.horloge
+  if injecte then
+    self.fn_horloge = injecte
+  else
+    local ok, time = pcall(require, "ui/time")
+    if ok and time and time.now and time.to_ms then
+      self.fn_horloge = function()
+        return time.to_ms(time.now())
+      end
+    else
+      self.fn_horloge = function()
+        return os.time() * 1000 + (os.clock() % 1) * 1000
+      end
+    end
+  end
+  return (self.fn_horloge)()
+end
+Session.titre_doit_rafraichir = function(self)
+  return self.titre_ms == nil or (self:maintenant() - self.titre_ms) >= AnalyseUi.pas_titre_ms
+end
+Session.maj_titre = function(self, titre)
+  local d = self.dialog
+  if not (d and d.setTitle) then
+    return true
+  end
+  if pcall(function()
+    return d:setTitle(titre)
+  end) then
+    self.titre_affiche = titre
+    self.titre_ms = self:maintenant()
   end
   return true
 end
@@ -307,6 +356,8 @@ Session.fermer_progression = function(self)
     self.uim:close(self.dialog)
   end
   self.dialog = nil
+  self.titre_affiche = nil
+  self.titre_ms = nil
   return true
 end
 Session.demarrer = function(self)

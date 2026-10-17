@@ -37,6 +37,12 @@ local Analyse = require("bg_analyse")
 local AnalyseUi = require("bg_analyse_ui")
 local Archive = require("bg_archive")
 local FauxUIM = require("test.faux_uimanager")
+local ButtonDialog = package.loaded["ui/widget/buttondialog"]
+ButtonDialog.setTitle = function(d, titre)
+  d.title = titre
+  d.mises_a_jour = (d.mises_a_jour or 0) + 1
+  return true
+end
 local concat
 concat = table.concat
 local results = { }
@@ -461,6 +467,46 @@ dernier_titre_ferme = function(uim)
   local w = uim.fermes[#uim.fermes]
   return w and tostring(w.title) or "aucun"
 end
+local construire_30
+construire_30 = function()
+  remise()
+  local liste = { }
+  while #liste < 30 do
+    local ajoute = false
+    for i = 1, 9 do
+      local _list_0 = {
+        "c",
+        "s"
+      }
+      for _index_0 = 1, #_list_0 do
+        local lettre = _list_0[_index_0]
+        local essai
+        do
+          local _accum_0 = { }
+          local _len_0 = 1
+          for _index_1 = 1, #liste do
+            local c = liste[_index_1]
+            _accum_0[_len_0] = c
+            _len_0 = _len_0 + 1
+          end
+          essai = _accum_0
+        end
+        essai[#essai + 1] = tostring(lettre) .. tostring(i)
+        if def.rejouer(essai) then
+          liste = essai
+          ajoute = true
+          break
+        end
+      end
+      if ajoute then
+        break
+      end
+    end
+    helpers.assertTrue(ajoute, "coup légal disponible pour la partie de 30")
+  end
+  remise()
+  return liste
+end
 local lancer_et_vider
 lancer_et_vider = function(base, partie, opts)
   local session = AnalyseUi.lancer(base, partie, opts)
@@ -549,7 +595,8 @@ push(helpers.runTest("session complète : 7 coups, classes, points, cache, visio
   helpers.assertTrue(d.modal, "dialogue modal")
   helpers.assertEqual(d.buttons[1][1].text, "Annuler", "bouton d'annulation")
   helpers.assertTrue((d.title:match("Analyse")), "titre : " .. tostring(d.title))
-  helpers.assertTrue(#uim.fermes >= 8, "chaque dialogue est refermé (" .. tostring(dernier_titre_ferme(uim)) .. ")")
+  helpers.assertEqual(#uim.dialogues, 1, "un seul dialogue créé (" .. tostring(#uim.dialogues) .. ")")
+  helpers.assertEqual(#uim.fermes, 1, "refermé une fois (" .. tostring(dernier_titre_ferme(uim)) .. ")")
   local anns = session.resultat.annotations
   helpers.assertEqual(#anns, 7, "une annotation par coup")
   helpers.assertEqual(classes_de(anns), CLASSES_ATTENDUES, "classes des 7 coups")
@@ -746,10 +793,16 @@ push(helpers.runTest("annulation en cours : partie restituée, évaluateur ferm�
   ev.limite = 2
   local uim = nouvel_uim()
   ev.uim = uim
+  local horloge_ms = 0
+  local horloge
+  horloge = function()
+    return horloge_ms
+  end
   local fins = { }
   local session = AnalyseUi.lancer(base, PARTIE, {
     evaluateur = ev,
     uimanager = uim,
+    horloge = horloge,
     fin = function(r, e)
       fins[#fins + 1] = {
         r,
@@ -758,6 +811,7 @@ push(helpers.runTest("annulation en cours : partie restituée, évaluateur ferm�
     end
   })
   while not session.fini and uim:pending() > 0 do
+    horloge_ms = horloge_ms + 1000
     uim:avancer()
   end
   helpers.assertFalse(session.fini, "l'analyse attend l'évaluateur")
@@ -765,7 +819,8 @@ push(helpers.runTest("annulation en cours : partie restituée, évaluateur ferm�
   helpers.assertEqual(ev:attentes(), 1, "une évaluation en attente")
   local d = dernier_dialogue(uim)
   helpers.assertTrue(d ~= nil, "dialogue de progression affiché")
-  helpers.assertTrue(d.title:match("Analyse… 2 / 7"), "progression figée : " .. tostring(d.title))
+  helpers.assertTrue(d.title:match("Analyse… 2 / 7"), "progression à jour : " .. tostring(d.title))
+  helpers.assertEqual(#uim.dialogues, 1, "un seul dialogue pendant l'attente")
   d.buttons[1][1].callback()
   helpers.assertTrue(session.annule, "session annulée")
   helpers.assertTrue(session.fini, "session terminée")
@@ -777,6 +832,88 @@ push(helpers.runTest("annulation en cours : partie restituée, évaluateur ferm�
   helpers.assertEqual(fins[1][1], nil, "pas de résultat")
   helpers.assertEqual(fins[1][2], nil, "pas d'erreur non plus (annulation)")
   return helpers.assertEqual(def.exporter(), snap, "partie en cours EXACTEMENT restituée")
+end))
+push(helpers.runTest("dialogue de progression : un seul dialogue, titre rafraîchi au plus une fois par pas", function()
+  raz()
+  local base = construire()
+  local courant = def.exporter()
+  local partie30 = {
+    jeu = "fauxjeu",
+    date = "2026-10-13",
+    resultat = "*",
+    chemin = tostring(BASE) .. "/30.bgp",
+    coups = construire_30()
+  }
+  local horloge_ms = 0
+  local horloge
+  horloge = function()
+    return horloge_ms
+  end
+  local ev = FauxEval.nouveau((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _ = 1, 31 do
+      _accum_0[_len_0] = {
+        meilleur = nil,
+        wp = 0.5,
+        second_wp = nil,
+        terminale = false
+      }
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)())
+  local uim = nouvel_uim()
+  ev.uim = uim
+  local session = AnalyseUi.lancer(base, partie30, {
+    evaluateur = ev,
+    uimanager = uim,
+    horloge = horloge
+  })
+  local tours = 0
+  while not session.fini and tours < 5000 do
+    horloge_ms = horloge_ms + 100
+    if not (uim:pending() > 0) then
+      break
+    end
+    uim:avancer()
+    tours = tours + 1
+  end
+  helpers.assertTrue(session.fini, "session terminée")
+  helpers.assertEqual(ev.appels, 31, "31 positions évaluées (30 coups + position initiale)")
+  helpers.assertEqual(#uim.dialogues, 1, "un seul ButtonDialog créé/affiché (" .. tostring(#uim.dialogues) .. ")")
+  helpers.assertEqual(#uim.fermes, 1, "refermé une fois (" .. tostring(#uim.fermes) .. ")")
+  local mises_a_jour = uim.dialogues[1].mises_a_jour or 0
+  local plafond = 1 + math.ceil(31 * 100 / AnalyseUi.pas_titre_ms)
+  helpers.assertTrue(mises_a_jour > 0, "le titre a été rafraîchi au moins une fois")
+  helpers.assertTrue(mises_a_jour <= plafond, "titre rafraîchi au plus une fois par " .. tostring(AnalyseUi.pas_titre_ms) .. " ms (" .. tostring(mises_a_jour) .. " mises à jour, plafond " .. tostring(plafond) .. ")")
+  helpers.assertTrue(mises_a_jour < 31, "pas une mise à jour par position (" .. tostring(mises_a_jour) .. " pour 31 positions)")
+  helpers.assertEqual(def.exporter(), courant, "partie en cours restituée")
+  raz()
+  local base2 = construire()
+  local snap2 = def.exporter()
+  local ev2 = FauxEval.nouveau(RESULTATS)
+  ev2.limite = 1
+  local uim2 = nouvel_uim()
+  ev2.uim = uim2
+  local session2 = AnalyseUi.lancer(base2, partie30, {
+    evaluateur = ev2,
+    uimanager = uim2,
+    horloge = horloge
+  })
+  while not session2.fini and uim2:pending() > 0 do
+    horloge_ms = horloge_ms + 1000
+    uim2:avancer()
+  end
+  helpers.assertFalse(session2.fini, "la session attend l'évaluateur")
+  helpers.assertEqual(#uim2.dialogues, 1, "un seul dialogue affiché")
+  local d = dernier_dialogue(uim2)
+  helpers.assertTrue(d ~= nil, "dialogue affiché")
+  d.buttons[1][1].callback()
+  helpers.assertTrue(session2.annule, "session annulée par le bouton du dialogue affiché")
+  helpers.assertTrue(session2.fini, "session terminée")
+  helpers.assertEqual(#uim2.fermes, 1, "le dialogue affiché est refermé")
+  return helpers.assertEqual(def.exporter(), snap2, "partie en cours restituée")
 end))
 push(helpers.runTest("annulation : une session finie ne se réannule pas", function()
   raz()

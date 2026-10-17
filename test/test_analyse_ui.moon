@@ -53,6 +53,16 @@ AnalyseUi = require "bg_analyse_ui"
 Archive = require "bg_archive"
 FauxUIM = require "test.faux_uimanager"
 
+-- Le faux ButtonDialog de test/faux_koreader n'expose pas `setTitle` : on
+-- l'ajoute pour miroirer l'API publique de KOReader
+-- (frontend/ui/widget/buttondialog.lua:321-325), qui met à jour le titre sans
+-- recréer le dialogue. On compte les mises à jour pour vérifier le throttle.
+ButtonDialog = package.loaded["ui/widget/buttondialog"]
+ButtonDialog.setTitle = (d, titre) ->
+  d.title = titre
+  d.mises_a_jour = (d.mises_a_jour or 0) + 1
+  true
+
 import concat from table
 
 results = {}
@@ -321,6 +331,28 @@ dernier_titre_ferme = (uim) ->
   w = uim.fermes[#uim.fermes]
   w and tostring(w.title) or "aucun"
 
+-- Construit une partie de 30 coups LÉGAUX pour le faux jeu, en ne retenant à
+-- chaque étape qu'un coup accepté par `def.rejouer`. Sert à faire défiler 31
+-- positions (30 coups + position initiale) assez vite pour vérifier que le
+-- dialogue n'est pas recréé à chaque position.
+construire_30 = ->
+  remise!
+  liste = {}
+  while #liste < 30
+    ajoute = false
+    for i = 1, 9
+      for lettre in *{"c", "s"}
+        essai = [c for c in *liste]
+        essai[#essai + 1] = "#{lettre}#{i}"
+        if def.rejouer essai
+          liste = essai
+          ajoute = true
+          break
+      break if ajoute
+    helpers.assertTrue ajoute, "coup légal disponible pour la partie de 30"
+  remise!
+  liste
+
 -- Lance une session et vide la boucle de l'UIManager jusqu'à la fin (ou
 -- jusqu'à ce que la session attende l'évaluateur).
 lancer_et_vider = (base, partie, opts) ->
@@ -389,7 +421,10 @@ push helpers.runTest "session complète : 7 coups, classes, points, cache, visio
   helpers.assertTrue d.modal, "dialogue modal"
   helpers.assertEqual d.buttons[1][1].text, "Annuler", "bouton d'annulation"
   helpers.assertTrue (d.title\match "Analyse"), "titre : #{d.title}"
-  helpers.assertTrue #uim.fermes >= 8, "chaque dialogue est refermé (#{dernier_titre_ferme uim})"
+  -- Un SEUL dialogue, créé une fois et refermé une fois en fin de session (on
+  -- ne le recrée plus à chaque position : cf. le test dédié plus bas).
+  helpers.assertEqual #uim.dialogues, 1, "un seul dialogue créé (#{#uim.dialogues})"
+  helpers.assertEqual #uim.fermes, 1, "refermé une fois (#{dernier_titre_ferme uim})"
 
   -- Classes attendues (perte, occasion manquée, meilleur, brillant, grand coup).
   anns = session.resultat.annotations
@@ -560,21 +595,29 @@ push helpers.runTest "annulation en cours : partie restituée, évaluateur ferm�
   ev.limite = 2 -- deux réponses automatiques, puis l'évaluateur se taît
   uim = nouvel_uim!
   ev.uim = uim
+  -- Horloge injectable avançant de 1 s par position : le titre est alors
+  -- rafraîchi à chaque position (le throttle de 500 ms est écoulé).
+  horloge_ms = 0
+  horloge = -> horloge_ms
   fins = {}
   session = AnalyseUi.lancer base, PARTIE, {
     evaluateur: ev
     uimanager: uim
+    horloge: horloge
     fin: (r, e) -> fins[#fins + 1] = {r, e}
   }
   while not session.fini and uim\pending! > 0
+    horloge_ms += 1000
     uim\avancer!
   helpers.assertFalse session.fini, "l'analyse attend l'évaluateur"
   helpers.assertEqual ev.appels, 3, "trois positions demandées"
   helpers.assertEqual ev\attentes!, 1, "une évaluation en attente"
-  -- Le bouton Annuler du dialogue de progression.
+  -- Le bouton Annuler du dialogue de progression (le dialogue n'a pas été
+  -- refermé ni recréé pendant l'attente de l'évaluateur).
   d = dernier_dialogue uim
   helpers.assertTrue d ~= nil, "dialogue de progression affiché"
-  helpers.assertTrue d.title\match("Analyse… 2 / 7"), "progression figée : #{d.title}"
+  helpers.assertTrue d.title\match("Analyse… 2 / 7"), "progression à jour : #{d.title}"
+  helpers.assertEqual #uim.dialogues, 1, "un seul dialogue pendant l'attente"
   d.buttons[1][1].callback!
   helpers.assertTrue session.annule, "session annulée"
   helpers.assertTrue session.fini, "session terminée"
@@ -586,6 +629,81 @@ push helpers.runTest "annulation en cours : partie restituée, évaluateur ferm�
   helpers.assertEqual fins[1][1], nil, "pas de résultat"
   helpers.assertEqual fins[1][2], nil, "pas d'erreur non plus (annulation)"
   helpers.assertEqual def.exporter!, snap, "partie en cours EXACTEMENT restituée"
+
+push helpers.runTest "dialogue de progression : un seul dialogue, titre rafraîchi au plus une fois par pas", ->
+  raz!
+  base = construire!
+  courant = def.exporter!
+  partie30 = {
+    jeu: "fauxjeu", date: "2026-10-13", resultat: "*"
+    chemin: "#{BASE}/30.bgp"
+    coups: construire_30!
+  }
+  -- 100 ms par position (10 positions/s) : plus rapide que le pas de 500 ms.
+  horloge_ms = 0
+  horloge = -> horloge_ms
+  ev = FauxEval.nouveau [{meilleur: nil, wp: 0.5, second_wp: nil, terminale: false} for _ = 1, 31]
+  uim = nouvel_uim!
+  ev.uim = uim
+  session = AnalyseUi.lancer base, partie30, {
+    evaluateur: ev
+    uimanager: uim
+    horloge: horloge
+  }
+  tours = 0
+  while not session.fini and tours < 5000
+    horloge_ms += 100
+    break unless uim\pending! > 0
+    uim\avancer!
+    tours += 1
+  helpers.assertTrue session.fini, "session terminée"
+  helpers.assertEqual ev.appels, 31, "31 positions évaluées (30 coups + position initiale)"
+
+  -- PAS un dialogue par position : un seul créé/affiché, refermé une fois en fin
+  -- de session (le nombre d'entrées de `dialogues` compte les `uim.show`).
+  helpers.assertEqual #uim.dialogues, 1, "un seul ButtonDialog créé/affiché (#{#uim.dialogues})"
+  helpers.assertEqual #uim.fermes, 1, "refermé une fois (#{#uim.fermes})"
+
+  -- Le titre n'est rafraîchi qu'au plus une fois par `pas_titre_ms` : avec
+  -- 100 ms/position, au plus ~1 + 31*100/500 mises à jour. Seuil raisonnable :
+  -- le compteur doit rester très en dessous du nombre de positions, sans être
+  -- nul puisque le titre a bien été rafraîchi en place.
+  mises_a_jour = uim.dialogues[1].mises_a_jour or 0
+  plafond = 1 + math.ceil(31 * 100 / AnalyseUi.pas_titre_ms)
+  helpers.assertTrue mises_a_jour > 0, "le titre a été rafraîchi au moins une fois"
+  helpers.assertTrue mises_a_jour <= plafond,
+    "titre rafraîchi au plus une fois par #{AnalyseUi.pas_titre_ms} ms (#{mises_a_jour} mises à jour, plafond #{plafond})"
+  helpers.assertTrue mises_a_jour < 31,
+    "pas une mise à jour par position (#{mises_a_jour} pour 31 positions)"
+
+  helpers.assertEqual def.exporter!, courant, "partie en cours restituée"
+
+  -- Le bouton Annuler d'un dialogue ENCORE AFFICHÉ annule la session : on
+  -- refait une session laissée en attente de l'évaluateur.
+  raz!
+  base2 = construire!
+  snap2 = def.exporter!
+  ev2 = FauxEval.nouveau RESULTATS
+  ev2.limite = 1 -- une seule réponse automatique, puis l'évaluateur se taît
+  uim2 = nouvel_uim!
+  ev2.uim = uim2
+  session2 = AnalyseUi.lancer base2, partie30, {
+    evaluateur: ev2
+    uimanager: uim2
+    horloge: horloge
+  }
+  while not session2.fini and uim2\pending! > 0
+    horloge_ms += 1000
+    uim2\avancer!
+  helpers.assertFalse session2.fini, "la session attend l'évaluateur"
+  helpers.assertEqual #uim2.dialogues, 1, "un seul dialogue affiché"
+  d = dernier_dialogue uim2
+  helpers.assertTrue d ~= nil, "dialogue affiché"
+  d.buttons[1][1].callback!
+  helpers.assertTrue session2.annule, "session annulée par le bouton du dialogue affiché"
+  helpers.assertTrue session2.fini, "session terminée"
+  helpers.assertEqual #uim2.fermes, 1, "le dialogue affiché est refermé"
+  helpers.assertEqual def.exporter!, snap2, "partie en cours restituée"
 
 push helpers.runTest "annulation : une session finie ne se réannule pas", ->
   raz!

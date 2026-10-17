@@ -21,6 +21,10 @@
 --              ailleurs (`EvalSearch`).
 --     opts.uimanager   (option) : UIManager injectable (test/faux_uimanager).
 --              Tout passe par `scheduleIn` : jamais d'appel bloquant.
+--     opts.horloge     (option) : horloge injectable en MILLIsecondes
+--              (fonction -> nombre), servant à limiter le rafraîchissement du
+--              titre du dialogue de progression. Sans elle : `ui/time` de
+--              KOReader (monotone), sinon un repli `os.time`/`os.clock`.
 --     opts.progression (option) : fonction (k, n) appelée à chaque position.
 --     opts.fin         (option) : fonction (resultat|nil, erreur), appelée
 --              une seule fois en sortie (résultat, annulation ou erreur) ;
@@ -69,6 +73,15 @@ AnalyseUi = {}
 AnalyseUi.suffixe_cache = ".analyse"
 AnalyseUi.suffixe_signature = ".sig"
 AnalyseUi.entete_signature = "bg-analyse-sig 1"
+
+-- Délai minimal (ms) entre deux mises à jour du titre du dialogue de
+-- progression. Les positions avancent dans la boucle de l'UIManager (une par
+-- tick) et peuvent donc défiler bien plus vite qu'un rafraîchissement e-ink :
+-- reconstruire le dialogue à chaque position (l'ancien comportement) détruisait
+-- la cible tactile entre le `close` et le `show` et provoquait un rafraîchissement
+-- à chaque fois. On ne reconstruit plus le dialogue, on ne met à jour son titre
+-- qu'au plus une fois par ce délai, et seulement s'il a changé.
+AnalyseUi.pas_titre_ms = 500
 
 -- Chemin du cache d'une partie : à côté de l'archive si la partie en possède
 -- un (`partie.chemin`, rempli par Archive.lister), sinon dans le dossier du
@@ -256,6 +269,11 @@ Session.nouveau = (champs) ->
     casse_materiel: false
     tache: nil
     dialog: nil
+    -- Titre actuellement affiché et horodatage (ms) de sa dernière mise à jour.
+    titre_affiche: nil
+    titre_ms: nil
+    -- Horloge en ms (paresseuse : `opts.horloge`, sinon `ui/time`, sinon repli).
+    fn_horloge: nil
     fini: false
     annule: false
     restaure: false
@@ -280,30 +298,84 @@ Session.deprogrammer = =>
   true
 
 -- Message de progression « Analyse… k / N » (fenêtre MODALE, comme
--- bg_parties_ui) avec un bouton Annuler. Le dialogue précédent est fermé avant
--- d'ouvrir le suivant.
+-- bg_parties_ui) avec un bouton Annuler.
+--
+-- Le dialogue est créé UNE seule fois, puis conservé : il n'est refermé qu'en
+-- sortie de session (`fermer_progression`). Le recréer à chaque position (le
+-- comportement d'avant) détruisait puis réinsérait la fenêtre dans la pile de
+-- l'UIManager (`UIManager:close` puis `UIManager:show`, uimanager.lua:290 et
+-- 229) : entre les deux, la cible tactile disparaissait et un tap pouvait
+-- tomber sur le plateau ; de plus chaque recréation forçait un rafraîchissement
+-- e-ink. On ne fait que mettre à jour le titre EN PLACE.
+--
+-- `opts.progression` est appelé à CHAQUE position, comme avant.
 Session.afficher_progression = =>
   session = @
-  @fermer_progression!
-  ok, ButtonDialog = pcall require, "ui/widget/buttondialog"
-  if ok and ButtonDialog
-    @dialog = ButtonDialog\new {
-      title: "Analyse… #{@k} / #{@n}"
-      modal: true
-      -- Une LIGNE de boutons (boutons = liste de lignes, cf. bg_parties_ui).
-      buttons: {
-        {{text: "Annuler", callback: -> session\annuler!}}
+  titre = "Analyse… #{@k} / #{@n}"
+  if @dialog
+    -- Dialogue déjà affiché : on ne le recrée PAS, on ne met à jour son titre
+    -- que si le texte a changé ET si le délai `pas_titre_ms` est écoulé.
+    if @titre_affiche != titre and @titre_doit_rafraichir!
+      @maj_titre titre
+  else
+    ok, ButtonDialog = pcall require, "ui/widget/buttondialog"
+    if ok and ButtonDialog
+      @dialog = ButtonDialog\new {
+        title: titre
+        modal: true
+        -- Une LIGNE de boutons (boutons = liste de lignes, cf. bg_parties_ui).
+        buttons: {
+          {{text: "Annuler", callback: -> session\annuler!}}
+        }
       }
-    }
-    @uim\show @dialog if @uim and @uim.show
+      @uim\show @dialog if @uim and @uim.show
+      @titre_affiche = titre
+      @titre_ms = @maintenant!
   if @opts.progression
     pcall @opts.progression, @k, @n
+  true
+
+-- Horloge en millisecondes : `opts.horloge` injectable (tests), sinon `ui/time`
+-- de KOReader (monotone, cf. ui/time.lua:300 `time.now`), sinon un repli
+-- `os.time`/`os.clock` (tests purs). Même idiom que `adversaire.moon`.
+Session.maintenant = =>
+  return (@fn_horloge)! if @fn_horloge
+  injecte = @opts and @opts.horloge
+  if injecte
+    @fn_horloge = injecte
+  else
+    ok, time = pcall require, "ui/time"
+    if ok and time and time.now and time.to_ms
+      @fn_horloge = -> time.to_ms time.now!
+    else
+      @fn_horloge = -> os.time! * 1000 + (os.clock! % 1) * 1000
+  (@fn_horloge)!
+
+-- Vrai si le délai minimal depuis la dernière mise à jour du titre est écoulé.
+Session.titre_doit_rafraichir = =>
+  @titre_ms == nil or (@maintenant! - @titre_ms) >= AnalyseUi.pas_titre_ms
+
+-- Met à jour le titre EN PLACE. `ButtonDialog:setTitle` est l'API publique de
+-- KOReader (frontend/ui/widget/buttondialog.lua:321-325) : elle pose
+-- `self.title`, reconstruit le widget (`reinit` -> `free` + `init`) et demande
+-- un rafraîchissement, SANS retirer le dialogue de la pile de l'UIManager : la
+-- cible tactile reste la même. Si `setTitle` manque (ancienne version), on ne
+-- recrée rien : le bouton Annuler reste opérationnel, seul le compteur peut
+-- stagner (d'où le `return` avant `@titre_affiche`).
+Session.maj_titre = (titre) =>
+  d = @dialog
+  return true unless d and d.setTitle
+  if pcall -> d\setTitle titre
+    @titre_affiche = titre
+    @titre_ms = @maintenant!
   true
 
 Session.fermer_progression = =>
   if @dialog and @uim and @uim.close
     @uim\close @dialog
   @dialog = nil
+  @titre_affiche = nil
+  @titre_ms = nil
   true
 
 -- -- Boucle d'analyse --------------------------------------------------------
