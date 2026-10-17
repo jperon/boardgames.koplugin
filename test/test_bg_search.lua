@@ -8,6 +8,8 @@ local push
 push = function(v)
   results[#results + 1] = v
 end
+local sort
+sort = table.sort
 push(helpers.runTest("morpion : prend la victoire en un coup", function()
   local j = Morpion.nouveau("XX.OO....")
   return helpers.assertEqual(Recherche.meilleur_coup(j, {
@@ -175,6 +177,68 @@ push(helpers.runTest("scores_racine : rendu par tranches", function()
     fini, scores = r:avancer_scores(50)
   end
   return helpers.assertEqual(#scores, 9, "les 9 cases vides sont scores")
+end))
+local top2
+top2 = function(scores)
+  local t = { }
+  for i, s in ipairs(scores) do
+    t[i] = {
+      score = s.score,
+      i = i,
+      coup = s.coup
+    }
+  end
+  sort(t, function(a, b)
+    if a.score ~= b.score then
+      return a.score > b.score
+    else
+      return a.i < b.i
+    end
+  end)
+  return t[1], t[2]
+end
+push(helpers.runTest("scores_racine elaguer : même meilleur, même deuxième, même indice", function()
+  math.randomseed(2026)
+  local proto = AiCheckers.depuis_jeu(CheckersEngine({
+    board_size = 8
+  }))
+  local joues = { }
+  for _ = 1, 6 do
+    local l = proto:coups()
+    if #l == 0 then
+      break
+    end
+    local c = l[math.random(#l)]
+    joues[#joues + 1] = c
+    proto:jouer(c)
+  end
+  for p = 0, 3 do
+    local ref = AiCheckers.depuis_jeu(CheckersEngine({
+      board_size = 8
+    }))
+    for k = 1, p do
+      ref:jouer(joues[k])
+    end
+    local opt = AiCheckers.depuis_jeu(CheckersEngine({
+      board_size = 8
+    }))
+    for k = 1, p do
+      opt:jouer(joues[k])
+    end
+    local a1, a2 = top2(Recherche.scores_racine(ref, {
+      profondeur = 4
+    }))
+    local b1, b2 = top2(Recherche.scores_racine(opt, {
+      profondeur = 4,
+      elaguer = true
+    }))
+    helpers.assertTrue(a1 ~= nil and b1 ~= nil, "position " .. tostring(p) .. " : un coup au moins")
+    helpers.assertEqual(b1.score, a1.score, "position " .. tostring(p) .. " : meilleur")
+    helpers.assertEqual(b1.i, a1.i, "position " .. tostring(p) .. " : indice du meilleur")
+    if a2 then
+      helpers.assertEqual(b2.score, a2.score, "position " .. tostring(p) .. " : deuxième")
+    end
+  end
 end))
 if not helpers.report(results) then
   os.exit(1)

@@ -5,6 +5,7 @@ CheckersEngine = require "bg_checkers"
 AiCheckers = require "ai_checkers"
 results = {}
 push = (v) -> results[#results + 1] = v
+import sort from table
 
 push helpers.runTest "morpion : prend la victoire en un coup", ->
   j = Morpion.nouveau "XX.OO...."   -- X au trait, gagne en 3
@@ -135,6 +136,44 @@ push helpers.runTest "scores_racine : rendu par tranches", ->
   while not fini
     fini, scores = r\avancer_scores 50
   helpers.assertEqual #scores, 9, "les 9 cases vides sont scores"
+
+-- ===========================================================================
+-- Élagage à la racine (opts.elaguer) : le meilleur et le deuxième meilleur
+-- score, et l'INDICE du meilleur (tri décroissant stable, égalité = premier
+-- coup généré), doivent être identiques à la version en fenêtre pleine.
+-- Trois positions d'une partie de dames 8x8 à graine fixe.
+-- ===========================================================================
+top2 = (scores) ->
+  t = {}
+  for i, s in ipairs scores
+    t[i] = {score: s.score, i: i, coup: s.coup}
+  sort t, (a, b) -> if a.score != b.score then a.score > b.score else a.i < b.i
+  t[1], t[2]
+
+push helpers.runTest "scores_racine elaguer : même meilleur, même deuxième, même indice", ->
+  math.randomseed 2026
+  proto = AiCheckers.depuis_jeu CheckersEngine board_size: 8
+  joues = {}
+  for _ = 1, 6
+    l = proto\coups!
+    break if #l == 0
+    c = l[math.random #l]
+    joues[#joues + 1] = c
+    proto\jouer c
+  for p = 0, 3
+    ref = AiCheckers.depuis_jeu CheckersEngine board_size: 8
+    for k = 1, p
+      ref\jouer joues[k]
+    opt = AiCheckers.depuis_jeu CheckersEngine board_size: 8
+    for k = 1, p
+      opt\jouer joues[k]
+    a1, a2 = top2 Recherche.scores_racine ref, profondeur: 4
+    b1, b2 = top2 Recherche.scores_racine opt, profondeur: 4, elaguer: true
+    helpers.assertTrue a1 != nil and b1 != nil, "position #{p} : un coup au moins"
+    helpers.assertEqual b1.score, a1.score, "position #{p} : meilleur"
+    helpers.assertEqual b1.i, a1.i, "position #{p} : indice du meilleur"
+    if a2
+      helpers.assertEqual b2.score, a2.score, "position #{p} : deuxième"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
