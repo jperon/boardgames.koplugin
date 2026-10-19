@@ -397,7 +397,9 @@ ForkEval.uim_reel = function(self)
     return self.uim
   end
   local ok, u = pcall(require, "ui/uimanager")
-  self.uim = (ok and u) or nil
+  u = (ok and u) or nil
+  self.uim = u
+  return u
 end
 ForkEval.forker_effectif = function(self)
   if self.forker then

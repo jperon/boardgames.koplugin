@@ -406,7 +406,13 @@ ForkEval.nouveau = (opts={}) ->
 ForkEval.uim_reel = =>
   return @uim if @uim
   ok, u = pcall require, "ui/uimanager"
-  @uim = (ok and u) or nil
+  -- Attention : en MoonScript, la DERNIÈRE instruction d'une fonction doit être
+  -- une EXPRESSION pour être rendue. `@uim = …` seul ne renvoyait rien, et le
+  -- module se croyait sans UIManager dès que l'appelant n'en injectait pas
+  -- (cas de `AnalyseUi.lancer`, donc des boutons « Analyser »).
+  u = (ok and u) or nil
+  @uim = u
+  u
 
 ForkEval.forker_effectif = =>
   return @forker if @forker

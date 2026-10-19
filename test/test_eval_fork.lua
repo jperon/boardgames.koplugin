@@ -414,6 +414,41 @@ push(helpers.runTest("réel : la fourche de KOReader (ffi/util) écrit bien une 
   helpers.assertEqual(recu.r.wp, 0.5, "wp transmis")
   return ev:fermer()
 end))
+push(helpers.runTest("UIManager résolu par require quand aucun n'est injecté", function()
+  local vrai = package.loaded["ui/uimanager"]
+  local uim = FauxUIM.nouveau()
+  package.loaded["ui/uimanager"] = uim
+  local ev = ForkEval.nouveau({
+    fabrique = function(ordonnanceur)
+      local e = EvalTranches.nouveau({
+        meilleur = "a1",
+        wp = 0.4,
+        second_wp = nil,
+        terminale = false
+      }, 1, { })
+      e.uim = ordonnanceur
+      return e
+    end,
+    intervalle = 0,
+    forker = fourche_suivie({ })
+  })
+  helpers.assertTrue((ev:uim_reel() == uim), "uim_reel rend l'UIManager résolu")
+  local recu = { }
+  local ok = ev:evaluer({
+    k = 0,
+    position = { }
+  }, function(r, e)
+    recu.r = r
+    recu.erreur = e
+    recu.vu = true
+  end)
+  helpers.assertTrue(ok, "evaluer accepté")
+  drainer(uim, recu)
+  package.loaded["ui/uimanager"] = vrai
+  helpers.assertEqual(recu.erreur, nil, "aucune erreur (" .. tostring(tostring(recu.erreur)) .. ")")
+  helpers.assertEqual(recu.r.meilleur, "a1", "résultat rendu sans UIManager injecté")
+  return ev:fermer()
+end))
 push(helpers.runTest("fils : fabrique indisponible -> nil + message, sans exception", function()
   local uim = FauxUIM.nouveau()
   local ev = ForkEval.nouveau({

@@ -265,7 +265,11 @@ Parties.ouvrir = function(base)
     fermer()
     local ok, AnalyseUi = pcall(require, "bg_analyse_ui")
     if ok and AnalyseUi and AnalyseUi.lancer then
-      AnalyseUi.lancer(base, partie)
+      local session, err = AnalyseUi.lancer(base, partie)
+      if not (session) then
+        message("Analyse impossible : " .. tostring(err or "erreur inconnue"))
+      end
+      local _scrap_0 = session
     else
       message("Analyse indisponible")
     end

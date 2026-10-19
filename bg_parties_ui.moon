@@ -215,7 +215,12 @@ Parties.ouvrir = (base) ->
     fermer!
     ok, AnalyseUi = pcall require, "bg_analyse_ui"
     if ok and AnalyseUi and AnalyseUi.lancer
-      AnalyseUi.lancer base, partie
+      session, err = AnalyseUi.lancer base, partie
+      -- Un refus IMMÉDIAT (évaluateur indisponible, UIManager absent,
+      -- Stockfish introuvable) était totalement SILENCIEUX : l'utilisateur
+      -- croyait que le bouton ne répondait pas. On le dit.
+      message "Analyse impossible : #{err or "erreur inconnue"}" unless session
+      session
     else
       message "Analyse indisponible"
     true

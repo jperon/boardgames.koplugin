@@ -360,6 +360,37 @@ push helpers.runTest "réel : la fourche de KOReader (ffi/util) écrit bien une 
   ev\fermer!
 
 -- ==========================================================================
+-- Résolution de l'UIManager (aucun injecté : le cas de la PRODUCTION)
+-- ==========================================================================
+push helpers.runTest "UIManager résolu par require quand aucun n'est injecté", ->
+  vrai = package.loaded["ui/uimanager"]
+  uim = FauxUIM.nouveau!
+  package.loaded["ui/uimanager"] = uim
+  ev = ForkEval.nouveau {
+    fabrique: (ordonnanceur) ->
+      e = EvalTranches.nouveau({meilleur: "a1", wp: 0.4, second_wp: nil, terminale: false}, 1, {})
+      e.uim = ordonnanceur
+      e
+    intervalle: 0
+    forker: fourche_suivie {}
+  }
+  -- `uim_reel` doit RENDRE l'UIManager résolu (une affectation seule ne rend
+  -- rien en MoonScript : cette régression rendait toute analyse muette, car
+  -- `AnalyseUi.lancer` n'injecte pas d'UIManager).
+  helpers.assertTrue (ev\uim_reel! == uim), "uim_reel rend l'UIManager résolu"
+  recu = {}
+  ok = ev\evaluer {k: 0, position: {}}, (r, e) ->
+    recu.r = r
+    recu.erreur = e
+    recu.vu = true
+  helpers.assertTrue ok, "evaluer accepté"
+  drainer uim, recu
+  package.loaded["ui/uimanager"] = vrai
+  helpers.assertEqual recu.erreur, nil, "aucune erreur (#{tostring recu.erreur})"
+  helpers.assertEqual recu.r.meilleur, "a1", "résultat rendu sans UIManager injecté"
+  ev\fermer!
+
+-- ==========================================================================
 -- Échecs
 -- ==========================================================================
 push helpers.runTest "fils : fabrique indisponible -> nil + message, sans exception", ->
