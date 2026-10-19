@@ -346,6 +346,35 @@ evaluateur` (fonction simple), sinon Stockfish aux échecs, sinon
 MCTS `ai_go`, qui ne parle pas le contrat de jeu de `bg_search` (une position
 `AiGo` n'a ni `fin!`, ni `jouer`, ni `evaluer!`, ni `hachage!`).
 
+**Déport dans un processus fils** (`bg_eval_fork.moon`) : l'évaluateur choisi
+n'est PAS conduit dans le processus de l'interface. `creer_evaluateur` rend un
+évaluateur DÉPORTÉ qui, pour CHAQUE position, `fork` un processus fils : le
+fils construit l'évaluateur réel (`AnalyseUi.fabrique_directe` — crochet du
+jeu, Stockfish, `bg_eval_search`) plus un ordonnanceur local qui fait avancer
+ses tranches, puis écrit son résultat (`{meilleur, wp, second_wp, terminale}`)
+dans un tube ; le père ne fait que sonder ce tube (`poll` non bloquant,
+replanifié dans l'UIManager) et rendre le résultat par le rappel. Cela vaut
+pour les deux analyses : le **Fond** d'arrière-plan pendant une partie comme
+la **session** d'analyse d'une ancienne partie (`AnalyseUi.lancer`). Le rejeu
+de la partie, la classification, le cache, la courbe et le dialogue de
+progression restent dans le père.
+
+- La position (`demande.position`) n'est jamais sérialisée : le `fork` en donne
+  une copie privée au fils (copie sur écriture), qui peut la faire évoluer
+  sans rien changer à la partie en cours.
+- `annuler!` (bouton « Annuler » du dialogue de progression, annulation d'un
+  coup, fermeture du plateau) tue le fils (SIGKILL sur son groupe de
+  processus) et le récolte : aucun calcul orphelin, aucun zombie.
+- Replis, dans l'ordre : `ffi/util.runInSubProcess` de KOReader (crochets
+  d'avant/après fork du backend SDL), puis un `fork` FFI direct, puis
+  l'évaluation EN MÉMOIRE par tranches (comportement d'avant ce module) si la
+  plateforme ne peut pas forker. `opts.deporte: false` force ce dernier mode
+  (tests, diagnostic) ; `opts.limite_ms` borne le calcul d'une position dans le
+  fils (5 min par défaut).
+- Un démarrage refusé par l'évaluateur (`nil` + message) est un ÉCHEC de la
+  position : `Fond.lancer` ne doit jamais armer `en_cours` dans ce cas, sinon
+  plus aucune position ne serait évaluée.
+
 **Go** (`bg_eval_go.moon`) : le score est la **marge de points chinois** du
 joueur au trait après le meilleur coup (`Moteur.classement`, komi compris,
 comme `ai_go.score_surface`) — donc la même unité que `K = 6,5`, mesurée par
@@ -353,9 +382,10 @@ comme `ai_go.score_surface`) — donc la même unité que `K = 6,5`, mesurée pa
 rendu par `def.coup_vers_brut` ("pass" pour le coup 0). Fin de partie (les
 deux camps ont passé et plus aucun coup de pierre n'est légal) : aucun moteur,
 `meilleur` nil, `wp` = logistique de la marge du plateau. Budget BORNÉ par
-position, conduit par tranches (`EvalGo.BUDGETS` : 300 ms en 9×9, 500 ms en
-13×13, 800 ms en 19×19, soit ~1 700 simulations en 9×9 — mesuré : ~0,17 ms par
-itération), donc 60 coups s'analysent en une vingtaine de secondes.
+position, conduit par tranches DANS LE PROCESSUS FILS (`EvalGo.BUDGETS` :
+300 ms en 9×9, 500 ms en 13×13, 800 ms en 19×19, soit ~1 700 simulations en
+9×9 — mesuré : ~0,17 ms par itération), donc 60 coups s'analysent en une
+vingtaine de secondes.
 
 **Perte** — `Analyse.classer` (`bg_analyse.moon` ligne 109) :
 

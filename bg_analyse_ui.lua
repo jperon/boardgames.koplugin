@@ -149,23 +149,12 @@ AnalyseUi.evals_fond = function(base, def, coups)
   end))
   return (ok_f and pre) or nil
 end
-AnalyseUi.creer_evaluateur = function(base, opts)
+AnalyseUi.fabrique_directe = function(base, opts, uimanager)
   opts = opts or { }
   local def = (base and base.def) or { }
-  local injecte = opts.evaluateur
-  if injecte ~= nil then
-    if type(injecte) ~= "function" then
-      return injecte
-    end
-    local ok, ev = pcall(injecte, base, opts)
-    if ok and ev then
-      return ev
-    end
-    return nil, "évaluateur indisponible"
-  end
   if type(def.evaluateur_analyse) == "function" then
     local ok_g, ev_g = pcall(def.evaluateur_analyse, {
-      uimanager = opts.uimanager,
+      uimanager = uimanager,
       def = def,
       base = base,
       opts = opts
@@ -182,17 +171,55 @@ AnalyseUi.creer_evaluateur = function(base, opts)
     end
     local EvalUci = require("bg_eval_uci")
     return EvalUci.nouveau({
-      uimanager = opts.uimanager
+      uimanager = uimanager
     })
   else
     local EvalSearch = require("bg_eval_search")
     return EvalSearch.nouveau({
-      uimanager = opts.uimanager,
+      uimanager = uimanager,
       echelle = def.echelle_analyse,
       coup_vers_brut = def.coup_vers_brut,
       profondeur = def.profondeur_analyse or 4
     })
   end
+end
+AnalyseUi.creer_evaluateur = function(base, opts)
+  opts = opts or { }
+  local def = (base and base.def) or { }
+  local injecte = opts.evaluateur
+  if injecte ~= nil then
+    if type(injecte) ~= "function" then
+      return injecte
+    end
+    local ok, ev = pcall(injecte, base, opts)
+    if ok and ev then
+      return ev
+    end
+    return nil, "évaluateur indisponible"
+  end
+  if def.nom == "chess" and type(def.evaluateur_analyse) ~= "function" then
+    local Uci = require("bg_uci")
+    if not (Uci.localiser_binaire()) then
+      return nil, "Stockfish introuvable"
+    end
+  end
+  local fabrique
+  fabrique = function(uimanager)
+    return AnalyseUi.fabrique_directe(base, opts, uimanager)
+  end
+  if opts.deporte == false then
+    local ev, err = fabrique(opts.uimanager)
+    if ev then
+      return ev
+    end
+    return nil, err
+  end
+  local ForkEval = require("bg_eval_fork")
+  return ForkEval.nouveau({
+    fabrique = fabrique,
+    uimanager = opts.uimanager,
+    limite_ms = opts.limite_ms
+  })
 end
 local resoudre_uim
 resoudre_uim = function(opts)
@@ -447,9 +474,9 @@ Session.etape = function(self)
   }
   local session = self
   local repondre
-  repondre = function(r)
+  repondre = function(r, err)
     local ok_r, err_r = pcall((function()
-      return session:recevoir(r)
+      return session:recevoir(r, err)
     end))
     if not (ok_r) then
       return session:abandonner("Analyse interrompue : " .. tostring(tostring(err_r)))
@@ -493,9 +520,13 @@ Session.capturer_etat = function(self)
   end
   return true
 end
-Session.recevoir = function(self, resultat)
+Session.recevoir = function(self, resultat, err)
   if self.fini or self.annule then
     return true
+  end
+  if not (resultat) then
+    self:abandonner("Analyse interrompue : " .. tostring(tostring(err or "aucune évaluation rendue")))
+    return false
   end
   self.evals[self.k + 1] = resultat
   self.k = self.k + 1

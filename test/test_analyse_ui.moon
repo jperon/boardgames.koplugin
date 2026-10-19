@@ -1103,7 +1103,7 @@ push helpers.runTest "fond complet : traits et matériel du Fond transmis", ->
   presque dom[2], -0.6, "trait 2 à la position 1 (wp 0,80)"
   presque dom[5], -0.7, "trait 2 à la position 4 (wp 0,85)"
 
-push helpers.runTest "évaluateur par défaut : EvalSearch des crochets du jeu", ->
+push helpers.runTest "évaluateur par défaut : EvalSearch des crochets du jeu (en mémoire)", ->
   raz!
   vrai = package.loaded["bg_eval_search"]
   recu = nil
@@ -1116,7 +1116,9 @@ push helpers.runTest "évaluateur par défaut : EvalSearch des crochets du jeu",
   }
   base = construire!
   uim = nouvel_uim!
-  session = lancer_et_vider base, PARTIE, {uimanager: uim}
+  -- `deporte: false` : évaluateur construit et conduit DANS le processus
+  -- courant (repli sans fork, et couture de ce test).
+  session = lancer_et_vider base, PARTIE, {uimanager: uim, deporte: false}
   helpers.assertEqual recu.echelle, 31, "échelle du def (echelle_analyse)"
   helpers.assertEqual recu.profondeur, 4, "profondeur par défaut"
   helpers.assertTrue recu.coup_vers_brut == def.coup_vers_brut, "crochet coup_vers_brut du def"
@@ -1127,10 +1129,80 @@ push helpers.runTest "évaluateur par défaut : EvalSearch des crochets du jeu",
   raz!
   base2 = construire!
   uim2 = nouvel_uim!
-  lancer_et_vider base2, PARTIE, {uimanager: uim2, forcer: true}
+  lancer_et_vider base2, PARTIE, {uimanager: uim2, forcer: true, deporte: false}
   helpers.assertEqual recu.profondeur, 2, "profondeur du def (profondeur_analyse)"
   def.profondeur_analyse = nil
   package.loaded["bg_eval_search"] = vrai
+
+push helpers.runTest "évaluateur par défaut : DÉPORTÉ dans un processus fils", ->
+  raz!
+  vrai = package.loaded["bg_eval_search"]
+  recu = nil
+  package.loaded["bg_eval_search"] = {
+    nouveau: (opts) ->
+      recu = opts
+      e = FauxEval.nouveau RESULTATS
+      e.uim = opts.uimanager
+      e
+  }
+  base = construire!
+  uim = nouvel_uim!
+  ev, err = AnalyseUi.creer_evaluateur base, {uimanager: uim}
+  helpers.assertTrue ev ~= nil, "évaluateur créé (#{tostring err})"
+  helpers.assertEqual recu, nil, "aucun évaluateur construit dans le processus du père"
+  -- L'évaluateur déporté expose le contrat commun, sans démarrage de calcul.
+  helpers.assertTrue type(ev.evaluer) == "function", "evaluer"
+  helpers.assertTrue type(ev.annuler) == "function", "annuler"
+  helpers.assertTrue type(ev.fermer) == "function", "fermer"
+  pcall (-> ev\fermer!)
+  package.loaded["bg_eval_search"] = vrai
+
+-- ==========================================================================
+-- Déport réel : la session d'analyse évalue dans un PROCESSUS FILS
+-- ==========================================================================
+-- Évaluateur sans état, dont le résultat ne dépend que de la position (k) :
+-- chaque processus fils rend donc la sienne, et les annotations doivent être
+-- exactement celles de l'évaluateur en mémoire.
+EvalParPosition = {}
+EvalParPosition.__index = EvalParPosition
+
+EvalParPosition.nouveau = (ordonnanceur, resultats) ->
+  setmetatable {uim: ordonnanceur, resultats: resultats, appels: 0}, EvalParPosition
+
+EvalParPosition.evaluer = (demande, rappel) =>
+  @appels += 1
+  r = @resultats[demande.k + 1]
+  @uim\scheduleIn 0, -> rappel r
+  true
+
+EvalParPosition.annuler = -> true
+EvalParPosition.fermer = -> true
+
+-- Vide la boucle de l'UIManager jusqu'à la fin de la session, en laissant au
+-- processus fils le temps de travailler (budget en temps CPU, jamais infini).
+vider_fils = (session, uim, budget_s=60) ->
+  fin = os.clock! + budget_s
+  while not session.fini and uim\pending! > 0 and os.clock! < fin
+    uim\avancer!
+  session
+
+push helpers.runTest "déport : la session évalue dans un PROCESSUS FILS", ->
+  raz!
+  base = construire!
+  def.evaluateur_analyse = (opts) -> EvalParPosition.nouveau opts.uimanager, RESULTATS
+  uim = nouvel_uim!
+  session = AnalyseUi.lancer base, PARTIE, {uimanager: uim}
+  helpers.assertTrue session ~= nil, "session créée"
+  vider_fils session, uim
+  def.evaluateur_analyse = nil
+  helpers.assertEqual session.erreur, nil, "aucune erreur (#{tostring session.erreur})"
+  helpers.assertTrue session.fini, "session terminée"
+  helpers.assertEqual classes_de(session.resultat.annotations), CLASSES_ATTENDUES,
+    "classes rendues par les processus fils"
+  presque session.resultat.domination[1], 0.1, "domination à la position 0 (trait 1, wp 0,55)"
+  -- Le rejeu, lui, est resté dans le père : une fois par position (k = 0..7).
+  helpers.assertEqual releve.rejouer, 8, "8 rejeux dans le processus de l'interface"
+  helpers.assertEqual visionneuse.appels, 1, "visionneuse ouverte avec les annotations"
 
 os.execute "rm -rf #{BASE}"
 os.exit 1 if not helpers.report results

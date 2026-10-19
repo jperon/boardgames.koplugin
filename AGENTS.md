@@ -547,3 +547,30 @@ l'évaluation soit arrivée : le Fond prévient la base via son option
 `apres_eval`, qui ne rafraîchit que le TEXTE d'état
 (`BasePlateau.apres_eval_fond`). Si l'analyse en arrière-plan est désactivée,
 ces options n'ont aucun effet et leur libellé le rappelle.
+
+### Analyse déportée dans un processus fils (bg_eval_fork)
+
+Toute l'analyse de partie — Fond d'arrière-plan (`bg_analyse_fond`) pendant une
+partie, session `bg_analyse_ui` sur une ancienne partie — évalue chaque position
+dans un **processus fils** (`bg_eval_fork.moon`). Les tranches des évaluateurs
+réels (MCTS `ai_go`, `bg_search`, Stockfish UCI) ne tournent donc plus dans la
+boucle de l'UIManager : l'interface reste réactive même sur les positions lentes.
+
+- Le père `fork` une fois PAR POSITION : le fils construit l'évaluateur réel
+  (`AnalyseUi.fabrique_directe`, appelée avec l'ordonnanceur local du fils),
+  l'avance d'un trait jusqu'à son rappel, puis écrit
+  `{meilleur, wp, second_wp, terminale}` dans un tube et sort par `_exit`.
+- Le père ne fait que sonder ce tube (`poll` non bloquant, replanifié par
+  `scheduleIn`) et rendre le résultat par le rappel. `annuler!` tue le fils
+  (SIGKILL sur son groupe) et le récolte : aucun zombie, aucun calcul orphelin.
+- La position n'est jamais sérialisée : `fork` en donne une copie privée au fils
+  (copie sur écriture), qui peut la faire évoluer sans toucher la partie en
+  cours. Rejeu, classification, cache, courbe et dialogue restent dans le père.
+- Replis : `ffi/util.runInSubProcess` (crochets SDL d'avant/après fork), puis
+  `fork` FFI direct, puis évaluation EN MÉMOIRE par tranches (comportement
+  d'avant ce module). Coutures : `opts.deporte: false` (mémoire, pour les
+  tests), `opts.limite_ms` (borne d'une position, 5 min par défaut),
+  `opts.forker` / `opts.horloge` (tests de `bg_eval_fork`).
+- `Fond.lancer` traite un démarrage REFUSÉ (`nil` + message) comme un échec de
+  la position : sans cela `en_cours` resterait armé et la file ne repartirait
+  jamais. Couvert par `test/test_analyse_fond` et `test/test_eval_fork`.

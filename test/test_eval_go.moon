@@ -250,18 +250,26 @@ push helpers.runTest "fermer! est idempotent, une évaluation repart ensuite", -
 
 push helpers.runTest "creer_evaluateur : def du Go -> bg_eval_go, Othello -> bg_eval_search", ->
   uim = FauxUIM.nouveau!
-  ev_go = AnalyseUi.creer_evaluateur {def: def}, {uimanager: uim}
+  -- En mémoire (`deporte: false`) : on voit l'instance RÉELLE choisie.
+  ev_go = AnalyseUi.creer_evaluateur {def: def}, {uimanager: uim, deporte: false}
   helpers.assertTrue ev_go ~= nil, "évaluateur Go créé"
   helpers.assertEqual getmetatable(ev_go), EvalGo, "évaluateur du Go : bg_eval_go"
   othello = require("board_games_othello").def
   helpers.assertEqual type(othello.evaluateur_analyse), "nil", "l'Othello n'a pas de crochet"
-  ev_oth = AnalyseUi.creer_evaluateur {def: othello}, {uimanager: uim}
+  ev_oth = AnalyseUi.creer_evaluateur {def: othello}, {uimanager: uim, deporte: false}
   helpers.assertTrue ev_oth ~= nil, "évaluateur Othello créé"
   -- `bg_eval_search` RENVOIE l evaluateur lui-meme (pas une table de
   -- champs) : c'est lui qui est la metatable des instances.
   EvalSearch = require "bg_eval_search"
   helpers.assertEqual getmetatable(ev_oth), EvalSearch,
     "Othello : toujours bg_eval_search"
+  -- Par DÉFAUT l'évaluateur est DÉPORTÉ dans un processus fils : même choix,
+  -- mais aucune instance construite dans le processus de l'interface.
+  ForkEval = require "bg_eval_fork"
+  ev_deporte = AnalyseUi.creer_evaluateur {def: def}, {uimanager: uim}
+  helpers.assertEqual getmetatable(ev_deporte), ForkEval, "évaluateur du Go déporté"
+  helpers.assertTrue ev_deporte.fabrique ~= nil, "fabrique directe embarquée"
+  pcall (-> ev_deporte\fermer!)
   -- L'évaluateur du Go fonctionne réellement sur une position du def.
   r = evaluer_etendre ev_go, {k: 0, position: def.position_ia!}
   helpers.assertTrue r ~= nil, "résultat rendu sur une position du def"

@@ -131,6 +131,7 @@ FauxEval.nouveau = function()
     limite = math.huge,
     muet = false,
     planter = false,
+    refus = false,
     uim = nil
   }, FauxEval)
 end
@@ -139,6 +140,9 @@ FauxEval.evaluer = function(self, demande, rappel)
   self.demandes[#self.demandes + 1] = demande
   if self.planter then
     error("évaluateur en panne")
+  end
+  if self.refus then
+    return nil, "moteur refusé"
   end
   local resultat
   if self.muet then
@@ -443,6 +447,21 @@ push(helpers.runTest("évaluateur muet : un résultat nil ne boucle pas", functi
   local r = f:evals_pour(def.coups())
   helpers.assertFalse(r.complet, "aucune évaluation : le moteur est muet")
   return helpers.assertEqual(uim:pending(), 0, "la boucle s'arrête")
+end))
+push(helpers.runTest("évaluateur qui refuse de démarrer : la file ne se bloque pas", function()
+  raz_jeu()
+  local f, uim, ev = nouveau_fond()
+  ev.refus = true
+  f:enregistrer()
+  jouer("c1")
+  f:enregistrer()
+  vider(uim)
+  helpers.assertEqual(ev.appels, 2, "les deux positions sont tentées (aucun blocage)")
+  helpers.assertEqual(f:en_attente(), 0, "plus rien en file (positions en échec)")
+  helpers.assertEqual(uim:pending(), 0, "la boucle s'arrête")
+  local r = f:evals_pour(def.coups())
+  helpers.assertFalse(r.complet, "aucune position n'a d'évaluation")
+  return f:fermer()
 end))
 push(helpers.runTest("fermer! : annule l'évaluation en cours, déprogramme, idempotent", function()
   raz_jeu()

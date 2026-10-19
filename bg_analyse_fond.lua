@@ -287,12 +287,12 @@ Fond.lancer = function(self, k)
   }
   local generation = self.generation
   local fond = self
-  local ok, rendu = pcall((function()
+  local ok, rendu, err_e = pcall((function()
     return ev:evaluer(demande, function(r)
       return fond:recevoir(k, generation, r)
     end)
   end))
-  if ok and rendu ~= false then
+  if ok and rendu ~= false and (rendu ~= nil or err_e == nil) then
     self.en_cours = k
     return true
   end

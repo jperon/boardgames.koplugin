@@ -119,6 +119,8 @@ FauxEval.nouveau = ->
     limite: math.huge
     muet: false
     planter: false
+    -- Démarrage refusé : `evaluer` rend nil + message, sans jamais rappeler.
+    refus: false
     uim: nil
   }, FauxEval
 
@@ -126,6 +128,7 @@ FauxEval.evaluer = (demande, rappel) =>
   @appels += 1
   @demandes[#@demandes + 1] = demande
   error "évaluateur en panne" if @planter
+  return nil, "moteur refusé" if @refus
   resultat = if @muet
     nil
   else
@@ -399,6 +402,23 @@ push helpers.runTest "évaluateur muet : un résultat nil ne boucle pas", ->
   r = f\evals_pour def.coups!
   helpers.assertFalse r.complet, "aucune évaluation : le moteur est muet"
   helpers.assertEqual uim\pending!, 0, "la boucle s'arrête"
+
+push helpers.runTest "évaluateur qui refuse de démarrer : la file ne se bloque pas", ->
+  raz_jeu!
+  f, uim, ev = nouveau_fond!
+  ev.refus = true
+  f\enregistrer! -- position initiale
+  jouer "c1"
+  f\enregistrer!
+  -- La boucle ne doit PAS s'arrêter sur un démarrage refusé : sans cela,
+  -- `en_cours` resterait armé et plus aucune position ne serait évaluée.
+  vider uim
+  helpers.assertEqual ev.appels, 2, "les deux positions sont tentées (aucun blocage)"
+  helpers.assertEqual f\en_attente!, 0, "plus rien en file (positions en échec)"
+  helpers.assertEqual uim\pending!, 0, "la boucle s'arrête"
+  r = f\evals_pour def.coups!
+  helpers.assertFalse r.complet, "aucune position n'a d'évaluation"
+  f\fermer!
 
 push helpers.runTest "fermer! : annule l'évaluation en cours, déprogramme, idempotent", ->
   raz_jeu!

@@ -269,8 +269,11 @@ Fond.lancer = (k) =>
   }
   generation = @generation
   fond = @
-  ok, rendu = pcall (-> ev\evaluer demande, (r) -> fond\recevoir k, generation, r)
-  if ok and rendu ~= false
+  ok, rendu, err_e = pcall (-> ev\evaluer demande, (r) -> fond\recevoir k, generation, r)
+  -- Un démarrage REFUSÉ (`false`, ou `nil` + message — le contrat commun)
+  -- ne doit pas laisser `en_cours` armé : rien n'appellerait jamais le
+  -- rappel, et toute la file d'analyse resterait bloquée derrière.
+  if ok and rendu != false and (rendu != nil or err_e == nil)
     @en_cours = k
     return true
   -- L'évaluateur a refusé ou levé : on abandonne la position, sans boucle.

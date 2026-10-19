@@ -1498,7 +1498,7 @@ push(helpers.runTest("fond complet : traits et matériel du Fond transmis", func
   presque(dom[2], -0.6, "trait 2 à la position 1 (wp 0,80)")
   return presque(dom[5], -0.7, "trait 2 à la position 4 (wp 0,85)")
 end))
-push(helpers.runTest("évaluateur par défaut : EvalSearch des crochets du jeu", function()
+push(helpers.runTest("évaluateur par défaut : EvalSearch des crochets du jeu (en mémoire)", function()
   raz()
   local vrai = package.loaded["bg_eval_search"]
   local recu = nil
@@ -1513,7 +1513,8 @@ push(helpers.runTest("évaluateur par défaut : EvalSearch des crochets du jeu",
   local base = construire()
   local uim = nouvel_uim()
   local session = lancer_et_vider(base, PARTIE, {
-    uimanager = uim
+    uimanager = uim,
+    deporte = false
   })
   helpers.assertEqual(recu.echelle, 31, "échelle du def (echelle_analyse)")
   helpers.assertEqual(recu.profondeur, 4, "profondeur par défaut")
@@ -1526,11 +1527,93 @@ push(helpers.runTest("évaluateur par défaut : EvalSearch des crochets du jeu",
   local uim2 = nouvel_uim()
   lancer_et_vider(base2, PARTIE, {
     uimanager = uim2,
-    forcer = true
+    forcer = true,
+    deporte = false
   })
   helpers.assertEqual(recu.profondeur, 2, "profondeur du def (profondeur_analyse)")
   def.profondeur_analyse = nil
   package.loaded["bg_eval_search"] = vrai
+end))
+push(helpers.runTest("évaluateur par défaut : DÉPORTÉ dans un processus fils", function()
+  raz()
+  local vrai = package.loaded["bg_eval_search"]
+  local recu = nil
+  package.loaded["bg_eval_search"] = {
+    nouveau = function(opts)
+      recu = opts
+      local e = FauxEval.nouveau(RESULTATS)
+      e.uim = opts.uimanager
+      return e
+    end
+  }
+  local base = construire()
+  local uim = nouvel_uim()
+  local ev, err = AnalyseUi.creer_evaluateur(base, {
+    uimanager = uim
+  })
+  helpers.assertTrue(ev ~= nil, "évaluateur créé (" .. tostring(tostring(err)) .. ")")
+  helpers.assertEqual(recu, nil, "aucun évaluateur construit dans le processus du père")
+  helpers.assertTrue(type(ev.evaluer) == "function", "evaluer")
+  helpers.assertTrue(type(ev.annuler) == "function", "annuler")
+  helpers.assertTrue(type(ev.fermer) == "function", "fermer")
+  pcall((function()
+    return ev:fermer()
+  end))
+  package.loaded["bg_eval_search"] = vrai
+end))
+local EvalParPosition = { }
+EvalParPosition.__index = EvalParPosition
+EvalParPosition.nouveau = function(ordonnanceur, resultats)
+  return setmetatable({
+    uim = ordonnanceur,
+    resultats = resultats,
+    appels = 0
+  }, EvalParPosition)
+end
+EvalParPosition.evaluer = function(self, demande, rappel)
+  self.appels = self.appels + 1
+  local r = self.resultats[demande.k + 1]
+  self.uim:scheduleIn(0, function()
+    return rappel(r)
+  end)
+  return true
+end
+EvalParPosition.annuler = function()
+  return true
+end
+EvalParPosition.fermer = function()
+  return true
+end
+local vider_fils
+vider_fils = function(session, uim, budget_s)
+  if budget_s == nil then
+    budget_s = 60
+  end
+  local fin = os.clock() + budget_s
+  while not session.fini and uim:pending() > 0 and os.clock() < fin do
+    uim:avancer()
+  end
+  return session
+end
+push(helpers.runTest("déport : la session évalue dans un PROCESSUS FILS", function()
+  raz()
+  local base = construire()
+  def.evaluateur_analyse = function(opts)
+    return EvalParPosition.nouveau(opts.uimanager, RESULTATS)
+  end
+  local uim = nouvel_uim()
+  local session = AnalyseUi.lancer(base, PARTIE, {
+    uimanager = uim
+  })
+  helpers.assertTrue(session ~= nil, "session créée")
+  vider_fils(session, uim)
+  def.evaluateur_analyse = nil
+  helpers.assertEqual(session.erreur, nil, "aucune erreur (" .. tostring(tostring(session.erreur)) .. ")")
+  helpers.assertTrue(session.fini, "session terminée")
+  helpers.assertEqual(classes_de(session.resultat.annotations), CLASSES_ATTENDUES, "classes rendues par les processus fils")
+  presque(session.resultat.domination[1], 0.1, "domination à la position 0 (trait 1, wp 0,55)")
+  helpers.assertEqual(releve.rejouer, 8, "8 rejeux dans le processus de l'interface")
+  return helpers.assertEqual(visionneuse.appels, 1, "visionneuse ouverte avec les annotations")
 end))
 os.execute("rm -rf " .. tostring(BASE))
 if not helpers.report(results) then

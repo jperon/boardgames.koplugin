@@ -192,6 +192,50 @@ AnalyseUi.evals_fond = (base, def, coups) ->
 -- évaluateur (`def.evaluateur_analyse`, cf. `bg_eval_go` pour le Go) : ce
 -- crochet. Partout ailleurs : notre moteur de recherche, à l'échelle et à la
 -- profondeur calibrées du jeu.
+--
+-- FABRIQUE DIRECTE : elle construit l'instance RÉELLE, celle qui a besoin
+-- d'un UIManager pour avancer. Elle est appelée DANS LE PROCESSUS FILS par
+-- `bg_eval_fork`, avec l'ordonnanceur local du fils (ou dans le processus
+-- courant quand le fork est impossible ou désactivé).
+AnalyseUi.fabrique_directe = (base, opts, uimanager) ->
+  opts or= {}
+  def = (base and base.def) or {}
+  -- Crochet du jeu : appelé en FONCTION SIMPLE (options en table, pas de
+  -- self). Un jeu sans crochet suit le chemin historique ci-dessous.
+  if type(def.evaluateur_analyse) == "function"
+    ok_g, ev_g = pcall def.evaluateur_analyse, {
+      uimanager: uimanager
+      def: def
+      base: base
+      opts: opts
+    }
+    return ev_g if ok_g and ev_g
+    return nil, "évaluateur du jeu indisponible"
+  if def.nom == "chess"
+    Uci = require "bg_uci"
+    return nil, "Stockfish introuvable" unless Uci.localiser_binaire!
+    EvalUci = require "bg_eval_uci"
+    EvalUci.nouveau {uimanager: uimanager}
+  else
+    EvalSearch = require "bg_eval_search"
+    EvalSearch.nouveau {
+      uimanager: uimanager
+      echelle: def.echelle_analyse
+      coup_vers_brut: def.coup_vers_brut
+      profondeur: def.profondeur_analyse or 4
+    }
+
+-- Évaluateur d'analyse, DÉPORTÉ dans un processus fils (`bg_eval_fork`) :
+-- pendant l'analyse d'une partie — en cours (`bg_analyse_fond`) comme au
+-- chargement d'une ancienne partie (`AnalyseUi.lancer`) — le calcul ne tourne
+-- jamais dans le processus de l'interface, qui reste donc réactive même sur
+-- les positions lentes (MCTS du Go, recherche profonde des autres jeux,
+-- poignée de main du moteur UCI des échecs).
+--
+-- Une instance (ou une fabrique) INJECTÉE par l'appelant est prise telle
+-- quelle, sans déport : c'est la couture des tests, et le moyen de revenir au
+-- calcul en mémoire si besoin. `opts.deporte: false` fait de même pour
+-- l'évaluateur construit ici.
 AnalyseUi.creer_evaluateur = (base, opts) ->
   opts or= {}
   def = (base and base.def) or {}
@@ -203,30 +247,22 @@ AnalyseUi.creer_evaluateur = (base, opts) ->
     ok, ev = pcall injecte, base, opts
     return ev if ok and ev
     return nil, "évaluateur indisponible"
-  -- Crochet du jeu : appelé en FONCTION SIMPLE (options en table, pas de
-  -- self). Un jeu sans crochet suit le chemin historique ci-dessous.
-  if type(def.evaluateur_analyse) == "function"
-    ok_g, ev_g = pcall def.evaluateur_analyse, {
-      uimanager: opts.uimanager
-      def: def
-      base: base
-      opts: opts
-    }
-    return ev_g if ok_g and ev_g
-    return nil, "évaluateur du jeu indisponible"
-  if def.nom == "chess"
+  -- Binaire Stockfish cherché AVANT le fork : le message d'erreur doit arriver
+  -- tout de suite, sans aller-retour par le processus fils.
+  if def.nom == "chess" and type(def.evaluateur_analyse) != "function"
     Uci = require "bg_uci"
     return nil, "Stockfish introuvable" unless Uci.localiser_binaire!
-    EvalUci = require "bg_eval_uci"
-    EvalUci.nouveau {uimanager: opts.uimanager}
-  else
-    EvalSearch = require "bg_eval_search"
-    EvalSearch.nouveau {
-      uimanager: opts.uimanager
-      echelle: def.echelle_analyse
-      coup_vers_brut: def.coup_vers_brut
-      profondeur: def.profondeur_analyse or 4
-    }
+  fabrique = (uimanager) -> AnalyseUi.fabrique_directe base, opts, uimanager
+  if opts.deporte == false
+    ev, err = fabrique opts.uimanager
+    return ev if ev
+    return nil, err
+  ForkEval = require "bg_eval_fork"
+  ForkEval.nouveau {
+    fabrique: fabrique
+    uimanager: opts.uimanager
+    limite_ms: opts.limite_ms
+  }
 
 -- UIManager injectable, sinon le module de KOReader, sinon nil.
 resoudre_uim = (opts) ->
@@ -433,8 +469,8 @@ Session.etape = =>
   -- Rappel en flèche FINE : l'évaluateur l'appelle en fonction simple, et la
   -- session est capturée dans la fermeture ( jamais de `=>` ici ).
   session = @
-  repondre = (r) ->
-    ok_r, err_r = pcall (-> session\recevoir r)
+  repondre = (r, err) ->
+    ok_r, err_r = pcall (-> session\recevoir r, err)
     session\abandonner "Analyse interrompue : #{tostring err_r}" unless ok_r
   ok_e, rendu, err_e = pcall (-> @evaluateur\evaluer demande, repondre)
   unless ok_e
@@ -463,8 +499,14 @@ Session.capturer_etat = =>
   true
 
 -- Rappel de l'évaluateur : mémorise le résultat et fait avancer la session.
-Session.recevoir = (resultat) =>
+-- Un résultat nil (moteur muet, processus d'analyse mort sans avoir répondu)
+-- est une ERREUR, pas une position : on interrompt proprement, sinon la
+-- classification lirait un trou dans `evals`.
+Session.recevoir = (resultat, err) =>
   return true if @fini or @annule
+  unless resultat
+    @abandonner "Analyse interrompue : #{tostring(err or "aucune évaluation rendue")}"
+    return false
   @evals[@k + 1] = resultat
   @k += 1
   @planifier!

@@ -277,7 +277,8 @@ push(helpers.runTest("creer_evaluateur : def du Go -> bg_eval_go, Othello -> bg_
   local ev_go = AnalyseUi.creer_evaluateur({
     def = def
   }, {
-    uimanager = uim
+    uimanager = uim,
+    deporte = false
   })
   helpers.assertTrue(ev_go ~= nil, "évaluateur Go créé")
   helpers.assertEqual(getmetatable(ev_go), EvalGo, "évaluateur du Go : bg_eval_go")
@@ -286,11 +287,23 @@ push(helpers.runTest("creer_evaluateur : def du Go -> bg_eval_go, Othello -> bg_
   local ev_oth = AnalyseUi.creer_evaluateur({
     def = othello
   }, {
-    uimanager = uim
+    uimanager = uim,
+    deporte = false
   })
   helpers.assertTrue(ev_oth ~= nil, "évaluateur Othello créé")
   local EvalSearch = require("bg_eval_search")
   helpers.assertEqual(getmetatable(ev_oth), EvalSearch, "Othello : toujours bg_eval_search")
+  local ForkEval = require("bg_eval_fork")
+  local ev_deporte = AnalyseUi.creer_evaluateur({
+    def = def
+  }, {
+    uimanager = uim
+  })
+  helpers.assertEqual(getmetatable(ev_deporte), ForkEval, "évaluateur du Go déporté")
+  helpers.assertTrue(ev_deporte.fabrique ~= nil, "fabrique directe embarquée")
+  pcall((function()
+    return ev_deporte:fermer()
+  end))
   local r = evaluer_etendre(ev_go, {
     k = 0,
     position = def.position_ia()
