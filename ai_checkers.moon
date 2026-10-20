@@ -9,11 +9,20 @@
 -- reproduit le balayage y,x de l'oracle. Les déplacements diagonaux sont
 -- des décalages par masques (4 sens, masques précalculés et vérifiés).
 --
--- Les tailles différentes de 8 (10x10 international compris) sont
--- déléguées telles quelles à ai_checkers_10.moon ; test/ai_checkers_ref
--- est l'oracle gelé des deux implémentations.
+-- DÉLÉGATION à ai_checkers_10.moon (implémentation en tables) : test
+-- d'égalité stricte à 8, refait à chaque point d'entrée de l'API.
+--   * `nouveau opts` : bitboards si `opts.taille == 8` ; sinon
+--     `AiCheckers10.nouveau opts`, y compris quand `opts` ou `opts.taille`
+--     manque puisque le défaut des deux modules est 10.
+--   * `depuis_jeu eng` : bitboards si `eng.board_size == 8` ; sinon
+--     `AiCheckers10.depuis_jeu eng` (qui relit `eng.board_size`).
+-- Le 10x10 international (Dames, en production) et toutes les autres tailles
+-- sont donc servis par ai_checkers_10.moon ; l'API des deux modules est
+-- identique et test/ai_checkers_ref.moon est l'oracle gelé des deux.
 --
--- Règles identiques à l'oracle / checkers.moon : capture obligatoire,
+-- Règles identiques à l'oracle (test/ai_checkers_ref.moon) et à
+-- bg_checkers.moon (ex-checkers.moon, module de règles du jeu) : capture
+-- obligatoire,
 -- prises multiples (la pièce continue tant qu'une prise est possible),
 -- promotion seulement en fin de tour, pion qui ne capture qu'en avant,
 -- dame non volante (la volante n'existe qu'en 10x10). REGLE DE LA QUANTITE

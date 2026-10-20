@@ -1,13 +1,30 @@
 -- ai_checkers_10.moon
--- Ancienne implémentation TABLE de l'adaptateur dames, conservée TELLE
--- QUELLE (copie de ai_checkers.moon avant la réécriture bitboards 8x8).
--- ai_checkers.moon délègue ici toute taille différente de 8 : le 10x10
--- international (50 cases, dame volante, prise arrière) garde donc son
--- comportement exact ; les tailles autres que 8 et 10 aussi.
+-- Adaptateur dames à plateau en TABLES pour search.moon, et implémentation
+-- ACTIVE de TOUTES les tailles sauf 8 : ce n'est ni un vestige ni une copie
+-- gelée de l'ancienne version, il est maintenu (règle de la quantité, retrait
+-- différé, rafles maximales) et sert en production pour les « Dames 10×10 »
+-- (`def_dames 10` de board_games_checkers.moon, 50 cases, dame volante,
+-- prise arrière).
 --
--- Adaptateur dames (8x8 américaines, 10x10 internationales) pour search.moon.
+-- Répartition avec ai_checkers.moon (bitboards) : le routage se fait à chaque
+-- point d'entrée de l'API, par ÉGALITÉ STRICTE à 8.
+--   * `AiCheckers.nouveau opts` (ai_checkers.moon) : bitboards si
+--     `opts.taille == 8`, sinon `AiCheckers10.nouveau opts` — y compris
+--     quand `opts` ou `opts.taille` manque, les deux modules prenant alors 10
+--     par défaut. Un plateau 8x8 n'est donc jamais routé ici.
+--   * `AiCheckers.depuis_jeu eng` (ai_checkers.moon) : bitboards si
+--     `eng.board_size == 8`, sinon `AiCheckers10.depuis_jeu eng`, qui relit
+--     `eng.board_size` comme taille (`nouveau taille: n`).
+-- Ici `nouveau` accepte n'importe quelle taille : `recule` (pion qui capture
+-- en arrière) et `volante` (dame volante) ne sont activés que pour la taille
+-- 10, les autres tailles jouant la variante non internationale ; l'évaluation
+-- de ce module possède en plus un barème propre à 8x8, jamais atteint par le
+-- routage ci-dessus. Les deux modules exposent la même API (`nouveau`,
+-- `depuis_jeu`, `coups!`, `jouer`, `annuler`, `evaluer`, …) et
+-- test/ai_checkers_ref.moon est l'oracle gelé des deux.
 --
--- Règles reprises de checkers.moon (fichier de référence, test différentiel) :
+-- Règles de l'adaptateur (les numéros de ligne cités renvoient à l'ancien
+-- module de règles checkers.moon, devenu bg_checkers.moon) :
 --   * options l.150-155 : board_size 8|10 ; pawn_captures_backward et
 --     king_flying valent (board_size == 10).
 --   * directions du pion l.70-76 : diagonales avant, plus arrière si
