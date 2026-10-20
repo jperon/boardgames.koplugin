@@ -1,6 +1,6 @@
 -- bg_go_score.moon
--- Décompte chinois du Go (module pur, lot 2). Aucune dépendance KOReader et
--- aucun `require` de `bg_go` : le plateau est passe en argument.
+-- Décompte chinois du Go (module pur, lot 2). Aucune dépendance KOReader ; le
+-- plateau est passe en argument. `ai_go` n'est requis que pour `AiGo.KOMI`.
 --
 -- Repere : plateau[y][x], x et y = 1..taille (#plateau), 0 = vide,
 -- 1 = pierre noire, 2 = pierre blanche.
@@ -11,6 +11,7 @@
 -- bordee par les deux couleurs, ou par aucune pierre (plateau vide ou dame),
 -- n'est a personne. Le komi s'ajoute au blanc.
 import remove from table
+AiGo = require "ai_go"
 
 with {}
 
@@ -68,7 +69,7 @@ with {}
   -- Renvoie `{noir, blanc, territoire_noir, territoire_blanc, pierres_noir,
   -- pierres_blanc, vainqueur}` ; `vainqueur` vaut 1 (noir), 2 (blanc) ou 0.
   .score = (plateau, komi, morts) =>
-    komi = 7.5 if komi == nil
+    komi = AiGo.KOMI if komi == nil
     plateau = @sans_morts plateau, morts
     taille = #plateau
     pierres = {0, 0, 0}

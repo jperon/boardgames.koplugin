@@ -12,7 +12,7 @@ local BgGo = require("bg_go")
 local AiGo = require("ai_go")
 local Score = require("bg_go_score")
 local TAILLE = 9
-local KOMI = 7.5
+local KOMI = AiGo.KOMI
 local GRAINES = {
   20261016,
   20261017,

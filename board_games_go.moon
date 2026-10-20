@@ -45,14 +45,15 @@ Ouverture = require("bg_ouverture").Ouverture
 Reglages = require("bg_ouverture").Reglages
 Sgf = require "bg_sgf"
 Partie = require "bg_partie"
+Notation = require "bg_notation"
 ui_common = require"ui_common"
 
 -- Tailles propostees, dans l'ordre du cycle du bouton « Taille ».
 TAILLES = {9, 13, 19}
 TAILLE_DEFAUT = 9
 -- Komi : valeur par DEFAUT (le reglage « Komi » peut en choisir une autre,
--- cf. `komi_courant`). 7,5, comme dans le spec.
-KOMI = 7.5
+-- cf. `komi_courant`) ; lue a sa source, `ai_go.KOMI`.
+KOMI = AiGo.KOMI
 -- Komi proposés par le reglage, dans l'ordre du menu ; KOMI est le défaut.
 KOMIS = {0, 5.5, 6.5, 7.5}
 -- Noms des camps, dans l'ordre du moteur : 1 = noirs, 2 = blancs.
@@ -432,9 +433,9 @@ def = {
     camp = joueurs[jeu.camps[n]]
     nom = jeu.journal[n]
     if nom == "pass"
-      "Dernier coup : #{camp} passe"
+      Notation.ligne_dernier_coup "#{camp} passe"
     else
-      "Dernier coup : #{camp} #{nom}"
+      Notation.ligne_dernier_coup "#{camp} #{nom}"
 
   -- Format d'echange : SGF (FF[4]) via `bg_sgf`, module PUR qui ne manipule
   -- que des NOMS de cases et la taille — jamais le moteur. La partie en cours

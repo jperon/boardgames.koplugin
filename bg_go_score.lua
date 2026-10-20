@@ -1,5 +1,6 @@
 local remove
 remove = table.remove
+local AiGo = require("ai_go")
 do
   local _with_0 = { }
   _with_0.sans_morts = function(self, plateau, morts)
@@ -110,7 +111,7 @@ do
   end
   _with_0.score = function(self, plateau, komi, morts)
     if komi == nil then
-      komi = 7.5
+      komi = AiGo.KOMI
     end
     plateau = self:sans_morts(plateau, morts)
     local taille = #plateau

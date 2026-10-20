@@ -1,7 +1,7 @@
 -- ai_go.moon
 -- Moteur MCTS/UCT du Go (règles chinoises : suicides interdits, superko
--- positionnel à la racine, komi 7.5). MODULE PUR : aucun `require` (ni
--- KOReader, ni `bg_go`, ni `bg_go_score`), et `math.random` n'est jamais
+-- positionnel à la racine, komi `KOMI` = 7.5). MODULE PUR : aucun `require`
+-- (ni KOReader, ni `bg_go`, ni `bg_go_score`), et `math.random` n'est jamais
 -- utilisé. Le plateau reçu est COPIÉ.
 --
 -- Repère : plateau[y][x] comme dans `bg_go` (x, y = 1..taille, 0 vide,
@@ -25,6 +25,7 @@ import char from string
 import clock from os
 import concat, remove from table
 
+-- Komi par défaut (points), ajouté au blanc ; source unique de cette valeur.
 KOMI = 7.5
 -- Constante d'exploration UCT.
 C_EXPL = 0.7

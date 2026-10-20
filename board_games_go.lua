@@ -20,6 +20,7 @@ local Ouverture = require("bg_ouverture").Ouverture
 local Reglages = require("bg_ouverture").Reglages
 local Sgf = require("bg_sgf")
 local Partie = require("bg_partie")
+local Notation = require("bg_notation")
 local ui_common = require("ui_common")
 local TAILLES = {
   9,
@@ -27,7 +28,7 @@ local TAILLES = {
   19
 }
 local TAILLE_DEFAUT = 9
-local KOMI = 7.5
+local KOMI = AiGo.KOMI
 local KOMIS = {
   0,
   5.5,
@@ -507,9 +508,9 @@ def = {
     local camp = joueurs[jeu.camps[n]]
     local nom = jeu.journal[n]
     if nom == "pass" then
-      return "Dernier coup : " .. tostring(camp) .. " passe"
+      return Notation.ligne_dernier_coup(tostring(camp) .. " passe")
     else
-      return "Dernier coup : " .. tostring(camp) .. " " .. tostring(nom)
+      return Notation.ligne_dernier_coup(tostring(camp) .. " " .. tostring(nom))
     end
   end,
   formats_echange = function()

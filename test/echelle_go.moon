@@ -41,7 +41,8 @@ AiGo = require "ai_go"
 Score = require "bg_go_score"
 
 TAILLE = 9
-KOMI = 7.5
+-- Meme valeur que la production, lue a sa source.
+KOMI = AiGo.KOMI
 GRAINES = {20261016, 20261017, 20261018}
 ITERATIONS = 400
 MAX_DEMI_COUP = 60
