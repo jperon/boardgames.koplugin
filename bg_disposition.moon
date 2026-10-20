@@ -40,23 +40,33 @@
 --     à gauche (bande en ligne) ou en haut (bande en colonne), à la marge ;
 --   * le texte d'état prend le reste de la bande (il gagne l'espace libéré par
 --     le plafond de taille d'icône) ;
---   * place minimale du texte : quand l'appelant impose `texte_min_h` et/ou
+--   * PRIORITÉ ABSOLUE au plateau : il n'est réduit QUE si la barre d'icônes
+--     ne tient pas du tout à sa taille MINIMALE (bande < taille_min_icone) ;
+--     les minima du TEXTE ne participent JAMAIS à ce test (sinon la place
+--     demandée par le texte rétrécirait le plateau : bug de la rithmomachie
+--     8x16 en portrait). `reduit = vrai` uniquement dans ce cas ;
+--   * place minimale du texte : une fois `u` fixé, la bande libre est répartie
+--     entre texte et boutons. Quand l'appelant impose `texte_min_h` et/ou
 --     `texte_min_w`, on évalue en plus un candidat « superposé » (texte sur
 --     toute la largeur en HAUT de la bande verticale, icônes en grille en bas ;
---     symétriquement texte à GAUCHE et icônes à droite en bande horizontale) et
---     l'on retient le candidat qui donne la PLUS GRANDE icône en garantissant
---     texte.w ≥ texte_min_w et texte.h ≥ texte_min_h ; à icône égale,
---     « côte à côte » (la disposition historique) l'emporte. Sans minima
---     (0 / 0 par défaut), seul « côte à côte » est évalué : comportement
---     historique strictement inchangé. `barre.mode` dit lequel est retenu
---     ("cote" | "superpose") ;
+--     symétriquement texte à GAUCHE et icônes à droite en bande horizontale).
+--     On retient d'abord, parmi les candidats qui RESPECTENT les minima, celui
+--     à la PLUS GRANDE icône ; à icône égale, « côte à côte » (la disposition
+--     historique) l'emporte. Si AUCUN ne les respecte, on prend le candidat le
+--     PLUS PROCHE des minima : score = min(1, texte.w / texte_min_w) ×
+--     min(1, texte.h / texte_min_h), un minimum nul n'imposant rien (son
+--     facteur vaut 1). À score égal (à 1 % près), la plus grande icône
+--     l'emporte, puis « côte à côte ». Le texte est alors plus petit que
+--     souhaité, le plateau reste maximal. Sans minima (0 / 0 par défaut), seul
+--     « côte à côte » est évalué : comportement historique strictement
+--     inchangé. `barre.mode` dit lequel est retenu ("cote" | "superpose") ;
 --   * cas limite : si la bande ne permet pas une icône ≥ taille_min_icone, le
 --     plateau est réduit du STRICT nécessaire (reduit = vrai).
 --
 -- Aide : Disposition.bouton_rect dispos, index -> {x, y, w, h} du bouton
 -- `index` (1..nb_boutons, ordre de remplissage de la grille de la barre). Sert
 -- au routage des taps et au calcul des coordonnées de fumée.
-import floor, min, max, ceil from math
+import floor, min, max, ceil, abs from math
 
 Disposition = {}
 
@@ -180,10 +190,11 @@ texte_suffisant = (opts, texte) ->
 -- (orientation "ligne", pour que bouton_rect reste coherent). On retient le k
 -- qui donne la plus grande icone ; a icone egale, le plus grand k (barre la
 -- plus plate, la moins gourmande en hauteur). nil si aucune grille minimale ne
--- tient.
+-- tient. Le candidat est construit MEME si la bande est plus etroite que
+-- texte_min_w : il ne respecte alors pas le minimum, mais le repli
+-- « le plus proche des minima » doit pouvoir le comparer a « cote a cote ».
 superpose_colonne = (opts, bande) ->
   tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
-  return nil if bande.w < opts.texte_min_w
   dispo_h = bande.h - min(bande.h, opts.texte_min_h)
   meilleur = nil
   for k = 1, n
@@ -214,10 +225,11 @@ superpose_colonne = (opts, bande) ->
 -- adjacent au plateau), les icones forment une grille a DROITE, sur toute la
 -- hauteur, avec `lignes` rangees et un remplissage par RANGEES. On retient le
 -- nombre de rangees qui donne la plus grande icone ; a icone egale, le plus
--- grand nombre de rangees.
+-- grand nombre de rangees. Comme superpose_colonne, le candidat existe meme
+-- s'il ne respecte pas texte_min_w / texte_min_h (repli « le plus proche des
+-- minima »).
 superpose_ligne = (opts, bande) ->
   tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
-  return nil if bande.h < opts.texte_min_h
   dispo_w = bande.w - min(bande.w, opts.texte_min_w)
   meilleur = nil
   for lignes = 1, n
@@ -243,28 +255,59 @@ superpose_ligne = (opts, bande) ->
   }
   {barre: barre, texte: {x: bande.x, y: bande.y, w: bande.w - w, h: bande.h}}
 
--- Meilleur candidat pour un plateau de case u, ou nil si aucun ne tient dans
--- la bande de ce u. « cote a cote » est toujours evalue ; « superpose »
--- seulement si l'appelant impose une place minimale au texte (sans minima, le
--- comportement historique reste strictement inchange). A icone egale,
--- « cote a cote » l'emporte.
-mise_en_page = (opts, u) ->
-  pr = plateau_rect opts, u
-  bande, orient = bandes opts, pr
-  meilleur = nil
+-- Candidats de mise en page dans la bande du plateau : « cote a cote »
+-- (toujours evalue, des lors que la grille minimale tient) et « superpose »
+-- (seulement si l'appelant impose une place minimale au texte : sans minima,
+-- le comportement historique reste strictement inchange).
+candidats = (opts, bande, orient) ->
+  liste = {}
   g = grille opts, bande, orient
-  if g.fits
-    c = cote_a_cote opts, bande, orient, g
-    if texte_suffisant opts, c.texte
-      meilleur = c
+  liste[#liste + 1] = cote_a_cote opts, bande, orient, g if g.fits
   if opts.texte_min_h > 0 or opts.texte_min_w > 0
     s = if orient == "colonne" then superpose_colonne(opts, bande) else superpose_ligne(opts, bande)
-    if s and texte_suffisant(opts, s.texte) and (not meilleur or s.barre.icone > meilleur.barre.icone)
-      meilleur = s
-  if meilleur
-    {pr: pr, bande: bande, orient: orient, barre: meilleur.barre, texte: meilleur.texte}
-  else
-    nil
+    liste[#liste + 1] = s if s
+  liste
+
+-- Proximite des minima du texte, dans [0, 1] : produit des ratios
+-- texte / minimum, chacun plafonne a 1. Un minimum nul n'impose rien, son
+-- facteur vaut 1 (les deux minima a 0 donnent donc 1 pour tout candidat).
+-- Illustre le repli : a bande egale, un texte HAUT et ETROIT (cote a cote)
+-- marque moins qu'un texte sur toute la largeur (superpose), meme si sa
+-- surface est plus grande.
+score_minima = (opts, texte) ->
+  sw = if opts.texte_min_w > 0 then min(1, texte.w / opts.texte_min_w) else 1
+  sh = if opts.texte_min_h > 0 then min(1, texte.h / opts.texte_min_h) else 1
+  sw * sh
+
+-- « A score egal » : le score vit dans [0, 1], 1 % de l'echelle est donc une
+-- tolerance absolue de 0,01.
+SCORE_EPSILON = 0.01
+
+-- Choix dans la bande d'un plateau de case u :
+--   1. parmi les candidats qui RESPECTENT les minima du texte, celui a la plus
+--      grande icone (a icone egale, « cote a cote » l'emporte : il est evalue
+--      en premier) ;
+--   2. si AUCUN ne les respecte, celui dont le texte est le PLUS PROCHE des
+--      minima (score_minima) ; a score egal (a 1 % pres), la plus grande
+--      icone, puis « cote a cote » (evalue en premier). Le texte est alors
+--      simplement plus petit que souhaite : le plateau, lui, n'est jamais
+--      touche.
+choisir = (opts, bande, orient) ->
+  liste = candidats opts, bande, orient
+  meilleur = nil
+  for c in *liste
+    if texte_suffisant opts, c.texte
+      if not meilleur or c.barre.icone > meilleur.barre.icone
+        meilleur = c
+  return meilleur if meilleur
+  for c in *liste
+    if not meilleur
+      meilleur = c
+    else
+      s, sm = score_minima(opts, c.texte), score_minima(opts, meilleur.texte)
+      if s > sm + SCORE_EPSILON or (abs(s - sm) <= SCORE_EPSILON and c.barre.icone > meilleur.barre.icone)
+        meilleur = c
+  meilleur
 
 Disposition.calculer = (opts={}) ->
   opts = fusion Disposition.defauts, opts
@@ -272,27 +315,29 @@ Disposition.calculer = (opts={}) ->
   -- Plateau maximal.
   u = floor min((opts.ecran_w - 2 * m) / opts.colonnes, (opts.ecran_h - 2 * m) / opts.lignes)
   u = max 1, u
-  -- Barre et texte dans la bande libre ; si la bande du plateau maximal ne
-  -- convient pas, on réduit u du strict nécessaire.
-  mp = mise_en_page opts, u
-  if not mp
-    u2 = u - 1
-    while u2 > 0
-      mp = mise_en_page opts, u2
-      break if mp
-      u2 -= 1
-    -- Repli : si meme reduit au minimum aucune place minimale de texte n'est
-    -- tenable (minima demesures par rapport a l'ecran), on revient a la
-    -- disposition historique au plateau MAXIMAL plutot que de renvoyer nil.
-    mp = mp or mise_en_page fusion(opts, {texte_min_h: 0, texte_min_w: 0}), u
-  -- `reduit` dit la VERITE : dans le repli ci-dessus le plateau reste maximal
-  -- (les minima, demesures, n'ont pas pu etre garantis) et n'est donc pas
-  -- reduit.
-  reduit = mp.pr.u < u
-  bp = mp.pr
-  plateau = {x: bp.x, y: bp.y, w: bp.w, h: bp.h, u: bp.u}
+  -- 1. Le plateau n'est reduit QUE si la barre d'icones ne tient pas du tout a
+  -- sa taille MINIMALE dans la bande libre. Les minima du TEXTE sont ignores
+  -- pour ce test (`grille` n'en depend pas) : la place demandee par le texte
+  -- ne retrecit JAMAIS le plateau.
+  u_plateau = u
+  while u_plateau > 0
+    pr = plateau_rect opts, u_plateau
+    bande, orient = bandes opts, pr
+    break if (grille opts, bande, orient).fits
+    u_plateau -= 1
+  reduit = u_plateau < u
+  -- Repli (ecran minuscule : meme u = 1 ne loge pas la barre) : plateau
+  -- MAXIMAL et aucune reduction reelle, `reduit` ne ment pas.
+  if u_plateau == 0
+    u_plateau = u
+    reduit = false
+  -- 2. Bande de ce plateau : la repartir entre texte et boutons (minima du
+  -- texte respectes si possible, sinon candidat le plus proche des minima).
+  pr = plateau_rect opts, u_plateau
+  bande, orient = bandes opts, pr
+  mp = choisir opts, bande, orient
   {
-    plateau: plateau
+    plateau: {x: pr.x, y: pr.y, w: pr.w, h: pr.h, u: pr.u}
     barre: mp.barre
     texte: mp.texte
     reduit: reduit

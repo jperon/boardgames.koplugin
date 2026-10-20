@@ -394,5 +394,183 @@ push helpers.runTest "texte_min démesuré : repli historique, reduit = faux", -
   helpers.assertTrue d.texte.x >= 0 and d.texte.y >= 0 and d.texte.x + d.texte.w <= 1072 and d.texte.y + d.texte.h <= 1448, "texte dans l'écran"
   helpers.assertFalse chevauche(d.barre, d.texte), "barre et texte disjoints"
 
+-- 18. RÈGLE DE PRIORITÉ du plateau (bug rithmomachie 8x16 en portrait) : le
+--     plateau est le PLUS GRAND possible ; la place demandée par le texte
+--     d'état ne le rétrécit JAMAIS. Minima RÉELS de la rithmomachie (8 lignes
+--     x 26 px, 40 caractères x 12 px) pris à l'échelle x2 (cas extrême) :
+--     `plateau.u` doit rester EXACTEMENT celui obtenu avec texte_min_* = 0,
+--     `reduit` doit rester faux, et barre/texte rester disjoints et dans
+--     l'écran (le texte est alors simplement plus petit que souhaité).
+MINIMA_X2 = {h: 8 * 26 * 2, w: 40 * 12 * 2}
+
+ECRANS_RITHMO = {
+  {w: 1072, h: 1448}
+  {w: 1264, h: 1680}
+  {w: 1404, h: 1872}
+  {w: 1080, h: 1920}
+}
+
+avec_minima = (o, h, w) ->
+  r = {k, v for k, v in pairs o}
+  r.texte_min_h = h
+  r.texte_min_w = w
+  r
+
+push helpers.runTest "8x16 : le texte ne rétrécit jamais le plateau (4 écrans, minima x2)", ->
+  for e in *ECRANS_RITHMO
+    socle = {
+      ecran_w: e.w
+      ecran_h: e.h
+      colonnes: 8
+      lignes: 16
+      nb_boutons: 10
+      taille_min_icone: 40
+      taille_max_icone: 96
+      marge: 8
+    }
+    nom = "#{e.w}x#{e.h}"
+    ref = D.calculer socle
+    d = D.calculer avec_minima socle, MINIMA_X2.h, MINIMA_X2.w
+    p, b, t = d.plateau, d.barre, d.texte
+    -- 1) Plateau maximal : rien ne change par rapport à texte_min_* = 0.
+    helpers.assertEqual d.plateau.u, ref.plateau.u, "#{nom} le plateau ne rétrécit pas pour le texte"
+    u_max = math.floor math.min((e.w - 2 * socle.marge) / 8, (e.h - 2 * socle.marge) / 16)
+    helpers.assertEqual p.u, u_max, "#{nom} u = case maximale de l'écran"
+    helpers.assertFalse d.reduit, "#{nom} aucune réduction (la barre tient)"
+    -- 2) Le plateau tient dans l'écran.
+    helpers.assertTrue p.x >= 0 and p.y >= 0 and p.x + p.w <= e.w and p.y + p.h <= e.h, "#{nom} plateau dans l'écran"
+    -- 3) Barre et texte disjoints, dans l'écran.
+    helpers.assertTrue b.x >= 0 and b.y >= 0 and b.x + b.w <= e.w and b.y + b.h <= e.h, "#{nom} barre dans l'écran"
+    helpers.assertTrue t.x >= 0 and t.y >= 0 and t.x + t.w <= e.w and t.y + t.h <= e.h, "#{nom} texte dans l'écran"
+    helpers.assertFalse chevauche(b, t), "#{nom} barre et texte disjoints"
+    helpers.assertFalse chevauche(p, t), "#{nom} plateau et texte disjoints"
+    helpers.assertFalse chevauche(p, b), "#{nom} plateau et barre disjoints"
+    helpers.assertTrue b.icone >= socle.taille_min_icone, "#{nom} icône utilisable"
+    -- 4) Aucun candidat ne respecte des minima aussi larges : le texte
+    --    garde au moins la surface de la disposition historique « côte à côte ».
+    helpers.assertTrue t.w * t.h >= ref.texte.w * ref.texte.h, "#{nom} le texte ne perd pas de surface"
+
+-- 19. La réduction du plateau ne dépend QUE de la barre : pour toutes les
+--     combinaisons (écran x plateau x nb_boutons), `plateau.u` et `reduit`
+--     sont identiques avec des minima de texte modestes, larges ou absurdes,
+--     et barre/texte restent disjoints et dans l'écran.
+push helpers.runTest "plateau.u et reduit ne dépendent pas du texte (toutes combinaisons)", ->
+  for minima in *{{h: 200, w: 250}, MINIMA_X2, {h: 5000, w: 5000}}
+    for ecran in *ECRANS
+      for pl in *PLATEAUX
+        for n = 4, 10
+          socle = {
+            ecran_w: ecran.w
+            ecran_h: ecran.h
+            colonnes: pl.c
+            lignes: pl.l
+            nb_boutons: n
+            taille_min_icone: 40
+            taille_max_icone: 64
+            marge: 10
+          }
+          ref = D.calculer socle
+          d = D.calculer avec_minima socle, minima.h, minima.w
+          ou = "#{ecran.nom} #{pl.nom} n:#{n} minima #{minima.h}/#{minima.w}"
+          helpers.assertEqual d.plateau.u, ref.plateau.u, "#{ou} u indépendant du texte"
+          helpers.assertEqual d.reduit, ref.reduit, "#{ou} reduit indépendant du texte"
+          t, b = d.texte, d.barre
+          helpers.assertTrue t.x >= 0 and t.y >= 0 and t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, "#{ou} texte dans l'écran"
+          helpers.assertFalse chevauche(b, t), "#{ou} barre et texte disjoints"
+          helpers.assertFalse chevauche(d.plateau, t), "#{ou} plateau et texte disjoints"
+
+-- 20. À icône égale, « côte à côte » (disposition historique) l'emporte ; les
+--     minima du texte sont respectés quand ils sont atteignables.
+push helpers.runTest "minima atteignables : à icône égale, « côte à côte » l'emporte", ->
+  socle = {
+    ecran_w: 1072
+    ecran_h: 1448
+    colonnes: 8
+    lignes: 16
+    nb_boutons: 10
+    taille_min_icone: 40
+    taille_max_icone: 96
+    marge: 8
+  }
+  d = D.calculer avec_minima socle, 200, 200
+  b, t = d.barre, d.texte
+  -- La colonne d'icônes du plateau maximal donne déjà l'icône maximale : le
+  -- candidat superposé n'apporterait rien, c'est donc « côte à côte ».
+  helpers.assertEqual b.mode, "cote", "à icône égale, « côte à côte » l'emporte"
+  helpers.assertEqual b.icone, 96, "icône au plafond"
+  helpers.assertTrue t.w >= 200 and t.h >= 200, "minima atteignables respectés (got #{t.w}x#{t.h})"
+  helpers.assertFalse chevauche(b, t), "barre et texte disjoints"
+
+-- 21. Repli « le plus proche des minima » (le cas de la liseuse : plateau
+--     8x16 de la rithmomachie, minima réels inatteignables). L'ancien critère
+--     (plus grande SURFACE de texte) retenait « côte à côte » : le texte y
+--     était haut mais étroit (208 px sur 1072x1448), coincé entre le plateau
+--     et la colonne d'icônes. Le nouveau critère, score = min(1, w/min_w) ×
+--     min(1, h/min_h), retient « superposé » : le texte occupe TOUTE la
+--     largeur de la bande (344 px), bien plus lisible, même si sa surface est
+--     plus petite (il perd la hauteur gagnée par la colonne d'icônes).
+REPRO = {
+  ecran_w: 1072
+  ecran_h: 1448
+  colonnes: 8
+  lignes: 16
+  nb_boutons: 10
+  taille_min_icone: 75
+  taille_max_icone: 120
+  marge: 8
+  texte_min_h: 390
+  texte_min_w: 900
+}
+
+push helpers.runTest "1072x1448 minima inatteignables : repli vers le superposé (texte large)", ->
+  d = D.calculer REPRO
+  b, t, p = d.barre, d.texte, d.plateau
+  bande_w = REPRO.ecran_w - d.marge - (p.x + p.w)
+  helpers.assertEqual b.mode, "superpose", "le repli préfère le texte large au texte haut et étroit"
+  helpers.assertTrue t.w > 300, "texte.w > 300 (toute la largeur de la bande), got #{t.w}"
+  helpers.assertEqual t.w, bande_w, "texte sur toute la largeur de la bande"
+  -- L'ancien critère (plus grande SURFACE) aurait retenu « côte à côte » : texte
+  -- de bande_w - 120 (icône au plafond) - 2 marges sur toute la hauteur de la
+  -- bande. Le texte retenu a une surface PLUS PETITE : la surface n'est plus
+  -- le critère.
+  bande_h = REPRO.ecran_h - 2 * d.marge
+  cote_texte_w = bande_w - REPRO.taille_max_icone - 2 * d.marge
+  helpers.assertTrue (t.w * t.h) < cote_texte_w * bande_h, "surface #{t.w}x#{t.h} < côte à côte #{cote_texte_w}x#{bande_h}"
+  -- Le repli ne touche ni le plateau ni l'utilisabilité des icônes.
+  helpers.assertFalse d.reduit, "aucune réduction"
+  helpers.assertEqual p.u, 89, "u inchangé (plateau maximal)"
+  helpers.assertTrue b.icone >= REPRO.taille_min_icone and b.icone <= REPRO.taille_max_icone, "icône dans [min, max]"
+  helpers.assertTrue b.orientation == "ligne", "grille remplie par rangées (bouton_rect cohérent)"
+  for i = 1, REPRO.nb_boutons
+    r = D.bouton_rect d, i
+    helpers.assertTrue r.x >= b.x and r.y >= b.y and r.x + r.w <= b.x + b.w and r.y + r.h <= b.y + b.h, "bouton #{i} dans la barre"
+    helpers.assertFalse chevauche(r, t), "bouton #{i} sur la zone texte"
+  helpers.assertFalse chevauche(b, t), "barre et texte disjoints"
+
+-- 22. Les minima du texte ne changent QUE la répartition de la bande : le
+--     plateau (u) et `reduit` sont ceux obtenus avec des minima nuls, et sans
+--     minima c'est la disposition historique « côte à côte » qui revient.
+push helpers.runTest "1072x1448 : même plateau qu'avec des minima nuls", ->
+  sans = {
+    ecran_w: REPRO.ecran_w
+    ecran_h: REPRO.ecran_h
+    colonnes: REPRO.colonnes
+    lignes: REPRO.lignes
+    nb_boutons: REPRO.nb_boutons
+    taille_min_icone: REPRO.taille_min_icone
+    taille_max_icone: REPRO.taille_max_icone
+    marge: REPRO.marge
+    texte_min_h: 0
+    texte_min_w: 0
+  }
+  ref = D.calculer sans
+  d = D.calculer REPRO
+  helpers.assertEqual d.plateau.u, ref.plateau.u, "u identique à minima nuls"
+  helpers.assertEqual d.reduit, ref.reduit, "reduit identique à minima nuls"
+  helpers.assertEqual d.plateau.x, ref.plateau.x
+  helpers.assertEqual d.plateau.y, ref.plateau.y
+  helpers.assertEqual ref.barre.mode, "cote", "sans minima : disposition historique"
+  helpers.assertTrue d.texte.w > ref.texte.w, "avec minima, le repli donne un texte plus LARGE (#{d.texte.w} > #{ref.texte.w})"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -1,7 +1,7 @@
-local floor, min, max, ceil
+local floor, min, max, ceil, abs
 do
   local _obj_0 = math
-  floor, min, max, ceil = _obj_0.floor, _obj_0.min, _obj_0.max, _obj_0.ceil
+  floor, min, max, ceil, abs = _obj_0.floor, _obj_0.min, _obj_0.max, _obj_0.ceil, _obj_0.abs
 end
 local Disposition = { }
 Disposition.defauts = {
@@ -157,9 +157,6 @@ end
 local superpose_colonne
 superpose_colonne = function(opts, bande)
   local tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
-  if bande.w < opts.texte_min_w then
-    return nil
-  end
   local dispo_h = bande.h - min(bande.h, opts.texte_min_h)
   local meilleur = nil
   for k = 1, n do
@@ -205,9 +202,6 @@ end
 local superpose_ligne
 superpose_ligne = function(opts, bande)
   local tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
-  if bande.h < opts.texte_min_h then
-    return nil
-  end
   local dispo_w = bande.w - min(bande.w, opts.texte_min_w)
   local meilleur = nil
   for lignes = 1, n do
@@ -250,17 +244,12 @@ superpose_ligne = function(opts, bande)
     }
   }
 end
-local mise_en_page
-mise_en_page = function(opts, u)
-  local pr = plateau_rect(opts, u)
-  local bande, orient = bandes(opts, pr)
-  local meilleur = nil
+local candidats
+candidats = function(opts, bande, orient)
+  local liste = { }
   local g = grille(opts, bande, orient)
   if g.fits then
-    local c = cote_a_cote(opts, bande, orient, g)
-    if texte_suffisant(opts, c.texte) then
-      meilleur = c
-    end
+    liste[#liste + 1] = cote_a_cote(opts, bande, orient, g)
   end
   if opts.texte_min_h > 0 or opts.texte_min_w > 0 then
     local s
@@ -269,21 +258,56 @@ mise_en_page = function(opts, u)
     else
       s = superpose_ligne(opts, bande)
     end
-    if s and texte_suffisant(opts, s.texte) and (not meilleur or s.barre.icone > meilleur.barre.icone) then
-      meilleur = s
+    if s then
+      liste[#liste + 1] = s
+    end
+  end
+  return liste
+end
+local score_minima
+score_minima = function(opts, texte)
+  local sw
+  if opts.texte_min_w > 0 then
+    sw = min(1, texte.w / opts.texte_min_w)
+  else
+    sw = 1
+  end
+  local sh
+  if opts.texte_min_h > 0 then
+    sh = min(1, texte.h / opts.texte_min_h)
+  else
+    sh = 1
+  end
+  return sw * sh
+end
+local SCORE_EPSILON = 0.01
+local choisir
+choisir = function(opts, bande, orient)
+  local liste = candidats(opts, bande, orient)
+  local meilleur = nil
+  for _index_0 = 1, #liste do
+    local c = liste[_index_0]
+    if texte_suffisant(opts, c.texte) then
+      if not meilleur or c.barre.icone > meilleur.barre.icone then
+        meilleur = c
+      end
     end
   end
   if meilleur then
-    return {
-      pr = pr,
-      bande = bande,
-      orient = orient,
-      barre = meilleur.barre,
-      texte = meilleur.texte
-    }
-  else
-    return nil
+    return meilleur
   end
+  for _index_0 = 1, #liste do
+    local c = liste[_index_0]
+    if not meilleur then
+      meilleur = c
+    else
+      local s, sm = score_minima(opts, c.texte), score_minima(opts, meilleur.texte)
+      if s > sm + SCORE_EPSILON or (abs(s - sm) <= SCORE_EPSILON and c.barre.icone > meilleur.barre.icone) then
+        meilleur = c
+      end
+    end
+  end
+  return meilleur
 end
 Disposition.calculer = function(opts)
   if opts == nil then
@@ -293,32 +317,31 @@ Disposition.calculer = function(opts)
   local m = opts.marge
   local u = floor(min((opts.ecran_w - 2 * m) / opts.colonnes, (opts.ecran_h - 2 * m) / opts.lignes))
   u = max(1, u)
-  local mp = mise_en_page(opts, u)
-  if not mp then
-    local u2 = u - 1
-    while u2 > 0 do
-      mp = mise_en_page(opts, u2)
-      if mp then
-        break
-      end
-      u2 = u2 - 1
+  local u_plateau = u
+  while u_plateau > 0 do
+    local pr = plateau_rect(opts, u_plateau)
+    local bande, orient = bandes(opts, pr)
+    if (grille(opts, bande, orient)).fits then
+      break
     end
-    mp = mp or mise_en_page(fusion(opts, {
-      texte_min_h = 0,
-      texte_min_w = 0
-    }), u)
+    u_plateau = u_plateau - 1
   end
-  local reduit = mp.pr.u < u
-  local bp = mp.pr
-  local plateau = {
-    x = bp.x,
-    y = bp.y,
-    w = bp.w,
-    h = bp.h,
-    u = bp.u
-  }
+  local reduit = u_plateau < u
+  if u_plateau == 0 then
+    u_plateau = u
+    reduit = false
+  end
+  local pr = plateau_rect(opts, u_plateau)
+  local bande, orient = bandes(opts, pr)
+  local mp = choisir(opts, bande, orient)
   return {
-    plateau = plateau,
+    plateau = {
+      x = pr.x,
+      y = pr.y,
+      w = pr.w,
+      h = pr.h,
+      u = pr.u
+    },
     barre = mp.barre,
     texte = mp.texte,
     reduit = reduit,

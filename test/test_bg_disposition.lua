@@ -531,6 +531,189 @@ push(helpers.runTest("texte_min démesuré : repli historique, reduit = faux", f
   helpers.assertTrue(d.texte.x >= 0 and d.texte.y >= 0 and d.texte.x + d.texte.w <= 1072 and d.texte.y + d.texte.h <= 1448, "texte dans l'écran")
   return helpers.assertFalse(chevauche(d.barre, d.texte), "barre et texte disjoints")
 end))
+local MINIMA_X2 = {
+  h = 8 * 26 * 2,
+  w = 40 * 12 * 2
+}
+local ECRANS_RITHMO = {
+  {
+    w = 1072,
+    h = 1448
+  },
+  {
+    w = 1264,
+    h = 1680
+  },
+  {
+    w = 1404,
+    h = 1872
+  },
+  {
+    w = 1080,
+    h = 1920
+  }
+}
+local avec_minima
+avec_minima = function(o, h, w)
+  local r
+  do
+    local _tbl_0 = { }
+    for k, v in pairs(o) do
+      _tbl_0[k] = v
+    end
+    r = _tbl_0
+  end
+  r.texte_min_h = h
+  r.texte_min_w = w
+  return r
+end
+push(helpers.runTest("8x16 : le texte ne rétrécit jamais le plateau (4 écrans, minima x2)", function()
+  for _index_0 = 1, #ECRANS_RITHMO do
+    local e = ECRANS_RITHMO[_index_0]
+    local socle = {
+      ecran_w = e.w,
+      ecran_h = e.h,
+      colonnes = 8,
+      lignes = 16,
+      nb_boutons = 10,
+      taille_min_icone = 40,
+      taille_max_icone = 96,
+      marge = 8
+    }
+    local nom = tostring(e.w) .. "x" .. tostring(e.h)
+    local ref = D.calculer(socle)
+    local d = D.calculer(avec_minima(socle, MINIMA_X2.h, MINIMA_X2.w))
+    local p, b, t = d.plateau, d.barre, d.texte
+    helpers.assertEqual(d.plateau.u, ref.plateau.u, tostring(nom) .. " le plateau ne rétrécit pas pour le texte")
+    local u_max = math.floor(math.min((e.w - 2 * socle.marge) / 8, (e.h - 2 * socle.marge) / 16))
+    helpers.assertEqual(p.u, u_max, tostring(nom) .. " u = case maximale de l'écran")
+    helpers.assertFalse(d.reduit, tostring(nom) .. " aucune réduction (la barre tient)")
+    helpers.assertTrue(p.x >= 0 and p.y >= 0 and p.x + p.w <= e.w and p.y + p.h <= e.h, tostring(nom) .. " plateau dans l'écran")
+    helpers.assertTrue(b.x >= 0 and b.y >= 0 and b.x + b.w <= e.w and b.y + b.h <= e.h, tostring(nom) .. " barre dans l'écran")
+    helpers.assertTrue(t.x >= 0 and t.y >= 0 and t.x + t.w <= e.w and t.y + t.h <= e.h, tostring(nom) .. " texte dans l'écran")
+    helpers.assertFalse(chevauche(b, t), tostring(nom) .. " barre et texte disjoints")
+    helpers.assertFalse(chevauche(p, t), tostring(nom) .. " plateau et texte disjoints")
+    helpers.assertFalse(chevauche(p, b), tostring(nom) .. " plateau et barre disjoints")
+    helpers.assertTrue(b.icone >= socle.taille_min_icone, tostring(nom) .. " icône utilisable")
+    helpers.assertTrue(t.w * t.h >= ref.texte.w * ref.texte.h, tostring(nom) .. " le texte ne perd pas de surface")
+  end
+end))
+push(helpers.runTest("plateau.u et reduit ne dépendent pas du texte (toutes combinaisons)", function()
+  local _list_0 = {
+    {
+      h = 200,
+      w = 250
+    },
+    MINIMA_X2,
+    {
+      h = 5000,
+      w = 5000
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local minima = _list_0[_index_0]
+    for _index_1 = 1, #ECRANS do
+      local ecran = ECRANS[_index_1]
+      for _index_2 = 1, #PLATEAUX do
+        local pl = PLATEAUX[_index_2]
+        for n = 4, 10 do
+          local socle = {
+            ecran_w = ecran.w,
+            ecran_h = ecran.h,
+            colonnes = pl.c,
+            lignes = pl.l,
+            nb_boutons = n,
+            taille_min_icone = 40,
+            taille_max_icone = 64,
+            marge = 10
+          }
+          local ref = D.calculer(socle)
+          local d = D.calculer(avec_minima(socle, minima.h, minima.w))
+          local ou = tostring(ecran.nom) .. " " .. tostring(pl.nom) .. " n:" .. tostring(n) .. " minima " .. tostring(minima.h) .. "/" .. tostring(minima.w)
+          helpers.assertEqual(d.plateau.u, ref.plateau.u, tostring(ou) .. " u indépendant du texte")
+          helpers.assertEqual(d.reduit, ref.reduit, tostring(ou) .. " reduit indépendant du texte")
+          local t, b = d.texte, d.barre
+          helpers.assertTrue(t.x >= 0 and t.y >= 0 and t.x + t.w <= ecran.w and t.y + t.h <= ecran.h, tostring(ou) .. " texte dans l'écran")
+          helpers.assertFalse(chevauche(b, t), tostring(ou) .. " barre et texte disjoints")
+          helpers.assertFalse(chevauche(d.plateau, t), tostring(ou) .. " plateau et texte disjoints")
+        end
+      end
+    end
+  end
+end))
+push(helpers.runTest("minima atteignables : à icône égale, « côte à côte » l'emporte", function()
+  local socle = {
+    ecran_w = 1072,
+    ecran_h = 1448,
+    colonnes = 8,
+    lignes = 16,
+    nb_boutons = 10,
+    taille_min_icone = 40,
+    taille_max_icone = 96,
+    marge = 8
+  }
+  local d = D.calculer(avec_minima(socle, 200, 200))
+  local b, t = d.barre, d.texte
+  helpers.assertEqual(b.mode, "cote", "à icône égale, « côte à côte » l'emporte")
+  helpers.assertEqual(b.icone, 96, "icône au plafond")
+  helpers.assertTrue(t.w >= 200 and t.h >= 200, "minima atteignables respectés (got " .. tostring(t.w) .. "x" .. tostring(t.h) .. ")")
+  return helpers.assertFalse(chevauche(b, t), "barre et texte disjoints")
+end))
+local REPRO = {
+  ecran_w = 1072,
+  ecran_h = 1448,
+  colonnes = 8,
+  lignes = 16,
+  nb_boutons = 10,
+  taille_min_icone = 75,
+  taille_max_icone = 120,
+  marge = 8,
+  texte_min_h = 390,
+  texte_min_w = 900
+}
+push(helpers.runTest("1072x1448 minima inatteignables : repli vers le superposé (texte large)", function()
+  local d = D.calculer(REPRO)
+  local b, t, p = d.barre, d.texte, d.plateau
+  local bande_w = REPRO.ecran_w - d.marge - (p.x + p.w)
+  helpers.assertEqual(b.mode, "superpose", "le repli préfère le texte large au texte haut et étroit")
+  helpers.assertTrue(t.w > 300, "texte.w > 300 (toute la largeur de la bande), got " .. tostring(t.w))
+  helpers.assertEqual(t.w, bande_w, "texte sur toute la largeur de la bande")
+  local bande_h = REPRO.ecran_h - 2 * d.marge
+  local cote_texte_w = bande_w - REPRO.taille_max_icone - 2 * d.marge
+  helpers.assertTrue((t.w * t.h) < cote_texte_w * bande_h, "surface " .. tostring(t.w) .. "x" .. tostring(t.h) .. " < côte à côte " .. tostring(cote_texte_w) .. "x" .. tostring(bande_h))
+  helpers.assertFalse(d.reduit, "aucune réduction")
+  helpers.assertEqual(p.u, 89, "u inchangé (plateau maximal)")
+  helpers.assertTrue(b.icone >= REPRO.taille_min_icone and b.icone <= REPRO.taille_max_icone, "icône dans [min, max]")
+  helpers.assertTrue(b.orientation == "ligne", "grille remplie par rangées (bouton_rect cohérent)")
+  for i = 1, REPRO.nb_boutons do
+    local r = D.bouton_rect(d, i)
+    helpers.assertTrue(r.x >= b.x and r.y >= b.y and r.x + r.w <= b.x + b.w and r.y + r.h <= b.y + b.h, "bouton " .. tostring(i) .. " dans la barre")
+    helpers.assertFalse(chevauche(r, t), "bouton " .. tostring(i) .. " sur la zone texte")
+  end
+  return helpers.assertFalse(chevauche(b, t), "barre et texte disjoints")
+end))
+push(helpers.runTest("1072x1448 : même plateau qu'avec des minima nuls", function()
+  local sans = {
+    ecran_w = REPRO.ecran_w,
+    ecran_h = REPRO.ecran_h,
+    colonnes = REPRO.colonnes,
+    lignes = REPRO.lignes,
+    nb_boutons = REPRO.nb_boutons,
+    taille_min_icone = REPRO.taille_min_icone,
+    taille_max_icone = REPRO.taille_max_icone,
+    marge = REPRO.marge,
+    texte_min_h = 0,
+    texte_min_w = 0
+  }
+  local ref = D.calculer(sans)
+  local d = D.calculer(REPRO)
+  helpers.assertEqual(d.plateau.u, ref.plateau.u, "u identique à minima nuls")
+  helpers.assertEqual(d.reduit, ref.reduit, "reduit identique à minima nuls")
+  helpers.assertEqual(d.plateau.x, ref.plateau.x)
+  helpers.assertEqual(d.plateau.y, ref.plateau.y)
+  helpers.assertEqual(ref.barre.mode, "cote", "sans minima : disposition historique")
+  return helpers.assertTrue(d.texte.w > ref.texte.w, "avec minima, le repli donne un texte plus LARGE (" .. tostring(d.texte.w) .. " > " .. tostring(ref.texte.w) .. ")")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
