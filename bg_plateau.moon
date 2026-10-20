@@ -19,8 +19,26 @@
 --                            Screen:scaleBySize(40)
 --   def.taille_max_icone     (option) cote maximal d'une icone (pixels) ;
 --                            par defaut Barre.taille_max_icone!
---                            (Screen:scaleBySize(64)) ; surchargeable par un
---                            jeu (ex. rithmomachie, bande en colonne etroite)
+--                            (Screen:scaleBySize(64))
+--   def.texte_lignes         (option) nombre de lignes d'etat a GARANTIR a la
+--                            police 20 (defaut nil => 0, aucune exigence). La
+--                            base le traduit en `texte_min_h` =
+--                            texte_lignes x 1,3 x 20 mis a l'echelle (hauteur
+--                            d'une ligne du texte d'etat) et le passe a
+--                            Disposition.calculer. A declarer par les jeux
+--                            dont le texte d'etat est long (rithmomachie) : la
+--                            disposition peut alors preferer un texte en
+--                            pleine largeur, icones en grille dessous, plutot
+--                            que de sacrifier le texte.
+--   def.texte_min_car        (option) nombre de CARACTERES de large a
+--                            garantir par ligne (defaut nil => 0, aucune
+--                            exigence). La base le traduit en `texte_min_w` =
+--                            texte_min_car x chasse estimee d'un caractere
+--                            (TEXTE_CHASSE_DP) et le passe a
+--                            Disposition.calculer.
+-- Les deux minima sont de simples CHAMPS de la table d'options : une version
+-- de bg_disposition qui ne les connait pas les ignore (0 = comportement
+-- historique, aucun changement pour les jeux qui ne declarent rien).
 --   def.echelle_niveau       (option) echelle de difficulte {min, max, pas,
 --                            defaut, libelle} ; par defaut {min: 1, max: 10,
 --                            pas: 1, defaut: 5, libelle: "niveau"}. Les echecs
@@ -220,6 +238,18 @@ Ouverture = bg_ouverture.Ouverture
 import floor, max, min from math
 import sub from string
 
+-- Estimation de la place du texte d'etat, pour les minima demandes par le jeu
+-- (def.texte_lignes / def.texte_min_car). Le texte est dessine en `scfont`
+-- (DroidSansMono), police MONOSPACE : sa chasse vaut environ 0,6 em, soit
+-- 0,6 x 20 = 12 dp pour la taille de police 20 utilisee par `_recalculer`.
+-- Estimations volontairement simples : aucune mesure de glyphes n'est faite ici
+-- (bg_disposition reste PUR, testable sans KOReader), il s'agit seulement de
+-- reserver une place PLAUSIBLE. `Font\getFace` applique Screen:scaleBySize a
+-- la taille demandee : les deux constantes sont donc mises a l'echelle par
+-- `_scale` avant d'etre transmises a Disposition.calculer.
+TEXTE_CHASSE_DP = 12    -- chasse moyenne d'un caractere (~0,6 em a la taille 20)
+TEXTE_LIGNE_DP = 26     -- hauteur d'une ligne (interligne 1,3 x taille 20)
+
 -- Trace de journal visible (logger absent en test pur). Niveau warn pour
 -- apparaitre dans le journal de l'emulateur (le niveau par defaut masque dbg) ;
 -- sert aux parcours de fumee a prouver chaque action.
@@ -380,11 +410,27 @@ BasePlateau = with InputContainer\extend
     else
       @def.taille_max_icone or Barre.taille_max_icone!
 
+  -- Place MINIMALE du texte d'etat, en pixels : def.texte_lignes lignes pleines
+  -- de la police 20 (interligne 1,3) et def.texte_min_car caracteres de large
+  -- (chasse estimee, cf. TEXTE_CHASSE_DP / TEXTE_LIGNE_DP). 0 quand le jeu ne
+  -- declare rien : aucune exigence, donc aucun changement de disposition. Le
+  -- resultat est expose (@texte_min_h / @texte_min_w, pour les traces et les
+  -- tests) ET rendu en DEUX VALEURS (hauteur, largeur) a `_recalculer` —
+  -- `h_min, w_min = @_minima_texte!` est un multi-retour Lua, PAS un
+  -- depaquetage de table : rendre `{h, w}` donnerait la table entiere a h_min.
+  ._minima_texte = =>
+    lignes = @def.texte_lignes or 0
+    car = @def.texte_min_car or 0
+    @texte_min_h = max 0, floor(lignes * @_scale TEXTE_LIGNE_DP)
+    @texte_min_w = max 0, floor(car * @_scale TEXTE_CHASSE_DP)
+    return @texte_min_h, @texte_min_w
+
   -- (Re)calcule disposition, tampon, barre, texte et widgets. Reutilise par init
   -- et par le changement de taille d'icones (reglage utilisateur).
   ._recalculer = =>
     @taille_max_icone = @_taille_max!
     nb = #Barre.standard + #@_extras!
+    h_min, w_min = @_minima_texte!
     @disposition = Disposition.calculer {
       ecran_w: @width
       ecran_h: @height
@@ -393,8 +439,11 @@ BasePlateau = with InputContainer\extend
       nb_boutons: nb
       taille_min_icone: @taille_min_icone
       taille_max_icone: @taille_max_icone
+      texte_min_h: h_min
+      texte_min_w: w_min
       marge: @marge
     }
+    trace "texte minima h=#{h_min} w=#{w_min}"
     @u = @disposition.plateau.u
     @bb = Blitbuffer.new @disposition.plateau.w, @disposition.plateau.h
     @bb\fill @_couleur_opposee!

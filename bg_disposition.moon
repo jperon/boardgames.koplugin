@@ -10,10 +10,12 @@
 --     taille_min_icone     -- cote minimale d'une icone (pixels)
 --     taille_max_icone     -- cote maximale d'une icone (pixels)
 --     marge                -- marge autour de l'ecran (pixels)
+--     texte_min_h          -- hauteur minimale NECESSAIRE au texte d'etat (defaut 0)
+--     texte_min_w          -- largeur minimale NECESSAIRE au texte d'etat (defaut 0)
 --   }
 --   -> {
 --     plateau: {x, y, w, h, u}        -- cases carrées de cote `u`, en haut à gauche
---     barre:   {x, y, w, h, orientation, cols, lignes, icone}
+--     barre:   {x, y, w, h, orientation, cols, lignes, icone, mode}
 --     texte:   {x, y, w, h}           -- reste de la bande libre pour le texte d'état
 --     reduit:  vrai|faux              -- plateau réduit (strict nécessaire) ?
 --     marge:   marge utilisée
@@ -38,13 +40,23 @@
 --     à gauche (bande en ligne) ou en haut (bande en colonne), à la marge ;
 --   * le texte d'état prend le reste de la bande (il gagne l'espace libéré par
 --     le plafond de taille d'icône) ;
+--   * place minimale du texte : quand l'appelant impose `texte_min_h` et/ou
+--     `texte_min_w`, on évalue en plus un candidat « superposé » (texte sur
+--     toute la largeur en HAUT de la bande verticale, icônes en grille en bas ;
+--     symétriquement texte à GAUCHE et icônes à droite en bande horizontale) et
+--     l'on retient le candidat qui donne la PLUS GRANDE icône en garantissant
+--     texte.w ≥ texte_min_w et texte.h ≥ texte_min_h ; à icône égale,
+--     « côte à côte » (la disposition historique) l'emporte. Sans minima
+--     (0 / 0 par défaut), seul « côte à côte » est évalué : comportement
+--     historique strictement inchangé. `barre.mode` dit lequel est retenu
+--     ("cote" | "superpose") ;
 --   * cas limite : si la bande ne permet pas une icône ≥ taille_min_icone, le
 --     plateau est réduit du STRICT nécessaire (reduit = vrai).
 --
 -- Aide : Disposition.bouton_rect dispos, index -> {x, y, w, h} du bouton
 -- `index` (1..nb_boutons, ordre de remplissage de la grille de la barre). Sert
 -- au routage des taps et au calcul des coordonnées de fumée.
-import floor, min, max from math
+import floor, min, max, ceil from math
 
 Disposition = {}
 
@@ -55,6 +67,8 @@ Disposition.defauts = {
   nb_boutons: 4
   taille_min_icone: 40
   taille_max_icone: 64
+  texte_min_h: 0
+  texte_min_w: 0
 }
 
 -- Rectangle du plateau, en haut à gauche à la marge, pour une taille de case u.
@@ -113,22 +127,144 @@ grille = (opts, bande, orient) ->
       icone = max tmin, min tmax, brut
       {fits: true, cols: cols, lignes: lignes, icone: icone}
 
--- Grille complete pour un plateau de case u : bande + grille (ou nil si la
--- bande de ce u ne convient pas).
-mise_en_page = (opts, u) ->
-  pr = plateau_rect opts, u
-  bande, orient = bandes opts, pr
-  g = grille opts, bande, orient
-  if g.fits
-    {pr: pr, bande: bande, orient: orient, cols: g.cols, lignes: g.lignes, icone: g.icone}
-  else
-    nil
-
 fusion = (a, b) ->
   r = {}
   r[k] = v for k, v in pairs a
   r[k] = v for k, v in pairs b
   r
+
+-- Rectangle de la barre et du texte pour le candidat « cote a cote » (la
+-- disposition historique) : le texte est du cote du plateau, la barre calée a
+-- l'extremite OPPOSEE de la bande.
+cote_a_cote = (opts, bande, orient, g) ->
+  m = opts.marge
+  if orient == "ligne"
+    -- Bande horizontale : texte en HAUT de la bande, barre en BAS, alignee a
+    -- gauche.
+    barre = {
+      x: bande.x
+      y: bande.y + bande.h - g.lignes * g.icone
+      w: g.cols * g.icone
+      h: g.lignes * g.icone
+      orientation: "ligne"
+      cols: g.cols
+      lignes: g.lignes
+      icone: g.icone
+      mode: "cote"
+    }
+    return {barre: barre, texte: {x: bande.x, y: bande.y, w: bande.w, h: max(0, bande.h - g.lignes * g.icone)}}
+  -- Bande verticale : texte a GAUCHE de la bande (entre le plateau et la
+  -- barre), barre calée au bord DROIT et en haut.
+  barre = {
+    x: bande.x + bande.w - g.cols * g.icone
+    y: bande.y
+    w: g.cols * g.icone
+    h: g.lignes * g.icone
+    orientation: "colonne"
+    cols: g.cols
+    lignes: g.lignes
+    icone: g.icone
+    mode: "cote"
+  }
+  {barre: barre, texte: {x: bande.x + m, y: bande.y, w: max(0, bande.w - g.cols * g.icone - 2 * m), h: bande.h}}
+
+-- Le texte d'etat a-t-il au moins la place demandee ? Avec les defauts
+-- (0 / 0), c'est toujours vrai : le comportement historique est preserve.
+texte_suffisant = (opts, texte) ->
+  texte.w >= opts.texte_min_w and texte.h >= opts.texte_min_h
+
+-- Candidat « superpose » en bande VERTICALE : le texte occupe le HAUT de la
+-- bande sur toute sa largeur (au moins texte_min_h de haut, adjacent au
+-- plateau), les icones forment une GRILLE en BAS de la bande, sur toute sa
+-- largeur, avec k colonnes (k = 1..nb_boutons) et un remplissage par RANGEES
+-- (orientation "ligne", pour que bouton_rect reste coherent). On retient le k
+-- qui donne la plus grande icone ; a icone egale, le plus grand k (barre la
+-- plus plate, la moins gourmande en hauteur). nil si aucune grille minimale ne
+-- tient.
+superpose_colonne = (opts, bande) ->
+  tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
+  return nil if bande.w < opts.texte_min_w
+  dispo_h = bande.h - min(bande.h, opts.texte_min_h)
+  meilleur = nil
+  for k = 1, n
+    lignes = ceil n / k
+    naturelle = min floor(bande.w / k), floor(dispo_h / lignes)
+    if naturelle >= tmin
+      icone = max tmin, min(tmax, naturelle)
+      if not meilleur or icone >= meilleur.icone
+        meilleur = {cols: k, lignes: lignes, icone: icone}
+  return nil if not meilleur
+  w = meilleur.cols * meilleur.icone
+  h = meilleur.lignes * meilleur.icone
+  barre = {
+    x: bande.x + bande.w - w
+    y: bande.y + bande.h - h
+    w: w
+    h: h
+    orientation: "ligne"
+    cols: meilleur.cols
+    lignes: meilleur.lignes
+    icone: meilleur.icone
+    mode: "superpose"
+  }
+  {barre: barre, texte: {x: bande.x, y: bande.y, w: bande.w, h: bande.h - h}}
+
+-- Candidat « superpose » en bande HORIZONTALE (symetrique) : le texte occupe
+-- la GAUCHE de la bande sur toute sa hauteur (au moins texte_min_w de large,
+-- adjacent au plateau), les icones forment une grille a DROITE, sur toute la
+-- hauteur, avec `lignes` rangees et un remplissage par RANGEES. On retient le
+-- nombre de rangees qui donne la plus grande icone ; a icone egale, le plus
+-- grand nombre de rangees.
+superpose_ligne = (opts, bande) ->
+  tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
+  return nil if bande.h < opts.texte_min_h
+  dispo_w = bande.w - min(bande.w, opts.texte_min_w)
+  meilleur = nil
+  for lignes = 1, n
+    cols = ceil n / lignes
+    naturelle = min floor(dispo_w / cols), floor(bande.h / lignes)
+    if naturelle >= tmin
+      icone = max tmin, min(tmax, naturelle)
+      if not meilleur or icone >= meilleur.icone
+        meilleur = {cols: cols, lignes: lignes, icone: icone}
+  return nil if not meilleur
+  w = meilleur.cols * meilleur.icone
+  h = meilleur.lignes * meilleur.icone
+  barre = {
+    x: bande.x + bande.w - w
+    y: bande.y + bande.h - h
+    w: w
+    h: h
+    orientation: "ligne"
+    cols: meilleur.cols
+    lignes: meilleur.lignes
+    icone: meilleur.icone
+    mode: "superpose"
+  }
+  {barre: barre, texte: {x: bande.x, y: bande.y, w: bande.w - w, h: bande.h}}
+
+-- Meilleur candidat pour un plateau de case u, ou nil si aucun ne tient dans
+-- la bande de ce u. « cote a cote » est toujours evalue ; « superpose »
+-- seulement si l'appelant impose une place minimale au texte (sans minima, le
+-- comportement historique reste strictement inchange). A icone egale,
+-- « cote a cote » l'emporte.
+mise_en_page = (opts, u) ->
+  pr = plateau_rect opts, u
+  bande, orient = bandes opts, pr
+  meilleur = nil
+  g = grille opts, bande, orient
+  if g.fits
+    c = cote_a_cote opts, bande, orient, g
+    if texte_suffisant opts, c.texte
+      meilleur = c
+  if opts.texte_min_h > 0 or opts.texte_min_w > 0
+    s = if orient == "colonne" then superpose_colonne(opts, bande) else superpose_ligne(opts, bande)
+    if s and texte_suffisant(opts, s.texte) and (not meilleur or s.barre.icone > meilleur.barre.icone)
+      meilleur = s
+  if meilleur
+    {pr: pr, bande: bande, orient: orient, barre: meilleur.barre, texte: meilleur.texte}
+  else
+    nil
 
 Disposition.calculer = (opts={}) ->
   opts = fusion Disposition.defauts, opts
@@ -139,42 +275,26 @@ Disposition.calculer = (opts={}) ->
   -- Barre et texte dans la bande libre ; si la bande du plateau maximal ne
   -- convient pas, on réduit u du strict nécessaire.
   mp = mise_en_page opts, u
-  reduit = false
   if not mp
     u2 = u - 1
     while u2 > 0
       mp = mise_en_page opts, u2
       break if mp
       u2 -= 1
-    reduit = true
-    mp = mp or mise_en_page opts, u
+    -- Repli : si meme reduit au minimum aucune place minimale de texte n'est
+    -- tenable (minima demesures par rapport a l'ecran), on revient a la
+    -- disposition historique au plateau MAXIMAL plutot que de renvoyer nil.
+    mp = mp or mise_en_page fusion(opts, {texte_min_h: 0, texte_min_w: 0}), u
+  -- `reduit` dit la VERITE : dans le repli ci-dessus le plateau reste maximal
+  -- (les minima, demesures, n'ont pas pu etre garantis) et n'est donc pas
+  -- reduit.
+  reduit = mp.pr.u < u
   bp = mp.pr
   plateau = {x: bp.x, y: bp.y, w: bp.w, h: bp.h, u: bp.u}
-  orient = mp.orient
-  icone = mp.icone
-  cols, lignes = mp.cols, mp.lignes
-  bande = mp.bande
-  barre, texte = nil, nil
-  if orient == "ligne"
-    -- Bande horizontale : le texte d'etat est adjacent au plateau (en HAUT de
-    -- la bande) ; la barre est calée en BAS de la bande, alignée à gauche.
-    barre = {x: bande.x, y: bande.y + bande.h - lignes * icone, w: cols * icone, h: lignes * icone, orientation: "ligne", cols: cols, lignes: lignes, icone: icone}
-    texte = {x: bande.x, y: bande.y, w: bande.w, h: max(0, bande.h - lignes * icone)}
-  else
-    -- Bande verticale : le texte d'etat est adjacent au plateau (a GAUCHE de
-    -- la bande, entre le plateau et la barre) ; la barre est calée a
-    -- l'extremite DROITE de la bande et en haut. Le texte occupe toute la
-    -- hauteur de la bande (bande.y + bande.h = ecran_h - marge, donc borne au
-    -- bord bas de l'ecran). Si la part restante pour le texte est nulle
-    -- (w <= 0), texte.w = 0 (la base le signale).
-    barre = {x: bande.x + bande.w - cols * icone, y: bande.y, w: cols * icone, h: lignes * icone, orientation: "colonne", cols: cols, lignes: lignes, icone: icone}
-    tx = bande.x + m
-    ty = bande.y
-    texte = {x: tx, y: ty, w: max(0, bande.w - cols * icone - 2 * m), h: bande.h}
   {
     plateau: plateau
-    barre: barre
-    texte: texte
+    barre: mp.barre
+    texte: mp.texte
     reduit: reduit
     marge: m
   }

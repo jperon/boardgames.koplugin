@@ -33,6 +33,8 @@ do
 end
 local sub
 sub = string.sub
+local TEXTE_CHASSE_DP = 12
+local TEXTE_LIGNE_DP = 26
 local majuscule
 majuscule = function(s)
   s = s or ""
@@ -182,9 +184,17 @@ do
       return self.def.taille_max_icone or Barre.taille_max_icone()
     end
   end
+  _with_0._minima_texte = function(self)
+    local lignes = self.def.texte_lignes or 0
+    local car = self.def.texte_min_car or 0
+    self.texte_min_h = max(0, floor(lignes * self:_scale(TEXTE_LIGNE_DP)))
+    self.texte_min_w = max(0, floor(car * self:_scale(TEXTE_CHASSE_DP)))
+    return self.texte_min_h, self.texte_min_w
+  end
   _with_0._recalculer = function(self)
     self.taille_max_icone = self:_taille_max()
     local nb = #Barre.standard + #self:_extras()
+    local h_min, w_min = self:_minima_texte()
     self.disposition = Disposition.calculer({
       ecran_w = self.width,
       ecran_h = self.height,
@@ -193,8 +203,11 @@ do
       nb_boutons = nb,
       taille_min_icone = self.taille_min_icone,
       taille_max_icone = self.taille_max_icone,
+      texte_min_h = h_min,
+      texte_min_w = w_min,
       marge = self.marge
     })
+    trace("texte minima h=" .. tostring(h_min) .. " w=" .. tostring(w_min))
     self.u = self.disposition.plateau.u
     self.bb = Blitbuffer.new(self.disposition.plateau.w, self.disposition.plateau.h)
     self.bb:fill(self:_couleur_opposee())

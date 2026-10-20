@@ -92,6 +92,8 @@ package.loaded["bg_analyse_ui"] = {
   end
 }
 local Bg = require("bg_plateau")
+local Disp = require("bg_disposition").Disposition
+local Device = require("device")
 local B = require("bg_ouverture")
 local Reglages = B.Reglages
 local Historique = require("bg_historique").Historique
@@ -319,6 +321,52 @@ push(helpers.runTest("texte d'état : TextBoxWidget reçoit width = texte.w", fu
   helpers.assertEqual(o.texte.height, o.disposition.texte.h, "hauteur bornée à texte.h")
   helpers.assertEqual(o.texte.overlap_offset[1], o.disposition.texte.x)
   return helpers.assertEqual(o.texte.overlap_offset[2], o.disposition.texte.y)
+end))
+local avec_espion
+avec_espion = function(fn)
+  local appels = { }
+  local vrai = Disp.calculer
+  Disp.calculer = function(opts)
+    appels[#appels + 1] = opts
+    return vrai(opts)
+  end
+  local ok, err = pcall(fn)
+  Disp.calculer = vrai
+  if not (ok) then
+    error(err)
+  end
+  return appels
+end
+push(helpers.runTest("texte d'état : def.texte_lignes / def.texte_min_car transmis à Disposition", function()
+  local o = nil
+  def.texte_lignes = 5
+  def.texte_min_car = 12
+  local appels = avec_espion(function()
+    o = construire()
+  end)
+  def.texte_lignes = nil
+  def.texte_min_car = nil
+  local d = appels[#appels]
+  helpers.assertTrue(d, "Disposition.calculer appelé par _recalculer")
+  helpers.assertTrue(d.texte_min_h > 0, "texte_min_h > 0 avec def.texte_lignes = 5")
+  local f = Device.screen:scaleBySize(1)
+  helpers.assertEqual(d.texte_min_h, math.floor(5 * 26 * f), "texte_min_h = 5 lignes")
+  helpers.assertEqual(d.texte_min_w, math.floor(12 * 12 * f), "texte_min_w = 12 caractères")
+  helpers.assertEqual(o.texte_min_h, d.texte_min_h, "texte_min_h exposé sur l'instance")
+  return helpers.assertEqual(o.texte_min_w, d.texte_min_w, "texte_min_w exposé sur l'instance")
+end))
+push(helpers.runTest("texte d'état : sans def.texte_lignes, texte_min_h = 0", function()
+  local o = nil
+  def.texte_lignes = nil
+  def.texte_min_car = nil
+  local appels = avec_espion(function()
+    o = construire()
+  end)
+  local d = appels[#appels]
+  helpers.assertEqual(d.texte_min_h, 0, "aucune exigence de hauteur par défaut")
+  helpers.assertEqual(d.texte_min_w, 0, "aucune exigence de largeur par défaut")
+  helpers.assertEqual(o.texte_min_h, 0, "champ exposé à 0")
+  return helpers.assertEqual(o.texte_min_w, 0, "champ exposé à 0")
 end))
 push(helpers.runTest("onShow : aucun dialogue", function()
   local o = construire()

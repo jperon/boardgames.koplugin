@@ -69,6 +69,8 @@ package.loaded["bg_analyse_ui"] = {
 }
 
 Bg = require "bg_plateau"
+Disp = require("bg_disposition").Disposition
+Device = require "device"
 B = require "bg_ouverture"
 Reglages = B.Reglages
 Historique = require("bg_historique").Historique
@@ -224,6 +226,63 @@ push helpers.runTest "texte d'état : TextBoxWidget reçoit width = texte.w", ->
   helpers.assertEqual o.texte.height, o.disposition.texte.h, "hauteur bornée à texte.h"
   helpers.assertEqual o.texte.overlap_offset[1], o.disposition.texte.x
   helpers.assertEqual o.texte.overlap_offset[2], o.disposition.texte.y
+
+-- --------------------------------------------------------------------------
+-- Minima du texte d'état (def.texte_lignes / def.texte_min_car) : la base les
+-- traduit en PIXELS et les TRANSMET à Disposition.calculer (champs
+-- `texte_min_h` / `texte_min_w` de la table d'options). Sans ce passage,
+-- bg_disposition ne peut pas tenir compte de la place réellement nécessaire au
+-- texte d'état — c'est justement ce qui manquait au jeu à colonne d'icônes
+-- étroite (rithmomachie). Sans déclaration, les deux valent 0 : comportement
+-- historique, aucune disposition ne change.
+-- --------------------------------------------------------------------------
+
+-- Appelle `fn` avec `Disposition.calculer` ESPIONNÉ et rend les tables d'options
+-- reçues. L'espion est TOUJOURS retiré avant de rendre la main (même si `fn`
+-- échoue), pour ne jamais polluer les tests suivants ; l'erreur est relancée.
+avec_espion = (fn) ->
+  appels = {}
+  vrai = Disp.calculer
+  Disp.calculer = (opts) ->
+    appels[#appels + 1] = opts
+    vrai opts
+  ok, err = pcall fn
+  Disp.calculer = vrai
+  error err unless ok
+  appels
+
+push helpers.runTest "texte d'état : def.texte_lignes / def.texte_min_car transmis à Disposition", ->
+  o = nil
+  def.texte_lignes = 5
+  def.texte_min_car = 12
+  appels = avec_espion -> o = construire!
+  -- `def` est PARTAGÉ par les autres tests : remis en état avant les assertions.
+  def.texte_lignes = nil
+  def.texte_min_car = nil
+  d = appels[#appels]
+  helpers.assertTrue d, "Disposition.calculer appelé par _recalculer"
+  helpers.assertTrue d.texte_min_h > 0, "texte_min_h > 0 avec def.texte_lignes = 5"
+  -- 5 lignes de police 20 -> 5 x (1,3 x 20) = 130 dp ; 12 caractères -> 12 x 12
+  -- = 144 dp (chasse estimée, cf. TEXTE_CHASSE_DP dans bg_plateau), le tout
+  -- mis à l'échelle comme le fait Font:getFace (identité dans le faux écran :
+  -- le facteur est relu sur le périphérique, jamais supposé).
+  f = Device.screen\scaleBySize 1
+  helpers.assertEqual d.texte_min_h, math.floor(5 * 26 * f), "texte_min_h = 5 lignes"
+  helpers.assertEqual d.texte_min_w, math.floor(12 * 12 * f), "texte_min_w = 12 caractères"
+  -- Les minima sont AUSSI exposés sur l'instance (trace et diagnostic).
+  helpers.assertEqual o.texte_min_h, d.texte_min_h, "texte_min_h exposé sur l'instance"
+  helpers.assertEqual o.texte_min_w, d.texte_min_w, "texte_min_w exposé sur l'instance"
+
+push helpers.runTest "texte d'état : sans def.texte_lignes, texte_min_h = 0", ->
+  o = nil
+  def.texte_lignes = nil
+  def.texte_min_car = nil
+  appels = avec_espion -> o = construire!
+  d = appels[#appels]
+  helpers.assertEqual d.texte_min_h, 0, "aucune exigence de hauteur par défaut"
+  helpers.assertEqual d.texte_min_w, 0, "aucune exigence de largeur par défaut"
+  helpers.assertEqual o.texte_min_h, 0, "champ exposé à 0"
+  helpers.assertEqual o.texte_min_w, 0, "champ exposé à 0"
 
 push helpers.runTest "onShow : aucun dialogue", ->
   o = construire!

@@ -395,6 +395,142 @@ push(helpers.runTest("barre plus loin du plateau que le texte", function()
     helpers.assertTrue(dc.barre.x > dc.texte.x, "barre à droite du texte (" .. tostring(e.w) .. "x" .. tostring(e.h) .. ")")
   end
 end))
+local CAS_SUPERPOSE = {
+  ecran_w = 1072,
+  ecran_h = 1448,
+  colonnes = 8,
+  lignes = 16,
+  nb_boutons = 10,
+  taille_min_icone = 40,
+  taille_max_icone = 96,
+  texte_min_h = 200,
+  texte_min_w = 250
+}
+local chevauche
+chevauche = function(a, b)
+  return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+end
+push(helpers.runTest("8x16 + texte_min : mode superposé, icônes > 44 px, grille", function()
+  local d = D.calculer(CAS_SUPERPOSE)
+  local b, t, p = d.barre, d.texte, d.plateau
+  helpers.assertEqual(b.mode, "superpose", "candidat superposé retenu")
+  helpers.assertEqual(b.orientation, "ligne", "remplissage par rangées (bouton_rect cohérent)")
+  helpers.assertTrue(b.icone > 44, "icône > 44 px (plafond historique)")
+  helpers.assertTrue(b.cols >= 2, "au moins 2 colonnes d'icônes")
+  helpers.assertTrue(b.lignes >= 1)
+  helpers.assertTrue(t.h >= 200, "texte.h >= texte_min_h (200), got " .. tostring(t.h))
+  helpers.assertTrue(t.w >= 250, "texte.w >= texte_min_w (250), got " .. tostring(t.w))
+  local bande_x = p.x + p.w
+  local bande_w = 1072 - d.marge - bande_x
+  helpers.assertEqual(t.x, bande_x, "texte au bord gauche de la bande")
+  helpers.assertEqual(t.w, bande_w, "texte sur toute la largeur de la bande")
+  helpers.assertEqual(t.y, p.y, "texte en haut de la bande")
+  helpers.assertEqual(t.y + t.h, b.y, "barre juste sous le texte (aucun trou, aucun chevauchement)")
+  helpers.assertEqual(b.y + b.h, t.y + t.h + b.h, "barre en bas de la bande")
+  helpers.assertEqual(b.y + b.h, 1448 - d.marge, "barre au bord bas de l'écran")
+  helpers.assertTrue(b.x >= bande_x and b.x + b.w <= bande_x + bande_w, "barre dans la bande")
+  helpers.assertTrue(t.x >= 0 and t.y >= 0 and t.x + t.w <= 1072 and t.y + t.h <= 1448, "texte dans l'écran")
+  helpers.assertFalse(chevauche(b, t), "barre et texte ne se chevauchent pas")
+  local rects = { }
+  for i = 1, CAS_SUPERPOSE.nb_boutons do
+    local r = D.bouton_rect(d, i)
+    helpers.assertTrue(r.x >= b.x and r.y >= b.y and r.x + r.w <= b.x + b.w and r.y + r.h <= b.y + b.h, "bouton " .. tostring(i) .. " hors de la barre")
+    helpers.assertTrue(r.x >= 0 and r.y >= 0 and r.x + r.w <= 1072 and r.y + r.h <= 1448, "bouton " .. tostring(i) .. " hors de l'écran")
+    helpers.assertFalse(chevauche(r, t), "bouton " .. tostring(i) .. " sur la zone texte")
+    for j = 1, i - 1 do
+      helpers.assertFalse(chevauche(r, rects[j]), "boutons " .. tostring(j) .. " et " .. tostring(i) .. " se chevauchent")
+    end
+    rects[i] = r
+  end
+end))
+push(helpers.runTest("superposé : résultat identique pour deux contextes équivalents", function()
+  local a = D.calculer(CAS_SUPERPOSE)
+  local autre = {
+    lignes = 16,
+    ecran_h = 1448,
+    texte_min_w = 250,
+    nb_boutons = 10,
+    ecran_w = 1072,
+    texte_min_h = 200,
+    taille_max_icone = 96,
+    colonnes = 8,
+    taille_min_icone = 40
+  }
+  local b = D.calculer(autre)
+  local egaux
+  egaux = function(u, v)
+    for k, vv in pairs(u) do
+      if type(vv) == "table" then
+        if not (egaux(vv, v[k])) then
+          return false
+        end
+      else
+        if v[k] ~= vv then
+          return false
+        end
+      end
+    end
+    for k in pairs(v) do
+      if u[k] == nil then
+        return false
+      end
+    end
+    return true
+  end
+  helpers.assertTrue(egaux(a, b), "deux appels équivalents donnent le même résultat")
+  helpers.assertEqual(a.barre.mode, "superpose")
+  helpers.assertEqual(a.barre.icone, b.barre.icone)
+  helpers.assertEqual(a.barre.cols, b.barre.cols)
+  return helpers.assertEqual(a.texte.w, b.texte.w)
+end))
+push(helpers.runTest("8x8 1072x1448 sans texte_min : disposition historique figée", function()
+  local d = D.calculer({
+    ecran_w = 1072,
+    ecran_h = 1448,
+    colonnes = 8,
+    lignes = 8
+  })
+  helpers.assertEqual(d.marge, 8)
+  helpers.assertFalse(d.reduit)
+  helpers.assertEqual(d.plateau.x, 8)
+  helpers.assertEqual(d.plateau.y, 8)
+  helpers.assertEqual(d.plateau.w, 1056)
+  helpers.assertEqual(d.plateau.h, 1056)
+  helpers.assertEqual(d.plateau.u, 132)
+  helpers.assertEqual(d.barre.x, 8)
+  helpers.assertEqual(d.barre.y, 1376)
+  helpers.assertEqual(d.barre.w, 256)
+  helpers.assertEqual(d.barre.h, 64)
+  helpers.assertEqual(d.barre.orientation, "ligne")
+  helpers.assertEqual(d.barre.cols, 4)
+  helpers.assertEqual(d.barre.lignes, 1)
+  helpers.assertEqual(d.barre.icone, 64)
+  helpers.assertEqual(d.barre.mode, "cote", "sans minima, le candidat historique reste retenu")
+  helpers.assertEqual(d.texte.x, 8)
+  helpers.assertEqual(d.texte.y, 1064)
+  helpers.assertEqual(d.texte.w, 1056)
+  return helpers.assertEqual(d.texte.h, 312)
+end))
+push(helpers.runTest("texte_min démesuré : repli historique, reduit = faux", function()
+  local d = D.calculer({
+    ecran_w = 1072,
+    ecran_h = 1448,
+    colonnes = 8,
+    lignes = 16,
+    nb_boutons = 10,
+    taille_min_icone = 40,
+    taille_max_icone = 96,
+    texte_min_h = 5000,
+    texte_min_w = 5000
+  })
+  local u_max = math.floor(math.min((1072 - 16) / 8, (1448 - 16) / 16))
+  helpers.assertEqual(d.plateau.u, u_max, "repli au plateau maximal")
+  helpers.assertFalse(d.reduit, "aucune réduction réelle -> reduit = faux")
+  helpers.assertEqual(d.barre.mode, "cote", "repli sur la disposition historique")
+  helpers.assertTrue(d.barre.x >= 0 and d.barre.y >= 0 and d.barre.x + d.barre.w <= 1072 and d.barre.y + d.barre.h <= 1448, "barre dans l'écran")
+  helpers.assertTrue(d.texte.x >= 0 and d.texte.y >= 0 and d.texte.x + d.texte.w <= 1072 and d.texte.y + d.texte.h <= 1448, "texte dans l'écran")
+  return helpers.assertFalse(chevauche(d.barre, d.texte), "barre et texte disjoints")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

@@ -1,7 +1,7 @@
-local floor, min, max
+local floor, min, max, ceil
 do
   local _obj_0 = math
-  floor, min, max = _obj_0.floor, _obj_0.min, _obj_0.max
+  floor, min, max, ceil = _obj_0.floor, _obj_0.min, _obj_0.max, _obj_0.ceil
 end
 local Disposition = { }
 Disposition.defauts = {
@@ -10,7 +10,9 @@ Disposition.defauts = {
   lignes = 8,
   nb_boutons = 4,
   taille_min_icone = 40,
-  taille_max_icone = 64
+  taille_max_icone = 64,
+  texte_min_h = 0,
+  texte_min_w = 0
 }
 local plateau_rect
 plateau_rect = function(opts, u)
@@ -91,24 +93,6 @@ grille = function(opts, bande, orient)
     end
   end
 end
-local mise_en_page
-mise_en_page = function(opts, u)
-  local pr = plateau_rect(opts, u)
-  local bande, orient = bandes(opts, pr)
-  local g = grille(opts, bande, orient)
-  if g.fits then
-    return {
-      pr = pr,
-      bande = bande,
-      orient = orient,
-      cols = g.cols,
-      lignes = g.lignes,
-      icone = g.icone
-    }
-  else
-    return nil
-  end
-end
 local fusion
 fusion = function(a, b)
   local r = { }
@@ -120,6 +104,187 @@ fusion = function(a, b)
   end
   return r
 end
+local cote_a_cote
+cote_a_cote = function(opts, bande, orient, g)
+  local m = opts.marge
+  if orient == "ligne" then
+    local barre = {
+      x = bande.x,
+      y = bande.y + bande.h - g.lignes * g.icone,
+      w = g.cols * g.icone,
+      h = g.lignes * g.icone,
+      orientation = "ligne",
+      cols = g.cols,
+      lignes = g.lignes,
+      icone = g.icone,
+      mode = "cote"
+    }
+    return {
+      barre = barre,
+      texte = {
+        x = bande.x,
+        y = bande.y,
+        w = bande.w,
+        h = max(0, bande.h - g.lignes * g.icone)
+      }
+    }
+  end
+  local barre = {
+    x = bande.x + bande.w - g.cols * g.icone,
+    y = bande.y,
+    w = g.cols * g.icone,
+    h = g.lignes * g.icone,
+    orientation = "colonne",
+    cols = g.cols,
+    lignes = g.lignes,
+    icone = g.icone,
+    mode = "cote"
+  }
+  return {
+    barre = barre,
+    texte = {
+      x = bande.x + m,
+      y = bande.y,
+      w = max(0, bande.w - g.cols * g.icone - 2 * m),
+      h = bande.h
+    }
+  }
+end
+local texte_suffisant
+texte_suffisant = function(opts, texte)
+  return texte.w >= opts.texte_min_w and texte.h >= opts.texte_min_h
+end
+local superpose_colonne
+superpose_colonne = function(opts, bande)
+  local tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
+  if bande.w < opts.texte_min_w then
+    return nil
+  end
+  local dispo_h = bande.h - min(bande.h, opts.texte_min_h)
+  local meilleur = nil
+  for k = 1, n do
+    local lignes = ceil(n / k)
+    local naturelle = min(floor(bande.w / k), floor(dispo_h / lignes))
+    if naturelle >= tmin then
+      local icone = max(tmin, min(tmax, naturelle))
+      if not meilleur or icone >= meilleur.icone then
+        meilleur = {
+          cols = k,
+          lignes = lignes,
+          icone = icone
+        }
+      end
+    end
+  end
+  if not meilleur then
+    return nil
+  end
+  local w = meilleur.cols * meilleur.icone
+  local h = meilleur.lignes * meilleur.icone
+  local barre = {
+    x = bande.x + bande.w - w,
+    y = bande.y + bande.h - h,
+    w = w,
+    h = h,
+    orientation = "ligne",
+    cols = meilleur.cols,
+    lignes = meilleur.lignes,
+    icone = meilleur.icone,
+    mode = "superpose"
+  }
+  return {
+    barre = barre,
+    texte = {
+      x = bande.x,
+      y = bande.y,
+      w = bande.w,
+      h = bande.h - h
+    }
+  }
+end
+local superpose_ligne
+superpose_ligne = function(opts, bande)
+  local tmin, tmax, n = opts.taille_min_icone, opts.taille_max_icone, opts.nb_boutons
+  if bande.h < opts.texte_min_h then
+    return nil
+  end
+  local dispo_w = bande.w - min(bande.w, opts.texte_min_w)
+  local meilleur = nil
+  for lignes = 1, n do
+    local cols = ceil(n / lignes)
+    local naturelle = min(floor(dispo_w / cols), floor(bande.h / lignes))
+    if naturelle >= tmin then
+      local icone = max(tmin, min(tmax, naturelle))
+      if not meilleur or icone >= meilleur.icone then
+        meilleur = {
+          cols = cols,
+          lignes = lignes,
+          icone = icone
+        }
+      end
+    end
+  end
+  if not meilleur then
+    return nil
+  end
+  local w = meilleur.cols * meilleur.icone
+  local h = meilleur.lignes * meilleur.icone
+  local barre = {
+    x = bande.x + bande.w - w,
+    y = bande.y + bande.h - h,
+    w = w,
+    h = h,
+    orientation = "ligne",
+    cols = meilleur.cols,
+    lignes = meilleur.lignes,
+    icone = meilleur.icone,
+    mode = "superpose"
+  }
+  return {
+    barre = barre,
+    texte = {
+      x = bande.x,
+      y = bande.y,
+      w = bande.w - w,
+      h = bande.h
+    }
+  }
+end
+local mise_en_page
+mise_en_page = function(opts, u)
+  local pr = plateau_rect(opts, u)
+  local bande, orient = bandes(opts, pr)
+  local meilleur = nil
+  local g = grille(opts, bande, orient)
+  if g.fits then
+    local c = cote_a_cote(opts, bande, orient, g)
+    if texte_suffisant(opts, c.texte) then
+      meilleur = c
+    end
+  end
+  if opts.texte_min_h > 0 or opts.texte_min_w > 0 then
+    local s
+    if orient == "colonne" then
+      s = superpose_colonne(opts, bande)
+    else
+      s = superpose_ligne(opts, bande)
+    end
+    if s and texte_suffisant(opts, s.texte) and (not meilleur or s.barre.icone > meilleur.barre.icone) then
+      meilleur = s
+    end
+  end
+  if meilleur then
+    return {
+      pr = pr,
+      bande = bande,
+      orient = orient,
+      barre = meilleur.barre,
+      texte = meilleur.texte
+    }
+  else
+    return nil
+  end
+end
 Disposition.calculer = function(opts)
   if opts == nil then
     opts = { }
@@ -129,7 +294,6 @@ Disposition.calculer = function(opts)
   local u = floor(min((opts.ecran_w - 2 * m) / opts.colonnes, (opts.ecran_h - 2 * m) / opts.lignes))
   u = max(1, u)
   local mp = mise_en_page(opts, u)
-  local reduit = false
   if not mp then
     local u2 = u - 1
     while u2 > 0 do
@@ -139,9 +303,12 @@ Disposition.calculer = function(opts)
       end
       u2 = u2 - 1
     end
-    reduit = true
-    mp = mp or mise_en_page(opts, u)
+    mp = mp or mise_en_page(fusion(opts, {
+      texte_min_h = 0,
+      texte_min_w = 0
+    }), u)
   end
+  local reduit = mp.pr.u < u
   local bp = mp.pr
   local plateau = {
     x = bp.x,
@@ -150,52 +317,10 @@ Disposition.calculer = function(opts)
     h = bp.h,
     u = bp.u
   }
-  local orient = mp.orient
-  local icone = mp.icone
-  local cols, lignes = mp.cols, mp.lignes
-  local bande = mp.bande
-  local barre, texte = nil, nil
-  if orient == "ligne" then
-    barre = {
-      x = bande.x,
-      y = bande.y + bande.h - lignes * icone,
-      w = cols * icone,
-      h = lignes * icone,
-      orientation = "ligne",
-      cols = cols,
-      lignes = lignes,
-      icone = icone
-    }
-    texte = {
-      x = bande.x,
-      y = bande.y,
-      w = bande.w,
-      h = max(0, bande.h - lignes * icone)
-    }
-  else
-    barre = {
-      x = bande.x + bande.w - cols * icone,
-      y = bande.y,
-      w = cols * icone,
-      h = lignes * icone,
-      orientation = "colonne",
-      cols = cols,
-      lignes = lignes,
-      icone = icone
-    }
-    local tx = bande.x + m
-    local ty = bande.y
-    texte = {
-      x = tx,
-      y = ty,
-      w = max(0, bande.w - cols * icone - 2 * m),
-      h = bande.h
-    }
-  end
   return {
     plateau = plateau,
-    barre = barre,
-    texte = texte,
+    barre = mp.barre,
+    texte = mp.texte,
     reduit = reduit,
     marge = m
   }

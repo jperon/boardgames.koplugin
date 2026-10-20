@@ -146,6 +146,22 @@ push helpers.runTest "interface : require avec faux KOReader résout Plateau + d
   helpers.assertEqual mod.def.colonnes, 8, "8 colonnes"
   helpers.assertEqual mod.def.lignes, 16, "16 lignes"
 
+-- La rithmomachie n'abaisse plus les tailles d'icones (commit 9b5a2be : min 32 /
+-- max 44, boutons trop petits) : elle declare la place REELLE de son texte
+-- d'etat et laisse la BASE (et bg_disposition) arbitrer la disposition.
+push helpers.runTest "interface : tailles d'icones par défaut, minima de texte déclarés", ->
+  mod = require "board_games_rithmomachia"
+  def = mod.def
+  helpers.assertEqual def.taille_min_icone, nil, "aucune surcharge du minimum d'icône"
+  helpers.assertEqual def.taille_max_icone, nil, "aucune surcharge du maximum d'icône"
+  -- 8 lignes : pire cas d'une partie en cours (trait, réserve, condition de
+  -- victoire, vérifications, analyse, dernier coup, réflexion, message).
+  helpers.assertEqual def.texte_lignes, 8, "8 lignes de texte garanties"
+  -- 40 caractères : « Trait aux Blancs — la machine réfléchit… » (40) et
+  -- « bon coup (−0,03) — meilleur : d1xe5>e5f5 » (40) sont les plus longues
+  -- lignes usuelles ; « Dernier coup : … » en fait 38.
+  helpers.assertEqual def.texte_min_car, 40, "40 caractères de large garantis"
+
 -- Contrat du journal (Lot 1, tache 7) : le `def` expose bien les trois
 -- entrees prevues par bg_plateau, et le plateau n'est retourne que lorsque
 -- l'humain joue les Noirs.

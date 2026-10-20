@@ -879,11 +879,39 @@ def = {
   lignes: ROWS
   fichier_partie: FICHIER_PARTIE
   fichier_config: FICHIER_CONFIG
-  -- Bande libre = colonne etroite a droite du plateau 8x16 (portrait) : on
-  -- abaisse le min et le max (pixels, non mis a l'echelle) pour une colonne
-  -- d'icones etroite qui laisse au texte d'etat le maximum de largeur.
-  taille_min_icone: 32
-  taille_max_icone: 44
+  -- Bande libre = colonne etroite a droite du plateau 8x16 (portrait). Les
+  -- tailles d'icones sont celles de la BASE (min 40 dp, max 64 dp) : la
+  -- rithmomachie ne les rabaisse plus (commit 9b5a2be : min 32 / max 44, qui
+  -- donnait des boutons trop petits). C'est la place REELLE du texte d'etat,
+  -- declaree ci-dessous, qui arbitre la disposition.
+  --
+  -- texte_lignes = 8 : lignes que `texte_statut` peut afficher SIMULTANEMENT
+  -- dans le pire cas d'une partie en cours, dans l'ordre de bg_plateau.statut :
+  --   1 « Trait aux Blancs. » / « … la machine réfléchit… » (victoires_ui)
+  --   2 « Réserve : 0 blanc(s), 0 noir(s). »
+  --   3 une ligne par condition de victoire ACTIVE (V.decrire) : 1 avec le
+  --     defaut (De bonis), jusqu'a 10 si l'utilisateur les active toutes
+  --   4 « Vérifications activées / désactivées »
+  --   5 la ligne d'analyse du dernier coup (options d'entrainement)
+  --   6 « Dernier coup : … »
+  --   7 « La machine réfléchit… »
+  --   8 le message d'aide transitoire (S.message)
+  -- Soit 8 lignes SANS les 9 conditions de victoire supplementaires : les
+  -- reserver demanderait plus du quart de l'ecran (8 x 26 dp ≈ 208 px pour
+  -- 800 px de haut) et 17 lignes en demanderaient plus de la moitie sur un
+  -- plateau 8x16 ; au-dela de 8 lignes le texte est enroule puis coupe, comme
+  -- avant.
+  texte_lignes: 8
+  -- texte_min_car = 40 : longueur des plus longues lignes USUELLES (celles qui
+  -- sont la en permanence, hors conditions de victoire multiples) :
+  --   « Trait aux Blancs — la machine réfléchit… »          40 caracteres
+  --   « bon coup (−0,03) — meilleur : d1xe5>e5f5 »           40
+  --   « Dernier coup : blancs d1xe5,f7>e5h1xf5 »             38
+  --   « Réserve : 0 blanc(s), 0 noir(s). »                   32
+  -- « De bonis : somme des captures (Seuil 100) » en fait 41 (un caractere de
+  -- plus : il passe a la ligne) et les messages d'aide transitoires montent a
+  -- 65 (enroules, comme avant).
+  texte_min_car: 40
   machine_possible: true
 
   -- Rithmomachie : le plateau n'est retourne que pour que l'humain VOIE SES

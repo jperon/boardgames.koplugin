@@ -243,6 +243,14 @@ push(helpers.runTest("interface : require avec faux KOReader résout Plateau + d
   helpers.assertEqual(mod.def.colonnes, 8, "8 colonnes")
   return helpers.assertEqual(mod.def.lignes, 16, "16 lignes")
 end))
+push(helpers.runTest("interface : tailles d'icones par défaut, minima de texte déclarés", function()
+  local mod = require("board_games_rithmomachia")
+  local def = mod.def
+  helpers.assertEqual(def.taille_min_icone, nil, "aucune surcharge du minimum d'icône")
+  helpers.assertEqual(def.taille_max_icone, nil, "aucune surcharge du maximum d'icône")
+  helpers.assertEqual(def.texte_lignes, 8, "8 lignes de texte garanties")
+  return helpers.assertEqual(def.texte_min_car, 40, "40 caractères de large garantis")
+end))
 push(helpers.runTest("interface : contrat du journal (coups / rejouer / noter_dernier)", function()
   local mod = require("board_games_rithmomachia")
   local def = mod.def
