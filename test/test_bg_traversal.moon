@@ -359,6 +359,7 @@ push helpers.runTest "traversal : jouer/annuler sur 100 coups pseudo-aleatoires"
 push helpers.runTest "traversal : score et sorties apres une sortie", ->
   jeu = Traversal.vide plat!, 1
   jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "avant_garde", 1
   jeu\poser 1, 1, "sentinelle", 2
   helpers.assertEqual jeu\score(1), 0, "score nul avant"
   helpers.assertEqual #jeu\sorties!, 0, "aucune sortie avant"
@@ -385,6 +386,192 @@ push helpers.runTest "traversal : coups! deterministe", ->
   a = [cle(c) for c in *jeu\coups!]
   b = [cle(c) for c in *jeu\coups!]
   helpers.assertEqual concat(a, "|"), concat(b, "|"), "deux appels identiques"
+
+-- (22) Sentinelle sortie en premier : victoire immédiate.
+push helpers.runTest "traversal : sentinelle sortie en premier = victoire immediate", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "sentinelle", 1
+  jeu\poser 1, 10, "explorateur", 1
+  jeu\poser 1, 1, "explorateur", 2
+  c = trouver jeu\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue c != nil, "sortie de la sentinelle proposee"
+  helpers.assertFalse jeu\fin!, "partie en cours avant la sortie"
+  helpers.assertTrue jeu\fini! == nil, "fini! nil avant la sortie"
+  helpers.assertTrue jeu\resultat! == nil, "resultat nil avant la sortie"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "partie finie"
+  f = jeu\fini!
+  helpers.assertEqual f.vainqueur, 1, "le camp 1 gagne"
+  helpers.assertEqual f.raison, "sentinelle", "raison sentinelle"
+  helpers.assertEqual jeu\resultat!, "1-0", "resultat 1-0"
+
+-- (23) Sentinelle sortie en second : pas de victoire d'office.
+push helpers.runTest "traversal : sentinelle sortie en second = pas de victoire d'office", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "avant_garde", 1
+  jeu\poser 5, 9, "sentinelle", 2
+  jeu\poser 1, 1, "explorateur", 2
+  c1 = trouver jeu\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue c1 != nil, "premiere sortie proposee"
+  jeu\jouer c1
+  helpers.assertFalse jeu\fin!, "pas de fin apres une sortie non sentinelle"
+  c2 = trouver jeu\coups!, 5, 9, 5, 11, "sortie"
+  helpers.assertTrue c2 != nil, "sortie de la sentinelle proposee en second"
+  jeu\jouer c2
+  helpers.assertTrue jeu\fin!, "partie finie apres deux sorties"
+  f = jeu\fini!
+  helpers.assertEqual f.raison, "deux_pieces", "raison deux_pieces, pas sentinelle"
+  helpers.assertEqual f.vainqueur, 2, "le camp 2 gagne aux points (3 contre 1)"
+  helpers.assertEqual jeu\resultat!, "0-1", "resultat 0-1"
+
+-- (24) Deux sorties : victoire aux points.
+push helpers.runTest "traversal : deux sorties = victoire aux points", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "sentinelle", 1
+  jeu\poser 5, 9, "avant_garde", 2
+  jeu\poser 1, 1, "explorateur", 2
+  c1 = trouver jeu\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue c1 != nil, "premiere sortie proposee"
+  jeu\jouer c1
+  helpers.assertFalse jeu\fin!, "pas de fin apres une seule sortie"
+  c2 = trouver jeu\coups!, 5, 9, 5, 11, "sortie"
+  helpers.assertTrue c2 != nil, "seconde sortie proposee"
+  jeu\jouer c2
+  helpers.assertTrue jeu\fin!, "partie finie"
+  f = jeu\fini!
+  helpers.assertEqual f.raison, "deux_pieces", "raison deux_pieces"
+  helpers.assertEqual jeu\score(1), 1, "score camp 1"
+  helpers.assertEqual jeu\score(2), 2, "score camp 2"
+  helpers.assertEqual f.vainqueur, 2, "le camp 2 gagne aux points"
+  helpers.assertEqual jeu\resultat!, "0-1", "resultat 0-1"
+
+-- (25) Deux sorties à égalité : nulle.
+push helpers.runTest "traversal : deux sorties a egalite = nulle", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "sentinelle", 1
+  jeu\poser 5, 9, "explorateur", 2
+  jeu\poser 1, 1, "sentinelle", 2
+  c1 = trouver jeu\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue c1 != nil, "premiere sortie proposee"
+  jeu\jouer c1
+  c2 = trouver jeu\coups!, 5, 9, 5, 11, "sortie"
+  helpers.assertTrue c2 != nil, "seconde sortie proposee"
+  jeu\jouer c2
+  helpers.assertTrue jeu\fin!, "partie finie"
+  f = jeu\fini!
+  helpers.assertEqual f.raison, "deux_pieces", "raison deux_pieces"
+  helpers.assertEqual jeu\score(1), 1, "score camp 1"
+  helpers.assertEqual jeu\score(2), 1, "score camp 2"
+  helpers.assertEqual f.vainqueur, "nulle", "egalite = nulle"
+  helpers.assertEqual jeu\resultat!, "1/2-1/2", "resultat 1/2-1/2"
+
+-- (26) Élimination avec bonus de la plus forte pièce restante.
+push helpers.runTest "traversal : elimination avec bonus de la plus forte piece restante", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 5, "sentinelle", 1
+  jeu\poser 1, 10, "explorateur", 1
+  jeu\poser 5, 6, "explorateur", 2
+  c = trouver jeu\coups!, 5, 5, 5, 6, "attaque"
+  helpers.assertTrue c != nil, "attaque proposee"
+  helpers.assertFalse jeu\fin!, "partie en cours avant l'attaque"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "partie finie par elimination"
+  f = jeu\fini!
+  helpers.assertEqual f.raison, "elimination", "raison elimination"
+  helpers.assertEqual jeu\score(1), 3, "camp 1 : bonus de la sentinelle restante (3)"
+  helpers.assertEqual jeu\score(2), 0, "camp 2 : aucun bonus"
+  helpers.assertEqual f.vainqueur, 1, "le camp 1 gagne"
+  helpers.assertEqual jeu\resultat!, "1-0", "resultat 1-0"
+
+-- (27) coups! vide après la fin (sentinelle, deux pièces, élimination).
+push helpers.runTest "traversal : coups! vide apres la fin", ->
+  j1 = Traversal.vide plat!, 1
+  j1\poser 5, 2, "sentinelle", 1
+  j1\poser 1, 1, "explorateur", 2
+  s1 = trouver j1\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue s1 != nil, "sortie sentinelle proposee"
+  j1\jouer s1
+  helpers.assertTrue j1\fin!, "fin sentinelle"
+  helpers.assertEqual #j1\coups!, 0, "coups! vide apres sentinelle"
+  j2 = Traversal.vide plat!, 1
+  j2\poser 5, 2, "explorateur", 1
+  j2\poser 1, 10, "sentinelle", 1
+  j2\poser 5, 9, "explorateur", 2
+  j2\poser 1, 1, "sentinelle", 2
+  a1 = trouver j2\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue a1 != nil, "premiere sortie proposee"
+  j2\jouer a1
+  a2 = trouver j2\coups!, 5, 9, 5, 11, "sortie"
+  helpers.assertTrue a2 != nil, "seconde sortie proposee"
+  j2\jouer a2
+  helpers.assertTrue j2\fin!, "fin deux_pieces"
+  helpers.assertEqual #j2\coups!, 0, "coups! vide apres deux_pieces"
+  j3 = Traversal.vide plat!, 1
+  j3\poser 5, 5, "sentinelle", 1
+  j3\poser 1, 10, "explorateur", 1
+  j3\poser 5, 6, "explorateur", 2
+  e1 = trouver j3\coups!, 5, 5, 5, 6, "attaque"
+  helpers.assertTrue e1 != nil, "attaque proposee"
+  j3\jouer e1
+  helpers.assertTrue j3\fin!, "fin elimination"
+  helpers.assertEqual #j3\coups!, 0, "coups! vide apres elimination"
+
+-- (28) annuler! après chaque fin : fin! faux, scores identiques à avant.
+push helpers.runTest "traversal : annuler! restaure fin et scores apres chaque fin", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "sentinelle", 1
+  jeu\poser 1, 10, "explorateur", 1
+  jeu\poser 1, 1, "explorateur", 2
+  c = trouver jeu\coups!, 5, 2, 5, 0, "sortie"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "fin sentinelle"
+  jeu\annuler!
+  helpers.assertFalse jeu\fin!, "plus de fin apres annuler (sentinelle)"
+  helpers.assertTrue jeu\fini! == nil, "fini! nil (sentinelle)"
+  helpers.assertTrue jeu\resultat! == nil, "resultat nil (sentinelle)"
+  helpers.assertEqual jeu\score(1), 0, "score camp 1 restaure (sentinelle)"
+  helpers.assertEqual jeu\score(2), 0, "score camp 2 restaure (sentinelle)"
+  helpers.assertTrue jeu\piece(5, 2) != nil, "piece restauree (sentinelle)"
+  helpers.assertEqual jeu\joueur!, 1, "trait restaure (sentinelle)"
+  deux = Traversal.vide plat!, 1
+  deux\poser 5, 2, "explorateur", 1
+  deux\poser 1, 10, "sentinelle", 1
+  deux\poser 5, 9, "avant_garde", 2
+  deux\poser 1, 1, "explorateur", 2
+  d1 = trouver deux\coups!, 5, 2, 5, 0, "sortie"
+  deux\jouer d1
+  s1avant, s2avant = deux\score(1), deux\score(2)
+  d2 = trouver deux\coups!, 5, 9, 5, 11, "sortie"
+  deux\jouer d2
+  helpers.assertTrue deux\fin!, "fin deux_pieces"
+  deux\annuler!
+  helpers.assertFalse deux\fin!, "plus de fin apres annuler (deux_pieces)"
+  helpers.assertTrue deux\fini! == nil, "fini! nil (deux_pieces)"
+  helpers.assertTrue deux\resultat! == nil, "resultat nil (deux_pieces)"
+  helpers.assertEqual deux\score(1), s1avant, "score camp 1 restaure (deux_pieces)"
+  helpers.assertEqual deux\score(2), s2avant, "score camp 2 restaure (deux_pieces)"
+  helpers.assertTrue deux\piece(5, 9) != nil, "piece restauree (deux_pieces)"
+  helpers.assertEqual deux\joueur!, 2, "trait restaure (deux_pieces)"
+  elim = Traversal.vide plat!, 1
+  elim\poser 5, 5, "sentinelle", 1
+  elim\poser 1, 10, "explorateur", 1
+  elim\poser 5, 6, "explorateur", 2
+  e = trouver elim\coups!, 5, 5, 5, 6, "attaque"
+  elim\jouer e
+  helpers.assertTrue elim\fin!, "fin elimination"
+  helpers.assertEqual elim\score(1), 3, "bonus applique avant annuler"
+  elim\annuler!
+  helpers.assertFalse elim\fin!, "plus de fin apres annuler (elimination)"
+  helpers.assertTrue elim\fini! == nil, "fini! nil (elimination)"
+  helpers.assertTrue elim\resultat! == nil, "resultat nil (elimination)"
+  helpers.assertEqual elim\score(1), 0, "score camp 1 restaure, bonus retire"
+  helpers.assertEqual elim\score(2), 0, "score camp 2 restaure"
+  helpers.assertTrue elim\piece(5, 5) != nil, "attaquant restaure"
+  helpers.assertTrue elim\piece(5, 6) != nil, "prise restauree"
+  helpers.assertEqual elim\joueur!, 1, "trait restaure (elimination)"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

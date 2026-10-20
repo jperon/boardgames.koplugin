@@ -107,6 +107,7 @@ nouveau = function(hauteurs, joueur)
       0
     },
     liste_sorties = { },
+    fin_partie = nil,
     nb_coups = 0,
     pile = { },
     compteur = 0
@@ -469,6 +470,9 @@ Traversal.coups_piece = function(self, x, y)
   return liste
 end
 Traversal.coups = function(self)
+  if self.fin_partie then
+    return { }
+  end
   local liste = { }
   for y = 1, TAILLE do
     for x = 1, TAILLE do
@@ -511,7 +515,8 @@ Traversal.jouer = function(self, coup)
     },
     sorties_n = #self.liste_sorties,
     nb_coups_avant = self.nb_coups,
-    trait_avant = self.trait
+    trait_avant = self.trait,
+    fini_avant = self.fin_partie
   }
   if coup.genre == "sortie" then
     self.plateau[y1][x1] = nil
@@ -532,8 +537,88 @@ Traversal.jouer = function(self, coup)
   end
   self.nb_coups = self.nb_coups + 1
   self.trait = 3 - self.trait
+  self:verifier_fin(coup, p)
   self.pile[#self.pile + 1] = enregistrement
   return nil
+end
+Traversal.verifier_fin = function(self, coup, p)
+  if coup.genre == "sortie" and #self.liste_sorties == 1 and p.type == "sentinelle" then
+    self.fin_partie = {
+      vainqueur = p.camp,
+      raison = "sentinelle"
+    }
+  elseif #self.liste_sorties >= 2 then
+    self.fin_partie = {
+      vainqueur = self:vainqueur_points(),
+      raison = "deux_pieces"
+    }
+  elseif not self:camp_present(1) or not self:camp_present(2) then
+    local _list_0 = {
+      1,
+      2
+    }
+    for _index_0 = 1, #_list_0 do
+      local camp = _list_0[_index_0]
+      local _update_0 = camp
+      self.scores[_update_0] = self.scores[_update_0] + self:plus_forte(camp)
+    end
+    self.fin_partie = {
+      vainqueur = self:vainqueur_points(),
+      raison = "elimination"
+    }
+  end
+  return nil
+end
+Traversal.vainqueur_points = function(self)
+  if self.scores[1] == self.scores[2] then
+    return "nulle"
+  end
+  if self.scores[1] > self.scores[2] then
+    return 1
+  end
+  return 2
+end
+Traversal.camp_present = function(self, camp)
+  for y = 1, TAILLE do
+    for x = 1, TAILLE do
+      local p = self.plateau[y][x]
+      if p and p.camp == camp then
+        return true
+      end
+    end
+  end
+  return false
+end
+Traversal.plus_forte = function(self, camp)
+  local m = 0
+  for y = 1, TAILLE do
+    for x = 1, TAILLE do
+      local p = self.plateau[y][x]
+      if p and p.camp == camp and FORCE[p.type] > m then
+        m = FORCE[p.type]
+      end
+    end
+  end
+  return m
+end
+Traversal.fin = function(self)
+  return self.fin_partie ~= nil
+end
+Traversal.fini = function(self)
+  return self.fin_partie
+end
+Traversal.resultat = function(self)
+  local f = self.fin_partie
+  if not f then
+    return nil
+  end
+  if f.vainqueur == "nulle" then
+    return "1/2-1/2"
+  end
+  if f.vainqueur == 1 then
+    return "1-0"
+  end
+  return "0-1"
 end
 Traversal.annuler = function(self)
   if #self.pile == 0 then
@@ -555,6 +640,7 @@ Traversal.annuler = function(self)
   self.scores[2] = e.score_avant[2]
   self.nb_coups = e.nb_coups_avant
   self.trait = e.trait_avant
+  self.fin_partie = e.fini_avant
   return nil
 end
 return Traversal

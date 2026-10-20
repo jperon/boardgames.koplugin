@@ -7,9 +7,12 @@
 --
 -- Module pur : aucun `require` KOReader (spec §3).
 --
--- HORS PÉRIMÈTRE de ce lot (prévu aux lots suivants) : fin de partie et
--- élimination, règle de répétition, journal, export / import, générateur de
--- terrain, hachage et évaluation.
+-- Fin de partie (sous-lot 1b, spec §1 « Fin de partie » points 1 à 3) :
+-- sentinelle sortie en premier, deux pièces sorties, élimination.
+--
+-- HORS PÉRIMÈTRE (prévu aux lots suivants) : limite de 200 coups, règle de
+-- répétition, blocage, journal, export / import, générateur de terrain,
+-- hachage et évaluation.
 --
 -- Représentation (spec §2) : `x` de 1 à 10 de gauche à droite, `y` de 1 à 10
 -- de haut en bas ; `hauteurs[y][x]` (entier) ; `plateau[y][x]` = nil |
@@ -49,6 +52,11 @@ nouveau = (hauteurs, joueur) ->
     trait: joueur or 1
     scores: {0, 0}
     liste_sorties: {}
+    -- Fin de partie (spec §1, points 1–3) : nil ou
+    -- {vainqueur: 1|2|"nulle", raison: string}. Le champ s'appelle
+    -- `fin_partie` et non `fini`, qui serait masqué par la méthode homonyme
+    -- (un champ brut l'emporte toujours sur `__index`).
+    fin_partie: nil
     nb_coups: 0
     pile: {}
     compteur: 0
@@ -269,6 +277,8 @@ Traversal.coups_piece = (x, y) =>
 -- {x1, y1, x2, y2, genre: "pas"|"attaque"|"sortie", special: nil|
 -- "diagonale"|"saut", prise: pièce|nil, force_att, force_def}.
 Traversal.coups = =>
+  -- La partie terminée n'a plus de coups (spec §1, points 1–3).
+  return {} if @fin_partie
   liste = {}
   for y = 1, TAILLE
     for x = 1, TAILLE
@@ -300,6 +310,7 @@ Traversal.jouer = (coup) =>
     sorties_n: #@liste_sorties
     nb_coups_avant: @nb_coups
     trait_avant: @trait
+    fini_avant: @fin_partie
   }
   if coup.genre == "sortie"
     @plateau[y1][x1] = nil
@@ -314,11 +325,68 @@ Traversal.jouer = (coup) =>
     @plateau[y1][x1] = nil
   @nb_coups += 1
   @trait = 3 - @trait
+  @\verifier_fin coup, p
   @pile[#@pile + 1] = enregistrement
   nil
 
+-- Fin de partie (spec §1 « Fin de partie », points 1 à 3) : évaluée après
+-- chaque action, à la PREMIÈRE condition remplie.
+Traversal.verifier_fin = (coup, p) =>
+  if coup.genre == "sortie" and #@liste_sorties == 1 and p.type == "sentinelle"
+    -- 1) Sentinelle toute première pièce sortie : victoire immédiate.
+    @fin_partie = {vainqueur: p.camp, raison: "sentinelle"}
+  elseif #@liste_sorties >= 2
+    -- 2) Deux pièces sorties : plus haut score gagne, égalité = nulle.
+    @fin_partie = {vainqueur: @\vainqueur_points!, raison: "deux_pieces"}
+  elseif not @\camp_present(1) or not @\camp_present(2)
+    -- 3) Élimination : chaque camp ajoute à son score la force de base de
+    -- sa plus forte pièce restante sur le plateau (0 si aucune).
+    for camp in *{1, 2}
+      @scores[camp] += @\plus_forte camp
+    @fin_partie = {vainqueur: @\vainqueur_points!, raison: "elimination"}
+  nil
+
+-- Camp en tête aux points ; égalité → "nulle".
+Traversal.vainqueur_points = =>
+  return "nulle" if @scores[1] == @scores[2]
+  return 1 if @scores[1] > @scores[2]
+  2
+
+-- Ce camp a encore au moins une pièce sur le plateau ?
+Traversal.camp_present = (camp) =>
+  for y = 1, TAILLE
+    for x = 1, TAILLE
+      p = @plateau[y][x]
+      if p and p.camp == camp
+        return true
+  false
+
+-- Force de base de la plus forte pièce d'un camp sur le plateau (0 si aucune).
+Traversal.plus_forte = (camp) =>
+  m = 0
+  for y = 1, TAILLE
+    for x = 1, TAILLE
+      p = @plateau[y][x]
+      if p and p.camp == camp and FORCE[p.type] > m
+        m = FORCE[p.type]
+  m
+
+-- État de fin (spec §1, points 1–3) : `fin!` dit si la partie est terminée,
+-- `fini!` donne {vainqueur: 1|2|"nulle", raison: ...} ou nil.
+Traversal.fin = => @fin_partie != nil
+Traversal.fini = => @fin_partie
+
+-- Résultat au format PGN, nil si la partie est en cours.
+Traversal.resultat = =>
+  f = @fin_partie
+  return nil if not f
+  return "1/2-1/2" if f.vainqueur == "nulle"
+  return "1-0" if f.vainqueur == 1
+  "0-1"
+
 -- Annulation EXACTE (spec §3, contrat bg_search) : plateau, prise, score,
--- sorties, compteur de coups et trait restaurés à l'état précédent.
+-- sorties, compteur de coups, trait et fin de partie restaurés à l'état
+-- précédent (y compris les points d'élimination).
 Traversal.annuler = =>
   return nil if #@pile == 0
   e = @pile[#@pile]
@@ -335,6 +403,7 @@ Traversal.annuler = =>
   @scores[2] = e.score_avant[2]
   @nb_coups = e.nb_coups_avant
   @trait = e.trait_avant
+  @fin_partie = e.fini_avant
   nil
 
 Traversal
