@@ -216,8 +216,7 @@ S = {
   selection: nil
   -- Destinations de la piece selectionnee : liste RENDUE PAR LE MOTEUR
   -- (`jeu\destinations`), entrees {x, y, regulier} enrichies pour le dessin de
-  -- `capture` (une arrivee reguliere peut capturer) et de `coups` (toujours
-  -- vide : les coups ne sont plus enumeres, cf. `selectionner`).
+  -- `capture` (une arrivee reguliere peut capturer, cf. `selectionner`).
   dests: nil
   -- Phase « capture APRES le mouvement » (§3.3 des regles) : nil hors phase,
   -- sinon {depart, arrivee, options, choisies, relais, victimes_avant}.
@@ -306,9 +305,8 @@ jouer_coup = (c) ->
 -- Les destinations viennent du MOTEUR (`jeu\destinations case, relais`,
 -- contrat §6) : une entree par case d'arrivee, {x, y, regulier}. Le champ
 -- `capture` n'est qu'une AIDE AU DESSIN (une arrivee irreguliere ne capture
--- jamais) ; `coups` n'est plus rempli — les coups ne sont plus enumeres, la
--- capture APRES se choisit apres le tap — mais il reste present pour les
--- appelants historiques de `V.conseil_destination`.
+-- jamais). Les coups ne sont plus enumeres : la capture APRES se choisit
+-- apres le tap, sur la seule case d'arrivee touchee.
 selectionner = (x, y) ->
   unless V.piece_du_trait S.jeu, x, y
     S.selection, S.dests, S.capture_apres, S.capture_avant = nil, nil, nil, nil
@@ -318,7 +316,6 @@ selectionner = (x, y) ->
   S.selection = {x, y}
   S.dests = S.jeu\destinations {x, y}
   for d in *S.dests
-    d.coups = {}
     d.capture = d.regulier and #(S.jeu\captures_apres {x, y}, {d.x, d.y}, {}, nil) > 0
   -- Victimes capturables AVANT le deplacement (§3.1) : mises en evidence en
   -- meme temps que les destinations. Tant qu'AUCUNE n'est cochee, la

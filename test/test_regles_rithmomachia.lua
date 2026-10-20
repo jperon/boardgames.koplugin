@@ -110,6 +110,33 @@ push(helpers.runTest("§1 position initiale : aucun coup du premier joueur n'a d
   end
   return verifier_victimes_legales(ai, coups)
 end))
+push(helpers.runTest("§1 position initiale : cases repères lues dans rithmomachia.csv", function()
+  local ai = Ai.nouveau()
+  local repere
+  repere = function(x, y, forme, valeur, coul)
+    local p = ai:piece(x, y)
+    helpers.assertTrue(p, "case (" .. tostring(x) .. "," .. tostring(y) .. ") vide")
+    helpers.assertEqual(p.forme, forme, "forme en (" .. tostring(x) .. "," .. tostring(y) .. ")")
+    helpers.assertEqual(p.valeur, valeur, "valeur en (" .. tostring(x) .. "," .. tostring(y) .. ")")
+    return helpers.assertEqual(p.couleur, coul, "couleur en (" .. tostring(x) .. "," .. tostring(y) .. ")")
+  end
+  repere(1, 1, "carre", 25, B)
+  repere(8, 1, "carre", 289, B)
+  repere(1, 16, "carre", 361, N)
+  repere(8, 16, "carre", 49, N)
+  local pyr = ai:piece(7, 2)
+  helpers.assertTrue(pyr, "la pyramide blanche doit être en (7,2)")
+  helpers.assertEqual(pyr.forme, "pyramide", "(7,2) doit porter la pyramide blanche")
+  helpers.assertEqual(#pyr.etages, 5, "la pyramide blanche a 5 étages")
+  for i, v in ipairs({
+    2,
+    4,
+    6,
+    8
+  }) do
+    repere(2 + i, 4, "rond", v, B)
+  end
+end))
 push(helpers.runTest("§1 position initiale : jouer puis annuler rend le plateau et le hachage intacts", function()
   local ai = Ai.nouveau()
   local n0 = nb_pieces(ai)

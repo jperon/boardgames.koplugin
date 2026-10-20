@@ -65,65 +65,6 @@ push helpers.runTest "tap : conversion écran -> case et hors plateau", ->
   helpers.assertTrue V.case_depuis_tap(25, 25, 0) == nil, "u nul -> nil"
   helpers.assertTrue V.case_depuis_tap(8 * 50 + 10, 25, 50) == nil, "hors largeur -> nil"
 
-push helpers.runTest "destinations : cases et drapeau capture", ->
-  ai = Ai.vide!
-  ai\placer "rond", B, 5, 4, 4
-  ai.trait = B
-  dests = V.destinations ai, 4, 4
-  helpers.assertEqual #dests, 4, "un rond isolé a 4 destinations"
-  for d in *dests
-    helpers.assertFalse d.capture, "aucune capture ici"
-
--- Captures FACULTATIVES (référence §2 : « n'importe quel sous-ensemble des
--- victimes légales, y compris aucune ») : la case d'arrivée (4,4) porte
--- désormais DEUX coups, la rencontre et le mouvement sans victime. `capture`
--- signale la POSSIBILITÉ de capturer, et `conseil_destination` rend un choix
--- (ne rien capturer / capturer) au lieu d'un coup unique.
-push helpers.runTest "destinations : capture signalée (et coup sans victime toujours offert)", ->
-  ai = Ai.vide!
-  ai\placer "rond", B, 5, 3, 3
-  ai\placer "rond", N, 5, 5, 5
-  ai.trait = B
-  dests = V.destinations ai, 3, 3
-  cible = nil
-  for d in *dests
-    cible = d if d.x == 4 and d.y == 4
-  helpers.assertTrue cible, "destination (4,4) attendue"
-  helpers.assertTrue cible.capture, "la rencontre doit être signalée comme capture"
-  helpers.assertTrue cible.sans_capture, "le coup sans victime existe toujours"
-  res = V.conseil_destination dests, 4, 4
-  helpers.assertTrue res and res.choix, "capture possible -> choix proposé"
-  helpers.assertEqual #res.choix, 2, "capturer, ou ne rien capturer"
-  avec = [c for c in *res.choix when #c.victimes > 0]
-  sans = [c for c in *res.choix when #c.victimes == 0]
-  helpers.assertEqual #avec, 1, "un coup avec victime"
-  helpers.assertEqual #sans, 1, "un coup sans victime"
-  helpers.assertEqual res.choix[1], sans[1], "le coup sans victime est proposé en premier"
-
--- Une pyramide victime donne une lecture par case de victime (en bloc + un
--- étage), PLUS — captures facultatives — le mouvement sans victime : trois
--- options pour la même case d'arrivée, la paix d'abord.
-push helpers.runTest "destination ambiguë : pyramide victime (bloc, étage, sans victime)", ->
-  ai = Ai.vide!
-  ai\placer_pyramide B, 3, 3, {{forme: "rond", valeur: 16}, {forme: "rond", valeur: 52}}
-  ai\placer_pyramide N, 5, 5, {{forme: "rond", valeur: 16}, {forme: "carre", valeur: 36}}
-  ai.trait = B
-  dests = V.destinations ai, 3, 3
-  res = V.conseil_destination dests, 4, 4
-  helpers.assertTrue res and res.choix, "plusieurs lectures doivent exiger un choix"
-  helpers.assertEqual #res.choix, 3, "sans victime, bloc et étage"
-  lectures = [c for c in *res.choix when #c.victimes > 0]
-  helpers.assertEqual #lectures, 2, "bloc et étage"
-  helpers.assertEqual res.choix[1], ([c for c in *res.choix when #c.victimes == 0])[1],
-    "le coup sans victime est proposé en premier"
-
-push helpers.runTest "destination inconnue : conseil nil", ->
-  ai = Ai.vide!
-  ai\placer "rond", B, 5, 4, 4
-  ai.trait = B
-  dests = V.destinations ai, 4, 4
-  helpers.assertTrue V.conseil_destination(dests, 1, 1) == nil, "case sans coup"
-
 push helpers.runTest "réintroduction : destinations par pièce de réserve", ->
   ai = Ai.vide!
   ai\donner_reserve B, "rond", 5

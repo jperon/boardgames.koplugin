@@ -134,17 +134,6 @@ push(helpers.runTest("rithmomachie : l'aide est aussi dessinee quand le plateau 
   })
   return helpers.assertEqual(n, cercles_par_dessin(true, "meme nombre de disques, plateau retourne"))
 end))
-push(helpers.runTest("rithmomachie : conseil_destination intact apres un dessin sans aide", function()
-  position_temoin()
-  Rith.def.dessiner(BB.new(320, 320), U, {
-    nuit = false,
-    orientation = false,
-    u = U,
-    aide = false
-  })
-  local res = require("victoires_ui").conseil_destination(Rith.S.dests or { }, 2, 2)
-  return helpers.assertFalse(res and not res.choix, "aucun coup conseille en (2,2)")
-end))
 local Othello = require("board_games_othello")
 local Oth = require("bg_othello")
 local position_othello

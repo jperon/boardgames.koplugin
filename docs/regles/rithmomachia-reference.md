@@ -4,7 +4,7 @@ Sources (dans l'ordre d'autorité) :
 
 1. **[D&G]** Durnil & Guardia, *Rithmomachia: An Academic Proposal of Rules*, Espacio Matemático 2(2), 2021, pp. 130-143 (d'après Lever & Fulke 1563, appendice de Moyer, *The Philosophers' Game*, 2001). Texte intégral extrait du PDF ; les numéros de section ci-dessous sont les siens.
 2. **[MD]** `Rithmomachia.md` du plugin (traité de Boissière, 1556, résumé).
-3. **[CSV]** `rithmomachia.csv` et `DISPOSITION_INITIALE` de `rithmomachia.moon` : **seule autorité pour la disposition initiale et les étages des pyramides** (le code a le plateau en 8 colonnes × 16 lignes, y=1 camp blanc, y=16 camp noir ; les Noirs commencent).
+3. **[CSV]** `rithmomachia.csv`, lu au chargement par `ai_rithmomachia.moon` (l'ancien moteur `rithmomachia.moon` a été supprimé ; le CSV est la seule copie de la disposition) : **seule autorité pour la disposition initiale et les étages des pyramides** (le plateau a 8 colonnes × 16 lignes, y=1 camp blanc, y=16 camp noir ; les Noirs commencent).
 
 Le moteur implémente **tout ce qui suit**. Là où les sources divergent, la décision est notée « DÉCISION » ; elle est reprise en commentaire dans le code avec sa justification.
 
@@ -14,7 +14,7 @@ Le moteur implémente **tout ce qui suit**. Là où les sources divergent, la d�
 - Mouvement **irrégulier** = régulier + un décalage perpendiculaire ; il peut sauter ; il ne capture jamais (il sert à fuir).
 - Rond : exactement 1 case en diagonale (régulier) ; pas d'irrégulier. Triangle : exactement 2 cases orthogonales ; irrégulier = saut de cavalier (2+1). Carré : exactement 3 cases orthogonales ; irrégulier = 3+1.
 - Pyramide : se déplace et capture comme un carré, un triangle ou un rond (union des mouvements de ses étages restants).
-- DÉCISION : « exactement n cases » suit le code existant (`rithmomachia.moon:186-202`) ; une case d'arrivée doit être libre.
+- DÉCISION : « exactement n cases » (aucun saut pour un mouvement régulier) ; une case d'arrivée doit être libre.
 
 ## 2. Captures [D&G §5] — une capture n'est faite que par la pièce sélectionnée, **avant** son déplacement (depuis sa case actuelle) ou **après** un déplacement **régulier** (voir §3)
 

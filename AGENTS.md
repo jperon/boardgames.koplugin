@@ -41,7 +41,10 @@ Each game has two layers:
 ### Data Files
 
 - CSV files contain game configurations (board layouts, piece values)
-- Examples: `rithmomachia.csv`, `carre.csv`, `rond.csv`, `triangle.csv`
+- `rithmomachia.csv` : **seule autorité de la disposition initiale** de la
+  Rithmomachie ; `ai_rithmomachia.moon` le lit au chargement du module (chemin
+  résolu par `debug.getinfo`, idiome de `bg_uci`), donc aucune copie en dur ne
+  peut diverger. `tools/package-plugin.sh` le copie (glob `*.csv`).
 
 ### Test Directory
 

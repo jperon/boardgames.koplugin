@@ -218,72 +218,6 @@ case_depuis_tap = function(px, py, u)
   end
   return nil
 end
-local destinations
-destinations = function(jeu, x, y)
-  local res = { }
-  local index = { }
-  local _list_0 = jeu:coups_complets()
-  for _index_0 = 1, #_list_0 do
-    local _continue_0 = false
-    repeat
-      local c = _list_0[_index_0]
-      if not (c.type == "mouvement") then
-        _continue_0 = true
-        break
-      end
-      if not (c.depart[1] == x and c.depart[2] == y) then
-        _continue_0 = true
-        break
-      end
-      if c.victimes_avant and #c.victimes_avant > 0 then
-        _continue_0 = true
-        break
-      end
-      local k = c.arrivee[1] .. "," .. c.arrivee[2]
-      local e = index[k]
-      if not (e) then
-        e = {
-          x = c.arrivee[1],
-          y = c.arrivee[2],
-          capture = false,
-          sans_capture = false,
-          coups = { }
-        }
-        index[k] = e
-        res[#res + 1] = e
-      end
-      table.insert(e.coups, c)
-      if #c.victimes > 0 then
-        e.capture = true
-      else
-        e.sans_capture = true
-      end
-      _continue_0 = true
-    until true
-    if not _continue_0 then
-      break
-    end
-  end
-  for _index_0 = 1, #res do
-    local e = res[_index_0]
-    local rang = { }
-    for i, c in ipairs(e.coups) do
-      rang[c] = i
-    end
-    table.sort(e.coups, function(a, b)
-      local pa = #a.victimes > 0 and 1 or 0
-      local pb = #b.victimes > 0 and 1 or 0
-      if pa ~= pb then
-        return pa < pb
-      end
-      return rang[a] < rang[b]
-    end)
-  end
-  table.sort(res, function(a, b)
-    return a.y ~= b.y and a.y < b.y or (a.y == b.y and a.x < b.x)
-  end)
-  return res
-end
 local piece_du_trait
 piece_du_trait = function(jeu, x, y)
   local p = jeu:piece(x, y)
@@ -323,26 +257,6 @@ end
 local reserve_du_trait
 reserve_du_trait = function(jeu)
   return jeu.reserve[jeu.trait] or { }
-end
-local conseil_destination
-conseil_destination = function(dests, x, y)
-  for _index_0 = 1, #dests do
-    local d = dests[_index_0]
-    if d.x == x and d.y == y then
-      local coups = d.coups or { }
-      if #coups == 0 then
-        return nil
-      end
-      if #coups == 1 then
-        return coups[1]
-      end
-      return {
-        choix = coups,
-        capture = d.capture
-      }
-    end
-  end
-  return nil
 end
 local compte_reserves
 compte_reserves = function(jeu)
@@ -434,11 +348,9 @@ return {
   compter = compter,
   fusion = fusion,
   case_depuis_tap = case_depuis_tap,
-  destinations = destinations,
   piece_du_trait = piece_du_trait,
   retours_par_piece = retours_par_piece,
   reserve_du_trait = reserve_du_trait,
-  conseil_destination = conseil_destination,
   compte_reserves = compte_reserves,
   texte_etat = texte_etat,
   etiquette_piece = etiquette_piece,

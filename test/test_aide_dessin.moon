@@ -112,9 +112,6 @@ push helpers.runTest "rithmomachie : aide false -> la selection reste soulignee"
   Rith.def.dessiner bb, U, {nuit: false, orientation: false, u: U, aide: false}
   helpers.assertTrue rects > 4, "les 4 barres de surbrillance sont dessinées"
 
--- `conseil_destination` (message d'erreur sur destination invalide) doit rester
--- alimente par S.dests meme quand l'aide est desactivee : le dessin ne doit pas
--- avoir vide l'etat.
 -- Le dessin retourne doit montrer AUTANT de marqueurs de coups possibles :
 -- c'est la rotation des points d'aide, pas leur suppression, qui change.
 -- `orientation` est pris sur def.orientation (machine + Blancs), afin que ce
@@ -128,12 +125,6 @@ push helpers.runTest "rithmomachie : l'aide est aussi dessinee quand le plateau 
   bb.paintCircle = -> n += 1
   Rith.def.dessiner bb, U, {nuit: false, orientation: orien, u: U, aide: true}
   helpers.assertEqual n, cercles_par_dessin true, "meme nombre de disques, plateau retourne"
-
-push helpers.runTest "rithmomachie : conseil_destination intact apres un dessin sans aide", ->
-  position_temoin!
-  Rith.def.dessiner BB.new(320, 320), U, {nuit: false, orientation: false, u: U, aide: false}
-  res = require("victoires_ui").conseil_destination Rith.S.dests or {}, 2, 2
-  helpers.assertFalse res and not res.choix, "aucun coup conseille en (2,2)"
 
 -- ===========================================================================
 -- 2) Othello

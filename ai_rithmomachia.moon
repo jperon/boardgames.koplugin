@@ -6,13 +6,13 @@
 -- ===========================================================================
 -- Sections 1 à 4 de docs/regles/rithmomachia-reference.md, d'après Durnil &
 -- Guardia (dénommé [D&G] ci-dessous). Le plateau, la disposition initiale et
--- les étages des pyramides viennent UNIQUEMENT de rithmomachia.csv et
--- rithmomachia.moon (DISPOSITION_INITIALE, l.320-369) :
+-- les étages des pyramides viennent UNIQUEMENT de rithmomachia.csv, lu au
+-- chargement du module (cf. `lire_disposition`) :
 --   * plateau 8 colonnes (x = 1..8) x 16 lignes (y = 1..16), y = 1..8 moitié
 --     blanche, y = 9..16 moitié noire (§4) ; les Noirs commencent (§3).
 --   * pyramide blanche : BR16, BT25, BT36, BC49, BC64 (somme 190) ;
 --     pyramide noire : NR1, NR4, NT9, NT16, NC25, NC36 (somme 91).
--- Aucun défaut de rithmomachia.moon n'est reproduit : en particulier la
+-- Aucun défaut de l'ancien moteur n'est reproduit : en particulier la
 -- puissance n'utilise PAS log(x, 1) (bug de bord) et la valeur 1 est exclue
 -- comme base de puissance (§2.4).
 --
@@ -172,25 +172,32 @@ COLS = 8
 ROWS = 16
 NCASES = COLS * ROWS
 
--- Disposition initiale (rithmomachia.csv), seule autorité.
-DISPOSITION = {
-  {"BC25", "BC81", "", "", "", "", "BC169", "BC289"}
-  {"BC15", "BC45", "BT25", "BT20", "BT42", "BT49", "BP", "BC153"}
-  {"BT9", "BT6", "BR4", "BR16", "BR36", "BR64", "BT72", "BT81"}
-  {"", "", "BR2", "BR4", "BR6", "BR8", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "", "", "", "", "", ""}
-  {"", "", "NR9", "NR7", "NR5", "NR3", "", ""}
-  {"NT100", "NT90", "NR81", "NR49", "NR25", "NR9", "NT12", "NT16"}
-  {"NP", "NC120", "NT64", "NT56", "NT30", "NT36", "NC66", "NC28"}
-  {"NC361", "NC225", "", "", "", "", "NC121", "NC49"}
-}
+-- Disposition initiale : lue dans rithmomachia.csv, SEULE autorité (cf.
+-- docs/regles/rithmomachia-reference.md §5). Résolue par rapport au module
+-- (idiome `debug.getinfo` de bg_uci), si bien qu'aucune copie en dur ne peut
+-- plus diverger du CSV. Format : cellules séparées par « , », espaces
+-- ignorés, cellule vide = case vide, « BP » = pyramide blanche, « NP » =
+-- pyramide noire.
+CHEMIN_MODULE = (debug.getinfo 1, "S").source\match "^@?(.*)/"
+
+lire_disposition = ->
+  chemin = "#{CHEMIN_MODULE}/rithmomachia.csv"
+  f = io.open chemin
+  error "rithmomachia.csv introuvable (#{chemin})" unless f
+  texte = f\read "*a"
+  f\close!
+  lignes = [l for l in texte\gmatch "[^\r\n]+"]
+  error "rithmomachia.csv : #{#lignes} lignes, #{ROWS} attendues" unless #lignes == ROWS
+  dispo = {}
+  for i, l in ipairs lignes
+    champs = [c\match "^%s*(.-)%s*$" for c in l\gmatch "([^,]*),?"]
+    -- `gmatch` rend une dernière prise vide en fin de ligne : la retirer.
+    champs[#champs] = nil if #champs > COLS
+    error "rithmomachia.csv ligne #{i} : #{#champs} cases, #{COLS} attendues" unless #champs == COLS
+    dispo[i] = champs
+  dispo
+
+DISPOSITION = lire_disposition!
 
 PYRAMIDE_BLANCHE = {"BR16", "BT25", "BT36", "BC49", "BC64"}
 PYRAMIDE_NOIRE = {"NR1", "NR4", "NT9", "NT16", "NC25", "NC36"}

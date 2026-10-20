@@ -278,7 +278,6 @@ selectionner = function(x, y)
   local _list_0 = S.dests
   for _index_0 = 1, #_list_0 do
     local d = _list_0[_index_0]
-    d.coups = { }
     d.capture = d.regulier and #(S.jeu:captures_apres({
       x,
       y

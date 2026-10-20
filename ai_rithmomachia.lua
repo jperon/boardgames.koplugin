@@ -18,168 +18,52 @@ local MAT = 1000000
 local COLS = 8
 local ROWS = 16
 local NCASES = COLS * ROWS
-local DISPOSITION = {
-  {
-    "BC25",
-    "BC81",
-    "",
-    "",
-    "",
-    "",
-    "BC169",
-    "BC289"
-  },
-  {
-    "BC15",
-    "BC45",
-    "BT25",
-    "BT20",
-    "BT42",
-    "BT49",
-    "BP",
-    "BC153"
-  },
-  {
-    "BT9",
-    "BT6",
-    "BR4",
-    "BR16",
-    "BR36",
-    "BR64",
-    "BT72",
-    "BT81"
-  },
-  {
-    "",
-    "",
-    "BR2",
-    "BR4",
-    "BR6",
-    "BR8",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    ""
-  },
-  {
-    "",
-    "",
-    "NR9",
-    "NR7",
-    "NR5",
-    "NR3",
-    "",
-    ""
-  },
-  {
-    "NT100",
-    "NT90",
-    "NR81",
-    "NR49",
-    "NR25",
-    "NR9",
-    "NT12",
-    "NT16"
-  },
-  {
-    "NP",
-    "NC120",
-    "NT64",
-    "NT56",
-    "NT30",
-    "NT36",
-    "NC66",
-    "NC28"
-  },
-  {
-    "NC361",
-    "NC225",
-    "",
-    "",
-    "",
-    "",
-    "NC121",
-    "NC49"
-  }
-}
+local CHEMIN_MODULE = (debug.getinfo(1, "S")).source:match("^@?(.*)/")
+local lire_disposition
+lire_disposition = function()
+  local chemin = tostring(CHEMIN_MODULE) .. "/rithmomachia.csv"
+  local f = io.open(chemin)
+  if not (f) then
+    error("rithmomachia.csv introuvable (" .. tostring(chemin) .. ")")
+  end
+  local texte = f:read("*a")
+  f:close()
+  local lignes
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for l in texte:gmatch("[^\r\n]+") do
+      _accum_0[_len_0] = l
+      _len_0 = _len_0 + 1
+    end
+    lignes = _accum_0
+  end
+  if not (#lignes == ROWS) then
+    error("rithmomachia.csv : " .. tostring(#lignes) .. " lignes, " .. tostring(ROWS) .. " attendues")
+  end
+  local dispo = { }
+  for i, l in ipairs(lignes) do
+    local champs
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for c in l:gmatch("([^,]*),?") do
+        _accum_0[_len_0] = c:match("^%s*(.-)%s*$")
+        _len_0 = _len_0 + 1
+      end
+      champs = _accum_0
+    end
+    if #champs > COLS then
+      champs[#champs] = nil
+    end
+    if not (#champs == COLS) then
+      error("rithmomachia.csv ligne " .. tostring(i) .. " : " .. tostring(#champs) .. " cases, " .. tostring(COLS) .. " attendues")
+    end
+    dispo[i] = champs
+  end
+  return dispo
+end
+local DISPOSITION = lire_disposition()
 local PYRAMIDE_BLANCHE = {
   "BR16",
   "BT25",

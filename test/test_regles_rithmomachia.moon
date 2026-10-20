@@ -91,6 +91,32 @@ push helpers.runTest "§1 position initiale : aucun coup du premier joueur n'a d
       "coup (#{c.depart[1]},#{c.depart[2]})->(#{c.arrivee[1]},#{c.arrivee[2]}) capture sur la position initiale"
   verifier_victimes_legales ai, coups
 
+-- § En-tête [CSV] : la disposition initiale est LUE dans rithmomachia.csv (le
+-- moteur n'en garde plus de copie en dur). Quelques cases repères suffisent à
+-- détecter une lecture décalée ou une divergence : deux coins de chaque camp,
+-- la pyramide blanche, et le premier rang des ronds blancs (2, 4, 6, 8 aux
+-- colonnes 3 à 6 de y = 4), qui avait déjà dérivé d'une colonne (commit
+-- 8a1477e).
+push helpers.runTest "§1 position initiale : cases repères lues dans rithmomachia.csv", ->
+  ai = Ai.nouveau!
+  repere = (x, y, forme, valeur, coul) ->
+    p = ai\piece x, y
+    helpers.assertTrue p, "case (#{x},#{y}) vide"
+    helpers.assertEqual p.forme, forme, "forme en (#{x},#{y})"
+    helpers.assertEqual p.valeur, valeur, "valeur en (#{x},#{y})"
+    helpers.assertEqual p.couleur, coul, "couleur en (#{x},#{y})"
+  repere 1, 1, "carre", 25, B
+  repere 8, 1, "carre", 289, B
+  repere 1, 16, "carre", 361, N
+  repere 8, 16, "carre", 49, N
+  pyr = ai\piece 7, 2
+  helpers.assertTrue pyr, "la pyramide blanche doit être en (7,2)"
+  helpers.assertEqual pyr.forme, "pyramide", "(7,2) doit porter la pyramide blanche"
+  helpers.assertEqual #pyr.etages, 5, "la pyramide blanche a 5 étages"
+  -- Ronds blancs du premier rang : 2, 4, 6, 8 aux colonnes 3 à 6 de y = 4.
+  for i, v in ipairs {2, 4, 6, 8}
+    repere 2 + i, 4, "rond", v, B
+
 -- §5.6 : « Évalué pour les pièces adverses après chaque tour du joueur. » Sur la
 -- position initiale, aucune pièce ne doit être encerclée (les pièces sont
 -- serrées par leurs ALLIÉES : un encerclement par ses propres pièces n'existe
@@ -111,7 +137,7 @@ push helpers.runTest "§1 position initiale : jouer puis annuler rend le plateau
     helpers.assertEqual a1, h1, "hachage h1 non restauré"
     helpers.assertEqual a2, h2, "hachage h2 non restauré"
 
--- Le triangle 12 noir est en (7,14) dans DISPOSITION ; ses 4 coups (2 réguliers
+-- Le triangle 12 noir est en (7,14) dans rithmomachia.csv ; ses 4 coups (2 réguliers
 -- de 2 cases, 2 sauts de cavalier) ne doivent jamais capturer au premier tour.
 push helpers.runTest "§1 position initiale : le triangle 12 de (7,14) a 4 coups sans victime", ->
   ai = Ai.nouveau!
