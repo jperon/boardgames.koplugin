@@ -30,14 +30,7 @@ local ok_ds, DataStorage = pcall(require, "datastorage")
 local FICHIER_PARTIE = "rithmomachia_partie.sav"
 local FICHIER_CONFIG = "rithmomachia_config.sav"
 local CHEMIN_PARTIE = ok_ds and tostring(DataStorage.getDataDir()) .. "/" .. tostring(FICHIER_PARTIE) or nil
-local trace
-trace = function(msg, ...)
-  local ok, logger = pcall(require, "logger")
-  if ok and logger and logger.warn then
-    logger.warn("TRACE boardgames : rithmomachia : " .. tostring(msg), ...)
-  end
-  return true
-end
+local trace = ui_common.traceur("rithmomachia")
 local valeur_de
 valeur_de = function(p)
   if not (p) then

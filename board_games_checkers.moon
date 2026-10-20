@@ -43,14 +43,11 @@ AiCheckers = require "ai_checkers"
 Pdn = require "bg_pdn"
 {:NullesDames} = require "bg_nulles_dames"
 BasePlateau = require("bg_plateau").BasePlateau
+ui_common = require "ui_common"
 
--- Trace de journal (logger absent en test pur) ; niveau warn pour apparaître
--- dans le journal de l'émulateur.
-trace = (nom, ...) ->
-  ok, logger = pcall require, "logger"
-  if ok and logger and logger.warn
-    logger.warn "TRACE boardgames :", nom, ...
-  true
+-- Trace de journal (fabrique commune `ui_common.traceur`, variante a prefixe
+-- PAR APPEL : les appels passent deja le contexte en premier argument).
+trace = ui_common.traceur!
 
 -- Fabrique un `def` pour une variante de taille donnée. Chaque appel crée son
 -- propre moteur (fermé par les fonctions du def) et ses propres sprites.

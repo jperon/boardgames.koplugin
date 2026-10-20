@@ -33,20 +33,18 @@ import open from io
 Latrunculorum = require"ai_latrunculorum"
 Notation = require"bg_notation"
 BasePlateau = require("bg_plateau").BasePlateau
+ui_common = require"ui_common"
 joueurs = {'blancs', 'noirs'}
 
 FICHIER_JEU = "latrunculorum_machine.sav"
 FICHIER_CONFIG = "latrunculorum_config.sav"
 CHEMIN_JEU = "#{DataStorage\getDataDir!}/#{FICHIER_JEU}"
 
--- Trace de journal (niveau warn pour apparaitre dans le journal de
--- l'emulateur) : sert aux parcours de fumee a prouver chaque action. La base
--- trace deja ouverture/tap/coup/annuler/nouvelle partie/bouton.
-trace = (msg, ...) ->
-  ok, logger = pcall require, "logger"
-  if ok and logger and logger.warn
-    logger.warn "TRACE boardgames : latrunculorum : #{msg}", ...
-  true
+-- Trace de journal (fabrique commune `ui_common.traceur`, prefixe fixe) ;
+-- niveau warn pour apparaitre dans le journal de l'emulateur : sert aux
+-- parcours de fumee a prouver chaque action. La base trace deja
+-- ouverture/tap/coup/annuler/nouvelle partie/bouton.
+trace = ui_common.traceur "latrunculorum"
 
 -- ---------------------------------------------------------------------------
 -- Logique pure (aucune dependance KOReader) : interaction tap->coup,

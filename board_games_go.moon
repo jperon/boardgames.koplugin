@@ -45,6 +45,7 @@ Ouverture = require("bg_ouverture").Ouverture
 Reglages = require("bg_ouverture").Reglages
 Sgf = require "bg_sgf"
 Partie = require "bg_partie"
+ui_common = require"ui_common"
 
 -- Tailles propostees, dans l'ordre du cycle du bouton « Taille ».
 TAILLES = {9, 13, 19}
@@ -89,13 +90,10 @@ taille_courante = TAILLE_DEFAUT
 -- referment (fixer_taille...) le voient comme un local et non comme un global.
 local def
 
--- Journalisation facultative (comme dans bg_plateau) : sans `logger` de
--- KOReader, silencieuse.
-trace = (prefixe, ...) ->
-  ok, logger = pcall require, "logger"
-  if ok and logger and logger.warn
-    logger.warn "TRACE boardgames :", prefixe, ...
-  true
+-- Journalisation facultative (fabrique commune `ui_common.traceur`, variante
+-- a prefixe PAR APPEL : les appels passent deja « go : ... » en premier
+-- argument). Sans `logger` de KOReader, silencieuse.
+trace = ui_common.traceur!
 
 -- Un nombre en notation francaise (38.5 -> "38,5").
 fr = (v) ->

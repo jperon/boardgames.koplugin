@@ -20,6 +20,7 @@ local Ouverture = require("bg_ouverture").Ouverture
 local Reglages = require("bg_ouverture").Reglages
 local Sgf = require("bg_sgf")
 local Partie = require("bg_partie")
+local ui_common = require("ui_common")
 local TAILLES = {
   9,
   13,
@@ -133,14 +134,7 @@ local HOSHI = {
 local message = nil
 local taille_courante = TAILLE_DEFAUT
 local def
-local trace
-trace = function(prefixe, ...)
-  local ok, logger = pcall(require, "logger")
-  if ok and logger and logger.warn then
-    logger.warn("TRACE boardgames :", prefixe, ...)
-  end
-  return true
-end
+local trace = ui_common.traceur()
 local fr
 fr = function(v)
   return tostring(v):gsub("%.", ",")

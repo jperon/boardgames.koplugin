@@ -58,9 +58,37 @@ taille_px_vers_police = (px) ->
   else
     max(1, px)
 
+-- Journalisation facultative des jeux (niveau warn : les lignes « TRACE ... »
+-- apparaissent dans le journal de l'emulateur, cf. test/smoke_emulateur.sh).
+-- `logger` est charge par pcall : en test pur (LuaJIT sans KOReader) le module
+-- est absent et la trace reste silencieuse, sans erreur.
+--
+-- `traceur prefixe` renvoie la fonction `trace` a prefixe FIXE, appelee
+-- `trace "message", ...` ; la ligne ecrite est
+-- « TRACE boardgames : <prefixe> : <message> ... ».
+-- `traceur!` (sans argument) renvoie la variante dont le prefixe est donne a
+-- CHAQUE appel (`trace "go : komi", k`), pour les jeux qui passent deja leur
+-- contexte en premier argument ; la ligne ecrite est
+-- « TRACE boardgames : <prefixe> ... ». Meme niveau (warn), meme tolerance a
+-- l'absence de logger, et renvoie toujours vrai.
+traceur = (prefixe) ->
+  if prefixe == nil
+    (...) ->
+      ok, logger = pcall require, "logger"
+      if ok and logger and logger.warn
+        logger.warn "TRACE boardgames :", ...
+      true
+  else
+    (msg, ...) ->
+      ok, logger = pcall require, "logger"
+      if ok and logger and logger.warn
+        logger.warn "TRACE boardgames : #{prefixe} : #{msg}", ...
+      true
+
 {
   calculate_board_dimensions: calculate_board_dimensions
   create_board_buffer: create_board_buffer
   setup_tap_gesture: setup_tap_gesture
   taille_px_vers_police: taille_px_vers_police
+  traceur: traceur
 }

@@ -59,14 +59,10 @@ FICHIER_PARTIE = "rithmomachia_partie.sav"
 FICHIER_CONFIG = "rithmomachia_config.sav"
 CHEMIN_PARTIE = ok_ds and "#{DataStorage.getDataDir!}/#{FICHIER_PARTIE}" or nil
 
--- Trace de journal (logger absent en test pur) ; niveau warn pour apparaitre
--- dans le journal de l'emulateur. La base trace deja ouverture / tap / bouton /
--- coup / annulation / nouvelle partie.
-trace = (msg, ...) ->
-  ok, logger = pcall require, "logger"
-  if ok and logger and logger.warn
-    logger.warn "TRACE boardgames : rithmomachia : #{msg}", ...
-  true
+-- Trace de journal (fabrique commune `ui_common.traceur`, prefixe fixe) ;
+-- niveau warn pour apparaitre dans le journal de l'emulateur. La base trace
+-- deja ouverture / tap / bouton / coup / annulation / nouvelle partie.
+trace = ui_common.traceur "rithmomachia"
 
 -- ===========================================================================
 -- Aides pures

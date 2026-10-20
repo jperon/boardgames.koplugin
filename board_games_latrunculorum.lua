@@ -11,6 +11,7 @@ open = io.open
 local Latrunculorum = require("ai_latrunculorum")
 local Notation = require("bg_notation")
 local BasePlateau = require("bg_plateau").BasePlateau
+local ui_common = require("ui_common")
 local joueurs = {
   'blancs',
   'noirs'
@@ -18,14 +19,7 @@ local joueurs = {
 local FICHIER_JEU = "latrunculorum_machine.sav"
 local FICHIER_CONFIG = "latrunculorum_config.sav"
 local CHEMIN_JEU = tostring(DataStorage:getDataDir()) .. "/" .. tostring(FICHIER_JEU)
-local trace
-trace = function(msg, ...)
-  local ok, logger = pcall(require, "logger")
-  if ok and logger and logger.warn then
-    logger.warn("TRACE boardgames : latrunculorum : " .. tostring(msg), ...)
-  end
-  return true
-end
+local trace = ui_common.traceur("latrunculorum")
 local deselectionner
 deselectionner = function(etat)
   etat.depart, etat.chemin = nil, { }

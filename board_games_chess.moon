@@ -100,13 +100,9 @@ piece_origine = (rect, l, t, w, h) ->
   baseline = rect.y + rect.h / 2 + t - h / 2
   x, baseline
 
--- Trace de journal : sert aux parcours de fumee a prouver chaque action.
--- pcall : logger absent en test pur.
-trace = (...) ->
-  ok, logger = pcall require, "logger"
-  if ok and logger and logger.warn
-    logger.warn "TRACE boardgames : chess :", ...
-  true
+-- Trace de journal : fabrique commune (ui_common.traceur), prefixe fixe.
+-- Le logger reste facultatif (pcall) : en test pur la trace est silencieuse.
+trace = ui_common.traceur "chess"
 
 -- Second fichier : config de la partie contre la machine (adversaire, couleur
 -- de l'humain, niveau). Format dump inchange (chess_machine.sav).

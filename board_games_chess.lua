@@ -83,14 +83,7 @@ piece_origine = function(rect, l, t, w, h)
   local baseline = rect.y + rect.h / 2 + t - h / 2
   return x, baseline
 end
-local trace
-trace = function(...)
-  local ok, logger = pcall(require, "logger")
-  if ok and logger and logger.warn then
-    logger.warn("TRACE boardgames : chess :", ...)
-  end
-  return true
-end
+local trace = ui_common.traceur("chess")
 local CHEMIN_CONFIG = tostring(DataStorage:getDataDir()) .. "/chess_machine.sav"
 local sum
 sum = function(self)

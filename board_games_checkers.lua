@@ -16,14 +16,8 @@ local Pdn = require("bg_pdn")
 local NullesDames
 NullesDames = require("bg_nulles_dames").NullesDames
 local BasePlateau = require("bg_plateau").BasePlateau
-local trace
-trace = function(nom, ...)
-  local ok, logger = pcall(require, "logger")
-  if ok and logger and logger.warn then
-    logger.warn("TRACE boardgames :", nom, ...)
-  end
-  return true
-end
+local ui_common = require("ui_common")
+local trace = ui_common.traceur()
 local def_dames
 def_dames = function(taille)
   local nom

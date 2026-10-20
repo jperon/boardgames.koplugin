@@ -54,9 +54,30 @@ taille_px_vers_police = function(px)
     return max(1, px)
   end
 end
+local traceur
+traceur = function(prefixe)
+  if prefixe == nil then
+    return function(...)
+      local ok, logger = pcall(require, "logger")
+      if ok and logger and logger.warn then
+        logger.warn("TRACE boardgames :", ...)
+      end
+      return true
+    end
+  else
+    return function(msg, ...)
+      local ok, logger = pcall(require, "logger")
+      if ok and logger and logger.warn then
+        logger.warn("TRACE boardgames : " .. tostring(prefixe) .. " : " .. tostring(msg), ...)
+      end
+      return true
+    end
+  end
+end
 return {
   calculate_board_dimensions = calculate_board_dimensions,
   create_board_buffer = create_board_buffer,
   setup_tap_gesture = setup_tap_gesture,
-  taille_px_vers_police = taille_px_vers_police
+  taille_px_vers_police = taille_px_vers_police,
+  traceur = traceur
 }
