@@ -145,7 +145,11 @@ everest, mariana, hell) ; « random » tire un des modes concrets. Hell = platea
 entièrement plat (0) ; Everest `h = 2·(min(r, 9−r) + min(c, 9−c))` (r, c de 0
 à 9), maximum 16 ; Mariana = 16 − Everest. L'équité officielle n'est **pas**
 obtenue par symétrie : aucune des 39 cartes aléatoires échantillonnées n'est
-symétrique.
+symétrique. Elle porte, d'après la mesure de l'échantillon, sur le **coût de
+traversée** : la somme des coûts minimaux de sortie des 6 cases de départ
+diffère d'au plus 7 % entre les deux camps, et le meilleur coût de sortie d'une
+Sentinelle d'au plus 2 ; la hauteur moyenne des cases de départ, elle, n'est
+pas égalisée (écarts jusqu'à 2 observés).
 
 ## 2. Modèle de données (conventions exactes)
 
@@ -265,18 +269,20 @@ Un seul générateur paramétré, pas sept générateurs :
 2. amplitude et rugosité par mode : `plat` (0), `plaines` (woodlands, meadows),
    `vallees` (creux central), `montagnes` (crêtes), `aleatoire` (tire un mode
    concret ; affiché « Aléatoire : Montagnes ») ;
-3. **symétrie 180°** imposée : `h[x][y] = h[11-x][11-y]` → les deux traversées
-   sont strictement équivalentes. C'est un **écart conscient** par rapport à
-   l'officiel, dont les cartes aléatoires ne sont pas symétriques (§1, D7) :
-   on garantit ici une équité plus forte que celle du jeu officiel. La
-   disposition palindromique `S V E E V S` sur les colonnes 3..8 est invariante
-   par cette rotation, donc les deux camps sont strictement équivalents ; de
-   plus, les coûts étant symétriques, le coût minimal de traversée d'une rangée
-   à l'autre est de toute façon le même dans les deux sens.
+3. **aucune symétrie imposée**, comme l'officiel (§1, D7) ;
 4. **lissage** jusqu'à `|Δh| ≤ 2` sur toute arête orthogonale (relaxation :
-   descendre la case la plus haute), en préservant la symétrie ;
-5. décalage pour que le **minimum soit 0** (comme l'officiel), et non une
-   moyenne ≈ 3 ; bord de départ à hauteur comparable des deux côtés.
+   descendre la case la plus haute) ;
+5. décalage pour que le **minimum soit 0** (comme l'officiel) ;
+6. **contrôle d'équité** par rejet, sur le critère mesuré chez l'officiel :
+   pour chaque camp, `C(camp)` = somme, sur ses 6 cases de départ, du coût
+   minimal de sortie (plus court chemin orthogonal de coût `|Δh|+1` jusqu'à la
+   rangée de sortie, **+1** pour sortir, plateau vide) et `S(camp)` = minimum
+   de ce coût sur ses deux cases de Sentinelle. La carte est acceptée si
+   `|C(1) − C(2)| ≤ 0,07 · max(C(1), C(2))` **et** `|S(1) − S(2)| ≤ 2` (bornes
+   = maxima observés sur l'échantillon officiel). Sinon on régénère avec la
+   sous-graine `(graine, essai)` — déterministe —, au plus 50 essais, puis on
+   garde la carte la plus équilibrée rencontrée. La hauteur des cases de
+   départ n'entre pas dans le critère (l'officiel ne l'égalise pas).
 
 Amplitudes calibrées sur l'échantillon officiel : plat 0 ; plaines
 (woodlands/meadows) maximum 4–7 ; vallées et montagnes maximum 8–11 ;
@@ -285,7 +291,7 @@ aléatoire = tirage d'un mode concret ; everest et mariana = formules exactes
 
 La graine est mémorisée dans l'état et dans la sauvegarde. Le générateur doit
 être **déterministe** (même graine = même carte) et testable : un test vérifie
-la symétrie 180°, la contrainte `|Δh| ≤ 2` entre cases orthogonalement
+le critère d'équité (étape 6) sur 200 graines, la contrainte `|Δh| ≤ 2` entre cases orthogonalement
 adjacentes, le minimum 0, le maximum ≤ 16, la reproductibilité, et les
 formules Everest / Mariana.
 
@@ -589,7 +595,7 @@ Chaque point ci-dessous a été vérifié dans le moteur de référence officiel
 | **D4** | **Spéciaux de l'Explorateur** : permettent-ils d'**attaquer** et de **sortir** ? | OUI pour les deux ; les deux coups peuvent mener hors du plateau (sortie). | Moteur |
 | **D5** | **Aucun coup légal** (toutes les pièces bloquées) : les règles ne disent rien. | Le cas « plus aucune pièce sur le plateau » est couvert par l'élimination (D14). Reste le camp dont toutes les pièces sont bloquées : **décision d'auteur** — fin de partie, départage comme à la limite de 200 plis, raison `blocage`. Seule règle maison ; pas de `pass` au journal. | Décision d'auteur |
 | **D6** | **Plage de hauteurs** : les règles ne donnent pas le maximum. | 0..16, minimum ramené à 0 ; `|Δh| ≤ 2` entre cases orthogonalement adjacentes. | API du générateur + moteur |
-| **D7** | **Équité du terrain** : symétrie 180° suffit-elle ? | L'officiel n'est **pas** symétrique (aucune des 39 cartes aléatoires échantillonnées n'est symétrique) ; on garde malgré tout la symétrie 180°, écart conscient qui garantit une équité plus forte. | Échantillon API |
+| **D7** | **Équité du terrain** : comment la garantir ? | Pas de symétrie, comme l'officiel (aucune des 39 cartes aléatoires échantillonnées n'est symétrique). L'équité est contrôlée par rejet sur le coût de traversée (§4, étape 6) : écart des sommes de coûts de sortie ≤ 7 %, écart du meilleur coût de Sentinelle ≤ 2 — bornes mesurées sur l'échantillon officiel. | Échantillon API |
 | **D8** | **Limite de 200** : plis ou tours complets ? | 200 **actions** (plis) : le compteur `moveCount` du moteur est incrémenté à chaque action, constante 200. | Moteur |
 | **D9** | **Départage** : « la pièce la plus proche » — et si deux pièces sont à égalité ? | Algorithme exact du §1 : score, puis pièce la plus proche de la sortie (rangées restant à franchir, 0 sur la rangée de sortie), à distance égale la plus forte ; sinon nulle. | Moteur |
 | **D10** | **Bonus Avant-garde** : coût du **plus court** chemin exactement 4, ou « a dépensé 4 » ? | Coût **minimal** = 4 exactement (entrée dans la cible comprise). | Moteur et texte |
@@ -603,7 +609,7 @@ Chaque point ci-dessous a été vérifié dans le moteur de référence officiel
 
 0. **Prérequis partagés** (§10.3) + tests : `bg_partie` (3 en-têtes),
    `bg_visionneuse` (config passée à `rejouer`). Rien d'autre.
-1. **`bg_traversal` + tests** : génération (symétrie, `|Δh| ≤ 2`, minimum 0,
+1. **`bg_traversal` + tests** : génération (équité, `|Δh| ≤ 2`, minimum 0,
    maximum ≤ 16, graine), coûts, `atteignables`/`attaques`/`sorties` (dont D1–D4,
    D10–D11), combat, sortie/score, élimination, répétition, sorties multiples,
    spéciaux qui attaquent et sortent, formats base 17, fin de partie (limite de
