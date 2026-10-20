@@ -11,6 +11,7 @@ do
   insert, remove, sort, concat = _obj_0.insert, _obj_0.remove, _obj_0.sort, _obj_0.concat
 end
 local Zobrist = require("zobrist")
+local Notation = require("bg_notation")
 local BLANC = 1
 local NOIR = 2
 local MAT = 1000000
@@ -717,6 +718,238 @@ split_esp = function(s)
   end
   return _accum_0
 end
+local case_nom
+case_nom = function(x, y)
+  return Notation.nom(COLS + 1 - x, y, ROWS, true)
+end
+local case_moteur
+case_moteur = function(nom)
+  local x, y = Notation.case(nom, COLS, ROWS, true)
+  if not (x) then
+    return nil
+  end
+  return COLS + 1 - x, y
+end
+local coder_victimes
+coder_victimes = function(vs)
+  local parts = { }
+  for _index_0 = 1, #vs do
+    local v = vs[_index_0]
+    local s = case_nom(v.pos[1], v.pos[2])
+    if v.etage then
+      s = s .. ":" .. tostring(v.etage)
+    end
+    parts[#parts + 1] = s
+  end
+  return concat(parts, ",")
+end
+local decoder_victimes
+decoder_victimes = function(texte)
+  local vs = { }
+  for part in (texte or ""):gmatch("[^,]+") do
+    local nom = (part:match("^([%a%d]+):%d+$")) or part
+    local etage = tonumber(part:match(":(%d+)$"))
+    local x, y = case_moteur(nom)
+    if not (x) then
+      return nil
+    end
+    vs[#vs + 1] = {
+      pos = {
+        x,
+        y
+      },
+      etage = etage
+    }
+  end
+  return vs
+end
+local cle_reserve
+cle_reserve = function(p)
+  if p.forme == "pyramide" then
+    local cs
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_0 = p.etages
+      for _index_0 = 1, #_list_0 do
+        local e = _list_0[_index_0]
+        _accum_0[_len_0] = tostring(FORME_LETTRE[e.forme]) .. tostring(e.valeur)
+        _len_0 = _len_0 + 1
+      end
+      cs = _accum_0
+    end
+    sort(cs)
+    return (tostring(p.couleur) .. "P{") .. concat(cs, "+") .. "}"
+  else
+    return tostring(p.couleur) .. tostring(FORME_LETTRE[p.forme]) .. tostring(p.valeur)
+  end
+end
+local piece_depuis_cle
+piece_depuis_cle = function(s)
+  local coul, lettre, val = s:match("^(%d)([RTC])(%d+)$")
+  if coul then
+    return {
+      forme = LETTRE_FORME[lettre],
+      couleur = tonumber(coul),
+      valeur = tonumber(val)
+    }
+  end
+  local stages
+  coul, stages = s:match("^(%d)P%{(.*)%}$")
+  if not (coul) then
+    return nil
+  end
+  local etages = { }
+  for part in stages:gmatch("[^+]+") do
+    local f, v = part:match("^([RTC])(%d+)$")
+    if not (f) then
+      return nil
+    end
+    etages[#etages + 1] = {
+      forme = LETTRE_FORME[f],
+      couleur = tonumber(coul),
+      valeur = tonumber(v)
+    }
+  end
+  if #etages == 0 then
+    return nil
+  end
+  return {
+    forme = "pyramide",
+    couleur = tonumber(coul),
+    etages = etages
+  }
+end
+local codage_coup
+codage_coup = function(c)
+  if c.type == "retour" then
+    return "+" .. tostring(case_nom(c.arrivee[1], c.arrivee[2])) .. "=" .. tostring(cle_reserve(c.choix.entry))
+  end
+  local base = case_nom(c.depart[1], c.depart[2])
+  local va = c.victimes_avant
+  if va and #va > 0 then
+    base = base .. ("x" .. coder_victimes(va))
+    base = base .. (">" .. case_nom(c.relais[1], c.relais[2]))
+  end
+  base = base .. case_nom(c.arrivee[1], c.arrivee[2])
+  local vs = c.victimes
+  if not (vs and #vs > 0) then
+    return base
+  end
+  return base .. "x" .. coder_victimes(vs)
+end
+local decodage_coup
+decodage_coup = function(s)
+  if not (type(s) == "string" and s ~= "") then
+    return nil
+  end
+  if s:sub(1, 1) == "+" then
+    local nom, cle = s:match("^%+(%a%d+)=(.+)$")
+    if not (nom and cle) then
+      return nil
+    end
+    local x, y = case_moteur(nom)
+    if not (x) then
+      return nil
+    end
+    local entry = piece_depuis_cle(cle)
+    if not (entry) then
+      return nil
+    end
+    return {
+      type = "retour",
+      depart = nil,
+      arrivee = {
+        x,
+        y
+      },
+      victimes = { },
+      victimes_avant = { },
+      relais = nil,
+      choix = {
+        entry = entry
+      }
+    }
+  end
+  local gauche = nil
+  local queue = s
+  if s:find(">", 1, true) then
+    gauche, queue = s:match("^([^>]*)>(.*)$")
+    if not (gauche and queue ~= "") then
+      return nil
+    end
+  end
+  local va = { }
+  local relais = nil
+  local partir = gauche or queue
+  local dnom = partir:match("^(%a%d+)")
+  if not (dnom) then
+    return nil
+  end
+  local dx, dy = case_moteur(dnom)
+  if not (dx) then
+    return nil
+  end
+  local restant = partir:sub(#dnom + 1)
+  if gauche then
+    if not (restant:sub(1, 1) == "x" and #restant > 1) then
+      return nil
+    end
+    va = decoder_victimes(restant:sub(2))
+    if not (va and #va > 0) then
+      return nil
+    end
+    local rnom = queue:match("^(%a%d+)")
+    if not (rnom) then
+      return nil
+    end
+    local rx, ry = case_moteur(rnom)
+    if not (rx) then
+      return nil
+    end
+    relais = {
+      rx,
+      ry
+    }
+    queue = queue:sub(#rnom + 1)
+  else
+    queue = restant
+  end
+  local anom = queue:match("^(%a%d+)")
+  if not (anom) then
+    return nil
+  end
+  local ax, ay = case_moteur(anom)
+  if not (ax) then
+    return nil
+  end
+  queue = queue:sub(#anom + 1)
+  local vs = { }
+  if queue ~= "" then
+    if not (queue:sub(1, 1) == "x" and #queue > 1) then
+      return nil
+    end
+    vs = decoder_victimes(queue:sub(2))
+    if not (vs and #vs > 0) then
+      return nil
+    end
+  end
+  return {
+    type = "mouvement",
+    depart = {
+      dx,
+      dy
+    },
+    arrivee = {
+      ax,
+      ay
+    },
+    victimes = vs,
+    victimes_avant = va,
+    relais = relais,
+    choix = { }
+  }
+end
 local chemin_libre
 chemin_libre = function(c, x0, y0, x1, y1)
   local dx = signe(x1 - x0)
@@ -866,8 +1099,8 @@ candidats_allies = function(c, col, mi, vi, av)
   end
   return n
 end
-local combinaisons
-combinaisons = function(choix, k, courant, res)
+local sous_ensembles
+sous_ensembles = function(choix, k, courant, res)
   if k > #choix then
     do
       local _accum_0 = { }
@@ -885,12 +1118,36 @@ combinaisons = function(choix, k, courant, res)
   for _index_0 = 1, #_list_0 do
     local opt = _list_0[_index_0]
     courant[#courant + 1] = opt
-    combinaisons(choix, k + 1, courant, res)
+    sous_ensembles(choix, k + 1, courant, res)
+    courant[#courant] = nil
+  end
+  return sous_ensembles(choix, k + 1, courant, res)
+end
+local produit
+produit = function(listes, k, courant, res)
+  if k > #listes then
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _index_0 = 1, #courant do
+        local x = courant[_index_0]
+        _accum_0[_len_0] = x
+        _len_0 = _len_0 + 1
+      end
+      res[#res + 1] = _accum_0
+    end
+    return 
+  end
+  local _list_0 = listes[k]
+  for _index_0 = 1, #_list_0 do
+    local opt = _list_0[_index_0]
+    courant[#courant + 1] = opt
+    produit(listes, k + 1, courant, res)
     courant[#courant] = nil
   end
 end
-local resolutions_capture
-resolutions_capture = function(c, mx, my, us, n_u, piece, ennemis, av)
+local options_capture
+options_capture = function(c, mx, my, us, n_u, piece, ennemis, av)
   local choix = { }
   local mi = idx(mx, my)
   local col = piece.couleur
@@ -975,11 +1232,21 @@ resolutions_capture = function(c, mx, my, us, n_u, piece, ennemis, av)
       end
     end
   end
+  return choix
+end
+local resolutions_capture
+resolutions_capture = function(c, mx, my, us, n_u, piece, ennemis, av, complets)
+  local choix = options_capture(c, mx, my, us, n_u, piece, ennemis, av)
   if #choix == 0 then
     return COMBOS_VIDE
   end
   local combos = { }
-  combinaisons(choix, 1, { }, combos)
+  if complets then
+    sous_ensembles(choix, 1, { }, combos)
+  else
+    produit(choix, 1, { }, combos)
+    combos[#combos + 1] = VIDE
+  end
   return combos
 end
 local DESTBUF = { }
@@ -1047,7 +1314,7 @@ destinations_piece = function(c, x, y, us)
   return n
 end
 local mouvements_piece
-mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av, res)
+mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av, res, complets)
   local i0 = idx(x, y)
   local n_d = destinations_piece(c, x, y, us)
   for k = 1, n_d do
@@ -1057,7 +1324,7 @@ mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av, res)
       local i1 = idx(nx, ny)
       c[i0] = nil
       c[i1] = piece
-      local combos = resolutions_capture(c, nx, ny, us, n_u, piece, ennemis, av)
+      local combos = resolutions_capture(c, nx, ny, us, n_u, piece, ennemis, av, complets)
       c[i1] = nil
       c[i0] = piece
       for _index_0 = 1, #combos do
@@ -1073,6 +1340,8 @@ mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av, res)
             ny
           },
           victimes = combo,
+          victimes_avant = VIDE,
+          relais = nil,
           choix = { }
         }
       end
@@ -1088,11 +1357,156 @@ mouvements_piece = function(c, x, y, piece, us, n_u, ennemis, av, res)
           ny
         },
         victimes = VIDE,
+        victimes_avant = VIDE,
+        relais = nil,
         choix = { }
       }
     end
   end
   return res
+end
+local xy_de
+xy_de = function(a, b)
+  if type(a) == "table" then
+    return a[1], a[2]
+  end
+  return a, b
+end
+local copie_plateau
+copie_plateau = function(c)
+  local cc = { }
+  for i = 1, NCASES do
+    cc[i] = c[i]
+  end
+  return cc
+end
+local retirer_victime
+retirer_victime = function(cc, v)
+  if not (type(v) == "table" and type(v.pos) == "table") then
+    return false
+  end
+  local x, y = v.pos[1], v.pos[2]
+  if not (dans(x, y)) then
+    return false
+  end
+  local i = idx(x, y)
+  local p = cc[i]
+  if not (p) then
+    return false
+  end
+  if not (v.etage) then
+    cc[i] = nil
+    return true
+  end
+  if not (p.forme == "pyramide") then
+    return false
+  end
+  local et = { }
+  for k, e in ipairs(p.etages) do
+    if not (k == v.etage) then
+      et[k] = e
+    end
+  end
+  if #et == #p.etages then
+    return false
+  end
+  if #et == 0 then
+    cc[i] = nil
+  else
+    cc[i] = {
+      forme = "pyramide",
+      couleur = p.couleur,
+      etages = et
+    }
+  end
+  return true
+end
+local mouvement_regulier
+mouvement_regulier = function(c, piece, x0, y0, x1, y1)
+  local i0, i1 = idx(x0, y0), idx(x1, y1)
+  if i0 == i1 then
+    return false
+  end
+  local ok = false
+  local _list_0 = formes_de(piece)
+  for _index_0 = 1, #_list_0 do
+    local u = _list_0[_index_0]
+    if REG_T[i0][u.forme][i1] then
+      ok = true
+      break
+    end
+  end
+  if not (ok) then
+    return false
+  end
+  local ch = CHEMIN[i0][i1]
+  if not (ch) then
+    return false
+  end
+  for k = 1, #ch do
+    if c[ch[k]] then
+      return false
+    end
+  end
+  return true
+end
+local liste_ennemis
+liste_ennemis = function(c, coul)
+  local res = { }
+  for i = 1, NCASES do
+    local p = c[i]
+    if p and p.couleur ~= coul then
+      res[#res + 1] = {
+        i = i,
+        x = XI[i],
+        y = YI[i],
+        p = p
+      }
+    end
+  end
+  return res
+end
+local aplatir
+aplatir = function(choix)
+  local res = { }
+  for _index_0 = 1, #choix do
+    local groupe = choix[_index_0]
+    for _index_1 = 1, #groupe do
+      local opt = groupe[_index_1]
+      res[#res + 1] = opt
+    end
+  end
+  return res
+end
+local option_legale
+option_legale = function(opts, v)
+  if not (type(v) == "table" and type(v.pos) == "table") then
+    return false
+  end
+  local ev = v.etage or nil
+  for _index_0 = 1, #opts do
+    local o = opts[_index_0]
+    if o.pos[1] == v.pos[1] and o.pos[2] == v.pos[2] and (o.etage or nil) == ev then
+      return true
+    end
+  end
+  return false
+end
+local sans_doublon_case
+sans_doublon_case = function(vs)
+  local vus = { }
+  for _index_0 = 1, #vs do
+    local v = vs[_index_0]
+    if not (type(v) == "table" and type(v.pos) == "table") then
+      return false
+    end
+    local k = tostring(v.pos[1]) .. "," .. tostring(v.pos[2])
+    if vus[k] then
+      return false
+    end
+    vus[k] = true
+  end
+  return true
 end
 local etat_vide
 etat_vide = function()
@@ -1120,7 +1534,9 @@ etat_vide = function()
     },
     sans_progres = 0,
     _gagnant = nil,
-    _raison_fin = nil
+    _raison_fin = nil,
+    encercles = { },
+    sans_verification = false
   }
 end
 local ORDRE_VICTOIRES = {
@@ -1335,6 +1751,8 @@ do
   _with_0.NOIR = NOIR
   _with_0.REG = REG
   _with_0.IRR = IRR
+  _with_0.codage_coup = codage_coup
+  _with_0.decodage_coup = decodage_coup
   _with_0.vide = function()
     local j = etat_vide()
     setmetatable(j, {
@@ -1455,6 +1873,8 @@ do
           j.pyramide_capturee[BLANC] = val == "1"
         elseif cle == "pyramide2" then
           j.pyramide_capturee[NOIR] = val == "1"
+        elseif cle == "sansverif" then
+          j.sans_verification = val == "1"
         end
         _continue_0 = true
       until true
@@ -1681,68 +2101,97 @@ do
         return self:_set(i, nil, e)
       end
     end,
-    _a_un_mouvement = function(self, i, p)
+    _encerclee = function(self, i, p, coul)
       local x, y = XI[i], YI[i]
       local _list_0 = formes_de(p)
       for _index_0 = 1, #_list_0 do
         local u = _list_0[_index_0]
         local _list_1 = REG[u.forme]
         for _index_1 = 1, #_list_1 do
-          local o = _list_1[_index_1]
-          local nx = x + o[1]
-          local ny = y + o[2]
-          if dans(nx, ny) and not self.c[idx(nx, ny)] then
-            local ch = CHEMIN[i][idx(nx, ny)]
-            local libre = true
-            for k = 1, #ch do
-              if self.c[ch[k]] then
-                libre = false
-                break
+          local _continue_0 = false
+          repeat
+            local o = _list_1[_index_1]
+            local nx, ny = x + o[1], y + o[2]
+            if not (dans(nx, ny)) then
+              _continue_0 = true
+              break
+            end
+            local di = idx(nx, ny)
+            local q = self.c[di]
+            if q then
+              if not (q.couleur == coul) then
+                return false
+              end
+            else
+              local ch = CHEMIN[i][di]
+              local bloque = false
+              for k = 1, #ch do
+                local b = self.c[ch[k]]
+                if b then
+                  bloque = true
+                  if not (b.couleur == coul) then
+                    return false
+                  end
+                end
+              end
+              if not (bloque) then
+                return false
               end
             end
-            if libre then
-              return true
-            end
+            _continue_0 = true
+          until true
+          if not _continue_0 then
+            break
           end
         end
-      end
-      local _list_1 = formes_de(p)
-      for _index_0 = 1, #_list_1 do
-        local u = _list_1[_index_0]
         local _list_2 = IRR[u.forme]
         for _index_1 = 1, #_list_2 do
-          local o = _list_2[_index_1]
-          local nx = x + o[1]
-          local ny = y + o[2]
-          if dans(nx, ny) and not self.c[idx(nx, ny)] then
-            return true
+          local _continue_0 = false
+          repeat
+            local o = _list_2[_index_1]
+            local nx, ny = x + o[1], y + o[2]
+            if not (dans(nx, ny)) then
+              _continue_0 = true
+              break
+            end
+            local q = self.c[idx(nx, ny)]
+            if not (q) then
+              return false
+            end
+            if not (q.couleur == coul) then
+              return false
+            end
+            _continue_0 = true
+          until true
+          if not _continue_0 then
+            break
           end
         end
       end
-      return false
+      return true
     end,
     _encerclement = function(self, e)
-      local adv = 3 - self.trait
-      local a_retirer = { }
+      local coul = self.trait
+      local adv = 3 - coul
+      local victimes = { }
       for i = 1, NCASES do
         local p = self.c[i]
-        if p and p.couleur == adv then
-          if not (self:_a_un_mouvement(i, p)) then
-            a_retirer[#a_retirer + 1] = i
-          end
+        if p and p.couleur == adv and self:_encerclee(i, p, coul) then
+          victimes[#victimes + 1] = {
+            pos = {
+              XI[i],
+              YI[i]
+            },
+            etage = nil
+          }
         end
       end
-      for _index_0 = 1, #a_retirer do
-        local i = a_retirer[_index_0]
-        self:_capturer({
-          pos = {
-            XI[i],
-            YI[i]
-          },
-          etage = nil
-        }, e)
+      for _index_0 = 1, #victimes do
+        local v = victimes[_index_0]
+        self:_capturer(v, e)
       end
-      return #a_retirer
+      self.encercles = victimes
+      return #victimes
     end,
     jouer = function(self, coup)
       local e = {
@@ -1758,6 +2207,7 @@ do
       }
       insert(self.pile, e)
       local a_capture = false
+      local va = coup.victimes_avant or { }
       if coup.type == "retour" then
         local entry = coup.choix.entry
         self:_reserve_retirer(self.trait, entry, e)
@@ -1767,6 +2217,16 @@ do
         local x0, y0 = coup.depart[1], coup.depart[2]
         local x1, y1 = coup.arrivee[1], coup.arrivee[2]
         local p = self.c[idx(x0, y0)]
+        for _index_0 = 1, #va do
+          local v = va[_index_0]
+          self:_capturer(v, e)
+        end
+        if coup.relais then
+          local rx, ry = coup.relais[1], coup.relais[2]
+          self:_set(idx(x0, y0), nil, e)
+          self:_set(idx(rx, ry), p, e)
+          x0, y0 = rx, ry
+        end
         self:_set(idx(x0, y0), nil, e)
         self:_set(idx(x1, y1), p, e)
         local _list_0 = coup.victimes
@@ -1774,7 +2234,7 @@ do
           local v = _list_0[_index_0]
           self:_capturer(v, e)
         end
-        a_capture = #coup.victimes > 0
+        a_capture = #va > 0 or #coup.victimes > 0
         local n_enc = self:_encerclement(e)
         if n_enc > 0 then
           a_capture = true
@@ -1882,7 +2342,7 @@ do
         local i = propres[k]
         local p = self.c[i]
         local us = unites(p)
-        mouvements_piece(self.c, XI[i], YI[i], p, us, #us, ennemis_all, av, res)
+        mouvements_piece(self.c, XI[i], YI[i], p, us, #us, ennemis_all, av, res, not prune)
       end
       local resv = self.reserve[self.trait]
       if #resv > 0 then
@@ -1904,6 +2364,8 @@ do
                     pos[2]
                   },
                   victimes = { },
+                  victimes_avant = VIDE,
+                  relais = nil,
                   choix = {
                     entry = entry
                   }
@@ -1949,6 +2411,375 @@ do
         end
       end
       return res
+    end,
+    _options_libres = function(self)
+      local res = { }
+      local adv = 3 - self.trait
+      for i = 1, NCASES do
+        local _continue_0 = false
+        repeat
+          local p = self.c[i]
+          if not (p and p.couleur == adv) then
+            _continue_0 = true
+            break
+          end
+          res[#res + 1] = {
+            pos = {
+              XI[i],
+              YI[i]
+            },
+            etage = nil
+          }
+          if p.forme == "pyramide" then
+            for k, e in ipairs(p.etages) do
+              res[#res + 1] = {
+                pos = {
+                  XI[i],
+                  YI[i]
+                },
+                etage = k
+              }
+            end
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
+      end
+      return res
+    end,
+    _victime_ennemie = function(self, p, v)
+      if not (type(v) == "table" and type(v.pos) == "table") then
+        return false
+      end
+      local x, y = v.pos[1], v.pos[2]
+      if not (x and dans(x, y)) then
+        return false
+      end
+      local q = self.c[idx(x, y)]
+      if not (q and q.couleur ~= p.couleur) then
+        return false
+      end
+      if v.etage then
+        if not (q.forme == "pyramide" and q.etages[v.etage]) then
+          return false
+        end
+      end
+      return true
+    end,
+    _simuler_avant = function(self, depart, relais, victimes_avant)
+      local dx, dy = xy_de(depart)
+      local rx, ry = xy_de(relais)
+      if not (dx and rx and dans(dx, dy) and dans(rx, ry)) then
+        return nil
+      end
+      local p = self.c[idx(dx, dy)]
+      if not (p) then
+        return nil
+      end
+      local cc = copie_plateau(self.c)
+      local _list_0 = (victimes_avant or { })
+      for _index_0 = 1, #_list_0 do
+        local v = _list_0[_index_0]
+        if not (retirer_victime(cc, v)) then
+          return nil
+        end
+      end
+      cc[idx(dx, dy)] = nil
+      cc[idx(rx, ry)] = p
+      return {
+        cc = cc,
+        mx = rx,
+        my = ry,
+        piece = p
+      }
+    end,
+    _simuler_coup = function(self, depart, arrivee, victimes_avant, relais)
+      local dx, dy = xy_de(depart)
+      local ax, ay = xy_de(arrivee)
+      if not (dx and ax and dans(dx, dy) and dans(ax, ay)) then
+        return nil
+      end
+      local p = self.c[idx(dx, dy)]
+      if not (p) then
+        return nil
+      end
+      local va = victimes_avant or { }
+      local sim = self:_simuler_avant(depart, (relais or depart), va)
+      if not (sim) then
+        return nil
+      end
+      local cc, mx, my = sim.cc, sim.mx, sim.my
+      if relais and not mouvement_regulier(cc, p, mx, my, ax, ay) then
+        return nil
+      end
+      cc[idx(mx, my)] = nil
+      if cc[idx(ax, ay)] then
+        return nil
+      end
+      local regulier = mouvement_regulier(cc, p, mx, my, ax, ay)
+      cc[idx(ax, ay)] = p
+      return {
+        cc = cc,
+        piece = p,
+        regulier = regulier
+      }
+    end,
+    _destinations_regulieres = function(self, cc, mx, my, piece)
+      local res = { }
+      local vus = { }
+      local i0 = idx(mx, my)
+      local _list_0 = unites(piece)
+      for _index_0 = 1, #_list_0 do
+        local u = _list_0[_index_0]
+        local _list_1 = REG[u.forme]
+        for _index_1 = 1, #_list_1 do
+          local _continue_0 = false
+          repeat
+            local o = _list_1[_index_1]
+            local nx, ny = mx + o[1], my + o[2]
+            if not (dans(nx, ny)) then
+              _continue_0 = true
+              break
+            end
+            local ni = idx(nx, ny)
+            if vus[ni] or cc[ni] then
+              _continue_0 = true
+              break
+            end
+            local ch = CHEMIN[i0][ni]
+            local libre = true
+            for k = 1, #ch do
+              if cc[ch[k]] then
+                libre = false
+                break
+              end
+            end
+            if not (libre) then
+              _continue_0 = true
+              break
+            end
+            vus[ni] = true
+            res[#res + 1] = {
+              x = nx,
+              y = ny,
+              regulier = true
+            }
+            _continue_0 = true
+          until true
+          if not _continue_0 then
+            break
+          end
+        end
+      end
+      return res
+    end,
+    captures_avant = function(self, case)
+      local x, y = xy_de(case)
+      if not (x and dans(x, y)) then
+        return { }
+      end
+      local p = self.c[idx(x, y)]
+      if not (p) then
+        return { }
+      end
+      if self.sans_verification then
+        return self:_options_libres()
+      end
+      local us = unites(p)
+      return aplatir(options_capture(self.c, x, y, us, #us, p, liste_ennemis(self.c, p.couleur), { }))
+    end,
+    destinations = function(self, case, relais, victimes_avant)
+      local x, y = xy_de(case)
+      if not (x and dans(x, y)) then
+        return { }
+      end
+      local p = self.c[idx(x, y)]
+      if not (p) then
+        return { }
+      end
+      if self.sans_verification then
+        local res = { }
+        for yy = 1, ROWS do
+          for xx = 1, COLS do
+            if not (self.c[idx(xx, yy)]) then
+              res[#res + 1] = {
+                x = xx,
+                y = yy,
+                regulier = true
+              }
+            end
+          end
+        end
+        return res
+      end
+      local res = { }
+      if relais then
+        local rx, ry = xy_de(relais)
+        if not (rx and dans(rx, ry)) then
+          return res
+        end
+        if victimes_avant then
+          local sim = self:_simuler_avant(case, relais, victimes_avant)
+          if not (sim) then
+            return res
+          end
+          return self:_destinations_regulieres(sim.cc, sim.mx, sim.my, sim.piece)
+        end
+        local cc = copie_plateau(self.c)
+        cc[idx(x, y)] = nil
+        cc[idx(rx, ry)] = p
+        return self:_destinations_regulieres(cc, rx, ry, p)
+      end
+      local n = destinations_piece(self.c, x, y, unites(p))
+      for k = 1, n do
+        local b = DESTBUF[k]
+        res[#res + 1] = {
+          x = b[1],
+          y = b[2],
+          regulier = b[3]
+        }
+      end
+      return res
+    end,
+    captures_apres = function(self, depart, arrivee, victimes_avant, relais)
+      local dx, dy = xy_de(depart)
+      if not (dx and dans(dx, dy) and self.c[idx(dx, dy)]) then
+        return { }
+      end
+      local sim = self:_simuler_coup(depart, arrivee, victimes_avant, relais)
+      if not (sim) then
+        return { }
+      end
+      if not (sim.regulier) then
+        return { }
+      end
+      if self.sans_verification then
+        return self:_options_libres()
+      end
+      local ax, ay = xy_de(arrivee)
+      local p = sim.piece
+      local us = unites(p)
+      return aplatir(options_capture(sim.cc, ax, ay, us, #us, p, liste_ennemis(sim.cc, p.couleur), { }))
+    end,
+    coup_legal = function(self, coup)
+      if not (type(coup) == "table") then
+        return false
+      end
+      if coup.type == "retour" then
+        local ax, ay = xy_de(coup.arrivee)
+        if not (ax and dans(ax, ay)) then
+          return false
+        end
+        if not ((self.trait == BLANC and ay <= 8) or (self.trait == NOIR and ay >= 9)) then
+          return false
+        end
+        if self.c[idx(ax, ay)] then
+          return false
+        end
+        local entry = coup.choix and coup.choix.entry
+        if not (entry) then
+          return false
+        end
+        local _list_0 = self.reserve[self.trait]
+        for _index_0 = 1, #_list_0 do
+          local p = _list_0[_index_0]
+          if p == entry then
+            return true
+          end
+        end
+        return false
+      end
+      if not (coup.type == "mouvement") then
+        return false
+      end
+      local dx, dy = xy_de(coup.depart)
+      local ax, ay = xy_de(coup.arrivee)
+      if not (dx and ax and dans(dx, dy) and dans(ax, ay)) then
+        return false
+      end
+      if dx == ax and dy == ay then
+        return false
+      end
+      local p = self.c[idx(dx, dy)]
+      if not (p and p.couleur == self.trait) then
+        return false
+      end
+      local va = coup.victimes_avant or { }
+      local vs = coup.victimes or { }
+      if not (sans_doublon_case(va) and sans_doublon_case(vs)) then
+        return false
+      end
+      for _index_0 = 1, #va do
+        local v = va[_index_0]
+        if not (self:_victime_ennemie(p, v)) then
+          return false
+        end
+      end
+      for _index_0 = 1, #vs do
+        local v = vs[_index_0]
+        if not (self:_victime_ennemie(p, v)) then
+          return false
+        end
+      end
+      if coup.relais then
+        local rx, ry = xy_de(coup.relais)
+        if not (rx and dans(rx, ry)) then
+          return false
+        end
+        local sur_victime = false
+        for _index_0 = 1, #va do
+          local v = va[_index_0]
+          if v.pos[1] == rx and v.pos[2] == ry then
+            sur_victime = true
+          end
+        end
+        if not (sur_victime) then
+          return false
+        end
+      elseif #va > 0 then
+        return false
+      end
+      local sim = self:_simuler_coup(coup.depart, coup.arrivee, va, coup.relais)
+      if not (sim) then
+        return false
+      end
+      if self.sans_verification then
+        return true
+      end
+      if not (coup.relais) then
+        local atteignable = false
+        local n = destinations_piece(self.c, dx, dy, unites(p))
+        for k = 1, n do
+          local b = DESTBUF[k]
+          if b[1] == ax and b[2] == ay then
+            atteignable = true
+            break
+          end
+        end
+        if not (atteignable) then
+          return false
+        end
+      end
+      local opts_avant = self:captures_avant(coup.depart)
+      for _index_0 = 1, #va do
+        local v = va[_index_0]
+        if not (option_legale(opts_avant, v)) then
+          return false
+        end
+      end
+      if not (sim.regulier) then
+        return #vs == 0
+      end
+      local opts_apres = self:captures_apres(coup.depart, coup.arrivee, va, coup.relais)
+      for _index_0 = 1, #vs do
+        local v = vs[_index_0]
+        if not (option_legale(opts_apres, v)) then
+          return false
+        end
+      end
+      return true
     end,
     _somme_capturees = function(self, j)
       local s = 0
@@ -2273,7 +3104,7 @@ do
       if self.sans_progres >= self.nul_apres then
         return 0
       end
-      if #self:coups() == 0 then
+      if not self.sans_verification and #self:coups() == 0 then
         return 0
       end
       return nil
@@ -2285,7 +3116,7 @@ do
       if self.sans_progres >= self.nul_apres then
         return "nul"
       end
-      if #self:coups() == 0 then
+      if not self.sans_verification and #self:coups() == 0 then
         return "nul"
       end
       return nil
@@ -2297,7 +3128,7 @@ do
       if self.sans_progres >= self.nul_apres then
         return "nul"
       end
-      if #self:coups() == 0 then
+      if not self.sans_verification and #self:coups() == 0 then
         return "nul"
       end
       return nil
@@ -2322,9 +3153,15 @@ do
         return -1
       end
       local s = 0
-      local _list_0 = coup.victimes
+      local _list_0 = (coup.victimes_avant or { })
       for _index_0 = 1, #_list_0 do
         local v = _list_0[_index_0]
+        local p = self.c[idx(v.pos[1], v.pos[2])]
+        s = s + (1000 + (p and valeur_piece(p) or 0))
+      end
+      local _list_1 = coup.victimes
+      for _index_0 = 1, #_list_1 do
+        local v = _list_1[_index_0]
         local p = self.c[idx(v.pos[1], v.pos[2])]
         s = s + (1000 + (p and valeur_piece(p) or 0))
       end
@@ -2376,6 +3213,7 @@ do
       L[#L + 1] = "sans=" .. tostring(self.sans_progres)
       L[#L + 1] = "gagnant=" .. tostring(self._gagnant or '')
       L[#L + 1] = "raison=" .. tostring(self._raison_fin or '')
+      L[#L + 1] = "sansverif=" .. tostring(self.sans_verification and 1 or 0)
       L[#L + 1] = "victoires=" .. tostring(encode_victoires(self.victoires))
       local _list_0 = {
         BLANC,

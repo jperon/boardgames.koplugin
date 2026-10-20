@@ -38,11 +38,25 @@
 --    §2.4 puissance/racine (alignées, d cases vides, puissance d ; 1 exclu) ;
 --    §2.5 progression (2 alliées à portée régulière de V, valeurs en
 --         progression arithmétique, géométrique ou harmonique) ;
---    §2.6 encerclement (pièce adverse sans aucun mouvement après le tour) ;
+--    §2.6 encerclement (pièce adverse immobilisée par les pièces de
+--         l'adversaire : ni mouvement régulier ni irrégulier possible) ;
 --    §2.7 captures multiples (toutes les victimes en un tour) ;
 --    §2.8 la victime rejoint la réserve du capteur ;
 --    §2.9 pyramide victime : en bloc OU étage par étage, chaque lecture est
 --         un coup distinct ; un étage capturé rejoint la réserve comme pièce.
+-- §2.11 CAPTURES FACULTATIVES (coups étendus, contrat d'interface) : tout
+--    SOUS-ENSEMBLE des victimes légales d'un mouvement régulier est un coup
+--    légal, y compris l'ensemble VIDE (se déplacer sans capturer). Au plus une
+--    option par case de victime (une pyramide est prise en bloc OU par étage,
+--    jamais les deux). §2.7 reste vrai : tout ce qui est capturable l'est en un
+--    seul tour ; le joueur peut simplement en omettre.
+-- §2.12 CAPTURE AVANT DÉPLACEMENT (coups étendus) : la pièce peut capturer
+--    DEPUIS SA CASE ACTUELLE selon les règles §2 (même calcul qu'après un
+--    mouvement, la pièce n'ayant pas bougé), puis se poser sur le RELAIS — la
+--    case d'une des victimes, libérée par la capture — d'où elle effectue un
+--    mouvement RÉGULIER vers l'arrivée, avec captures facultatives à
+--    l'arrivée (calculées victimes AVANT retirées). Un tel coup porte
+--    `victimes_avant` (liste {pos, etage}) et `relais` ({x, y}).
 -- §3 un tour = (a) déplacer une pièce régulièrement (captures) ou
 --    irrégulièrement (sans capture), ou (b) un retour de pièce.
 -- §4 retour de pièce : réserve -> moitié propre, à sa couleur, aucune capture.
@@ -64,9 +78,49 @@
 --   « par étage » avec la valeur de l'étage (§2.9).
 -- * Encerclement (§2.6) : évalué après le tour pour TOUTES les pièces
 --   adverses simultanément (mobilité mesurée avant tout retrait).
+--   DÉCISION (lecture de D&G §5.6) : « Captures by Surrounding occur when one
+--   of the opponent's pieces cannot make a movement, regular or irregular, in
+--   any direction DUE TO THE PLACEMENT OF THE CAPTURING PIECES. This can take
+--   place by an edge of the board or entirely by pieces surrounding it. »
+--   Les obstacles de la pièce immobilisée doivent donc être les pièces de
+--   l'ADVERSAIRE (celui qui capture) ; un bord du plateau peut compléter
+--   l'encerclement. Une pièce bloquée par ses PROPRES alliées n'est PAS
+--   encerclée : elle reste sur le plateau. (Sans cette précision, la
+--   position initiale — où les pièces sont serrées par leurs alliées —
+--   perdait trois pièces blanches dès le premier coup : c'était la source
+--   des « captures fantaisistes » signalées.)
 -- * Return d'une pyramide capturée en bloc : la réserve garde la pièce ; le
 --   retour la repose entière, recolorée (§4). Un étage retourné redevient une
 --   pièce simple (§4).
+-- * Captures facultatives (§2.11) : `coups!` (recherche) ne génère que les
+--   combinaisons MAXIMALES (une option par case de victime — bloc ET chaque
+--   étage d'une pyramide, car chaque lecture est un coup distinct) plus le
+--   coup SANS victime ; `coups_complets!` génère tous les sous-ensembles.
+--   L'interface construit elle-même les autres sous-ensembles et les valide
+--   avec `coup_legal`.
+-- * Captures AVANT (§2.12) : NI `coups!` NI `coups_complets!` ne les génèrent
+--   (le contrat de recherche l'autorise explicitement : le facteur de
+--   branchement resterait incontrôlable). Un coup avec `victimes_avant` est
+--   construit par l'interface, ou reconstruit depuis le journal par
+--   `Moteur.decodage_coup` + `coup_legal`.
+-- * Capture avant, premier bond : le saut case de départ -> relais n'est PAS
+--   vérifié comme un mouvement (c'est la capture qui l'autorise : l'assaut et
+--   la puissance capturent à distance). Seul le SECOND bond (relais ->
+--   arrivée) doit être un mouvement régulier, calculé sur le plateau où les
+--   `victimes_avant` sont retirées. `destinations(case, relais)` accepte un 3e
+--   argument facultatif (la liste des victimes avant) : sans lui, seules la
+--   case d'origine et le relais sont considérées vides — les autres victimes
+--   restent des obstacles, donc la liste rendue est un SOUS-ENSEMBLE sûr des
+--   destinations légales (`coup_legal` reste l'arbitre, il peut en accepter
+--   davantage).
+-- * `sans_verification` (mode « coups libres », faux par défaut) :
+--   `captures_avant` / `captures_apres` rendent TOUTES les pièces adverses
+--   (bloc + chaque étage), `destinations` toutes les cases libres du plateau,
+--   et `coup_legal` accepte tout coup BIEN FORMÉ (cases dans le plateau,
+--   arrivée libre, victimes adverses existantes). La GÉNÉRATION (`coups!`)
+--   reste celle des règles (la recherche a besoin de coups sensés) et la fin
+--   de partie par « aucun coup légal » n'est pas prononcée (sans
+--   vérification, le joueur peut toujours jouer quelque chose).
 -- * Victoires (§5) : « la première atteinte gagne » -> ordre canonique
 --   ORDRE_VICTOIRES (celui du tableau de la référence) lorsque plusieurs
 --   conditions activées sont remplies ensemble. La victoire du joueur qui
@@ -83,7 +137,19 @@
 -- INTERFACE (search.moon) : coups!/coups_complets!/jouer/annuler/fin!/evaluer!/
 -- hachage!/ordre + §6 : nouveau, reserve, vainqueur!/raison_fin!,
 -- coups_reguliers_depuis. Un coup est une table immuable
--- {type: "mouvement"|"retour", depart, arrivee, victimes, choix}.
+-- {type: "mouvement"|"retour", depart, arrivee, victimes, victimes_avant,
+--  relais, choix} : `victimes_avant` vide et `relais` nil par défaut, si bien
+-- que les coups existants restent valides (et gardent leur codage de journal).
+--
+-- Interface des coups étendus (§2.11, §2.12) : `captures_avant case` -> liste
+-- {pos, etage} des victimes capturables SANS bouger ; `destinations case,
+-- relais` -> liste {x, y, regulier} ; `captures_apres depart, arrivee,
+-- victimes_avant, relais` -> liste {pos, etage} des victimes capturables à
+-- l'arrivée (vide si le mouvement n'est pas régulier) ; `coup_legal coup` ->
+-- booléen (forme + mouvement + victimes prises dans les options légales) ;
+-- `jeu.sans_verification` -> mode « coups libres ». Toutes ces méthodes
+-- SIMULENT et ne modifient jamais l'état. Codage/décodage du journal :
+-- Moteur.codage_coup / Moteur.decodage_coup (purs, aller-retour exact).
 --
 -- Génération des retours : coups_complets! expose TOUS les retours (chaque
 -- case libre de la moitié propre) ; coups! (utilisé par la recherche) élague
@@ -95,6 +161,7 @@ import abs, max, min from math
 import insert, remove, sort, concat from table
 
 Zobrist = require "zobrist"
+Notation = require "bg_notation"
 
 BLANC = 1
 NOIR = 2
@@ -316,6 +383,141 @@ split_slug = (s) -> [t for t in s\gmatch "[^,]+"]
 split_esp = (s) -> [t for t in s\gmatch "[^ ]+"]
 
 -- ===========================================================================
+-- Notation du JOURNAL : codage / décodage d'un coup (purs, aller-retour exact)
+-- ===========================================================================
+-- Convention reprise de board_games_rithmomachia.moon : les cases sont nommées
+-- depuis le camp des BLANCS, colonne inversée (COLS + 1 - x), rangée = y moteur
+-- (`depuis_haut`) — moteur (8,1) = « a1 », (1,1) = « h1 », (8,16) = « a16 ».
+--
+-- Codage d'un mouvement : départ + arrivée, puis « x » + victimes ; un étage
+-- précis s'écrit « :N ». Les captures AVANT et le relais (§2.12) s'insèrent
+-- entre le départ et l'arrivée :
+--   * « d1e3 »                     mouvement simple ;
+--   * « d1e3xe4,f5 »               prises APRÈS le mouvement ;
+--   * « d1e3xe4:2 »                prise d'un étage précis ;
+--   * « d1xe5,f7>e5h1xf5 »         captures AVANT (depuis d1), relais e5, puis
+--                                 mouvement régulier e5 -> h1 et prise après
+--                                 de f5 ;
+--   * « +e3=1R5 »                  réintroduction (retour d'une pièce).
+-- Quand `victimes_avant` est vide et `relais` nil, RIEN ne change : les coups
+-- existants gardent exactement leur codage (journaux et archives lisibles).
+case_nom = (x, y) -> Notation.nom COLS + 1 - x, y, ROWS, true
+
+case_moteur = (nom) ->
+  x, y = Notation.case nom, COLS, ROWS, true
+  return nil unless x
+  COLS + 1 - x, y
+
+coder_victimes = (vs) ->
+  parts = {}
+  for v in *vs
+    s = case_nom v.pos[1], v.pos[2]
+    s ..= ":#{v.etage}" if v.etage
+    parts[#parts + 1] = s
+  concat parts, ","
+
+-- « e4,f5:2 » -> {{pos: {4, 4}, etage: nil}, {pos: {5, 6}, etage: 2}}.
+decoder_victimes = (texte) ->
+  vs = {}
+  for part in (texte or "")\gmatch "[^,]+"
+    nom = (part\match "^([%a%d]+):%d+$") or part
+    etage = tonumber(part\match ":(%d+)$")
+    x, y = case_moteur nom
+    return nil unless x
+    vs[#vs + 1] = {pos: {x, y}, etage: etage}
+  vs
+
+-- Clé d'une pièce de réserve, dans le format du journal (« 1R5 », « 2P{...} » ;
+-- même convention que cle_reserve de board_games_rithmomachia.moon).
+cle_reserve = (p) ->
+  if p.forme == "pyramide"
+    cs = ["#{FORME_LETTRE[e.forme]}#{e.valeur}" for e in *p.etages]
+    sort cs
+    "#{p.couleur}P{" .. concat(cs, "+") .. "}"
+  else
+    "#{p.couleur}#{FORME_LETTRE[p.forme]}#{p.valeur}"
+
+piece_depuis_cle = (s) ->
+  coul, lettre, val = s\match "^(%d)([RTC])(%d+)$"
+  if coul
+    return {forme: LETTRE_FORME[lettre], couleur: tonumber(coul), valeur: tonumber val}
+  coul, stages = s\match "^(%d)P%{(.*)%}$"
+  return nil unless coul
+  etages = {}
+  for part in stages\gmatch "[^+]+"
+    f, v = part\match "^([RTC])(%d+)$"
+    return nil unless f
+    etages[#etages + 1] = {forme: LETTRE_FORME[f], couleur: tonumber(coul), valeur: tonumber v}
+  return nil if #etages == 0
+  {forme: "pyramide", couleur: tonumber(coul), etages: etages}
+
+-- Codage brut (journal, archive) d'un coup du moteur.
+codage_coup = (c) ->
+  if c.type == "retour"
+    return "+#{case_nom c.arrivee[1], c.arrivee[2]}=#{cle_reserve c.choix.entry}"
+  base = case_nom c.depart[1], c.depart[2]
+  va = c.victimes_avant
+  if va and #va > 0
+    base ..= "x" .. coder_victimes va
+    base ..= ">" .. case_nom(c.relais[1], c.relais[2])
+  base ..= case_nom c.arrivee[1], c.arrivee[2]
+  vs = c.victimes
+  return base unless vs and #vs > 0
+  base .. "x" .. coder_victimes vs
+
+-- Décodage : nil si la chaîne est mal formée. Le coup rendu est complet
+-- (`victimes_avant`, `relais` et `choix` inclus) et directement jouable une
+-- fois validé par `coup_legal`.
+decodage_coup = (s) ->
+  return nil unless type(s) == "string" and s != ""
+  if s\sub(1, 1) == "+"
+    nom, cle = s\match "^%+(%a%d+)=(.+)$"
+    return nil unless nom and cle
+    x, y = case_moteur nom
+    return nil unless x
+    entry = piece_depuis_cle cle
+    return nil unless entry
+    return {type: "retour", depart: nil, arrivee: {x, y},
+            victimes: {}, victimes_avant: {}, relais: nil, choix: {entry: entry}}
+  gauche = nil
+  queue = s
+  if s\find ">", 1, true
+    gauche, queue = s\match "^([^>]*)>(.*)$"
+    return nil unless gauche and queue != ""
+  va = {}
+  relais = nil
+  partir = gauche or queue
+  dnom = partir\match "^(%a%d+)"
+  return nil unless dnom
+  dx, dy = case_moteur dnom
+  return nil unless dx
+  restant = partir\sub #dnom + 1
+  if gauche
+    return nil unless restant\sub(1, 1) == "x" and #restant > 1
+    va = decoder_victimes restant\sub 2
+    return nil unless va and #va > 0
+    rnom = queue\match "^(%a%d+)"
+    return nil unless rnom
+    rx, ry = case_moteur rnom
+    return nil unless rx
+    relais = {rx, ry}
+    queue = queue\sub #rnom + 1
+  else
+    queue = restant
+  anom = queue\match "^(%a%d+)"
+  return nil unless anom
+  ax, ay = case_moteur anom
+  return nil unless ax
+  queue = queue\sub #anom + 1
+  vs = {}
+  if queue != ""
+    return nil unless queue\sub(1, 1) == "x" and #queue > 1
+    vs = decoder_victimes queue\sub 2
+    return nil unless vs and #vs > 0
+  {type: "mouvement", depart: {dx, dy}, arrivee: {ax, ay}, victimes: vs,
+   victimes_avant: va, relais: relais, choix: {}}
+
+-- ===========================================================================
 -- Géométrie
 -- ===========================================================================
 
@@ -410,19 +612,32 @@ candidats_allies = (c, col, mi, vi, av) ->
             av[n] = e.valeur
   n
 
-combinaisons = (choix, k, courant, res) ->
+sous_ensembles = (choix, k, courant, res) ->
   if k > #choix
     res[#res + 1] = [x for x in *courant]
     return
+  -- Une option par groupe (donc par case de victime) ; le choix de NE PAS
+  -- capturer cette case est examiné EN DERNIER, si bien que les combinaisons
+  -- portant le plus de victimes restent en tête de liste (ordre historique).
   for opt in *choix[k]
     courant[#courant + 1] = opt
-    combinaisons choix, k + 1, courant, res
+    sous_ensembles choix, k + 1, courant, res
+    courant[#courant] = nil
+  sous_ensembles choix, k + 1, courant, res
+
+produit = (listes, k, courant, res) ->
+  if k > #listes
+    res[#res + 1] = [x for x in *courant]
+    return
+  for opt in *listes[k]
+    courant[#courant + 1] = opt
+    produit listes, k + 1, courant, res
     courant[#courant] = nil
 
--- Liste des combinaisons de victimes (chaque combinaison = un coup distinct).
--- Renvoie la constante partagée COMBOS_VIDE si aucune victime (évite une
--- allocation par coup sans capture).
-resolutions_capture = (c, mx, my, us, n_u, piece, ennemis, av) ->
+-- Options de capture de la pièce `piece` posée en (mx, my) sur `c` : une
+-- entrée par CASE de victime, chaque entrée listant les lectures possibles
+-- ({pos, etage} ; `etage` nil = en bloc, k = k-ième étage, §2.9).
+options_capture = (c, mx, my, us, n_u, piece, ennemis, av) ->
   choix = {}
   mi = idx(mx, my)
   col = piece.couleur
@@ -472,9 +687,25 @@ resolutions_capture = (c, mx, my, us, n_u, piece, ennemis, av) ->
         for k = 1, opts_n
           o[k] = optbuf[k]
         choix[#choix + 1] = o
+  choix
+
+-- Liste des combinaisons de victimes (chaque combinaison = un coup distinct).
+-- Les captures étant FACULTATIVES (§2.11), l'ensemble vide est toujours une
+-- combinaison : `complets` énumère TOUS les sous-ensembles (interface,
+-- `coups_complets!`), sinon on se limite aux combinaisons MAXIMALES (une
+-- option par case de victime — bloc ET chaque étage d'une pyramide, §2.9) plus
+-- le coup sans victime, pour garder le facteur de branchement de la recherche
+-- raisonnable. Renvoie la constante partagée COMBOS_VIDE si aucune victime
+-- n'est capturable.
+resolutions_capture = (c, mx, my, us, n_u, piece, ennemis, av, complets) ->
+  choix = options_capture c, mx, my, us, n_u, piece, ennemis, av
   return COMBOS_VIDE if #choix == 0
   combos = {}
-  combinaisons choix, 1, {}, combos
+  if complets
+    sous_ensembles choix, 1, {}, combos
+  else
+    produit choix, 1, {}, combos
+    combos[#combos + 1] = VIDE
   combos
 
 -- Tampons réutilisables pour la génération (évite une table par pièce/case).
@@ -522,7 +753,7 @@ destinations_piece = (c, x, y, us) ->
           b[1], b[2], b[3] = nx, ny, false
   n
 
-mouvements_piece = (c, x, y, piece, us, n_u, ennemis, av, res) ->
+mouvements_piece = (c, x, y, piece, us, n_u, ennemis, av, res, complets) ->
   i0 = idx(x, y)
   n_d = destinations_piece c, x, y, us
   for k = 1, n_d
@@ -532,21 +763,121 @@ mouvements_piece = (c, x, y, piece, us, n_u, ennemis, av, res) ->
       i1 = idx(nx, ny)
       c[i0] = nil
       c[i1] = piece
-      combos = resolutions_capture c, nx, ny, us, n_u, piece, ennemis, av
+      combos = resolutions_capture c, nx, ny, us, n_u, piece, ennemis, av, complets
       c[i1] = nil
       c[i0] = piece
       for combo in *combos
-        res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {nx, ny}, victimes: combo, choix: {}}
+        res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {nx, ny},
+          victimes: combo, victimes_avant: VIDE, relais: nil, choix: {}}
     else
-      res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {nx, ny}, victimes: VIDE, choix: {}}
+      res[#res + 1] = {type: "mouvement", depart: {x, y}, arrivee: {nx, ny},
+        victimes: VIDE, victimes_avant: VIDE, relais: nil, choix: {}}
   res
+
+-- ===========================================================================
+-- Simulation (coups étendus : captures AVANT, relais, validation d'interface)
+-- ===========================================================================
+-- Toutes ces fonctions travaillent sur une COPIE du plateau : l'état du jeu
+-- n'est jamais modifié par captures_avant / destinations / captures_apres /
+-- coup_legal. Les pièces elles-mêmes restent partagées (aucune mutation) ; une
+-- pyramide dont on retire un étage est recréée dans la copie.
+
+-- (x, y) d'une case donnée en table {x, y} ou en deux nombres.
+xy_de = (a, b) ->
+  return a[1], a[2] if type(a) == "table"
+  a, b
+
+copie_plateau = (c) ->
+  cc = {}
+  for i = 1, NCASES
+    cc[i] = c[i]
+  cc
+
+-- Retire la victime `{pos, etage}` de la copie `cc`. Faux si la case ne porte
+-- pas de pièce ou si l'étage n'existe pas.
+retirer_victime = (cc, v) ->
+  return false unless type(v) == "table" and type(v.pos) == "table"
+  x, y = v.pos[1], v.pos[2]
+  return false unless dans x, y
+  i = idx x, y
+  p = cc[i]
+  return false unless p
+  unless v.etage
+    cc[i] = nil
+    return true
+  return false unless p.forme == "pyramide"
+  et = {}
+  for k, e in ipairs p.etages
+    et[k] = e unless k == v.etage
+  return false if #et == #p.etages
+  if #et == 0
+    cc[i] = nil
+  else
+    cc[i] = {forme: "pyramide", couleur: p.couleur, etages: et}
+  true
+
+-- Mouvement RÉGULIER de `piece` de (x0,y0) à (x1,y1) sur `c` : portée régulière
+-- EXACTE d'une des formes de la pièce et cases intermédiaires vides (§1).
+mouvement_regulier = (c, piece, x0, y0, x1, y1) ->
+  i0, i1 = idx(x0, y0), idx(x1, y1)
+  return false if i0 == i1
+  ok = false
+  for u in *formes_de(piece)
+    if REG_T[i0][u.forme][i1]
+      ok = true
+      break
+  return false unless ok
+  ch = CHEMIN[i0][i1]
+  return false unless ch
+  for k = 1, #ch
+    return false if c[ch[k]]
+  true
+
+-- Pièces adverses de `coul` sur `c` (forme attendue par options_capture).
+liste_ennemis = (c, coul) ->
+  res = {}
+  for i = 1, NCASES
+    p = c[i]
+    if p and p.couleur != coul
+      res[#res + 1] = {i: i, x: XI[i], y: YI[i], p: p}
+  res
+
+-- Groupes d'options (une entrée par case de victime) aplatis en liste
+-- d'options `{pos, etage}` : forme rendue par captures_avant / captures_apres.
+aplatir = (choix) ->
+  res = {}
+  for groupe in *choix
+    for opt in *groupe
+      res[#res + 1] = opt
+  res
+
+-- La victime `v` figure-t-elle parmi les options `opts` ?
+option_legale = (opts, v) ->
+  return false unless type(v) == "table" and type(v.pos) == "table"
+  ev = v.etage or nil
+  for o in *opts
+    if o.pos[1] == v.pos[1] and o.pos[2] == v.pos[2] and (o.etage or nil) == ev
+      return true
+  false
+
+-- Au plus une victime par case : une pyramide ne peut pas être prise en bloc ET
+-- par étage dans le même coup (§2.9, une lecture à la fois).
+sans_doublon_case = (vs) ->
+  vus = {}
+  for v in *vs
+    return false unless type(v) == "table" and type(v.pos) == "table"
+    k = "#{v.pos[1]},#{v.pos[2]}"
+    return false if vus[k]
+    vus[k] = true
+  true
 
 etat_vide = ->
   {cols: COLS, rows: ROWS, c: {}, trait: NOIR, pile: {}, h1: 0, h2: 0,
    reserve: {[BLANC]: {}, [NOIR]: {}}, victoires: {}, nul_apres: 100,
    capturees: {[BLANC]: {}, [NOIR]: {}},
    pyramide_capturee: {[BLANC]: false, [NOIR]: false},
-   sans_progres: 0, _gagnant: nil, _raison_fin: nil}
+   sans_progres: 0, _gagnant: nil, _raison_fin: nil, encercles: {},
+   sans_verification: false}
 
 -- ===========================================================================
 -- §5 victoires : ordre canonique, progressions, géométrie
@@ -646,6 +977,9 @@ with {}
   .NOIR = NOIR
   .REG = REG
   .IRR = IRR
+  -- Notation du journal (pures) : cf. codage_coup / decodage_coup.
+  .codage_coup = codage_coup
+  .decodage_coup = decodage_coup
 
   .vide = ->
     j = etat_vide!
@@ -708,6 +1042,8 @@ with {}
         j.pyramide_capturee[BLANC] = val == "1"
       elseif cle == "pyramide2"
         j.pyramide_capturee[NOIR] = val == "1"
+      elseif cle == "sansverif"
+        j.sans_verification = val == "1"
     j\recalculer_hachage!
     j
 
@@ -842,38 +1178,68 @@ with {}
         @_reserve_ajouter @trait, p, e
         @_set i, nil, e
 
-    _a_un_mouvement: (i, p) =>
+    -- D&G §5.6 : une pièce est ENCERCLÉE si elle ne peut jouer ni en régulier
+    -- ni en irrégulier, ET si tous les obstacles qui l'en empêchent sont des
+    -- pièces de l'adversaire (celui qui capture) : « ... cannot make a
+    -- movement, regular or irregular, in any direction due to the placement
+    -- of the capturing pieces ». Un bord du plateau peut compléter
+    -- l'encerclement (« This can take place by an edge of the board or
+    -- entirely by pieces surrounding it »).
+    -- DÉCISION : une pièce bloquée par ses PROPRES alliées n'est PAS
+    -- encerclée (elle n'est pas « entourée par l'adversaire ») : elle reste
+    -- sur le plateau. C'est ce qui supprime les captures fantaisistes de la
+    -- position initiale, où les pièces sont serrées par leurs alliées.
+    -- `coul` = couleur du joueur qui capture (les obstacles doivent être de
+    -- cette couleur).
+    _encerclee: (i, p, coul) =>
       x, y = XI[i], YI[i]
       for u in *formes_de(p)
+        -- Mouvements réguliers : pas de saut, le chemin compte.
         for o in *REG[u.forme]
-          nx = x + o[1]
-          ny = y + o[2]
-          if dans(nx, ny) and not @c[idx(nx, ny)]
-            ch = CHEMIN[i][idx(nx, ny)]
-            libre = true
+          nx, ny = x + o[1], y + o[2]
+          continue unless dans(nx, ny)
+          di = idx(nx, ny)
+          q = @c[di]
+          if q
+            -- Arrivée occupée : l'occupant fait obstacle.
+            return false unless q.couleur == coul
+          else
+            ch = CHEMIN[i][di]
+            bloque = false
             for k = 1, #ch
-              if @c[ch[k]]
-                libre = false
-                break
-            return true if libre
-      for u in *formes_de(p)
+              b = @c[ch[k]]
+              if b
+                bloque = true
+                return false unless b.couleur == coul
+            -- Chemin libre : le coup est possible, la pièce n'est pas
+            -- encerclée. Chemin bloqué : les obstacles du chemin doivent être
+            -- ceux de l'adversaire.
+            return false unless bloque
+        -- Mouvements irréguliers : le saut est possible, seule l'arrivée
+        -- compte.
         for o in *IRR[u.forme]
-          nx = x + o[1]
-          ny = y + o[2]
-          if dans(nx, ny) and not @c[idx(nx, ny)]
-            return true
-      false
+          nx, ny = x + o[1], y + o[2]
+          continue unless dans(nx, ny)
+          q = @c[idx(nx, ny)]
+          return false unless q              -- arrivée libre : le coup est possible
+          return false unless q.couleur == coul
+      true
 
     _encerclement: (e) =>
-      adv = 3 - @trait
-      a_retirer = {}
+      coul = @trait          -- le joueur qui vient de jouer (le captureur)
+      adv = 3 - coul        -- les pièces adverses susceptibles d'être encerclées
+      victimes = {}
       for i = 1, NCASES
         p = @c[i]
-        if p and p.couleur == adv
-          a_retirer[#a_retirer + 1] = i unless @_a_un_mouvement i, p
-      for i in *a_retirer
-        @_capturer {pos: {XI[i], YI[i]}, etage: nil}, e
-      #a_retirer
+        if p and p.couleur == adv and @_encerclee i, p, coul
+          victimes[#victimes + 1] = {pos: {XI[i], YI[i]}, etage: nil}
+      for v in *victimes
+        @_capturer v, e
+      -- Victimes de l'encerclement du dernier tour (information pour
+      -- l'interface ; elles ne font PAS partie des `victimes` du coup, cf.
+      -- codage du journal).
+      @encercles = victimes
+      #victimes
 
     jouer: (coup) =>
       e = {oldtrait: @trait, rev: {}, oldh1: @h1, oldh2: @h2, caps: {},
@@ -881,6 +1247,7 @@ with {}
            pyramide: nil}
       insert @pile, e
       a_capture = false
+      va = coup.victimes_avant or {}
       if coup.type == "retour"
         entry = coup.choix.entry
         @_reserve_retirer @trait, entry, e
@@ -890,11 +1257,21 @@ with {}
         x0, y0 = coup.depart[1], coup.depart[2]
         x1, y1 = coup.arrivee[1], coup.arrivee[2]
         p = @c[idx(x0, y0)]
+        -- §2.12 : d'abord les captures AVANT (la pièce ne bouge pas encore),
+        -- puis le bond vers le relais — case d'une des victimes, désormais
+        -- libre — d'où part le mouvement régulier vers l'arrivée.
+        for v in *va
+          @_capturer v, e
+        if coup.relais
+          rx, ry = coup.relais[1], coup.relais[2]
+          @_set idx(x0, y0), nil, e
+          @_set idx(rx, ry), p, e
+          x0, y0 = rx, ry
         @_set idx(x0, y0), nil, e
         @_set idx(x1, y1), p, e
         for v in *coup.victimes
           @_capturer v, e
-        a_capture = #coup.victimes > 0
+        a_capture = #va > 0 or #coup.victimes > 0
         n_enc = @_encerclement e
         a_capture = true if n_enc > 0
       -- compteur de demi-coups sans capture ni retour (§5, DÉCISION nul)
@@ -975,7 +1352,7 @@ with {}
         i = propres[k]
         p = @c[i]
         us = unites p
-        mouvements_piece @c, XI[i], YI[i], p, us, #us, ennemis_all, av, res
+        mouvements_piece @c, XI[i], YI[i], p, us, #us, ennemis_all, av, res, not prune
       resv = @reserve[@trait]
       if #resv > 0
         vus = {}
@@ -986,7 +1363,8 @@ with {}
             vus[k] = true
             for pos in *cases
               if not @c[idx(pos[1], pos[2])]
-                res[#res + 1] = {type: "retour", depart: nil, arrivee: {pos[1], pos[2]}, victimes: {}, choix: {entry: entry}}
+                res[#res + 1] = {type: "retour", depart: nil, arrivee: {pos[1], pos[2]},
+                  victimes: {}, victimes_avant: VIDE, relais: nil, choix: {entry: entry}}
       res
 
     coups: =>
@@ -1009,6 +1387,234 @@ with {}
           if dans(nx, ny) and not @c[idx(nx, ny)] and chemin_libre(@c, x, y, nx, ny)
             res[#res + 1] = {nx, ny}
       res
+
+    -- ===================== coups étendus (interface) =====================
+    -- Contrat d'interface des captures FACULTATIVES (§2.11) et de la capture
+    -- AVANT avec relais (§2.12). Aucune de ces méthodes ne modifie l'état :
+    -- tout est simulé sur une copie du plateau.
+
+    -- Toutes les pièces adverses, en bloc et étage par étage (mode
+    -- `sans_verification`).
+    _options_libres: =>
+      res = {}
+      adv = 3 - @trait
+      for i = 1, NCASES
+        p = @c[i]
+        continue unless p and p.couleur == adv
+        res[#res + 1] = {pos: {XI[i], YI[i]}, etage: nil}
+        if p.forme == "pyramide"
+          for k, e in ipairs p.etages
+            res[#res + 1] = {pos: {XI[i], YI[i]}, etage: k}
+      res
+
+    -- Victime bien formée : case du plateau portant une pièce adverse (et
+    -- l'étage demandé pour une pyramide).
+    _victime_ennemie: (p, v) =>
+      return false unless type(v) == "table" and type(v.pos) == "table"
+      x, y = v.pos[1], v.pos[2]
+      return false unless x and dans x, y
+      q = @c[idx(x, y)]
+      return false unless q and q.couleur != p.couleur
+      if v.etage
+        return false unless q.forme == "pyramide" and q.etages[v.etage]
+      true
+
+    -- Simulation d'une capture AVANT (§2.12) : les `victimes_avant` sont
+    -- retirées de la copie et la pièce est posée sur `relais`. Renvoie
+    -- {cc, mx, my, piece} ou nil (case sans pièce, victime inexistante).
+    _simuler_avant: (depart, relais, victimes_avant) =>
+      dx, dy = xy_de depart
+      rx, ry = xy_de relais
+      return nil unless dx and rx and dans(dx, dy) and dans(rx, ry)
+      p = @c[idx(dx, dy)]
+      return nil unless p
+      cc = copie_plateau @c
+      for v in *(victimes_avant or {})
+        return nil unless retirer_victime cc, v
+      cc[idx(dx, dy)] = nil
+      cc[idx(rx, ry)] = p
+      {cc: cc, mx: rx, my: ry, piece: p}
+
+    -- Simulation d'un mouvement complet : victimes AVANT retirées, pièce
+    -- déplacée de `depart` (via `relais` s'il est donné) vers `arrivee`.
+    -- Renvoie {cc, piece, regulier} — la pièce est sur l'arrivée — ou nil si
+    -- la forme est invalide : cases hors plateau, pas de pièce au départ,
+    -- victime inexistante, arrivée occupée, ou second bond non régulier quand
+    -- une capture AVANT est demandée.
+    _simuler_coup: (depart, arrivee, victimes_avant, relais) =>
+      dx, dy = xy_de depart
+      ax, ay = xy_de arrivee
+      return nil unless dx and ax and dans(dx, dy) and dans(ax, ay)
+      p = @c[idx(dx, dy)]
+      return nil unless p
+      va = victimes_avant or {}
+      -- Sans relais, la pièce reste sur sa case de départ : le « relais » est
+      -- alors le départ lui-même.
+      sim = @_simuler_avant depart, (relais or depart), va
+      return nil unless sim
+      cc, mx, my = sim.cc, sim.mx, sim.my
+      -- Le bond (relais -> arrivée) doit être un RÉGULIER quand une capture
+      -- AVANT a eu lieu (§2.12) : seuls les mouvements réguliers capturent.
+      return nil if relais and not mouvement_regulier(cc, p, mx, my, ax, ay)
+      cc[idx(mx, my)] = nil
+      return nil if cc[idx(ax, ay)]
+      regulier = mouvement_regulier cc, p, mx, my, ax, ay
+      cc[idx(ax, ay)] = p
+      {cc: cc, piece: p, regulier: regulier}
+
+    -- Destinations RÉGULIÈRES de la pièce posée en (mx, my) sur `cc`.
+    _destinations_regulieres: (cc, mx, my, piece) =>
+      res = {}
+      vus = {}
+      i0 = idx(mx, my)
+      for u in *unites(piece)
+        for o in *REG[u.forme]
+          nx, ny = mx + o[1], my + o[2]
+          continue unless dans nx, ny
+          ni = idx nx, ny
+          continue if vus[ni] or cc[ni]
+          ch = CHEMIN[i0][ni]
+          libre = true
+          for k = 1, #ch
+            if cc[ch[k]]
+              libre = false
+              break
+          continue unless libre
+          vus[ni] = true
+          res[#res + 1] = {x: nx, y: ny, regulier: true}
+      res
+
+    -- Victimes capturables SANS déplacer la pièce : elle capture « depuis sa
+    -- position actuelle » selon les règles §2 (§2.12). Liste {pos, etage} :
+    -- une pyramide victime donne l'option « en bloc » (etage nil) ET une option
+    -- par étage légal (§2.9). Vide si la pièce ne menace rien.
+    captures_avant: (case) =>
+      x, y = xy_de case
+      return {} unless x and dans x, y
+      p = @c[idx(x, y)]
+      return {} unless p
+      return @_options_libres! if @sans_verification
+      us = unites p
+      aplatir(options_capture @c, x, y, us, #us, p, liste_ennemis(@c, p.couleur), {})
+
+    -- Destinations de la pièce posée en `case` : liste {x, y, regulier}.
+    -- Sans `relais` : réguliers ET irréguliers depuis `case`.
+    -- Avec `relais` (§2.12) : SEULEMENT les réguliers depuis `relais`, la case
+    -- d'origine étant considérée vide ; les `victimes_avant` éventuelles (3e
+    -- argument, facultatif) sont retirées, sinon seules la case d'origine et
+    -- le relais sont considérées vides (sous-ensemble sûr : `coup_legal`
+    -- reste l'arbitre et peut en accepter davantage).
+    destinations: (case, relais, victimes_avant) =>
+      x, y = xy_de case
+      return {} unless x and dans x, y
+      p = @c[idx(x, y)]
+      return {} unless p
+      if @sans_verification
+        res = {}
+        for yy = 1, ROWS
+          for xx = 1, COLS
+            res[#res + 1] = {x: xx, y: yy, regulier: true} unless @c[idx(xx, yy)]
+        return res
+      res = {}
+      if relais
+        rx, ry = xy_de relais
+        return res unless rx and dans rx, ry
+        if victimes_avant
+          sim = @_simuler_avant case, relais, victimes_avant
+          return res unless sim
+          return @_destinations_regulieres sim.cc, sim.mx, sim.my, sim.piece
+        -- Sans la liste des victimes : origine et relais vides, le reste du
+        -- plateau inchangé (les autres victimes restent des obstacles).
+        cc = copie_plateau @c
+        cc[idx(x, y)] = nil
+        cc[idx(rx, ry)] = p
+        return @_destinations_regulieres cc, rx, ry, p
+      n = destinations_piece @c, x, y, unites(p)
+      for k = 1, n
+        b = DESTBUF[k]
+        res[#res + 1] = {x: b[1], y: b[2], regulier: b[3]}
+      res
+
+    -- Victimes capturables APRÈS le mouvement, `victimes_avant` et `relais`
+    -- compris (§2.12). Simulation sans toucher l'état ; VIDE si le mouvement
+    -- n'est pas régulier (un irrégulier ne capture jamais) ou mal formé. Les
+    -- `victimes_avant` elles-mêmes sont validées par `coup_legal`.
+    captures_apres: (depart, arrivee, victimes_avant, relais) =>
+      dx, dy = xy_de depart
+      return {} unless dx and dans(dx, dy) and @c[idx(dx, dy)]
+      sim = @_simuler_coup depart, arrivee, victimes_avant, relais
+      return {} unless sim
+      return {} unless sim.regulier
+      return @_options_libres! if @sans_verification
+      ax, ay = xy_de arrivee
+      p = sim.piece
+      us = unites p
+      aplatir(options_capture sim.cc, ax, ay, us, #us, p, liste_ennemis(sim.cc, p.couleur), {})
+
+    -- Validité complète d'un coup : forme, mouvement, et victimes (avant et
+    -- après) prises dans les options légales correspondantes, au plus une
+    -- option par case de victime (§2.11, §2.12).
+    coup_legal: (coup) =>
+      return false unless type(coup) == "table"
+      if coup.type == "retour"
+        ax, ay = xy_de coup.arrivee
+        return false unless ax and dans ax, ay
+        return false unless (@trait == BLANC and ay <= 8) or (@trait == NOIR and ay >= 9)
+        return false if @c[idx(ax, ay)]
+        entry = coup.choix and coup.choix.entry
+        return false unless entry
+        for p in *@reserve[@trait]
+          return true if p == entry
+        return false
+      return false unless coup.type == "mouvement"
+      dx, dy = xy_de coup.depart
+      ax, ay = xy_de coup.arrivee
+      return false unless dx and ax and dans(dx, dy) and dans(ax, ay)
+      -- Une pièce ne « bouge » pas vers sa propre case : l'arrivée doit être
+      -- libre, y compris en mode « coups libres ».
+      return false if dx == ax and dy == ay
+      p = @c[idx(dx, dy)]
+      return false unless p and p.couleur == @trait
+      va = coup.victimes_avant or {}
+      vs = coup.victimes or {}
+      return false unless sans_doublon_case(va) and sans_doublon_case(vs)
+      for v in *va
+        return false unless @_victime_ennemie p, v
+      for v in *vs
+        return false unless @_victime_ennemie p, v
+      if coup.relais
+        rx, ry = xy_de coup.relais
+        return false unless rx and dans rx, ry
+        sur_victime = false
+        for v in *va
+          sur_victime = true if v.pos[1] == rx and v.pos[2] == ry
+        -- Le relais est la case d'une des victimes AVANT (§2.12).
+        return false unless sur_victime
+      elseif #va > 0
+        return false
+      sim = @_simuler_coup coup.depart, coup.arrivee, va, coup.relais
+      return false unless sim
+      return true if @sans_verification
+      -- Sans capture AVANT, la destination doit être une case atteignable
+      -- par la pièce (régulier ou irrégulier). Avec relais, c'est le SECOND
+      -- bond qui est vérifié, et `_simuler_coup` l'exige déjà RÉGULIER.
+      unless coup.relais
+        atteignable = false
+        n = destinations_piece @c, dx, dy, unites(p)
+        for k = 1, n
+          b = DESTBUF[k]
+          if b[1] == ax and b[2] == ay
+            atteignable = true
+            break
+        return false unless atteignable
+      opts_avant = @captures_avant coup.depart
+      for v in *va
+        return false unless option_legale opts_avant, v
+      return #vs == 0 unless sim.regulier
+      opts_apres = @captures_apres coup.depart, coup.arrivee, va, coup.relais
+      for v in *vs
+        return false unless option_legale opts_apres, v
+      true
 
     -- ===================== §5 victoires =====================
 
@@ -1172,19 +1778,22 @@ with {}
       if g
         return (g == @trait and MAT or -MAT)
       return 0 if @sans_progres >= @nul_apres
-      return 0 if #@coups! == 0
+      -- Sans vérification (`jeu.sans_verification`), l'absence de coup légal
+      -- au sens des règles ne termine PAS la partie : le joueur peut jouer un
+      -- coup libre (cf. en-tête, DÉCISIONS).
+      return 0 if not @sans_verification and #@coups! == 0
       nil
 
     vainqueur: =>
       return @_gagnant if @_gagnant
       return "nul" if @sans_progres >= @nul_apres
-      return "nul" if #@coups! == 0
+      return "nul" if not @sans_verification and #@coups! == 0
       nil
 
     raison_fin: =>
       return @_raison_fin if @_gagnant
       return "nul" if @sans_progres >= @nul_apres
-      return "nul" if #@coups! == 0
+      return "nul" if not @sans_verification and #@coups! == 0
       nil
 
     evaluer: =>
@@ -1202,6 +1811,9 @@ with {}
     ordre: (coup) =>
       return -1 if coup.type == "retour"
       s = 0
+      for v in *(coup.victimes_avant or {})
+        p = @c[idx(v.pos[1], v.pos[2])]
+        s += 1000 + (p and valeur_piece(p) or 0)
       for v in *coup.victimes
         p = @c[idx(v.pos[1], v.pos[2])]
         s += 1000 + (p and valeur_piece(p) or 0)
@@ -1229,6 +1841,9 @@ with {}
       L[#L + 1] = "sans=#{@sans_progres}"
       L[#L + 1] = "gagnant=#{@_gagnant or ''}"
       L[#L + 1] = "raison=#{@_raison_fin or ''}"
+      -- Mode « coups libres » (sans_verification) : conservé si l'état le
+      -- permet (ligne inconnue des lecteurs antérieurs, donc compatible).
+      L[#L + 1] = "sansverif=#{@sans_verification and 1 or 0}"
       L[#L + 1] = "victoires=#{encode_victoires @victoires}"
       for j in *{BLANC, NOIR}
         codes = [encode_piece p for p in *@reserve[j]]

@@ -242,6 +242,7 @@ destinations = function(jeu, x, y)
           x = c.arrivee[1],
           y = c.arrivee[2],
           capture = false,
+          sans_capture = false,
           coups = { }
         }
         index[k] = e
@@ -250,12 +251,29 @@ destinations = function(jeu, x, y)
       table.insert(e.coups, c)
       if #c.victimes > 0 then
         e.capture = true
+      else
+        e.sans_capture = true
       end
       _continue_0 = true
     until true
     if not _continue_0 then
       break
     end
+  end
+  for _index_0 = 1, #res do
+    local e = res[_index_0]
+    local rang = { }
+    for i, c in ipairs(e.coups) do
+      rang[c] = i
+    end
+    table.sort(e.coups, function(a, b)
+      local pa = #a.victimes > 0 and 1 or 0
+      local pb = #b.victimes > 0 and 1 or 0
+      if pa ~= pb then
+        return pa < pb
+      end
+      return rang[a] < rang[b]
+    end)
   end
   table.sort(res, function(a, b)
     return a.y ~= b.y and a.y < b.y or (a.y == b.y and a.x < b.x)
@@ -307,14 +325,16 @@ conseil_destination = function(dests, x, y)
   for _index_0 = 1, #dests do
     local d = dests[_index_0]
     if d.x == x and d.y == y then
-      if #d.coups == 0 then
+      local coups = d.coups or { }
+      if #coups == 0 then
         return nil
       end
-      if #d.coups == 1 then
-        return d.coups[1]
+      if #coups == 1 then
+        return coups[1]
       end
       return {
-        choix = d.coups
+        choix = coups,
+        capture = d.capture
       }
     end
   end

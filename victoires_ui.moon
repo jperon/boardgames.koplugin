@@ -147,8 +147,18 @@ case_depuis_tap = (px, py, u) ->
   nil
 
 -- Destinations d'un mouvement depuis (x,y) : une entrée par case d'arrivée,
--- {x, y, capture, coups}. `capture` distingue les arrivées qui capturent (à
--- mettre en évidence). Trié par (y, x) pour un affichage stable.
+-- {x, y, capture, sans_capture, coups}. Trié par (y, x) pour un affichage
+-- stable.
+--
+-- Les captures sont FACULTATIVES (docs/regles/rithmomachia-reference.md §2 :
+-- « le joueur prend n'importe quel sous-ensemble des victimes légales, y
+-- compris aucune ») : pour une même case d'arrivée, `coups_complets!` rend
+-- DONC le coup sans victime EN PLUS des coups qui capturent. Conséquences :
+--   * `capture` est vrai dès qu'AU MOINS UN coup vers la case a des victimes
+--     (c'est une possibilité, plus une obligation : à mettre en évidence) ;
+--   * `sans_capture` est vrai quand l'arrivée pacifique est proposée, ce qui
+--     est le cas de TOUTE case d'arrivée (le coup sans victime existe
+--     toujours) — le champ reste utile car il documente l'ambiguïté.
 destinations = (jeu, x, y) ->
   res = {}
   index = {}
@@ -158,11 +168,27 @@ destinations = (jeu, x, y) ->
     k = c.arrivee[1] .. "," .. c.arrivee[2]
     e = index[k]
     unless e
-      e = {x: c.arrivee[1], y: c.arrivee[2], capture: false, coups: {}}
+      e = {x: c.arrivee[1], y: c.arrivee[2], capture: false, sans_capture: false, coups: {}}
       index[k] = e
       res[#res + 1] = e
     table.insert e.coups, c
-    e.capture = true if #c.victimes > 0
+    if #c.victimes > 0
+      e.capture = true
+    else
+      e.sans_capture = true
+  -- Ordre de proposition des lectures d'une même case : d'abord « ne rien
+  -- capturer » (toujours légal), puis les captures dans l'ordre du moteur
+  -- (bloc avant étage, puis par case de victime). Tri stable.
+  for e in *res
+    rang = {}
+    for i, c in ipairs e.coups
+      rang[c] = i
+    table.sort e.coups, (a, b) ->
+      -- 0 = coup sans victime (proposé d'abord), 1 = coup qui capture.
+      pa = #a.victimes > 0 and 1 or 0
+      pb = #b.victimes > 0 and 1 or 0
+      return pa < pb if pa != pb
+      rang[a] < rang[b]
   table.sort res, (a, b) -> a.y != b.y and a.y < b.y or (a.y == b.y and a.x < b.x)
   res
 
@@ -190,14 +216,19 @@ reserve_du_trait = (jeu) ->
   jeu.reserve[jeu.trait] or {}
 
 -- Conseil à jouer pour une destination donnée : nil (case sans coup), un coup
--- unique, ou une liste de coups si plusieurs lectures partagent la case
--- (pyramide victime : en bloc ou par étage).
+-- unique, ou {choix: coups, capture: bool} si plusieurs lectures partagent la
+-- case. Les captures étant facultatives, une case où une capture est possible
+-- porte TOUJOURS au moins deux lectures (capturer / ne rien capturer) : elle
+-- rend donc un CHOIX, jamais un coup automatique. `d.coups` est déjà trié par
+-- `destinations` (sans victime d'abord, puis bloc/étage et les autres
+-- victimes) : c'est l'ordre de proposition.
 conseil_destination = (dests, x, y) ->
   for d in *dests
     if d.x == x and d.y == y
-      return nil if #d.coups == 0
-      return d.coups[1] if #d.coups == 1
-      return {choix: d.coups}
+      coups = d.coups or {}
+      return nil if #coups == 0
+      return coups[1] if #coups == 1
+      return {choix: coups, capture: d.capture}
   nil
 
 -- Résumé du matériel capturé, {blanc, noir} (nombre de pièces en réserve).

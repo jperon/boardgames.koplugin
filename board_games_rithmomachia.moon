@@ -4,8 +4,8 @@
 --
 -- Ce module ne contient plus QUE ce qui est propre au jeu :
 --   * le rendu des pieces (sprites) et du plateau ;
---   * l'interaction humaine (selection, capture, reintroduction depuis la
---     reserve, choix explicite d'une destination ambigue) ;
+--   * l'interaction humaine (selection, phase de capture APRES le mouvement,
+--     reintroduction depuis la reserve) ;
 --   * l'export/import de l'etat (instantanes d'annulation ET fichier de
 --     partie) et la position pour le moteur ;
 --   * le texte d'etat ;
@@ -35,6 +35,12 @@ _ = require "gettext"
 import min, max, floor from math
 import insert from table
 import open from io
+
+-- Declaration AVANT USAGE : `def` est construit plus bas, mais les fermetures
+-- d'interaction (phase de capture apres, dialogues) le lisent a l'EXECUTION et
+-- ont besoin de sa version locale. Sans cette declaration, le nom serait
+-- GLOBAL (nil) dans ces fermetures, et `def._base` leverait une erreur.
+local def
 
 Moteur = require "ai_rithmomachia"
 V = require "victoires_ui"
@@ -106,22 +112,36 @@ cle_reserve = (p) ->
 -- Codage brut d'un coup du moteur :
 --   * mouvement  : "d1e3" ; avec prises, les victimes suivent l'arrivee
 --     apres un « x », separees par des virgules ; `:N` designe l'etage d'une
---     pyramide capturee ("d1e3xe4,f5:2") ;
+--     pyramide capturee ("d1e3xe4,f5:2") ; les captures AVANT et le relais
+--     (§3.1) s'inserent entre le depart et l'arrivee, apres le depart et un
+--     « > » (« d1xe5,f7>e5h1xf5 ») : meme convention que Moteur.codage_coup ;
 --   * reintroduction : "+e3=<cle de la piece de reserve>".
 -- Ce codage est INJECTIF sur les coups legaux d'une position : c'est lui que
 -- def.rejouer! retrouve parmi jeu\coups_complets! (verifie par test sur 200
--- positions).
+-- positions). Les coups a captures AVANT ne sont pas generes par
+-- `coups_complets!` : `def.rejouer` les reconstruit avec `Moteur.decodage_coup`.
+--
+-- Liste de victimes « e4,f5:2 » (etage d'une pyramide suffixe par « :N »).
+coder_victimes = (vs) ->
+  parts = {}
+  for v in *vs
+    s = case_nom v.pos[1], v.pos[2]
+    s ..= ":#{v.etage}" if v.etage
+    parts[#parts + 1] = s
+  table.concat parts, ","
+
 codage_coup = (c) ->
   if c.type == "retour"
     return "+#{case_nom c.arrivee[1], c.arrivee[2]}=#{cle_reserve c.choix.entry}"
-  base = "#{case_nom c.depart[1], c.depart[2]}#{case_nom c.arrivee[1], c.arrivee[2]}"
-  return base if #c.victimes == 0
-  vs = {}
-  for v in *c.victimes
-    s = case_nom v.pos[1], v.pos[2]
-    s ..= ":#{v.etage}" if v.etage
-    vs[#vs + 1] = s
-  base .. "x" .. table.concat(vs, ",")
+  base = "#{case_nom c.depart[1], c.depart[2]}"
+  -- Captures AVANT et relais (§3.1) : meme convention que Moteur.codage_coup.
+  va = c.victimes_avant
+  if va and #va > 0
+    base ..= "x" .. coder_victimes va
+    base ..= ">" .. case_nom(c.relais[1], c.relais[2])
+  base ..= case_nom c.arrivee[1], c.arrivee[2]
+  return base unless c.victimes and #c.victimes > 0
+  base .. "x" .. coder_victimes c.victimes
 
 -- Conditions de victoire memorisees (Reglages), validees ; defaut sinon.
 victoires_memorisees = ->
@@ -194,7 +214,26 @@ S = {
   -- partie et le fichier de sauvegarde, donc l'annulation le raccourcit.
   journal: {}
   selection: nil
+  -- Destinations de la piece selectionnee : liste RENDUE PAR LE MOTEUR
+  -- (`jeu\destinations`), entrees {x, y, regulier} enrichies pour le dessin de
+  -- `capture` (une arrivee reguliere peut capturer) et de `coups` (toujours
+  -- vide : les coups ne sont plus enumeres, cf. `selectionner`).
   dests: nil
+  -- Phase « capture APRES le mouvement » (§3.3 des regles) : nil hors phase,
+  -- sinon {depart, arrivee, options, choisies, relais, victimes_avant}.
+  -- `options` est la liste `jeu\captures_apres` ; `choisies` associe la cle de
+  -- case a l'option retenue ; `victimes_avant` et `relais` sont ceux de la
+  -- phase de capture AVANT qui a precede, et font partie du coup final. RIEN
+  -- n'est joue tant que le joueur n'a pas valide.
+  capture_apres: nil
+  -- Phase « capture AVANT le mouvement » (§3.1 des regles) : nil hors phase,
+  -- sinon {depart, options, choisies, relais, attente_relais}. `options` est la
+  -- liste `jeu\captures_avant` ; `choisies` associe la cle de case a l'option
+  -- retenue ; `relais` est la case de relais retenue (nil tant que le joueur
+  -- n'a pas valide la phase) ; `attente_relais` signale que plusieurs victimes
+  -- sont cochees et que le joueur doit designer la case de relais. RIEN n'est
+  -- joue avant la validation finale (le coup passe par valider_et_jouer).
+  capture_avant: nil
   reserve_selection: nil
   message: ""
   victoires_attente: nil
@@ -206,13 +245,48 @@ S = {
   font: nil
   dialogue_victoires: nil
   dialogue_choix: nil
+  dialogue_pyramide: nil
   dialogue_reserve: nil
   suite_ouverture: nil
 }
 S.vsel = V.selection_depuis_config S.victoires
 
+-- Bascule « Sans verification » (mode « coups libres » du moteur, cf.
+-- ai_rithmomachia). MEME mecanisme que la Rithmomachie des echecs
+-- (board_games_chess.moon) : la valeur par defaut est FAUSSE, c.-a-d.
+-- verifications ACTIVES ; une nouvelle partie (ou un rejeu) y revient.
+sans_verification = false
+
+-- Cle de memorisation dans les reglages de KOReader.
+REGLE_SANS_VERIFICATION = "rithmomachia_sans_verification"
+
+-- Persistance. `G_reader_settings` est une GLOBALE de KOReader (surtout pas un
+-- `require`) ; elle est absente en test pur, d'ou la garde.
+lire_reglage_sans_verification = ->
+  return false unless G_reader_settings and G_reader_settings.readSetting
+  G_reader_settings\readSetting(REGLE_SANS_VERIFICATION) == true
+
+ecrire_reglage_sans_verification = ->
+  return false unless G_reader_settings and G_reader_settings.saveSetting
+  G_reader_settings\saveSetting REGLE_SANS_VERIFICATION, sans_verification
+  G_reader_settings\close! if G_reader_settings.close
+  true
+
+-- Applique la bascule : etat du module, champ lu par le MOTEUR
+-- (`S.jeu.sans_verification`), memorisation, trace, et rafraichissement de la
+-- barre d'icones si l'appelant fournit le plateau (`p`) : l'icone du bouton
+-- extra suit l'etat.
+regler_sans_verification = (valeur, p) ->
+  sans_verification = valeur and true or false
+  S.jeu.sans_verification = sans_verification if S.jeu
+  ecrire_reglage_sans_verification!
+  trace "sans vérification", sans_verification
+  p\rafraichir_barre! if p and p.rafraichir_barre
+  sans_verification
+
 vider_selection = ->
   S.selection, S.dests, S.reserve_selection, S.message = nil, nil, nil, ""
+  S.capture_apres, S.capture_avant = nil, nil
 
 -- ===========================================================================
 -- Interaction (fermetures partageant l'etat S)
@@ -229,15 +303,357 @@ jouer_coup = (c) ->
   true
 
 -- Selectionne la piece du joueur au trait en (x,y), ou signale l'erreur.
+-- Les destinations viennent du MOTEUR (`jeu\destinations case, relais`,
+-- contrat §6) : une entree par case d'arrivee, {x, y, regulier}. Le champ
+-- `capture` n'est qu'une AIDE AU DESSIN (une arrivee irreguliere ne capture
+-- jamais) ; `coups` n'est plus rempli — les coups ne sont plus enumeres, la
+-- capture APRES se choisit apres le tap — mais il reste present pour les
+-- appelants historiques de `V.conseil_destination`.
 selectionner = (x, y) ->
-  if V.piece_du_trait S.jeu, x, y
-    S.selection = {x, y}
-    S.dests = V.destinations S.jeu, x, y
-    S.message = ""
-  else
-    S.selection, S.dests = nil, nil
+  unless V.piece_du_trait S.jeu, x, y
+    S.selection, S.dests, S.capture_apres, S.capture_avant = nil, nil, nil, nil
     S.message = "Sélectionnez une pièce du joueur au trait."
+    return false
+  S.capture_apres, S.capture_avant = nil, nil
+  S.selection = {x, y}
+  S.dests = S.jeu\destinations {x, y}
+  for d in *S.dests
+    d.coups = {}
+    d.capture = d.regulier and #(S.jeu\captures_apres {x, y}, {d.x, d.y}, {}, nil) > 0
+  -- Victimes capturables AVANT le deplacement (§3.1) : mises en evidence en
+  -- meme temps que les destinations. Tant qu'AUCUNE n'est cochee, la
+  -- selection se comporte exactement comme avant (toucher une destination
+  -- joue le coup).
+  avant = S.jeu\captures_avant {x, y}
+  if #avant > 0
+    S.capture_avant = {
+      depart: {x, y}
+      options: avant
+      choisies: {}
+      relais: nil
+      attente_relais: false
+    }
+    S.message = "Captures avant possibles : cochez vos victimes, puis votre pièce."
+  else
+    S.message = ""
+  true
+
+-- Cle de case d'une option de victime : au plus UNE option retenue par case
+-- (§2.11), meme quand plusieurs lectures sont possibles (pyramide).
+cle_victime = (v) -> "#{v.pos[1]},#{v.pos[2]}"
+
+-- Options de capture groupees par case, dans l'ordre du moteur : une pyramide
+-- victime en donne plusieurs (« en bloc » + une par etage).
+options_par_case = (options) ->
+  map, ordre = {}, {}
+  for v in *options
+    cle = cle_victime v
+    unless map[cle]
+      map[cle] = {}
+      ordre[#ordre + 1] = cle
+    insert map[cle], v
+  map, ordre
+
+-- Options RETENUES d'une phase de capture (map cle -> option), dans un ordre
+-- STABLE : rangee puis colonne. C'est l'ordre du coup transmis au moteur et
+-- celui du codage du journal.
+victimes_retenues = (choisies) ->
+  liste = [v for _, v in pairs (choisies or {})]
+  table.sort liste, (a, b) ->
+    a.pos[2] != b.pos[2] and a.pos[2] < b.pos[2] or
+      (a.pos[2] == b.pos[2] and a.pos[1] < b.pos[1])
+  liste
+
+-- Redessine le plateau apres une mutation faite depuis un DIALOGUE (un tap,
+-- lui, est deja suivi d'un dessin par la base).
+rafraichir_plateau = ->
+  b = def._base
+  b\redessiner! if b and b.redessiner
+  true
+
+-- Verification par le moteur (`coup_legal`) puis jeu par le chemin commun
+-- (journal, annulation, sauvegarde, tour de la machine : `jouer_coup` puis
+-- `true` rendu a la base, qui empile l'instantane et relance le tour).
+valider_et_jouer = (c) ->
+  unless S.jeu\coup_legal c
+    S.message = "Coup illégal : vérifiez les victimes choisies."
+    return false
+  jouer_coup c
+
+-- Coup construit a partir des victimes RETENUES de la phase courante. Aucune
+-- victime est une valeur parfaitement legale (§2 : captures FACULTATIVES).
+coup_capture_apres = ->
+  ca = S.capture_apres
+  {
+    type: "mouvement"
+    depart: ca.depart
+    arrivee: ca.arrivee
+    victimes: victimes_retenues ca.choisies
+    -- Captures AVANT deja validees, et relais emprunte pour le second bond
+    -- (§3.1) : ils font partie integrante du coup.
+    victimes_avant: ca.victimes_avant or {}
+    relais: ca.relais
+    choix: {}
+  }
+
+-- Entree dans la phase « capture apres » : la piece est MONTREE sur l'arrivee
+-- (dessin seulement : le moteur ne la deplace qu'a la validation), les
+-- victimes possibles sont mises en evidence. Aucune capture automatique.
+-- `victimes_avant` et `relais` viennent de la phase precedente (capture AVANT
+-- §3.1) ; vides par defaut (etape 1, inchangee).
+entrer_capture_apres = (depart, arrivee, options, victimes_avant, relais) ->
+  S.capture_avant = nil
+  S.capture_apres = {
+    depart: depart
+    arrivee: arrivee
+    options: options
+    choisies: {}
+    relais: relais
+    victimes_avant: victimes_avant or {}
+  }
+  S.selection = {arrivee[1], arrivee[2]}
+  S.dests = nil
+  S.message = "Captures possibles : touchez vos victimes, puis votre pièce pour valider."
+  -- Rend `false` : rien n'est joue (ni instantane, ni sauvegarde, ni tour de
+  -- la machine). Le dessin est de toute facon rafraichi par la base.
   false
+
+-- Coche une victime de la phase courante (les dialogues rappellent ici). La
+-- phase active est celle de la capture APRES si elle existe, sinon celle de la
+-- capture AVANT : le dialogue de pyramide est ainsi partage par les deux.
+choisir_victime = (cle, v) ->
+  if S.capture_apres
+    S.capture_apres.choisies[cle] = v
+  elseif S.capture_avant
+    S.capture_avant.choisies[cle] = v
+  else
+    return false
+  rafraichir_plateau!
+  true
+
+-- Pyramide victime : plusieurs lectures (en bloc ou etage par etage) ->
+-- dialogue « toute la pyramide » / « étage X » / « Annuler », sur le modele de
+-- `choisir_capture_pyramide` de l'ancien plugin
+-- (rithmomachie.koplugin/main.moon). Le choix ne JOUE rien : il coche la
+-- victime, la validation reste un tap sur sa propre piece.
+ouvrir_choix_pyramide = (cle, options) ->
+  UIManager\close S.dialogue_pyramide if S.dialogue_pyramide
+  lignes = {}
+  for v in *options
+    texte = nil
+    if v.etage
+      py = S.jeu\piece v.pos[1], v.pos[2]
+      etage = py and py.etages and py.etages[v.etage]
+      texte = "Capturer l'étage " .. (etage and V.etiquette_piece(etage) or "#{v.etage}")
+    else
+      texte = "Capturer toute la pyramide"
+    insert lignes, {{
+      text: texte
+      callback: ->
+        UIManager\close S.dialogue_pyramide
+        S.dialogue_pyramide = nil
+        choisir_victime cle, v
+    }}
+  insert lignes, {{
+    text: "Annuler"
+    callback: ->
+      UIManager\close S.dialogue_pyramide
+      S.dialogue_pyramide = nil
+  }}
+  S.dialogue_pyramide = ButtonDialog\new title: "Choix de capture", modal: true, buttons: lignes
+  UIManager\show S.dialogue_pyramide
+  false
+
+-- Phase « capture apres » : toucher une victime proposee la selectionne, la
+-- retoucher la deselectionne (pyramide : dialogue en bloc / etage) ; toucher sa
+-- PROPRE piece (celle qui vient de bouger, montree sur l'arrivee) VALIDE le
+-- coup avec les victimes retenues, eventuellement aucune.
+tap_capture_apres = (x, y) ->
+  ca = S.capture_apres
+  cle = "#{x},#{y}"
+  if (x == ca.arrivee[1] and y == ca.arrivee[2]) or (V.piece_du_trait S.jeu, x, y)
+    return valider_et_jouer coup_capture_apres!
+  opts = (options_par_case ca.options)[cle]
+  unless opts
+    S.message = "Touchez une victime possible, ou votre pièce pour valider."
+    return false
+  if ca.choisies[cle]
+    ca.choisies[cle] = nil
+    S.message = "Victime retirée."
+    rafraichir_plateau!
+    return false
+  unless #opts > 1
+    ca.choisies[cle] = opts[1]
+    p = S.jeu\piece x, y
+    S.message = "Victime retenue : #{p and V.etiquette_piece(p) or "?"}."
+    rafraichir_plateau!
+    return false
+  ouvrir_choix_pyramide cle, opts
+  false
+
+-- Coup vers `arrivee` : sans victime possible le coup est joue DIRECTEMENT ;
+-- sinon on entre dans la phase « capture apres » (rendre `false` : rien n'est
+-- joue, la base ne doit ni empiler d'instantane ni relancer le tour).
+tenter_destination = (depart, arrivee) ->
+  options = S.jeu\captures_apres depart, arrivee, {}, nil
+  if #options == 0
+    return valider_et_jouer {
+      type: "mouvement"
+      depart: depart
+      arrivee: arrivee
+      victimes: {}
+      victimes_avant: {}
+      relais: nil
+      choix: {}
+    }
+  entrer_capture_apres depart, arrivee, options
+  false
+
+-- Destination de `dests` (liste du moteur) correspondant a la case, ou nil.
+trouver_destination = (dests, x, y) ->
+  dests or= {}
+  for d in *dests
+    return d if d.x == x and d.y == y
+  nil
+
+-- ===========================================================================
+-- Phase « capture AVANT le mouvement » (§3.1 des regles)
+-- ===========================================================================
+--
+-- Deroule : (1) la piece selectionnee menace des victimes (`captures_avant`),
+-- les toucher les coche / decoche ; (2) toucher sa PROPRE piece valide la
+-- phase et fixe le RELAIS = case d'une des victimes cochees (automatique s'il
+-- n'y en a qu'une, sinon le joueur touche l'une des cases cochees) ; (3) seules
+-- les destinations REGULIERES depuis le relais sont proposees, la piece etant
+-- montree sur le relais ; (4) toucher une destination construit le coup avec
+-- `victimes_avant` et `relais`, puis enchaine sur la phase de capture APRES
+-- existante. Aucune capture n'est automatique et RIEN n'est joue sans passer
+-- par `valider_et_jouer` (journal, annulation, sauvegarde et machine d'etat
+-- communs).
+
+-- Abandon de la phase : etat d'affichage restaure (plus de selection, plus de
+-- coche, plus de destination). Rien n'ayant ete joue, le moteur, le journal et
+-- l'annulation sont intacts.
+abandonner_avant = ->
+  vider_selection!
+  false
+
+-- Coche / decoche une victime avant. Pyramide victime : meme dialogue que
+-- pour la capture apres (`ouvrir_choix_pyramide`, une entree par lecture).
+cocher_victime_avant = (cle, opts) ->
+  ca = S.capture_avant
+  if ca.choisies[cle]
+    ca.choisies[cle] = nil
+    S.message = "Victime avant retirée."
+    rafraichir_plateau!
+    return false
+  unless #opts > 1
+    ca.choisies[cle] = opts[1]
+    p = S.jeu\piece opts[1].pos[1], opts[1].pos[2]
+    S.message = "Victime avant retenue : #{p and V.etiquette_piece(p) or "?"}."
+    rafraichir_plateau!
+    return false
+  ouvrir_choix_pyramide cle, opts
+  false
+
+-- Fixe la case de relais (celle d'une victime retenue) : la piece y est
+-- MONTREE (dessin seulement) et seules les destinations REGULIERES depuis le
+-- relais sont proposees, les victimes retenues etant traitees comme vides.
+-- La case de DEPART est retiree de la liste : le moteur la considere vide (le
+-- saut vers le relais n'est pas un mouvement) mais y revenir n'est jamais un
+-- coup legal (`coup_legal` refuse une arrivee egale au depart).
+-- Rend `false` : rien n'est joue, la base ne doit ni empiler d'instantane ni
+-- relancer le tour (le dessin est deja rafraichi par la base).
+choisir_relais = (ca, x, y) ->
+  ca.relais = {x, y}
+  ca.attente_relais = false
+  S.selection = {x, y}
+  dests = S.jeu\destinations ca.depart, ca.relais, victimes_retenues ca.choisies
+  S.dests = [d for d in *dests when not (d.x == ca.depart[1] and d.y == ca.depart[2])]
+  S.message = "Relais en #{x},#{y} : mouvement régulier depuis le relais uniquement."
+  rafraichir_plateau!
+  false
+
+-- Validation de la phase de coche (tap sur sa propre piece) : relais
+-- automatique s'il n'y a qu'une victime retenue, sinon attente du choix du
+-- joueur (il touchera l'une des cases cochees).
+valider_avant = ->
+  ca = S.capture_avant
+  cles = [cle for cle in pairs ca.choisies]
+  return abandonner_avant! if #cles == 0
+  if #cles == 1
+    rx, ry = cles[1]\match "^(%d+),(%d+)$"
+    choisir_relais ca, tonumber(rx), tonumber(ry)
+  else
+    ca.attente_relais = true
+    S.dests = nil
+    S.message = "Touchez la case de relais parmi vos victimes retenues."
+    rafraichir_plateau!
+  false
+
+-- Coup vers `arrivee` en tenant compte des captures avant : sans victime
+-- possible apres le mouvement, le coup est joue DIRECTEMENT (avec
+-- `victimes_avant` et `relais`) ; sinon on enchaine sur la phase de capture
+-- APRES, qui les reportera dans le coup final.
+tenter_destination_avant = (depart, arrivee) ->
+  ca = S.capture_avant
+  va = victimes_retenues ca.choisies
+  relais = ca.relais
+  options = S.jeu\captures_apres depart, arrivee, va, relais
+  if #options == 0
+    return valider_et_jouer {
+      type: "mouvement"
+      depart: depart
+      arrivee: arrivee
+      victimes: {}
+      victimes_avant: va
+      relais: relais
+      choix: {}
+    }
+  -- Rien n'est joue : la base ne doit ni empiler d'instantane ni relancer le
+  -- tour (cf. `tenter_destination` de l'etape 1).
+  entrer_capture_apres depart, arrivee, options, va, relais
+  false
+
+-- Routage des taps pendant la phase de capture AVANT : coche d'une victime,
+-- validation par sa propre piece, choix du relais, choix de la destination, ou
+-- abandon (case non pertinente / deselection).
+tap_capture_avant = (x, y) ->
+  ca = S.capture_avant
+  cle = "#{x},#{y}"
+  -- Relais deja fixe : seules les destinations comptent ; toucher une AUTRE
+  -- victime retenue change le relais, toute autre case abandonne.
+  if ca.relais
+    if trouver_destination S.dests, x, y
+      return tenter_destination_avant ca.depart, {x, y}
+    if ca.choisies[cle]
+      return choisir_relais ca, x, y
+    return abandonner_avant!
+  -- Plusieurs victimes retenues : le joueur designe la case de relais.
+  if ca.attente_relais
+    if ca.choisies[cle]
+      return choisir_relais ca, x, y
+    return abandonner_avant!
+  -- Sa propre piece (celle du depart) : valide la phase ; sans aucune victime
+  -- cochee c'est la deselection d'avant.
+  if S.selection and S.selection[1] == x and S.selection[2] == y
+    return abandonner_avant! if next(ca.choisies) == nil
+    return valider_avant!
+  opts = (options_par_case ca.options)[cle]
+  if opts
+    return cocher_victime_avant cle, opts
+  -- Une AUTRE piece du trait : nouvelle selection (comportement d'avant).
+  if V.piece_du_trait S.jeu, x, y
+    selectionner x, y
+    return false
+  if trouver_destination S.dests, x, y
+    -- Aucune victime cochee : comportement de l'etape 1, inchange.
+    return tenter_destination ca.depart, {x, y} if next(ca.choisies) == nil
+    -- Des victimes sont cochees : la phase doit d'abord etre validee.
+    S.message = "Touchez votre pièce pour valider vos captures avant."
+    rafraichir_plateau!
+    return false
+  abandonner_avant!
 
 -- Reintroduction : joue le retour si (x,y) est une destination valide ; vrai.
 tenter_retour = (x, y) ->
@@ -263,9 +679,10 @@ decrire_coup = (c) ->
     else
       base
 
--- Destination ambigue (pyramide victime en bloc/etage) : dialogue explicite.
--- Le coup choisi est joue PAR LA BASE (jouer_humain : historique, sauvegarde,
--- tour machine) — d'ou def._base.
+-- Dialogue « plusieurs coups pour la meme arrivee » de l'ANCIEN flux. Il
+-- n'est plus utilise par l'interaction (la capture APRES se choisit sur le
+-- plateau, cf. `tap_capture_apres`) ; il est conserve tel quel pour les
+-- appelants historiques (test/test_ui_modal.moon).
 ouvrir_choix = (coups) ->
   UIManager\close S.dialogue_choix if S.dialogue_choix
   lignes = {}
@@ -417,6 +834,33 @@ show_rules = ->
 -- `def` fourni a la base
 -- ===========================================================================
 
+-- Marques des victimes d'une phase de capture : CERNEES quand elles sont
+-- seulement possibles, encadrees quand elles sont RETENUES. `choisies` est une
+-- table cle de case -> option (ou simplement -> vrai pour une liste de
+-- victimes deja acquises). `vers_ecran` vient de `def.dessiner` (rotation).
+-- `rayon` (facultatif) est celui du cercle des victimes seulement POSSIBLES :
+-- la phase de capture AVANT le fixe a `floor(u/3)`, distinct du `floor(u/4)`
+-- des destinations capturantes et de la capture APRES, pour que deux marques
+-- puissent viser la MEME case pendant cette phase (une victime avant peut
+-- aussi etre une destination capturante) sans devenir indiscernables.
+dessiner_victimes = (bb, u, vers_ecran, options, choisies, rayon) ->
+  vus = {}
+  for v in *(options or {})
+    cle = cle_victime v
+    continue if vus[cle]
+    vus[cle] = true
+    vx, vy = vers_ecran v.pos[1], v.pos[2]
+    bx = (vx - 1) * u
+    by = (vy - 1) * u
+    if (choisies or {})[cle]
+      bb\paintRect bx, by, u, 3, Blitbuffer.COLOR_GRAY_A
+      bb\paintRect bx, by, 3, u, Blitbuffer.COLOR_GRAY_A
+      bb\paintRect bx + u - 3, by, 3, u, Blitbuffer.COLOR_GRAY_A
+      bb\paintRect bx, by + u - 3, u, 3, Blitbuffer.COLOR_GRAY_A
+    else
+      bb\paintCircle floor(bx + u / 2), floor(by + u / 2), rayon or floor(u / 4), Blitbuffer.COLOR_BLACK, 2
+  true
+
 -- Instantane complet (export moteur + compteur de coups), pour l'annulation ET
 -- le fichier de partie. Fonction locale (les champs du `def` ne peuvent pas
 -- s'appeler entre eux par un nom nu).
@@ -468,6 +912,8 @@ def = {
     S.coups_joues = 0
     S.journal = {}
     S.sauvegarde_finie = false
+    -- Nouvelle partie : verifications ACTIVES (defaut des echecs).
+    regler_sans_verification false
     S.cfg_partie = nil
     vider_selection!
     BG.Reglages.sauver "rithmomachia", {victoires: v}
@@ -477,6 +923,11 @@ def = {
   -- Lecture de la sauvegarde : conditions memorisees, puis partie sauvegardee
   -- (ancien format export moteur + cfg= + coups= + finie=).
   charger_sauvegarde: ->
+    -- Relue au demarrage : une partie REPRISE retrouve l'etat de la bascule.
+    -- (Une partie neuve repasse juste apres par `nouvelle_partie_humaine`, qui
+    -- remet les verifications actives.)
+    sans_verification = lire_reglage_sans_verification!
+    S.jeu.sans_verification = sans_verification if S.jeu
     S.victoires = victoires_memorisees!
     S.vsel = V.selection_depuis_config S.victoires
     return true unless CHEMIN_PARTIE
@@ -487,6 +938,7 @@ def = {
     ok, j = pcall Moteur.importer, txt
     if ok and j
       S.jeu = j
+      S.jeu.sans_verification = sans_verification
       S.victoires = j.victoires or S.victoires
       S.vsel = V.selection_depuis_config S.victoires
       S.nul_apres = j.nul_apres or 100
@@ -525,6 +977,7 @@ def = {
     ok, j = pcall Moteur.importer, s
     if ok and j
       S.jeu = j
+      S.jeu.sans_verification = sans_verification
       S.victoires = j.victoires or S.victoires
       S.nul_apres = j.nul_apres or S.nul_apres
       S.journal = lire_journal s
@@ -555,6 +1008,7 @@ def = {
     S.journal = {}
     S.coups_joues = 0
     S.sauvegarde_finie = false
+    S.jeu.sans_verification = sans_verification
     vider_selection!
     for codage in *(liste or {})
       trouve = nil
@@ -562,6 +1016,12 @@ def = {
         if (codage_coup c) == codage
           trouve = c
           break
+      -- Les captures AVANT ne sont pas generees par `coups_complets!`
+      -- (contrat de recherche, §2.12) : on les reconstruit avec le decodeur du
+      -- moteur, `coup_legal` arbitrant la validite dans la position courante.
+      if not trouve and codage\find(">", 1, true)
+        c = Moteur.decodage_coup codage
+        trouve = c if c and S.jeu\coup_legal c
       return false unless trouve
       S.jeu\jouer trouve
       S.journal[#S.journal + 1] = codage
@@ -630,21 +1090,59 @@ def = {
       else
         bb\paintCircle cx, cy, floor(u / 6), Blitbuffer.COLOR_GRAY_8
     -- Pieces.
+    ca = S.capture_apres
+    cv = S.capture_avant
+    -- Piece MONTREE hors de sa case moteur (dessin seulement : le moteur ne
+    -- deplace rien avant la validation) : sur l'ARRIVEE pendant la phase de
+    -- capture APRES, sur le RELAIS pendant la phase de capture AVANT.
+    montree = nil
+    if ca
+      montree = {origine: ca.depart, vers: ca.arrivee}
+    elseif cv and cv.relais
+      montree = {origine: cv.depart, vers: cv.relais}
+    fantome = montree and S.jeu\piece montree.origine[1], montree.origine[2] or nil
     for y = 1, ROWS
       for x = 1, COLS
         p = S.jeu\piece x, y
-        if p
+        if p and not (fantome and p == fantome)
           sp = S.sprites[p]
           unless sp
             sp = construire_sprite p, u, S.font
             S.sprites[p] = sp
           px, py = vers_ecran x, y
           sp.draw bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2)
+    if fantome
+      sp = S.sprites[fantome]
+      unless sp
+        sp = construire_sprite fantome, u, S.font
+        S.sprites[fantome] = sp
+      px, py = vers_ecran montree.vers[1], montree.vers[2]
+      sp.draw bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2)
+    -- Victimes POSSIBLES cernees, victimes RETENUES encadrees.
+    if cv
+      -- Victimes avant seulement POSSIBLES : cercle plus large que celui des
+      -- destinations capturantes (`floor u/3` contre `floor u/4`), pour rester
+      -- distinguables quand les deux visent la meme case.
+      dessiner_victimes bb, u, vers_ecran, cv.options, cv.choisies, floor(u / 3)
+    if ca
+      dessiner_victimes bb, u, vers_ecran, ca.options, ca.choisies
+      -- Victimes AVANT deja acquises : montrees comme retenues pendant la
+      -- phase de capture APRES.
+      retenues = {}
+      retenues[cle_victime v] = true for v in *(ca.victimes_avant or {})
+      dessiner_victimes bb, u, vers_ecran, ca.victimes_avant or {}, retenues
     true
 
+  -- Texte d'etat : etat de la partie, puis la ligne de la bascule « Sans
+  -- verification » (libelles identiques a ceux des echecs, etat REEL).
   texte_statut: ->
     txt = V.texte_etat S.jeu, victoires: S.victoires, message: S.message
-    [l for l in txt\gmatch "[^\n]+"]
+    lignes = [l for l in txt\gmatch "[^\n]+"]
+    if sans_verification
+      lignes[#lignes + 1] = "Vérifications désactivées"
+    else
+      lignes[#lignes + 1] = "Vérifications activées"
+    lignes
 
   -- Joueur au trait (les pieces destinations appartiennent au trait) : sert a
   -- choisir quelle option « afficher les mouvements possibles » appliquer.
@@ -700,35 +1198,48 @@ def = {
       true
 
   -- Interaction au tap sur une case du plateau ; vrai si l'etat a change.
+  -- Phases : reintroduction (reserve), capture APRES un mouvement, capture
+  -- AVANT le mouvement (§3.1), puis selection / destination. Aucune capture
+  -- n'est automatique et aucune liste de coups n'est proposee.
   tap: (x, y) ->
     trace "tap", x, y
     return false if S.jeu\vainqueur! != nil
     if S.reserve_selection
       return tenter_retour x, y
+    if S.capture_apres
+      return tap_capture_apres x, y
+    if S.capture_avant
+      return tap_capture_avant x, y
     if S.selection
       if S.selection[1] == x and S.selection[2] == y
-        S.selection, S.dests = nil, nil
-        S.message = ""
+        vider_selection!
         return false
-      res = V.conseil_destination S.dests or {}, x, y
-      if res == nil
-        selectionner x, y
-        return false
-      -- Tout coup de mouvement porte un champ `choix` (table VIDE). Seule une
-      -- destination ambigue fournit une liste non vide de coups.
-      if res.choix and #res.choix > 0
-        ouvrir_choix res.choix
-        return false
-      return jouer_coup res
+      if trouver_destination S.dests, x, y
+        return tenter_destination S.selection, {x, y}
+      selectionner x, y
+      return false
     selectionner x, y
     false
 
-  -- Extras de la barre d'icones (icones stock uniquement).
-  boutons_extra: {
+  -- Extras de la barre d'icones (icones stock uniquement). La liste est une
+  -- FONCTION de l'instance : le bouton « Sans verification » a bascule, son
+  -- icone depend donc de l'etat courant et bg_plateau la re-evalue a chaque
+  -- `rafraichir_barre!` (meme mecanisme que board_games_chess.moon).
+  boutons_extra: (p) -> {
     {icone: "plus", nom: "Réintroduire une pièce capturée", rappel: -> mode_reintroduction!}
     {icone: "info", nom: "Conditions de victoire", rappel: -> afficher_conditions!}
+    {
+      -- icone = etat : « check » = verifications ACTIVES (defaut), «
+      -- dogear.abandoned » (coin de page + barres de pause) = DESACTIVEES.
+      icone: sans_verification and "dogear.abandoned" or "check"
+      nom: "Sans vérification"
+      actif: true
+      rappel: -> regler_sans_verification not sans_verification, p
+    }
   }
   extra_actif: (nom) ->
+    -- La bascule est toujours actionnable (elle ne depend pas de la position).
+    return true if nom == "Sans vérification"
     return false if nom != "Réintroduire une pièce capturée"
     S.jeu\vainqueur! == nil and #(V.reserve_du_trait S.jeu) > 0
 
@@ -748,11 +1259,25 @@ UI = {
   :regler_param
   :valider_victoires
   :ouvrir_choix
+  :ouvrir_choix_pyramide
   :mode_reintroduction
   :show_rules
   :codage_coup
   :case_nom
   :selectionner
+  :tenter_destination
+  :entrer_capture_apres
+  :tap_capture_apres
+  :coup_capture_apres
+  -- Phase « capture AVANT le mouvement » (§3.1).
+  :tap_capture_avant
+  :tenter_destination_avant
+  :cocher_victime_avant
+  :choisir_relais
+  :valider_avant
+  :victimes_retenues
+  :valider_et_jouer
+  :cle_victime
   :tenter_retour
   :jouer_coup
 }

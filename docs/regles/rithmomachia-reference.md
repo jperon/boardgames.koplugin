@@ -16,7 +16,9 @@ Le moteur implémente **tout ce qui suit**. Là où les sources divergent, la d�
 - Pyramide : se déplace et capture comme un carré, un triangle ou un rond (union des mouvements de ses étages restants).
 - DÉCISION : « exactement n cases » suit le code existant (`rithmomachia.moon:186-202`) ; une case d'arrivée doit être libre.
 
-## 2. Captures [D&G §5] — une capture n'est faite que par la pièce qui vient de se déplacer **régulièrement**
+## 2. Captures [D&G §5] — une capture n'est faite que par la pièce sélectionnée, **avant** son déplacement (depuis sa case actuelle) ou **après** un déplacement **régulier** (voir §3)
+
+**Captures FACULTATIVES.** DÉCISION (comportement de l'ancien plugin `rithmomachie.koplugin`, aucune obligation dans les sources) : le joueur prend **n'importe quel sous-ensemble** des victimes légales, y compris aucune ; pour une pyramide : rien, en bloc, ou un étage (au plus une option par case de victime). Aucune capture n'est jamais faite automatiquement par l'interface.
 
 Notation : pour une pièce `P` posée sur une case, « à un mouvement régulier de `V` » signifie : `V` se trouve à exactement la portée régulière de `P` (1 en diagonale pour un rond, 2/3 orthogonalement pour triangle/carré), cases intermédiaires **vides** ; une pyramide utilise la portée de n'importe lequel de ses étages.
 
@@ -25,15 +27,28 @@ Notation : pour une pièce `P` posée sur une case, « à un mouvement régulier
 3. **Assaut** (§5.3) : `P` et `V` sont alignées (ligne, colonne ou diagonale), `d` = nombre de cases **vides** entre elles (`d >= 1`, toutes vides) ; capture si `valeur(P)*d == valeur(V)` ou `valeur(V)*d == valeur(P)`. Seuls produit et quotient.
 4. **Puissance / racine** (§5.4) : même alignement, `d` cases vides entre elles ; capture si `valeur(P)^d == valeur(V)` ou `valeur(V)^d == valeur(P)`. DÉCISION : la valeur 1 est exclue de la puissance (1^d = 1 serait vrai pour tout `d`) — c'est un défaut du code existant (`log(x,1)`), pas une règle.
 5. **Progression** (§5.5) : deux pièces alliées `P1`, `P2`, chacune à un mouvement régulier de `V`, et les trois valeurs forment, dans un ordre quelconque, une progression arithmétique, géométrique ou harmonique (`b = 2ac/(a+c)` pour les termes extrêmes `a`,`c` et le milieu `b`).
-6. **Encerclement** (§5.6) : une pièce adverse qui ne peut effectuer **aucun** mouvement, régulier ou irrégulier, dans aucune direction (cases occupées ou bord du plateau) est capturée. Évalué pour les pièces adverses après chaque tour du joueur.
-7. **Captures multiples** (§5.8) : tout ce qui est capturable à l'arrivée l'est en un seul tour (toutes les victimes).
+6. **Encerclement** (§5.6) : une pièce adverse qui ne peut effectuer **aucun** mouvement, régulier ou irrégulier, dans aucune direction **du fait des pièces du capteur** (« due to the placement of the capturing pieces » ; le bord du plateau peut compléter) est capturée. Évalué pour les pièces adverses après chaque tour du joueur. DÉCISION : une pièce bloquée (même en partie) par ses **propres alliées** n'est **pas** encerclée — sinon la position initiale, serrée, perdait des pièces dès le premier coup (bug corrigé).
+7. **Captures multiples** (§5.8) : tout ce qui est capturable l'est dans le même tour (au choix du joueur, cf. captures facultatives).
 8. Une pièce capturée est **retirée** du plateau (§5) et rejoint la réserve du capteur (voir §4 retour de pièce).
-9. **Pyramide victime** [MD §4] : capturée **en bloc** (valeur = somme de ses étages restants) ou **étage par étage** (la valeur de l'étage est utilisée, l'étage est retiré). Si plusieurs lectures sont possibles pour la même victime, chaque choix est un **coup distinct** (le moteur de recherche choisit). Un étage capturé rejoint la réserve comme pièce individuelle.
+9. **Pyramide victime** [MD §4] : capturée **en bloc** (valeur = somme de ses étages restants) ou **étage par étage** (la valeur de l'étage est utilisée, l'étage est retiré). Si plusieurs lectures sont possibles pour la même victime, chaque choix est un **coup distinct** (le moteur de recherche choisit ; l'interface propose un dialogue « toute la pyramide » / « étage X »). Un étage capturé rejoint la réserve comme pièce individuelle.
 10. **Livraison innocente** (§5.7) : **non implémentée** (sert à rattraper un oubli humain ; hors périmètre, à documenter en tête du fichier).
 
 ## 3. Tour de jeu
 
-Un tour = **soit** (a) déplacer une pièce (régulier ou irrégulier) vers une case libre, puis résoudre les captures (§2) si le mouvement est régulier, **soit** (b) un retour de pièce (§4).
+Un tour = **soit** (a) un mouvement avec captures facultatives, **soit** (b) un retour de pièce (§4).
+
+Déroulé de (a) (DÉCISION, d'après l'ancien plugin `rithmomachie.koplugin`, désormais **vérifié**) :
+1. **Captures avant** (facultatives) : la pièce sélectionnée capture, **depuis sa case actuelle**, des pièces qu'elle menace selon §2 (rencontre, embûche, assaut, puissance, progression).
+2. S'il y a eu au moins une capture avant : la pièce passe sur une case **relais** libérée par l'une de ces captures (choix du joueur s'il y en a plusieurs), puis fait un mouvement **régulier uniquement** du relais vers l'arrivée.
+   Sans capture avant : mouvement régulier ou irrégulier depuis la case de départ.
+3. **Captures après** (facultatives) depuis l'arrivée, seulement si le mouvement est régulier.
+4. Encerclement (§2.6) évalué en fin de tour.
+
+Interface : toucher une victime proposée la sélectionne, la retoucher l'annule ; toucher sa propre pièce valide la phase.
+
+## 3 bis. Vérifications désactivables
+
+Comme aux échecs (`board_games_chess.moon`), une bascule « Sans vérification » (`jeu.sans_verification`, **faux par défaut**, remis à faux à chaque nouvelle partie, mémorisé dans les réglages KOReader, ligne d'état « Vérifications activées / désactivées ») permet aux joueurs expérimentés de contourner un éventuel bug des règles : toute pièce adverse peut être capturée (avant/après), toute case libre est une destination, et `coup_legal` accepte tout coup bien formé. La machine et les conditions de victoire doivent continuer de fonctionner.
 
 ## 4. Retour de pièce / réversibilité [D&G §5.9, MD §4]
 
@@ -64,6 +79,13 @@ La configuration est une table `victoires`. La partie s'arrête dès qu'une cond
 ## 6. Interface exigée du moteur (`ai_rithmomachia.moon`)
 
 Contrat de recherche (voir le plan) **plus** :
-`Rithmomachia.nouveau {victoires: {...}, nul_apres: n}` ; `jeu.reserve` (pièces capturées par joueur) ; `jeu\vainqueur!` → `nil | 1 | 2 | "nul"` avec `jeu\raison_fin!` (clé de victoire) ; `jeu\coups_reguliers_depuis case` (pour que l'interface montre les cases) ; chaque coup est une table immuable `{type: "mouvement"|"retour", depart, arrivee, victimes: {...}, choix: {...}}`.
+`Rithmomachia.nouveau {victoires: {...}, nul_apres: n}` ; `jeu.reserve` (pièces capturées par joueur) ; `jeu\vainqueur!` → `nil | 1 | 2 | "nul"` avec `jeu\raison_fin!` (clé de victoire) ; `jeu\coups_reguliers_depuis case` (pour que l'interface montre les cases) ; chaque coup est une table immuable `{type: "mouvement"|"retour", depart, arrivee, victimes: {{pos: {x, y}, etage: nil|k}...}, victimes_avant: {...même forme...}, relais: {x, y}|nil, choix: {...}}` (`victimes_avant` vide et `relais` nil par défaut).
+
+API utilisée par l'interface (tout ce qui suit respecte `jeu.sans_verification`) :
+- `jeu\captures_avant(case)` → options `{pos, etage}` capturables depuis la case actuelle (pyramide : `etage=nil` en bloc + une option par étage) ;
+- `jeu\destinations(case, relais, victimes_avant)` → `{x, y, regulier}` ; avec `relais`, mouvements réguliers seulement depuis le relais, les cases des `victimes_avant` étant considérées vides ;
+- `jeu\captures_apres(depart, arrivee, victimes_avant, relais)` → options légales après le mouvement (vide si irrégulier) ;
+- `jeu\coup_legal(coup)` → booléen ; `jeu\jouer(coup)`, `jeu\annuler!`.
+`coups!` (recherche) peut se limiter au coup sans victime et aux combinaisons maximales, sans captures avant.
 
 Chaque règle ci-dessus a **au moins un test** nommé d'après sa section (`§5.3 assaut : …`), construit à la main sur un plateau minimal, et cite la phrase de la source.

@@ -1,25 +1,116 @@
 local helpers = require("test.helpers")
 local V = require("victoires_ui")
 local Moteur = require("ai_rithmomachia")
+local floor
+floor = math.floor
+local Reglages = (require("bg_ouverture")).Reglages
+local store = { }
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = function(chemin)
+  local _update_0 = chemin
+  store[_update_0] = store[_update_0] or { }
+  local d = store[chemin]
+  return {
+    readSetting = function(_, cle)
+      return d[cle]
+    end,
+    saveSetting = function(_, cle, v)
+      d[cle] = v
+    end,
+    flush = function()
+      return true
+    end,
+    close = function()
+      return true
+    end
+  }
+end
+os.execute("mkdir -p tests/tmp")
+local globaux = { }
+_G.G_reader_settings = {
+  readSetting = function(_, cle)
+    return globaux[cle]
+  end,
+  saveSetting = function(_, cle, v)
+    globaux[cle] = v
+  end,
+  close = function()
+    return true
+  end
+}
 local results = { }
 local push
 push = function(v)
   results[#results + 1] = v
 end
 local B, N = Moteur.BLANC, Moteur.NOIR
-push(helpers.runTest("interface pure : sélection -> destination -> capture", function()
+push(helpers.runTest("interface pure : destinations du moteur, capture après le mouvement", function()
   local ai = Moteur.vide()
   ai:placer("rond", B, 5, 4, 4)
   ai:placer("rond", N, 5, 4, 6)
   ai.trait = B
   helpers.assertTrue(V.piece_du_trait(ai, 4, 4), "la pièce blanche est bien au trait")
-  local dests = V.destinations(ai, 4, 4)
-  local coup = V.conseil_destination(dests, 5, 5)
-  helpers.assertTrue(coup and coup.type == "mouvement", "coup unique conseillé")
-  helpers.assertEqual(#coup.victimes, 1, "une victime attendue")
+  local dests = ai:destinations({
+    4,
+    4
+  })
+  helpers.assertEqual(#dests, 4, "quatre diagonales (contrat du moteur)")
+  for _index_0 = 1, #dests do
+    local d = dests[_index_0]
+    helpers.assertTrue(d.regulier, "un rond ne se déplace que régulièrement")
+  end
+  local opts = ai:captures_apres({
+    4,
+    4
+  }, {
+    5,
+    5
+  }, { }, nil)
+  helpers.assertEqual(#opts, 1, "une victime possible après le mouvement")
+  local coup = {
+    type = "mouvement",
+    depart = {
+      4,
+      4
+    },
+    arrivee = {
+      5,
+      5
+    },
+    victimes = { },
+    victimes_avant = { },
+    relais = nil,
+    choix = { }
+  }
+  helpers.assertTrue(ai:coup_legal(coup), "coup sans victime légal")
   ai:jouer(coup)
-  helpers.assertFalse(ai:piece(4, 6), "la victime a été retirée")
-  return helpers.assertEqual(#ai.reserve[B], 1, "la victime entre en réserve")
+  helpers.assertTrue(ai:piece(4, 6), "aucune capture automatique")
+  helpers.assertEqual(#ai.reserve[B], 0, "la réserve reste vide")
+  local ai2 = Moteur.vide()
+  ai2:placer("rond", B, 5, 4, 4)
+  ai2:placer("rond", N, 5, 4, 6)
+  ai2.trait = B
+  local avec = {
+    type = "mouvement",
+    depart = {
+      4,
+      4
+    },
+    arrivee = {
+      5,
+      5
+    },
+    victimes = {
+      opts[1]
+    },
+    victimes_avant = { },
+    relais = nil,
+    choix = { }
+  }
+  helpers.assertTrue(ai2:coup_legal(avec), "coup avec la victime légal")
+  ai2:jouer(avec)
+  helpers.assertFalse(ai2:piece(4, 6), "la victime retenue a été retirée")
+  return helpers.assertEqual(#ai2.reserve[B], 1, "la victime entre en réserve")
 end))
 push(helpers.runTest("interface pure : réintroduction depuis la réserve", function()
   local ai = Moteur.vide()
@@ -37,7 +128,7 @@ push(helpers.runTest("interface pure : réintroduction depuis la réserve", func
   helpers.assertTrue(p and p.couleur == B, "pièce réintroduite à la couleur du joueur")
   return helpers.assertEqual(#ai.reserve[B], 0, "la réserve se vide")
 end))
-push(helpers.runTest("interface pure : destination ambiguë -> liste de choix", function()
+push(helpers.runTest("interface pure : pyramide victime -> une lecture par option (bloc / étage)", function()
   local ai = Moteur.vide()
   ai:placer_pyramide(B, 3, 3, {
     {
@@ -60,12 +151,55 @@ push(helpers.runTest("interface pure : destination ambiguë -> liste de choix", 
     }
   })
   ai.trait = B
-  local dests = V.destinations(ai, 3, 3)
-  local res = V.conseil_destination(dests, 4, 4)
-  helpers.assertTrue(res and res.choix, "plusieurs coups -> choix")
-  helpers.assertEqual(#res.choix, 2, "bloc et étage")
-  ai:jouer(res.choix[1])
-  return helpers.assertTrue(ai:piece(5, 5) or ai:piece(4, 4), "un des coups s'applique")
+  local opts = ai:captures_apres({
+    3,
+    3
+  }, {
+    4,
+    4
+  }, { }, nil)
+  helpers.assertEqual(#opts, 2, "bloc et étage")
+  local bloc, etage = nil, nil
+  for _index_0 = 1, #opts do
+    local v = opts[_index_0]
+    if v.etage then
+      etage = v
+    else
+      bloc = v
+    end
+  end
+  helpers.assertTrue(bloc and etage, "une option « en bloc » et une option « étage »")
+  helpers.assertEqual(bloc.pos[1], etage.pos[1], "même case de victime")
+  helpers.assertEqual(bloc.pos[2], etage.pos[2], "même case de victime")
+  helpers.assertNotEqual(bloc.etage, etage.etage, "lectures distinctes")
+  local _list_0 = {
+    bloc,
+    etage
+  }
+  for _index_0 = 1, #_list_0 do
+    local v = _list_0[_index_0]
+    local copie = Moteur.importer(ai:exporter())
+    local coup = {
+      type = "mouvement",
+      depart = {
+        3,
+        3
+      },
+      arrivee = {
+        4,
+        4
+      },
+      victimes = {
+        v
+      },
+      victimes_avant = { },
+      relais = nil,
+      choix = { }
+    }
+    helpers.assertTrue(copie:coup_legal(coup), "chaque lecture est un coup légal")
+    copie:jouer(coup)
+    helpers.assertEqual(#copie.reserve[B], 1, "la victime (bloc ou étage) entre en réserve")
+  end
 end))
 push(helpers.runTest("interface pure : état sérialisé après coup", function()
   local ai = Moteur.vide()
@@ -73,8 +207,23 @@ push(helpers.runTest("interface pure : état sérialisé après coup", function(
   ai:placer("rond", N, 5, 4, 12)
   ai:placer("rond", N, 3, 8, 14)
   ai.trait = B
-  local dests = V.destinations(ai, 4, 4)
-  ai:jouer(V.conseil_destination(dests, 3, 3))
+  local coup = {
+    type = "mouvement",
+    depart = {
+      4,
+      4
+    },
+    arrivee = {
+      3,
+      3
+    },
+    victimes = { },
+    victimes_avant = { },
+    relais = nil,
+    choix = { }
+  }
+  helpers.assertTrue(ai:coup_legal(coup), "coup simple légal")
+  ai:jouer(coup)
   local b = Moteur.importer(ai:exporter())
   local txt = V.texte_etat(b, {
     victoires = ai.victoires
@@ -124,6 +273,98 @@ push(helpers.runTest("interface : contrat du journal (coups / rejouer / noter_de
     joueur = 1
   }, "humain blanc : plateau retourne"))
 end))
+local plateau_bascule
+plateau_bascule = function(compteur)
+  return {
+    rafraichir_barre = function()
+      compteur.n = compteur.n + 1
+    end
+  }
+end
+local trouver_bascule
+trouver_bascule = function(d, p)
+  local _list_0 = d.boutons_extra(p)
+  for _index_0 = 1, #_list_0 do
+    local b = _list_0[_index_0]
+    if b.nom == "Sans vérification" then
+      return b
+    end
+  end
+  return nil
+end
+local derniere_ligne
+derniere_ligne = function(lignes)
+  return lignes[#lignes]
+end
+push(helpers.runTest("bascule sans vérification : activées par défaut", function()
+  local mod = require("board_games_rithmomachia")
+  local d = mod.def
+  d.nouvelle_partie_humaine()
+  helpers.assertFalse(mod.S.jeu.sans_verification, "moteur : vérifications actives")
+  helpers.assertEqual(derniere_ligne(d.texte_statut()), "Vérifications activées", "ligne d'état")
+  local b = trouver_bascule(d, { })
+  helpers.assertTrue(b ~= nil, "bouton présent dans les extras")
+  return helpers.assertEqual(b.icone, "check", "icône des vérifications actives")
+end))
+push(helpers.runTest("bascule sans vérification : bascule l'état et la ligne d'état", function()
+  local mod = require("board_games_rithmomachia")
+  local d = mod.def
+  local compteur = {
+    n = 0
+  }
+  local b = trouver_bascule(d, plateau_bascule(compteur))
+  b.rappel()
+  helpers.assertTrue(mod.S.jeu.sans_verification, "S.jeu.sans_verification = vrai (moteur)")
+  helpers.assertEqual(derniere_ligne(d.texte_statut()), "Vérifications désactivées", "ligne d'état")
+  helpers.assertEqual(compteur.n, 1, "barre rafraîchie une fois")
+  helpers.assertEqual(globaux.rithmomachia_sans_verification, true, "état mémorisé")
+  trouver_bascule(d, plateau_bascule(compteur)).rappel()
+  return helpers.assertFalse(mod.S.jeu.sans_verification, "retour aux vérifications actives")
+end))
+push(helpers.runTest("bascule sans vérification : l'icône du bouton suit l'état", function()
+  local mod = require("board_games_rithmomachia")
+  local d = mod.def
+  local p = plateau_bascule({
+    n = 0
+  })
+  local actif = trouver_bascule(d, p)
+  helpers.assertEqual(actif.icone, "check", "vérifications actives")
+  actif.rappel()
+  local desactive = trouver_bascule(d, p)
+  helpers.assertEqual(desactive.icone, "dogear.abandoned", "vérifications désactivées")
+  helpers.assertNotEqual(actif.icone, desactive.icone, "icône inversée")
+  helpers.assertTrue(desactive.actif, "bouton actionnable (non grisé)")
+  helpers.assertTrue(d.extra_actif("Sans vérification"), "extra_actif vrai (bascule)")
+  desactive.rappel()
+  return helpers.assertFalse(mod.S.jeu.sans_verification, "retour aux vérifications actives")
+end))
+push(helpers.runTest("bascule sans vérification : nouvelle partie réactive", function()
+  local mod = require("board_games_rithmomachia")
+  local d = mod.def
+  local p = plateau_bascule({
+    n = 0
+  })
+  trouver_bascule(d, p).rappel()
+  helpers.assertTrue(mod.S.jeu.sans_verification, "désactivées avant la nouvelle partie")
+  d.nouvelle_partie_humaine()
+  helpers.assertFalse(mod.S.jeu.sans_verification, "nouvelle partie : vérifications actives")
+  helpers.assertEqual(derniere_ligne(d.texte_statut()), "Vérifications activées", "ligne d'état")
+  return helpers.assertFalse(globaux.rithmomachia_sans_verification, "état mémorisé remis à zéro")
+end))
+push(helpers.runTest("bascule sans vérification : relue au rechargement", function()
+  local mod = require("board_games_rithmomachia")
+  local d = mod.def
+  local p = plateau_bascule({
+    n = 0
+  })
+  d.nouvelle_partie_humaine()
+  trouver_bascule(d, p).rappel()
+  mod.S.jeu.sans_verification = false
+  d.charger_sauvegarde()
+  helpers.assertTrue(mod.S.jeu.sans_verification, "le réglage mémorisé est relu")
+  helpers.assertEqual(derniere_ligne(d.texte_statut()), "Vérifications désactivées", "ligne d'état")
+  return d.nouvelle_partie_humaine()
+end))
 push(helpers.runTest("rappel : appelé en fonction simple, l'argument est reçu", function()
   local fige = {
     vue = false,
@@ -153,6 +394,446 @@ push(helpers.runTest("interface : callbacks en ->, avant_dialogue défini", func
   helpers.assertTrue(src:find("avant_dialogue: (ouvrir) ->", 1, true), "avant_dialogue défini (conditions avant le dialogue)")
   helpers.assertTrue(src:find("BasePlateau.etendre def", 1, true), "adopte la base bg_plateau")
   return helpers.assertEqual(src:find("class ", 1, true), nil, "aucun mot-cle class (module KOReader)")
+end))
+local faux = require("test.faux_koreader")
+local Rith = require("board_games_rithmomachia")
+local RithS = Rith.S
+local affiche
+affiche = function()
+  return faux.UIManager.affichages[#faux.UIManager.affichages]
+end
+local reinit_affichages
+reinit_affichages = function()
+  faux.UIManager.affichages = { }
+  faux.UIManager.fermetures = { }
+end
+local preparer
+preparer = function(ai)
+  RithS.jeu = ai
+  RithS.coups_joues = 0
+  RithS.journal = { }
+  RithS.selection, RithS.dests, RithS.capture_apres = nil, nil, nil
+  RithS.capture_avant = nil
+  RithS.reserve_selection, RithS.message = nil, ""
+  return ai
+end
+local position_capture
+position_capture = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai:placer("rond", N, 5, 4, 6)
+  ai.trait = B
+  return preparer(ai)
+end
+local position_deux_victimes
+position_deux_victimes = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai:placer("rond", N, 5, 4, 6)
+  ai:placer("rond", N, 5, 6, 6)
+  ai.trait = B
+  return preparer(ai)
+end
+local position_pyramide
+position_pyramide = function()
+  local ai = Moteur.vide()
+  ai:placer_pyramide(B, 3, 3, {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "rond",
+      valeur = 52
+    }
+  })
+  ai:placer_pyramide(N, 5, 5, {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "carre",
+      valeur = 36
+    }
+  })
+  ai.trait = B
+  return preparer(ai)
+end
+local position_avant
+position_avant = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai:placer("rond", N, 5, 5, 5)
+  ai:placer("rond", N, 5, 7, 7)
+  ai.trait = B
+  return preparer(ai)
+end
+local position_avant_seule
+position_avant_seule = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai:placer("rond", N, 5, 5, 5)
+  ai.trait = B
+  return preparer(ai)
+end
+local position_deux_avant
+position_deux_avant = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai:placer("rond", N, 5, 2, 2)
+  ai:placer("rond", N, 5, 2, 4)
+  ai.trait = B
+  return preparer(ai)
+end
+push(helpers.runTest("interaction : mouvement sans capture possible joué directement", function()
+  local ai = Moteur.vide()
+  ai:placer("rond", B, 5, 4, 4)
+  ai.trait = B
+  preparer(ai)
+  reinit_affichages()
+  Rith.def.tap(4, 4)
+  helpers.assertTrue(RithS.dests, "destinations du moteur")
+  Rith.def.tap(5, 5)
+  helpers.assertEqual(RithS.capture_apres, nil, "aucune phase de capture")
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun dialogue")
+  helpers.assertEqual(Rith.def.coups_joues(), 1, "le coup est joué directement")
+  return helpers.assertEqual(RithS.journal[1], "e4d5", "journal du coup")
+end))
+push(helpers.runTest("interaction : capture possible -> phase de capture, sélection puis désélection", function()
+  local ai = position_capture()
+  reinit_affichages()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  helpers.assertTrue(RithS.capture_apres, "phase de capture après le mouvement")
+  helpers.assertEqual(#RithS.capture_apres.options, 1, "une victime possible")
+  helpers.assertEqual(RithS.capture_apres.arrivee[1], 5, "la pièce est montrée sur l'arrivée")
+  helpers.assertEqual(RithS.capture_apres.arrivee[2], 5, "la pièce est montrée sur l'arrivée")
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucune liste de choix de coups")
+  helpers.assertEqual(Rith.def.coups_joues(), 0, "rien n'est joué sans validation")
+  helpers.assertTrue(ai:piece(4, 6), "aucune capture automatique")
+  Rith.def.tap(4, 6)
+  helpers.assertTrue(RithS.capture_apres.choisies["4,6"] ~= nil, "victime retenue")
+  Rith.def.tap(4, 6)
+  helpers.assertEqual(RithS.capture_apres.choisies["4,6"], nil, "victime retirée au second tap")
+  return helpers.assertEqual(Rith.def.coups_joues(), 0, "toujours rien de joué")
+end))
+push(helpers.runTest("interaction : validation -> coup joué avec exactement les victimes choisies", function()
+  local ai = position_capture()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  Rith.def.tap(4, 6)
+  helpers.assertEqual(Rith.def.tap(5, 5), true, "validation en touchant sa propre pièce")
+  helpers.assertEqual(Rith.def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(RithS.journal[1], "e4d5xe6", "journal avec la victime choisie")
+  helpers.assertFalse(ai:piece(4, 6), "la victime choisie est retirée")
+  helpers.assertEqual(#ai.reserve[B], 1, "victime en réserve")
+  return helpers.assertEqual(RithS.capture_apres, nil, "phase terminée")
+end))
+push(helpers.runTest("interaction : victimes multiples -> seules les cochées sont prises", function()
+  local ai = position_deux_victimes()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  helpers.assertEqual(#RithS.capture_apres.options, 2, "deux victimes possibles")
+  Rith.def.tap(4, 6)
+  helpers.assertEqual(Rith.def.tap(5, 5), true, "validation en touchant sa propre pièce")
+  helpers.assertEqual(Rith.def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(RithS.journal[1], "e4d5xe6", "journal : une seule victime")
+  helpers.assertFalse(ai:piece(4, 6), "la victime cochée est retirée")
+  helpers.assertTrue(ai:piece(6, 6), "l'autre victime reste sur le plateau")
+  return helpers.assertEqual(#ai.reserve[B], 1, "une seule victime en réserve")
+end))
+push(helpers.runTest("interaction : validation sans victime -> coup sans capture", function()
+  local ai = position_capture()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  helpers.assertEqual(Rith.def.tap(5, 5), true, "validation sans victime")
+  helpers.assertEqual(Rith.def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(RithS.journal[1], "e4d5", "journal sans victime")
+  helpers.assertTrue(ai:piece(4, 6), "la victime épargnée reste sur le plateau")
+  return helpers.assertEqual(#ai.reserve[B], 0, "réserve intacte")
+end))
+push(helpers.runTest("interaction : victime pyramidale -> dialogue modal (bloc / étage / Annuler)", function()
+  local ai = position_pyramide()
+  Rith.def.tap(3, 3)
+  Rith.def.tap(4, 4)
+  helpers.assertTrue(RithS.capture_apres, "phase de capture après le mouvement")
+  helpers.assertEqual(#RithS.capture_apres.options, 2, "bloc et étage")
+  reinit_affichages()
+  Rith.def.tap(5, 5)
+  local d = affiche()
+  helpers.assertTrue(d and d.modal, "dialogue de capture modal")
+  helpers.assertEqual(d.title, "Choix de capture", "titre du dialogue")
+  helpers.assertEqual(#d.buttons, 3, "bloc + étage + Annuler")
+  helpers.assertEqual(Rith.def.coups_joues(), 0, "rien n'est joué avant le choix");
+  (d.buttons[3][1]).callback()
+  helpers.assertEqual(RithS.capture_apres.choisies["5,5"], nil, "annulation : rien de retenu")
+  reinit_affichages()
+  Rith.def.tap(5, 5)
+  local d2 = affiche();
+  (d2.buttons[2][1]).callback()
+  local choisie = RithS.capture_apres.choisies["5,5"]
+  helpers.assertTrue(choisie and choisie.etage, "étage retenu")
+  helpers.assertEqual(Rith.def.coups_joues(), 0, "la coche ne joue rien")
+  helpers.assertEqual(Rith.def.tap(4, 4), true, "validation")
+  helpers.assertEqual(Rith.def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(RithS.journal[1], "f3e4xd5:1", "journal avec l'étage capturé")
+  return helpers.assertEqual(#ai.reserve[B], 1, "l'étage entre en réserve")
+end))
+push(helpers.runTest("interaction : capture avant -> cocher puis décocher une victime", function()
+  position_avant()
+  reinit_affichages()
+  Rith.def.tap(4, 4)
+  helpers.assertTrue(RithS.capture_avant, "phase de capture avant")
+  helpers.assertEqual(#RithS.capture_avant.options, 1, "une victime avant menacée")
+  helpers.assertTrue(RithS.dests, "les destinations restent proposées en même temps")
+  helpers.assertEqual(Rith.def.tap(5, 5), false, "cocher une victime ne joue rien")
+  helpers.assertTrue(RithS.capture_avant.choisies["5,5"] ~= nil, "victime avant cochée")
+  helpers.assertEqual(Rith.def.coups_joues(), 0, "aucun coup joué")
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun dialogue (une seule lecture)")
+  helpers.assertEqual(Rith.def.tap(5, 5), false, "décocher ne joue rien")
+  helpers.assertEqual(RithS.capture_avant.choisies["5,5"], nil, "victime avant décochée")
+  return helpers.assertEqual(RithS.capture_avant.relais, nil, "aucun relais sans victime cochée")
+end))
+push(helpers.runTest("interaction : capture avant -> relais unique automatique, destinations du relais", function()
+  local ai = position_avant()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  helpers.assertEqual(Rith.def.tap(4, 4), false, "valider la phase ne joue rien")
+  local ca = RithS.capture_avant
+  helpers.assertEqual(tostring(ca.relais[1]) .. "," .. tostring(ca.relais[2]), "5,5", "relais unique automatique")
+  helpers.assertEqual(RithS.selection[1], 5, "la pièce est montrée sur le relais")
+  helpers.assertEqual(RithS.selection[2], 5, "la pièce est montrée sur le relais")
+  local attendues = ai:destinations({
+    4,
+    4
+  }, {
+    5,
+    5
+  }, {
+    ca.choisies["5,5"]
+  })
+  local vues = { }
+  local _list_0 = RithS.dests
+  for _index_0 = 1, #_list_0 do
+    local d = _list_0[_index_0]
+    vues[tostring(d.x) .. "," .. tostring(d.y)] = true
+    helpers.assertTrue(d.regulier, "régulier uniquement depuis le relais (" .. tostring(d.x) .. "," .. tostring(d.y) .. ")")
+  end
+  helpers.assertEqual(#RithS.dests, #attendues - 1, "destinations du relais, case de départ exclue")
+  helpers.assertTrue(vues["6,6"], "le relais ouvre (6,6)")
+  helpers.assertFalse(vues["4,4"], "la case de départ est exclue")
+  helpers.assertFalse(vues["3,3"], "(3,3) n'est pas un régulier depuis le relais")
+  return helpers.assertEqual(Rith.def.coups_joues(), 0, "toujours rien de joué")
+end))
+push(helpers.runTest("interaction : capture avant -> plusieurs victimes, relais choisi par le joueur", function()
+  local ai = position_deux_avant()
+  Rith.def.tap(4, 4)
+  helpers.assertEqual(#RithS.capture_avant.options, 2, "deux victimes avant")
+  Rith.def.tap(2, 2)
+  Rith.def.tap(2, 4)
+  local ca = RithS.capture_avant
+  helpers.assertEqual(#Rith.UI.victimes_retenues(ca.choisies), 2, "deux victimes cochées")
+  helpers.assertEqual(Rith.def.tap(4, 4), false, "validation : attente du relais")
+  helpers.assertTrue(ca.attente_relais, "le relais reste à choisir")
+  helpers.assertEqual(ca.relais, nil, "aucun relais automatique")
+  helpers.assertEqual(RithS.dests, nil, "aucune destination pendant l'attente")
+  helpers.assertEqual(Rith.def.coups_joues(), 0, "rien n'est joué")
+  Rith.def.tap(2, 4)
+  helpers.assertEqual(tostring(ca.relais[1]) .. "," .. tostring(ca.relais[2]), "2,4", "relais choisi")
+  helpers.assertFalse(ca.attente_relais, "plus d'attente du relais")
+  local vues = { }
+  local _list_0 = RithS.dests
+  for _index_0 = 1, #_list_0 do
+    local d = _list_0[_index_0]
+    vues[tostring(d.x) .. "," .. tostring(d.y)] = true
+    helpers.assertTrue(d.regulier, "régulier uniquement depuis le relais")
+  end
+  helpers.assertTrue(vues["1,5"], "le relais (2,4) ouvre (1,5)")
+  helpers.assertFalse(vues["3,1"], "(3,1) vient de l'AUTRE victime, pas de ce relais")
+  helpers.assertEqual(Rith.def.tap(3, 5), true, "coup joué (aucune capture après)")
+  helpers.assertEqual(RithS.journal[1], "e4xg2,g4>g4f5", "journal : victimes avant + relais")
+  helpers.assertEqual(Rith.def.coups_joues(), 1, "un seul coup")
+  helpers.assertFalse(ai:piece(2, 2), "première victime avant retirée")
+  helpers.assertFalse(ai:piece(2, 4), "seconde victime avant (relais) retirée")
+  helpers.assertFalse(ai:piece(4, 4), "la case de départ est vide")
+  helpers.assertEqual(ai:piece(3, 5).valeur, 5, "la pièce est arrivée en (3,5)")
+  return helpers.assertEqual(#ai.reserve[B], 2, "les deux victimes rejoignent la réserve")
+end))
+push(helpers.runTest("interaction : capture avant seule -> coup joué directement", function()
+  local ai = position_avant_seule()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  Rith.def.tap(4, 4)
+  helpers.assertEqual(RithS.capture_apres, nil, "aucune capture possible après")
+  helpers.assertEqual(Rith.def.tap(6, 6), true, "coup joué directement")
+  helpers.assertEqual(RithS.journal[1], "e4xd5>d5c6", "journal : victime avant + relais")
+  helpers.assertEqual(RithS.capture_avant, nil, "phase terminée")
+  helpers.assertFalse(ai:piece(5, 5), "la victime avant est retirée")
+  helpers.assertFalse(ai:piece(4, 4), "la case de départ est vide")
+  helpers.assertEqual(ai:piece(6, 6).valeur, 5, "la pièce est arrivée en (6,6)")
+  return helpers.assertEqual(#ai.reserve[B], 1, "une victime en réserve")
+end))
+push(helpers.runTest("interaction : capture avant + capture après -> un seul coup complet", function()
+  local ai = position_avant()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  Rith.def.tap(4, 4)
+  helpers.assertEqual(Rith.def.tap(6, 6), false, "une capture après reste possible : rien n'est joué")
+  local ca = RithS.capture_apres
+  helpers.assertTrue(ca, "phase de capture après le mouvement")
+  helpers.assertEqual(#ca.options, 1, "une victime après")
+  helpers.assertEqual(tostring(ca.victimes_avant[1].pos[1]) .. "," .. tostring(ca.victimes_avant[1].pos[2]), "5,5", "les victimes avant sont reportées dans la phase après")
+  helpers.assertEqual(tostring(ca.relais[1]) .. "," .. tostring(ca.relais[2]), "5,5", "le relais est reporté")
+  helpers.assertEqual(Rith.def.coups_joues(), 0, "aucune capture automatique")
+  Rith.def.tap(7, 7)
+  helpers.assertEqual(Rith.def.tap(6, 6), true, "validation sur la pièce (montrée sur l'arrivée)")
+  helpers.assertEqual(RithS.journal[1], "e4xd5>d5c6xb7", "journal : avant + relais + après")
+  helpers.assertEqual(Rith.def.coups_joues(), 1, "un seul coup pour les deux captures")
+  helpers.assertFalse(ai:piece(5, 5), "victime AVANT retirée")
+  helpers.assertFalse(ai:piece(7, 7), "victime APRÈS retirée")
+  helpers.assertFalse(ai:piece(4, 4), "la case de départ est vide")
+  helpers.assertEqual(ai:piece(6, 6).valeur, 5, "la pièce est arrivée en (6,6)")
+  return helpers.assertEqual(#ai.reserve[B], 2, "les deux victimes en réserve")
+end))
+push(helpers.runTest("interaction : capture avant -> la capture après reste facultative", function()
+  local ai = position_avant()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  Rith.def.tap(4, 4)
+  Rith.def.tap(6, 6)
+  helpers.assertTrue(RithS.capture_apres, "phase de capture après")
+  helpers.assertEqual(Rith.def.tap(6, 6), true, "validation sans victime après")
+  helpers.assertEqual(RithS.journal[1], "e4xd5>d5c6", "journal : victime avant seule")
+  helpers.assertFalse(ai:piece(5, 5), "la victime avant est retirée")
+  helpers.assertTrue(ai:piece(7, 7), "la victime après est épargnée")
+  return helpers.assertEqual(#ai.reserve[B], 1, "une seule victime en réserve")
+end))
+push(helpers.runTest("interaction : capture avant -> abandon (case non pertinente, désélection)", function()
+  local ai = position_avant()
+  Rith.def.tap(4, 4)
+  Rith.def.tap(5, 5)
+  Rith.def.tap(4, 4)
+  helpers.assertTrue(RithS.capture_avant.relais, "phase validée")
+  helpers.assertEqual(Rith.def.tap(8, 16), false, "case non pertinente : rien n'est joué")
+  helpers.assertEqual(RithS.capture_avant, nil, "phase abandonnée")
+  helpers.assertEqual(RithS.selection, nil, "plus de sélection")
+  helpers.assertEqual(RithS.dests, nil, "plus de destination")
+  helpers.assertEqual(Rith.def.coups_joues(), 0, "aucun coup joué")
+  helpers.assertEqual(#RithS.journal, 0, "journal intact")
+  helpers.assertTrue(ai:piece(5, 5), "la victime est toujours sur le plateau")
+  helpers.assertTrue(ai:piece(4, 4), "la pièce n'a pas bougé")
+  helpers.assertEqual(#ai.reserve[B], 0, "réserve intacte")
+  Rith.def.tap(4, 4)
+  helpers.assertTrue(RithS.capture_avant, "phase de capture avant")
+  helpers.assertEqual(Rith.def.tap(4, 4), false, "désélection : rien n'est joué")
+  helpers.assertEqual(RithS.capture_avant, nil, "phase abandonnée")
+  return helpers.assertTrue(ai:piece(4, 4), "la pièce n'a pas bougé")
+end))
+push(helpers.runTest("interaction : capture avant non cochée -> destination jouée comme avant", function()
+  position_avant()
+  Rith.def.tap(4, 4)
+  helpers.assertTrue(RithS.capture_avant, "victimes avant mises en évidence")
+  helpers.assertEqual(Rith.def.tap(3, 3), false, "une capture après reste possible")
+  local ca = RithS.capture_apres
+  helpers.assertTrue(ca, "phase de capture après le mouvement")
+  helpers.assertEqual(ca.depart[1], 4, "le mouvement part de la case d'origine")
+  helpers.assertEqual(ca.depart[2], 4, "le mouvement part de la case d'origine")
+  helpers.assertEqual(#ca.victimes_avant, 0, "aucune victime avant")
+  helpers.assertEqual(ca.relais, nil, "aucun relais")
+  helpers.assertEqual(RithS.capture_avant, nil, "la phase avant est close")
+  return helpers.assertEqual(#ca.options, 1, "la victime avant reste capturable après le mouvement")
+end))
+local U = 20
+local RAYON_AVANT = floor(U / 3)
+local RAYON_CAPTURE = floor(U / 4)
+local cercles = { }
+local BB = package.loaded["ffi/blitbuffer"]
+BB.COLOR_GRAY_A = 0xAAAAAA
+BB.COLOR_GRAY_E = 0xEEEEEE
+BB.COLOR_GRAY_8 = 0x888888
+BB.new = function(largeur, hauteur)
+  return {
+    fill = (function() end),
+    getWidth = function()
+      return (largeur or 0)
+    end,
+    getHeight = function()
+      return (hauteur or 0)
+    end,
+    paintCircle = function(bb, x, y, r, c, p)
+      cercles[#cercles + 1] = {
+        x = x,
+        y = y,
+        r = r
+      }
+    end,
+    paintRect = (function() end),
+    blitFrom = (function() end),
+    setRotation = (function() end),
+    free = (function() end)
+  }
+end
+local dessiner_cercles
+dessiner_cercles = function()
+  cercles = { }
+  Rith.def.dessiner((BB.new(8 * U, 16 * U)), U, {
+    nuit = false,
+    orientation = false,
+    u = U,
+    aide = true
+  })
+  return cercles
+end
+push(helpers.runTest("interaction : capture avant -> victimes cernees, marque distincte des destinations", function()
+  position_avant()
+  Rith.def.tap(4, 4)
+  local marques
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = dessiner_cercles()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.r == RAYON_AVANT then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    marques = _accum_0
+  end
+  helpers.assertEqual(#marques, 1, "une victime avant cerclée")
+  helpers.assertEqual(marques[1].x, floor(4.5 * U), "case (5,5) : colonne")
+  helpers.assertEqual(marques[1].y, floor(4.5 * U), "case (5,5) : rangée")
+  helpers.assertNotEqual(RAYON_AVANT, RAYON_CAPTURE, "rayons distincts")
+  local captures
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #cercles do
+      local c = cercles[_index_0]
+      if c.r == RAYON_CAPTURE then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    captures = _accum_0
+  end
+  helpers.assertTrue(#captures > 0, "les destinations capturantes restent marquées")
+  Rith.def.tap(5, 5)
+  return helpers.assertEqual(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = dessiner_cercles()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.r == RAYON_AVANT then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()), 0, "victime cochée : plus de cercle")
 end))
 if not helpers.report(results) then
   os.exit(1)

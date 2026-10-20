@@ -440,42 +440,50 @@ push(helpers.runTest("réglages : deux joueurs -> le jeu démarre, conditions m�
   helpers.assertEqual(cfg.joueur, V.BLANC)
   return reinit_reglages()
 end))
-push(helpers.runTest("coup : destination unique -> coup joué, aucun dialogue de choix", function()
-  os.remove(SAV)
-  os.remove(CSAV)
-  reinit_reglages()
-  local o = plateau_init()
-  local ai = Moteur.vide()
-  ai:placer("rond", V.BLANC, 5, 4, 4)
-  ai:placer("rond", V.NOIR, 5, 4, 6)
-  ai.trait = V.BLANC
-  S.jeu, S.coups_joues, S.selection, S.dests = ai, 0, nil, nil
-  local p = position_case(o, 4, 4)
-  o:onTap(nil, {
+local tap_case
+tap_case = function(o, c, r)
+  local p = position_case(o, c, r)
+  return o:onTap(nil, {
     pos = {
       x = p.x,
       y = p.y
     }
   })
-  helpers.assertEqual(S.selection[1], 4, "pièce sélectionnée (colonne)")
-  helpers.assertEqual(S.selection[2], 4, "pièce sélectionnée (ligne)")
-  local p2 = position_case(o, 5, 5)
-  o:onTap(nil, {
-    pos = {
-      x = p2.x,
-      y = p2.y
-    }
-  })
-  helpers.assertEqual(S.dialogue_choix, nil, "aucun dialogue de choix")
-  helpers.assertEqual(def.coups_joues(), 1, "le coup est joué")
-  helpers.assertFalse(S.jeu:piece(4, 6), "la victime a été retirée")
-  return helpers.assertTrue(lire_fichier(SAV):find("coups=1", 1, true), "compteur sauvegardé")
-end))
-push(helpers.runTest("coup : destination ambiguë -> dialogue de choix modal (2 coups + Annuler)", function()
-  os.remove(SAV)
-  os.remove(CSAV)
-  reinit_reglages()
-  local o = plateau_init()
+end
+local poser_position
+poser_position = function(ai)
+  S.jeu, S.coups_joues, S.selection, S.dests = ai, 0, nil, nil
+  S.journal, S.capture_apres, S.capture_avant = { }, nil, nil
+  S.reserve_selection, S.message = nil, ""
+  return ai
+end
+local position_sans_capture
+position_sans_capture = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", V.BLANC, 5, 4, 4)
+  ai:placer("rond", V.NOIR, 3, 4, 12)
+  ai.trait = V.BLANC
+  return poser_position(ai)
+end
+local position_capture
+position_capture = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", V.BLANC, 5, 4, 4)
+  ai:placer("rond", V.NOIR, 5, 4, 6)
+  ai.trait = V.BLANC
+  return poser_position(ai)
+end
+local position_deux_victimes
+position_deux_victimes = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", V.BLANC, 5, 4, 4)
+  ai:placer("rond", V.NOIR, 5, 4, 6)
+  ai:placer("rond", V.NOIR, 5, 6, 6)
+  ai.trait = V.BLANC
+  return poser_position(ai)
+end
+local position_pyramide
+position_pyramide = function()
   local ai = Moteur.vide()
   ai:placer_pyramide(V.BLANC, 3, 3, {
     {
@@ -498,27 +506,165 @@ push(helpers.runTest("coup : destination ambiguë -> dialogue de choix modal (2 
     }
   })
   ai.trait = V.BLANC
-  S.jeu, S.coups_joues, S.selection, S.dests = ai, 0, nil, nil
+  return poser_position(ai)
+end
+local position_capture_avant
+position_capture_avant = function()
+  local ai = Moteur.vide()
+  ai:placer("rond", V.BLANC, 5, 4, 4)
+  ai:placer("rond", V.NOIR, 5, 5, 5)
+  ai:placer("rond", V.NOIR, 5, 7, 7)
+  ai.trait = V.BLANC
+  return poser_position(ai)
+end
+push(helpers.runTest("coup : mouvement sans capture possible -> coup joué directement", function()
+  os.remove(SAV)
+  os.remove(CSAV)
+  reinit_reglages()
+  local o = plateau_init()
+  position_sans_capture()
   reinit_affichages()
-  local p = position_case(o, 3, 3)
-  o:onTap(nil, {
-    pos = {
-      x = p.x,
-      y = p.y
-    }
-  })
+  tap_case(o, 4, 4)
+  helpers.assertEqual(S.selection[1], 4, "pièce sélectionnée (colonne)")
+  helpers.assertEqual(S.selection[2], 4, "pièce sélectionnée (ligne)")
+  tap_case(o, 5, 5)
+  helpers.assertEqual(S.capture_apres, nil, "aucune phase de capture")
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun dialogue de choix")
+  helpers.assertEqual(def.coups_joues(), 1, "le coup est joué")
+  helpers.assertEqual(S.journal[1], "e4d5", "journal du coup")
+  return helpers.assertTrue(lire_fichier(SAV):find("coups=1", 1, true), "compteur sauvegardé")
+end))
+push(helpers.runTest("coup : capture possible -> phase de capture après, aucune capture automatique", function()
+  os.remove(SAV)
+  os.remove(CSAV)
+  reinit_reglages()
+  local o = plateau_init()
+  local ai = position_capture()
+  reinit_affichages()
+  tap_case(o, 4, 4)
+  tap_case(o, 5, 5)
+  helpers.assertTrue(S.capture_apres, "phase de capture après le mouvement")
+  helpers.assertEqual(#S.capture_apres.options, 1, "une victime possible")
+  helpers.assertEqual(S.selection[1], 5, "la pièce est montrée sur l'arrivée")
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucune liste de choix de coups")
+  helpers.assertEqual(def.coups_joues(), 0, "rien n'est joué sans validation")
+  helpers.assertTrue(ai:piece(4, 6), "aucune capture automatique")
+  tap_case(o, 4, 6)
+  helpers.assertTrue(S.capture_apres.choisies["4,6"] ~= nil, "victime retenue")
+  tap_case(o, 4, 6)
+  helpers.assertEqual(S.capture_apres.choisies["4,6"], nil, "victime retirée")
+  helpers.assertEqual(def.coups_joues(), 0, "toujours rien de joué")
+  tap_case(o, 4, 6)
+  tap_case(o, 5, 5)
+  helpers.assertEqual(def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(S.journal[1], "e4d5xe6", "journal avec la victime choisie")
+  helpers.assertFalse(S.jeu:piece(4, 6), "la victime choisie est retirée")
+  helpers.assertEqual(S.capture_apres, nil, "phase terminée")
+  return helpers.assertTrue(lire_fichier(SAV):find("coups=1", 1, true), "coup sauvegardé")
+end))
+push(helpers.runTest("coup : validation sans victime -> coup sans capture", function()
+  os.remove(SAV)
+  os.remove(CSAV)
+  reinit_reglages()
+  local o = plateau_init()
+  local ai = position_capture()
+  tap_case(o, 4, 4)
+  tap_case(o, 5, 5)
+  tap_case(o, 5, 5)
+  helpers.assertEqual(def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(S.journal[1], "e4d5", "journal sans victime")
+  helpers.assertTrue(ai:piece(4, 6), "la victime épargnée reste sur le plateau")
+  return helpers.assertEqual(#S.jeu.reserve[V.BLANC], 0, "réserve intacte")
+end))
+push(helpers.runTest("coup : victimes multiples -> seules les cochées sont prises", function()
+  os.remove(SAV)
+  os.remove(CSAV)
+  reinit_reglages()
+  local o = plateau_init()
+  local ai = position_deux_victimes()
+  reinit_affichages()
+  tap_case(o, 4, 4)
+  tap_case(o, 5, 5)
+  helpers.assertTrue(S.capture_apres, "phase de capture après le mouvement")
+  helpers.assertEqual(#S.capture_apres.options, 2, "deux victimes possibles")
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucune liste de choix de coups")
+  tap_case(o, 4, 6)
+  tap_case(o, 5, 5)
+  helpers.assertEqual(def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(S.journal[1], "e4d5xe6", "journal : une seule victime")
+  helpers.assertFalse(S.jeu:piece(4, 6), "la victime cochée est retirée")
+  helpers.assertTrue(S.jeu:piece(6, 6), "l'autre victime reste sur le plateau")
+  helpers.assertEqual(#S.jeu.reserve[V.BLANC], 1, "une seule victime en réserve")
+  return helpers.assertTrue(lire_fichier(SAV):find("coups=1", 1, true), "coup sauvegardé")
+end))
+push(helpers.runTest("coup : pyramide victime -> dialogue de capture modal (bloc / étage / Annuler)", function()
+  os.remove(SAV)
+  os.remove(CSAV)
+  reinit_reglages()
+  local o = plateau_init()
+  position_pyramide()
+  reinit_affichages()
+  tap_case(o, 3, 3)
   helpers.assertTrue(S.dests, "sélection faite")
-  local p2 = position_case(o, 4, 4)
-  o:onTap(nil, {
-    pos = {
-      x = p.x + (4 - 3) * o.u,
-      y = p.y + (4 - 3) * o.u
-    }
-  })
+  tap_case(o, 4, 4)
+  helpers.assertTrue(S.capture_apres, "phase de capture après le mouvement")
+  helpers.assertEqual(#S.capture_apres.options, 2, "bloc et étage")
+  tap_case(o, 5, 5)
   local d = derniere()
-  helpers.assertTrue(d and d.modal, "dialogue de choix modal")
-  helpers.assertEqual(#d.buttons, 3, "2 lectures du coup + Annuler")
-  return helpers.assertEqual(def.coups_joues(), 0, "rien n'est joué avant le choix")
+  helpers.assertTrue(d and d.modal, "dialogue de capture modal")
+  helpers.assertEqual(d.title, "Choix de capture", "titre du dialogue")
+  helpers.assertEqual(#d.buttons, 3, "bloc + étage + Annuler")
+  helpers.assertEqual(def.coups_joues(), 0, "rien n'est joué avant le choix");
+  (trouver_bouton(d, "Annuler")).callback()
+  helpers.assertEqual(S.capture_apres.choisies["5,5"], nil, "annulation : rien de retenu")
+  reinit_affichages()
+  tap_case(o, 5, 5);
+  (trouver_bouton(derniere(), "l'étage")).callback()
+  local choisie = S.capture_apres.choisies["5,5"]
+  helpers.assertTrue(choisie and choisie.etage, "étage retenu")
+  helpers.assertEqual(def.coups_joues(), 0, "la coche ne joue rien")
+  tap_case(o, 4, 4)
+  helpers.assertEqual(def.coups_joues(), 1, "coup joué")
+  helpers.assertEqual(S.journal[1], "f3e4xd5:1", "journal avec l'étage capturé")
+  return helpers.assertEqual(#S.jeu.reserve[V.BLANC], 1, "l'étage entre en réserve")
+end))
+push(helpers.runTest("coup : capture avant + capture après -> un seul coup, une seule annulation", function()
+  os.remove(SAV)
+  os.remove(CSAV)
+  reinit_reglages()
+  local o = plateau_init()
+  local ai = position_capture_avant()
+  reinit_affichages()
+  local avant = o.historique:taille()
+  tap_case(o, 4, 4)
+  helpers.assertTrue(S.capture_avant, "phase de capture avant le mouvement")
+  helpers.assertEqual(#S.capture_avant.options, 1, "une victime avant menacée")
+  tap_case(o, 5, 5)
+  helpers.assertTrue(S.capture_avant.choisies["5,5"] ~= nil, "victime avant cochée")
+  helpers.assertEqual(def.coups_joues(), 0, "rien n'est joué avant validation")
+  tap_case(o, 4, 4)
+  helpers.assertEqual(tostring(S.capture_avant.relais[1]) .. "," .. tostring(S.capture_avant.relais[2]), "5,5", "relais")
+  helpers.assertEqual(o.historique:taille(), avant, "aucun instantané avant le coup")
+  tap_case(o, 6, 6)
+  helpers.assertTrue(S.capture_apres, "phase de capture après")
+  helpers.assertEqual(o.historique:taille(), avant, "aucun instantané avant validation")
+  tap_case(o, 7, 7)
+  tap_case(o, 6, 6)
+  helpers.assertEqual(def.coups_joues(), 1, "un seul coup pour les deux captures")
+  helpers.assertEqual(S.journal[1], "e4xd5>d5c6xb7", "journal : avant + relais + après")
+  helpers.assertTrue(lire_fichier(SAV):find("coups=1", 1, true), "coup sauvegardé")
+  helpers.assertEqual(o.historique:taille(), avant + 1, "un seul instantané pour le coup")
+  helpers.assertFalse(ai:piece(5, 5), "victime avant retirée")
+  helpers.assertFalse(ai:piece(7, 7), "victime après retirée")
+  helpers.assertEqual(ai:piece(6, 6).valeur, 5, "la pièce est arrivée en (6,6)")
+  helpers.assertEqual(#ai.reserve[V.BLANC], 2, "les deux victimes en réserve")
+  o:annuler()
+  helpers.assertEqual(#S.journal, 0, "journal vidé par l'annulation")
+  helpers.assertEqual(def.coups_joues(), 0, "aucun coup joué")
+  helpers.assertTrue(S.jeu:piece(5, 5), "victime avant restaurée")
+  helpers.assertTrue(S.jeu:piece(7, 7), "victime après restaurée")
+  helpers.assertTrue(S.jeu:piece(4, 4), "la pièce est revenue au départ")
+  return helpers.assertEqual(#S.jeu.reserve[V.BLANC], 0, "réserve vidée")
 end))
 push(helpers.runTest("source : adopte la base, dialogues modaux, aucun appui long", function()
   local f = io.open("board_games_rithmomachia.moon", "r")
@@ -529,7 +675,9 @@ push(helpers.runTest("source : adopte la base, dialogues modaux, aucun appui lon
   helpers.assertFalse(src:find(".onHold = =>", 1, true), "plus d'appui long maison")
   helpers.assertTrue(src:find("modal: true", 1, true), "dialogues modaux")
   helpers.assertFalse(src:find("callback: =>", 1, true), "callbacks en ->")
-  return helpers.assertTrue(src:find("if res.choix and #res.choix > 0", 1, true), "choix ambigu = liste non vide")
+  helpers.assertTrue(src:find("tap_capture_apres", 1, true), "phase de capture après le mouvement")
+  helpers.assertTrue(src:find("jeu\\captures_apres", 1, true), "victimes demandées au moteur")
+  return helpers.assertFalse(src:find("conseil_destination S.dests", 1, true), "plus de liste de coups pour une destination")
 end))
 os.remove(SAV)
 os.remove(CSAV)

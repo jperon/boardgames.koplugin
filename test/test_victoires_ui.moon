@@ -74,7 +74,12 @@ push helpers.runTest "destinations : cases et drapeau capture", ->
   for d in *dests
     helpers.assertFalse d.capture, "aucune capture ici"
 
-push helpers.runTest "destinations : capture signalée", ->
+-- Captures FACULTATIVES (référence §2 : « n'importe quel sous-ensemble des
+-- victimes légales, y compris aucune ») : la case d'arrivée (4,4) porte
+-- désormais DEUX coups, la rencontre et le mouvement sans victime. `capture`
+-- signale la POSSIBILITÉ de capturer, et `conseil_destination` rend un choix
+-- (ne rien capturer / capturer) au lieu d'un coup unique.
+push helpers.runTest "destinations : capture signalée (et coup sans victime toujours offert)", ->
   ai = Ai.vide!
   ai\placer "rond", B, 5, 3, 3
   ai\placer "rond", N, 5, 5, 5
@@ -85,18 +90,32 @@ push helpers.runTest "destinations : capture signalée", ->
     cible = d if d.x == 4 and d.y == 4
   helpers.assertTrue cible, "destination (4,4) attendue"
   helpers.assertTrue cible.capture, "la rencontre doit être signalée comme capture"
-  coup = V.conseil_destination dests, 4, 4
-  helpers.assertTrue coup and coup.type == "mouvement", "coup unique conseillé"
+  helpers.assertTrue cible.sans_capture, "le coup sans victime existe toujours"
+  res = V.conseil_destination dests, 4, 4
+  helpers.assertTrue res and res.choix, "capture possible -> choix proposé"
+  helpers.assertEqual #res.choix, 2, "capturer, ou ne rien capturer"
+  avec = [c for c in *res.choix when #c.victimes > 0]
+  sans = [c for c in *res.choix when #c.victimes == 0]
+  helpers.assertEqual #avec, 1, "un coup avec victime"
+  helpers.assertEqual #sans, 1, "un coup sans victime"
+  helpers.assertEqual res.choix[1], sans[1], "le coup sans victime est proposé en premier"
 
-push helpers.runTest "destination ambiguë : pyramide victime (bloc ou étage)", ->
+-- Une pyramide victime donne une lecture par case de victime (en bloc + un
+-- étage), PLUS — captures facultatives — le mouvement sans victime : trois
+-- options pour la même case d'arrivée, la paix d'abord.
+push helpers.runTest "destination ambiguë : pyramide victime (bloc, étage, sans victime)", ->
   ai = Ai.vide!
   ai\placer_pyramide B, 3, 3, {{forme: "rond", valeur: 16}, {forme: "rond", valeur: 52}}
   ai\placer_pyramide N, 5, 5, {{forme: "rond", valeur: 16}, {forme: "carre", valeur: 36}}
   ai.trait = B
   dests = V.destinations ai, 3, 3
   res = V.conseil_destination dests, 4, 4
-  helpers.assertTrue res and res.choix, "deux coups doivent exiger un choix"
-  helpers.assertEqual #res.choix, 2, "bloc et étage"
+  helpers.assertTrue res and res.choix, "plusieurs lectures doivent exiger un choix"
+  helpers.assertEqual #res.choix, 3, "sans victime, bloc et étage"
+  lectures = [c for c in *res.choix when #c.victimes > 0]
+  helpers.assertEqual #lectures, 2, "bloc et étage"
+  helpers.assertEqual res.choix[1], ([c for c in *res.choix when #c.victimes == 0])[1],
+    "le coup sans victime est proposé en premier"
 
 push helpers.runTest "destination inconnue : conseil nil", ->
   ai = Ai.vide!
@@ -128,10 +147,16 @@ push helpers.runTest "état : trait, réserves, config ; et fin de partie", ->
   txt = V.texte_etat ai, victoires: ai.victoires
   helpers.assertTrue txt\find("Trait aux Blancs", 1, true), "trait attendu"
   helpers.assertTrue txt\find("bonis", 1, true), "config rappelée"
+  -- Captures facultatives : plusieurs coups mènent à (4,4), dont le coup SANS
+  -- victime (qui ne remplit pas « bonis »). La victoire ne doit être constatée
+  -- qu'après la CAPTURE : on la choisit explicitement.
   c = nil
   for cand in *ai\coups!
-    if cand.type == "mouvement" and cand.depart[1] == 3 and cand.arrivee[1] == 4
+    if cand.type == "mouvement" and cand.depart[1] == 3 and cand.depart[2] == 3 and
+       cand.arrivee[1] == 4 and cand.arrivee[2] == 4 and #cand.victimes > 0
       c = cand
+  helpers.assertTrue c, "coup de capture vers (4,4) attendu"
+  helpers.assertTrue ai\vainqueur! == nil, "pas encore de vainqueur avant le coup"
   ai\jouer c
   txt2 = V.texte_etat ai, victoires: ai.victoires
   helpers.assertTrue txt2\find("Victoire des Blancs", 1, true), "fin affichée"

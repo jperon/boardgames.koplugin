@@ -110,7 +110,7 @@ push(helpers.runTest("destinations : cases et drapeau capture", function()
     helpers.assertFalse(d.capture, "aucune capture ici")
   end
 end))
-push(helpers.runTest("destinations : capture signalée", function()
+push(helpers.runTest("destinations : capture signalée (et coup sans victime toujours offert)", function()
   local ai = Ai.vide()
   ai:placer("rond", B, 5, 3, 3)
   ai:placer("rond", N, 5, 5, 5)
@@ -125,10 +125,43 @@ push(helpers.runTest("destinations : capture signalée", function()
   end
   helpers.assertTrue(cible, "destination (4,4) attendue")
   helpers.assertTrue(cible.capture, "la rencontre doit être signalée comme capture")
-  local coup = V.conseil_destination(dests, 4, 4)
-  return helpers.assertTrue(coup and coup.type == "mouvement", "coup unique conseillé")
+  helpers.assertTrue(cible.sans_capture, "le coup sans victime existe toujours")
+  local res = V.conseil_destination(dests, 4, 4)
+  helpers.assertTrue(res and res.choix, "capture possible -> choix proposé")
+  helpers.assertEqual(#res.choix, 2, "capturer, ou ne rien capturer")
+  local avec
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = res.choix
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if #c.victimes > 0 then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    avec = _accum_0
+  end
+  local sans
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = res.choix
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if #c.victimes == 0 then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    sans = _accum_0
+  end
+  helpers.assertEqual(#avec, 1, "un coup avec victime")
+  helpers.assertEqual(#sans, 1, "un coup sans victime")
+  return helpers.assertEqual(res.choix[1], sans[1], "le coup sans victime est proposé en premier")
 end))
-push(helpers.runTest("destination ambiguë : pyramide victime (bloc ou étage)", function()
+push(helpers.runTest("destination ambiguë : pyramide victime (bloc, étage, sans victime)", function()
   local ai = Ai.vide()
   ai:placer_pyramide(B, 3, 3, {
     {
@@ -153,8 +186,36 @@ push(helpers.runTest("destination ambiguë : pyramide victime (bloc ou étage)",
   ai.trait = B
   local dests = V.destinations(ai, 3, 3)
   local res = V.conseil_destination(dests, 4, 4)
-  helpers.assertTrue(res and res.choix, "deux coups doivent exiger un choix")
-  return helpers.assertEqual(#res.choix, 2, "bloc et étage")
+  helpers.assertTrue(res and res.choix, "plusieurs lectures doivent exiger un choix")
+  helpers.assertEqual(#res.choix, 3, "sans victime, bloc et étage")
+  local lectures
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = res.choix
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if #c.victimes > 0 then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    lectures = _accum_0
+  end
+  helpers.assertEqual(#lectures, 2, "bloc et étage")
+  return helpers.assertEqual(res.choix[1], ((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = res.choix
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if #c.victimes == 0 then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)())[1], "le coup sans victime est proposé en premier")
 end))
 push(helpers.runTest("destination inconnue : conseil nil", function()
   local ai = Ai.vide()
@@ -200,10 +261,12 @@ push(helpers.runTest("état : trait, réserves, config ; et fin de partie", func
   local _list_0 = ai:coups()
   for _index_0 = 1, #_list_0 do
     local cand = _list_0[_index_0]
-    if cand.type == "mouvement" and cand.depart[1] == 3 and cand.arrivee[1] == 4 then
+    if cand.type == "mouvement" and cand.depart[1] == 3 and cand.depart[2] == 3 and cand.arrivee[1] == 4 and cand.arrivee[2] == 4 and #cand.victimes > 0 then
       c = cand
     end
   end
+  helpers.assertTrue(c, "coup de capture vers (4,4) attendu")
+  helpers.assertTrue(ai:vainqueur() == nil, "pas encore de vainqueur avant le coup")
   ai:jouer(c)
   local txt2 = V.texte_etat(ai, {
     victoires = ai.victoires

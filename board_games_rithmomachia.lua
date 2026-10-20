@@ -17,6 +17,7 @@ local insert
 insert = table.insert
 local open
 open = io.open
+local def
 local Moteur = require("ai_rithmomachia")
 local V = require("victoires_ui")
 local BG = require("bg_ouverture")
@@ -84,26 +85,35 @@ cle_reserve = function(p)
     return tostring(p.couleur) .. tostring(LETTRE[p.forme]) .. tostring(p.valeur)
   end
 end
+local coder_victimes
+coder_victimes = function(vs)
+  local parts = { }
+  for _index_0 = 1, #vs do
+    local v = vs[_index_0]
+    local s = case_nom(v.pos[1], v.pos[2])
+    if v.etage then
+      s = s .. ":" .. tostring(v.etage)
+    end
+    parts[#parts + 1] = s
+  end
+  return table.concat(parts, ",")
+end
 local codage_coup
 codage_coup = function(c)
   if c.type == "retour" then
     return "+" .. tostring(case_nom(c.arrivee[1], c.arrivee[2])) .. "=" .. tostring(cle_reserve(c.choix.entry))
   end
-  local base = tostring(case_nom(c.depart[1], c.depart[2])) .. tostring(case_nom(c.arrivee[1], c.arrivee[2]))
-  if #c.victimes == 0 then
+  local base = tostring(case_nom(c.depart[1], c.depart[2]))
+  local va = c.victimes_avant
+  if va and #va > 0 then
+    base = base .. ("x" .. coder_victimes(va))
+    base = base .. (">" .. case_nom(c.relais[1], c.relais[2]))
+  end
+  base = base .. case_nom(c.arrivee[1], c.arrivee[2])
+  if not (c.victimes and #c.victimes > 0) then
     return base
   end
-  local vs = { }
-  local _list_0 = c.victimes
-  for _index_0 = 1, #_list_0 do
-    local v = _list_0[_index_0]
-    local s = case_nom(v.pos[1], v.pos[2])
-    if v.etage then
-      s = s .. ":" .. tostring(v.etage)
-    end
-    vs[#vs + 1] = s
-  end
-  return base .. "x" .. table.concat(vs, ",")
+  return base .. "x" .. coder_victimes(c.victimes)
 end
 local victoires_memorisees
 victoires_memorisees = function()
@@ -184,6 +194,8 @@ local S = {
   journal = { },
   selection = nil,
   dests = nil,
+  capture_apres = nil,
+  capture_avant = nil,
   reserve_selection = nil,
   message = "",
   victoires_attente = nil,
@@ -195,13 +207,48 @@ local S = {
   font = nil,
   dialogue_victoires = nil,
   dialogue_choix = nil,
+  dialogue_pyramide = nil,
   dialogue_reserve = nil,
   suite_ouverture = nil
 }
 S.vsel = V.selection_depuis_config(S.victoires)
+local sans_verification = false
+local REGLE_SANS_VERIFICATION = "rithmomachia_sans_verification"
+local lire_reglage_sans_verification
+lire_reglage_sans_verification = function()
+  if not (G_reader_settings and G_reader_settings.readSetting) then
+    return false
+  end
+  return G_reader_settings:readSetting(REGLE_SANS_VERIFICATION) == true
+end
+local ecrire_reglage_sans_verification
+ecrire_reglage_sans_verification = function()
+  if not (G_reader_settings and G_reader_settings.saveSetting) then
+    return false
+  end
+  G_reader_settings:saveSetting(REGLE_SANS_VERIFICATION, sans_verification)
+  if G_reader_settings.close then
+    G_reader_settings:close()
+  end
+  return true
+end
+local regler_sans_verification
+regler_sans_verification = function(valeur, p)
+  sans_verification = valeur and true or false
+  if S.jeu then
+    S.jeu.sans_verification = sans_verification
+  end
+  ecrire_reglage_sans_verification()
+  trace("sans vérification", sans_verification)
+  if p and p.rafraichir_barre then
+    p:rafraichir_barre()
+  end
+  return sans_verification
+end
 local vider_selection
 vider_selection = function()
   S.selection, S.dests, S.reserve_selection, S.message = nil, nil, nil, ""
+  S.capture_apres, S.capture_avant = nil, nil
 end
 local jouer_coup
 jouer_coup = function(c)
@@ -214,18 +261,395 @@ jouer_coup = function(c)
 end
 local selectionner
 selectionner = function(x, y)
-  if V.piece_du_trait(S.jeu, x, y) then
-    S.selection = {
+  if not (V.piece_du_trait(S.jeu, x, y)) then
+    S.selection, S.dests, S.capture_apres, S.capture_avant = nil, nil, nil, nil
+    S.message = "Sélectionnez une pièce du joueur au trait."
+    return false
+  end
+  S.capture_apres, S.capture_avant = nil, nil
+  S.selection = {
+    x,
+    y
+  }
+  S.dests = S.jeu:destinations({
+    x,
+    y
+  })
+  local _list_0 = S.dests
+  for _index_0 = 1, #_list_0 do
+    local d = _list_0[_index_0]
+    d.coups = { }
+    d.capture = d.regulier and #(S.jeu:captures_apres({
       x,
       y
+    }, {
+      d.x,
+      d.y
+    }, { }, nil)) > 0
+  end
+  local avant = S.jeu:captures_avant({
+    x,
+    y
+  })
+  if #avant > 0 then
+    S.capture_avant = {
+      depart = {
+        x,
+        y
+      },
+      options = avant,
+      choisies = { },
+      relais = nil,
+      attente_relais = false
     }
-    S.dests = V.destinations(S.jeu, x, y)
-    S.message = ""
+    S.message = "Captures avant possibles : cochez vos victimes, puis votre pièce."
   else
-    S.selection, S.dests = nil, nil
-    S.message = "Sélectionnez une pièce du joueur au trait."
+    S.message = ""
+  end
+  return true
+end
+local cle_victime
+cle_victime = function(v)
+  return tostring(v.pos[1]) .. "," .. tostring(v.pos[2])
+end
+local options_par_case
+options_par_case = function(options)
+  local map, ordre = { }, { }
+  for _index_0 = 1, #options do
+    local v = options[_index_0]
+    local cle = cle_victime(v)
+    if not (map[cle]) then
+      map[cle] = { }
+      ordre[#ordre + 1] = cle
+    end
+    insert(map[cle], v)
+  end
+  return map, ordre
+end
+local victimes_retenues
+victimes_retenues = function(choisies)
+  local liste
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _, v in pairs((choisies or { })) do
+      _accum_0[_len_0] = v
+      _len_0 = _len_0 + 1
+    end
+    liste = _accum_0
+  end
+  table.sort(liste, function(a, b)
+    return a.pos[2] ~= b.pos[2] and a.pos[2] < b.pos[2] or (a.pos[2] == b.pos[2] and a.pos[1] < b.pos[1])
+  end)
+  return liste
+end
+local rafraichir_plateau
+rafraichir_plateau = function()
+  local b = def._base
+  if b and b.redessiner then
+    b:redessiner()
+  end
+  return true
+end
+local valider_et_jouer
+valider_et_jouer = function(c)
+  if not (S.jeu:coup_legal(c)) then
+    S.message = "Coup illégal : vérifiez les victimes choisies."
+    return false
+  end
+  return jouer_coup(c)
+end
+local coup_capture_apres
+coup_capture_apres = function()
+  local ca = S.capture_apres
+  return {
+    type = "mouvement",
+    depart = ca.depart,
+    arrivee = ca.arrivee,
+    victimes = victimes_retenues(ca.choisies),
+    victimes_avant = ca.victimes_avant or { },
+    relais = ca.relais,
+    choix = { }
+  }
+end
+local entrer_capture_apres
+entrer_capture_apres = function(depart, arrivee, options, victimes_avant, relais)
+  S.capture_avant = nil
+  S.capture_apres = {
+    depart = depart,
+    arrivee = arrivee,
+    options = options,
+    choisies = { },
+    relais = relais,
+    victimes_avant = victimes_avant or { }
+  }
+  S.selection = {
+    arrivee[1],
+    arrivee[2]
+  }
+  S.dests = nil
+  S.message = "Captures possibles : touchez vos victimes, puis votre pièce pour valider."
+  return false
+end
+local choisir_victime
+choisir_victime = function(cle, v)
+  if S.capture_apres then
+    S.capture_apres.choisies[cle] = v
+  elseif S.capture_avant then
+    S.capture_avant.choisies[cle] = v
+  else
+    return false
+  end
+  rafraichir_plateau()
+  return true
+end
+local ouvrir_choix_pyramide
+ouvrir_choix_pyramide = function(cle, options)
+  if S.dialogue_pyramide then
+    UIManager:close(S.dialogue_pyramide)
+  end
+  local lignes = { }
+  for _index_0 = 1, #options do
+    local v = options[_index_0]
+    local texte = nil
+    if v.etage then
+      local py = S.jeu:piece(v.pos[1], v.pos[2])
+      local etage = py and py.etages and py.etages[v.etage]
+      texte = "Capturer l'étage " .. (etage and V.etiquette_piece(etage) or tostring(v.etage))
+    else
+      texte = "Capturer toute la pyramide"
+    end
+    insert(lignes, {
+      {
+        text = texte,
+        callback = function()
+          UIManager:close(S.dialogue_pyramide)
+          S.dialogue_pyramide = nil
+          return choisir_victime(cle, v)
+        end
+      }
+    })
+  end
+  insert(lignes, {
+    {
+      text = "Annuler",
+      callback = function()
+        UIManager:close(S.dialogue_pyramide)
+        S.dialogue_pyramide = nil
+      end
+    }
+  })
+  S.dialogue_pyramide = ButtonDialog:new({
+    title = "Choix de capture",
+    modal = true,
+    buttons = lignes
+  })
+  UIManager:show(S.dialogue_pyramide)
+  return false
+end
+local tap_capture_apres
+tap_capture_apres = function(x, y)
+  local ca = S.capture_apres
+  local cle = tostring(x) .. "," .. tostring(y)
+  if (x == ca.arrivee[1] and y == ca.arrivee[2]) or (V.piece_du_trait(S.jeu, x, y)) then
+    return valider_et_jouer(coup_capture_apres())
+  end
+  local opts = (options_par_case(ca.options))[cle]
+  if not (opts) then
+    S.message = "Touchez une victime possible, ou votre pièce pour valider."
+    return false
+  end
+  if ca.choisies[cle] then
+    ca.choisies[cle] = nil
+    S.message = "Victime retirée."
+    rafraichir_plateau()
+    return false
+  end
+  if not (#opts > 1) then
+    ca.choisies[cle] = opts[1]
+    local p = S.jeu:piece(x, y)
+    S.message = "Victime retenue : " .. tostring(p and V.etiquette_piece(p) or "?") .. "."
+    rafraichir_plateau()
+    return false
+  end
+  ouvrir_choix_pyramide(cle, opts)
+  return false
+end
+local tenter_destination
+tenter_destination = function(depart, arrivee)
+  local options = S.jeu:captures_apres(depart, arrivee, { }, nil)
+  if #options == 0 then
+    return valider_et_jouer({
+      type = "mouvement",
+      depart = depart,
+      arrivee = arrivee,
+      victimes = { },
+      victimes_avant = { },
+      relais = nil,
+      choix = { }
+    })
+  end
+  entrer_capture_apres(depart, arrivee, options)
+  return false
+end
+local trouver_destination
+trouver_destination = function(dests, x, y)
+  dests = dests or { }
+  for _index_0 = 1, #dests do
+    local d = dests[_index_0]
+    if d.x == x and d.y == y then
+      return d
+    end
+  end
+  return nil
+end
+local abandonner_avant
+abandonner_avant = function()
+  vider_selection()
+  return false
+end
+local cocher_victime_avant
+cocher_victime_avant = function(cle, opts)
+  local ca = S.capture_avant
+  if ca.choisies[cle] then
+    ca.choisies[cle] = nil
+    S.message = "Victime avant retirée."
+    rafraichir_plateau()
+    return false
+  end
+  if not (#opts > 1) then
+    ca.choisies[cle] = opts[1]
+    local p = S.jeu:piece(opts[1].pos[1], opts[1].pos[2])
+    S.message = "Victime avant retenue : " .. tostring(p and V.etiquette_piece(p) or "?") .. "."
+    rafraichir_plateau()
+    return false
+  end
+  ouvrir_choix_pyramide(cle, opts)
+  return false
+end
+local choisir_relais
+choisir_relais = function(ca, x, y)
+  ca.relais = {
+    x,
+    y
+  }
+  ca.attente_relais = false
+  S.selection = {
+    x,
+    y
+  }
+  local dests = S.jeu:destinations(ca.depart, ca.relais, victimes_retenues(ca.choisies))
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #dests do
+      local d = dests[_index_0]
+      if not (d.x == ca.depart[1] and d.y == ca.depart[2]) then
+        _accum_0[_len_0] = d
+        _len_0 = _len_0 + 1
+      end
+    end
+    S.dests = _accum_0
+  end
+  S.message = "Relais en " .. tostring(x) .. "," .. tostring(y) .. " : mouvement régulier depuis le relais uniquement."
+  rafraichir_plateau()
+  return false
+end
+local valider_avant
+valider_avant = function()
+  local ca = S.capture_avant
+  local cles
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for cle in pairs(ca.choisies) do
+      _accum_0[_len_0] = cle
+      _len_0 = _len_0 + 1
+    end
+    cles = _accum_0
+  end
+  if #cles == 0 then
+    return abandonner_avant()
+  end
+  if #cles == 1 then
+    local rx, ry = cles[1]:match("^(%d+),(%d+)$")
+    choisir_relais(ca, tonumber(rx), tonumber(ry))
+  else
+    ca.attente_relais = true
+    S.dests = nil
+    S.message = "Touchez la case de relais parmi vos victimes retenues."
+    rafraichir_plateau()
   end
   return false
+end
+local tenter_destination_avant
+tenter_destination_avant = function(depart, arrivee)
+  local ca = S.capture_avant
+  local va = victimes_retenues(ca.choisies)
+  local relais = ca.relais
+  local options = S.jeu:captures_apres(depart, arrivee, va, relais)
+  if #options == 0 then
+    return valider_et_jouer({
+      type = "mouvement",
+      depart = depart,
+      arrivee = arrivee,
+      victimes = { },
+      victimes_avant = va,
+      relais = relais,
+      choix = { }
+    })
+  end
+  entrer_capture_apres(depart, arrivee, options, va, relais)
+  return false
+end
+local tap_capture_avant
+tap_capture_avant = function(x, y)
+  local ca = S.capture_avant
+  local cle = tostring(x) .. "," .. tostring(y)
+  if ca.relais then
+    if trouver_destination(S.dests, x, y) then
+      return tenter_destination_avant(ca.depart, {
+        x,
+        y
+      })
+    end
+    if ca.choisies[cle] then
+      return choisir_relais(ca, x, y)
+    end
+    return abandonner_avant()
+  end
+  if ca.attente_relais then
+    if ca.choisies[cle] then
+      return choisir_relais(ca, x, y)
+    end
+    return abandonner_avant()
+  end
+  if S.selection and S.selection[1] == x and S.selection[2] == y then
+    if next(ca.choisies) == nil then
+      return abandonner_avant()
+    end
+    return valider_avant()
+  end
+  local opts = (options_par_case(ca.options))[cle]
+  if opts then
+    return cocher_victime_avant(cle, opts)
+  end
+  if V.piece_du_trait(S.jeu, x, y) then
+    selectionner(x, y)
+    return false
+  end
+  if trouver_destination(S.dests, x, y) then
+    if next(ca.choisies) == nil then
+      return tenter_destination(ca.depart, {
+        x,
+        y
+      })
+    end
+    S.message = "Touchez votre pièce pour valider vos captures avant."
+    rafraichir_plateau()
+    return false
+  end
+  return abandonner_avant()
 end
 local tenter_retour
 tenter_retour = function(x, y)
@@ -509,6 +933,39 @@ show_rules = function()
   ReaderUI:showReader(rules_path)
   return true
 end
+local dessiner_victimes
+dessiner_victimes = function(bb, u, vers_ecran, options, choisies, rayon)
+  local vus = { }
+  local _list_0 = (options or { })
+  for _index_0 = 1, #_list_0 do
+    local _continue_0 = false
+    repeat
+      local v = _list_0[_index_0]
+      local cle = cle_victime(v)
+      if vus[cle] then
+        _continue_0 = true
+        break
+      end
+      vus[cle] = true
+      local vx, vy = vers_ecran(v.pos[1], v.pos[2])
+      local bx = (vx - 1) * u
+      local by = (vy - 1) * u
+      if (choisies or { })[cle] then
+        bb:paintRect(bx, by, u, 3, Blitbuffer.COLOR_GRAY_A)
+        bb:paintRect(bx, by, 3, u, Blitbuffer.COLOR_GRAY_A)
+        bb:paintRect(bx + u - 3, by, 3, u, Blitbuffer.COLOR_GRAY_A)
+        bb:paintRect(bx, by + u - 3, u, 3, Blitbuffer.COLOR_GRAY_A)
+      else
+        bb:paintCircle(floor(bx + u / 2), floor(by + u / 2), rayon or floor(u / 4), Blitbuffer.COLOR_BLACK, 2)
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return true
+end
 local exporter
 exporter = function()
   return S.jeu:exporter() .. ("\ncoups=" .. tostring(S.coups_joues or 0)) .. "\njournal=" .. tostring(Notation.joindre(S.journal or { }))
@@ -526,7 +983,7 @@ cfg_ecriture = function()
   local c = S.cfg_actuel or S.cfg_partie or { }
   return tostring(c.machine and 1 or 0) .. "," .. tostring(c.joueur or BLANC) .. "," .. tostring(c.niveau or 5) .. "," .. tostring(S.nul_apres or 100)
 end
-local def = {
+def = {
   nom = "rithmomachia",
   titre = "Rithmomachie",
   colonnes = COLS,
@@ -552,6 +1009,7 @@ local def = {
     S.coups_joues = 0
     S.journal = { }
     S.sauvegarde_finie = false
+    regler_sans_verification(false)
     S.cfg_partie = nil
     vider_selection()
     BG.Reglages.sauver("rithmomachia", {
@@ -561,6 +1019,10 @@ local def = {
     return true
   end,
   charger_sauvegarde = function()
+    sans_verification = lire_reglage_sans_verification()
+    if S.jeu then
+      S.jeu.sans_verification = sans_verification
+    end
     S.victoires = victoires_memorisees()
     S.vsel = V.selection_depuis_config(S.victoires)
     if not (CHEMIN_PARTIE) then
@@ -575,6 +1037,7 @@ local def = {
     local ok, j = pcall(Moteur.importer, txt)
     if ok and j then
       S.jeu = j
+      S.jeu.sans_verification = sans_verification
       S.victoires = j.victoires or S.victoires
       S.vsel = V.selection_depuis_config(S.victoires)
       S.nul_apres = j.nul_apres or 100
@@ -629,6 +1092,7 @@ local def = {
     local ok, j = pcall(Moteur.importer, s)
     if ok and j then
       S.jeu = j
+      S.jeu.sans_verification = sans_verification
       S.victoires = j.victoires or S.victoires
       S.nul_apres = j.nul_apres or S.nul_apres
       S.journal = lire_journal(s)
@@ -680,6 +1144,7 @@ local def = {
     S.journal = { }
     S.coups_joues = 0
     S.sauvegarde_finie = false
+    S.jeu.sans_verification = sans_verification
     vider_selection()
     local _list_0 = (liste or { })
     for _index_0 = 1, #_list_0 do
@@ -691,6 +1156,12 @@ local def = {
         if (codage_coup(c)) == codage then
           trouve = c
           break
+        end
+      end
+      if not trouve and codage:find(">", 1, true) then
+        local c = Moteur.decodage_coup(codage)
+        if c and S.jeu:coup_legal(c) then
+          trouve = c
         end
       end
       if not (trouve) then
@@ -770,10 +1241,25 @@ local def = {
         bb:paintCircle(cx, cy, floor(u / 6), Blitbuffer.COLOR_GRAY_8)
       end
     end
+    local ca = S.capture_apres
+    local cv = S.capture_avant
+    local montree = nil
+    if ca then
+      montree = {
+        origine = ca.depart,
+        vers = ca.arrivee
+      }
+    elseif cv and cv.relais then
+      montree = {
+        origine = cv.depart,
+        vers = cv.relais
+      }
+    end
+    local fantome = montree and S.jeu:piece(montree.origine[1], montree.origine[2] or nil)
     for y = 1, ROWS do
       for x = 1, COLS do
         local p = S.jeu:piece(x, y)
-        if p then
+        if p and not (fantome and p == fantome) then
           local sp = S.sprites[p]
           if not (sp) then
             sp = construire_sprite(p, u, S.font)
@@ -784,6 +1270,28 @@ local def = {
         end
       end
     end
+    if fantome then
+      local sp = S.sprites[fantome]
+      if not (sp) then
+        sp = construire_sprite(fantome, u, S.font)
+        S.sprites[fantome] = sp
+      end
+      local px, py = vers_ecran(montree.vers[1], montree.vers[2])
+      sp.draw(bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2))
+    end
+    if cv then
+      dessiner_victimes(bb, u, vers_ecran, cv.options, cv.choisies, floor(u / 3))
+    end
+    if ca then
+      dessiner_victimes(bb, u, vers_ecran, ca.options, ca.choisies)
+      local retenues = { }
+      local _list_1 = (ca.victimes_avant or { })
+      for _index_0 = 1, #_list_1 do
+        local v = _list_1[_index_0]
+        retenues[cle_victime(v)] = true
+      end
+      dessiner_victimes(bb, u, vers_ecran, ca.victimes_avant or { }, retenues)
+    end
     return true
   end,
   texte_statut = function()
@@ -791,13 +1299,22 @@ local def = {
       victoires = S.victoires,
       message = S.message
     })
-    local _accum_0 = { }
-    local _len_0 = 1
-    for l in txt:gmatch("[^\n]+") do
-      _accum_0[_len_0] = l
-      _len_0 = _len_0 + 1
+    local lignes
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for l in txt:gmatch("[^\n]+") do
+        _accum_0[_len_0] = l
+        _len_0 = _len_0 + 1
+      end
+      lignes = _accum_0
     end
-    return _accum_0
+    if sans_verification then
+      lignes[#lignes + 1] = "Vérifications désactivées"
+    else
+      lignes[#lignes + 1] = "Vérifications activées"
+    end
+    return lignes
   end,
   joueur_au_trait = function()
     return S.jeu.trait
@@ -842,43 +1359,59 @@ local def = {
     if S.reserve_selection then
       return tenter_retour(x, y)
     end
+    if S.capture_apres then
+      return tap_capture_apres(x, y)
+    end
+    if S.capture_avant then
+      return tap_capture_avant(x, y)
+    end
     if S.selection then
       if S.selection[1] == x and S.selection[2] == y then
-        S.selection, S.dests = nil, nil
-        S.message = ""
+        vider_selection()
         return false
       end
-      local res = V.conseil_destination(S.dests or { }, x, y)
-      if res == nil then
-        selectionner(x, y)
-        return false
+      if trouver_destination(S.dests, x, y) then
+        return tenter_destination(S.selection, {
+          x,
+          y
+        })
       end
-      if res.choix and #res.choix > 0 then
-        ouvrir_choix(res.choix)
-        return false
-      end
-      return jouer_coup(res)
+      selectionner(x, y)
+      return false
     end
     selectionner(x, y)
     return false
   end,
-  boutons_extra = {
-    {
-      icone = "plus",
-      nom = "Réintroduire une pièce capturée",
-      rappel = function()
-        return mode_reintroduction()
-      end
-    },
-    {
-      icone = "info",
-      nom = "Conditions de victoire",
-      rappel = function()
-        return afficher_conditions()
-      end
+  boutons_extra = function(p)
+    return {
+      {
+        icone = "plus",
+        nom = "Réintroduire une pièce capturée",
+        rappel = function()
+          return mode_reintroduction()
+        end
+      },
+      {
+        icone = "info",
+        nom = "Conditions de victoire",
+        rappel = function()
+          return afficher_conditions()
+        end
+      },
+      {
+        icone = sans_verification and "dogear.abandoned" or "check",
+        nom = "Sans vérification",
+        actif = true,
+        rappel = function()
+          return regler_sans_verification(not sans_verification, p)
+        end
+      }
     }
-  },
+  end,
   extra_actif = function(nom)
+    if nom == "Sans vérification" then
+      return true
+    end
     if nom ~= "Réintroduire une pièce capturée" then
       return false
     end
@@ -897,11 +1430,24 @@ local UI = {
   regler_param = regler_param,
   valider_victoires = valider_victoires,
   ouvrir_choix = ouvrir_choix,
+  ouvrir_choix_pyramide = ouvrir_choix_pyramide,
   mode_reintroduction = mode_reintroduction,
   show_rules = show_rules,
   codage_coup = codage_coup,
   case_nom = case_nom,
   selectionner = selectionner,
+  tenter_destination = tenter_destination,
+  entrer_capture_apres = entrer_capture_apres,
+  tap_capture_apres = tap_capture_apres,
+  coup_capture_apres = coup_capture_apres,
+  tap_capture_avant = tap_capture_avant,
+  tenter_destination_avant = tenter_destination_avant,
+  cocher_victime_avant = cocher_victime_avant,
+  choisir_relais = choisir_relais,
+  valider_avant = valider_avant,
+  victimes_retenues = victimes_retenues,
+  valider_et_jouer = valider_et_jouer,
+  cle_victime = cle_victime,
   tenter_retour = tenter_retour,
   jouer_coup = jouer_coup
 }
