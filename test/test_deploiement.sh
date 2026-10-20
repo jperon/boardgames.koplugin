@@ -51,11 +51,17 @@ sortie="$(bash "$PACKAGE" "$dest" 2>&1)"; rc=$?
 [ -f "$dest/main.lua" ] && pass "paquet : main.lua present" || fail "paquet : main.lua absent"
 [ -f "$dest/_meta.lua" ] && pass "paquet : _meta.lua present" || fail "paquet : _meta.lua absent"
 [ -f "$dest/rithmomachia.csv" ] && pass "paquet : rithmomachia.csv present" || fail "paquet : rithmomachia.csv absent"
+# Regles LUES A L'EXECUTION : `show_rules` ouvre Rithmomachia.md (absent avant
+# la correction, alors que tools/package-plugin.sh excluait tous les *.md).
+[ -f "$dest/Rithmomachia.md" ] && pass "paquet : Rithmomachia.md present (regles lues au runtime)" \
+  || fail "paquet : Rithmomachia.md absent (show_rules ne trouvera rien)"
 
 nb_lua="$(find "$dest" -maxdepth 1 -name '*.lua' | wc -l | tr -d ' ')"
 [ "$nb_lua" -gt 0 ] && pass "paquet : $nb_lua fichier(s) .lua inclus" || fail "paquet : aucun .lua"
 
-for motif in '*.moon' '*.md' 'Conversation.txt' 'MOONSCRIPT.md' 'AGENTS.md' '*.sav'; do
+# Seuls les fichiers de regles lus au runtime passent : la documentation reste
+# dehors, et notamment Latrunculorum.md (jamais ouvert par le code).
+for motif in '*.moon' 'Conversation.txt' 'MOONSCRIPT.md' 'AGENTS.md' 'Latrunculorum.md' '*.sav' '*.sdr'; do
   nb="$(find "$dest" -name "$motif" | wc -l | tr -d ' ')"
   [ "$nb" -eq 0 ] && pass "paquet : aucun $motif" || fail "paquet : $motif present ($nb)"
 done
@@ -74,7 +80,7 @@ contient "paquet : affiche la taille" "$sortie" "taille totale"
 faux="$tmp/fauxplugin"
 mkdir -p "$faux"
 cp "$RACINE/main.lua" "$RACINE/_meta.lua" "$faux/"
-cp "$RACINE/rithmomachia.csv" "$faux/"
+cp "$RACINE/rithmomachia.csv" "$RACINE/Rithmomachia.md" "$faux/"
 printf 'return {}\n' > "$faux/bg_reglages_joueur.lua"
 printf 'x\n' > "$faux/partie.sav"
 printf 'ignorer\n' > "$faux/notes.md"
@@ -84,6 +90,18 @@ sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" "$tmp/paquet-faux" 2>&1)"; rc=$?
   || pass "paquet : bg_reglages_*.lua exclu"
 [ -e "$tmp/paquet-faux/partie.sav" ] && fail "paquet : *.sav devrait etre exclu" \
   || pass "paquet : *.sav exclu"
+[ -e "$tmp/paquet-faux/Rithmomachia.md" ] && pass "paquet factice : Rithmomachia.md copie" \
+  || fail "paquet factice : Rithmomachia.md absent"
+[ -e "$tmp/paquet-faux/notes.md" ] && fail "paquet : un *.md hors liste devrait etre exclu" \
+  || pass "paquet : les *.md hors liste explicite sont exclus"
+
+# ... et un fichier de regles lu au runtime manquant fait echouer le paquet.
+faux_sans_regles="$tmp/fauxplugin-sans-regles"
+mkdir -p "$faux_sans_regles"
+cp "$RACINE/main.lua" "$RACINE/_meta.lua" "$faux_sans_regles/"
+sortie="$(PLUGIN_ROOT="$faux_sans_regles" bash "$PACKAGE" "$tmp/paquet-sans-regles" 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && pass "regles manquantes : code non nul" || fail "regles manquantes : code 0 inattendu"
+contient "regles manquantes : signale Rithmomachia.md" "$sortie" "Rithmomachia.md"
 
 # ===========================================================================
 # 3) Echec si un module requis manque
