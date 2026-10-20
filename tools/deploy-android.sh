@@ -97,7 +97,14 @@ if [ -z "$PAQUET" ]; then
   "$HERE/package-plugin.sh" "$PAQUET" >/dev/null
 fi
 [ -d "$PAQUET" ] || die "paquet introuvable : $PAQUET"
-nb_local="$(find "$PAQUET" -type f | wc -l | tr -d ' ')"
+
+# Chemins RELATIFS des fichiers du paquet, tries : c'est la reference de la
+# verification distante (on compare des chemins, pas seulement un nombre).
+liste_locale() {
+  ( cd "$1" && find . -type f -print | sed 's|^\./||' | LC_ALL=C sort )
+}
+liste_local="$(liste_locale "$PAQUET")"
+nb_local="$(printf '%s\n' "$liste_local" | grep -c . || true)"
 [ "$nb_local" -gt 0 ] || die "paquet vide : $PAQUET"
 
 if [ "$EXECUTER" -eq 1 ]; then
@@ -135,17 +142,82 @@ adb_agir shell mkdir -p -- "$DEST"
 adb_agir push "$PAQUET/." "$DEST/"
 
 # --- Verification distante ---------------------------------------------------
+#
+# On compare des CHEMINS RELATIFS comptes RECURSIVEMENT (paquet local vs
+# $DEST distant) : un simple `ls -1` ne voyait que le premier niveau et
+# signalait a tort une incoherence des qu'un sous-dossier existait
+# (docs/regles/*.md).
+
+# relatif_dist <chemin> : retire le prefixe absolu de $DEST (ou "./").
+relatif_dist() {
+  case "$1" in
+    "$DEST"/*) printf '%s\n' "${1#"$DEST"/}" ;;
+    /*) printf '%s\n' "${1#/}" ;;
+    ./*) printf '%s\n' "${1#./}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# Repli quand l'appareil n'a pas `find` : parcours recursif avec `ls -1p`
+# (chaque sous-dossier est suffixe d'un « / »). La pile est une chaine dont
+# les elements sont separes par des retours a la ligne.
+liste_repli() {
+  local pile="$1" dir e
+  while [ -n "$pile" ]; do
+    dir="${pile%%$'\n'*}"
+    if [ "$dir" = "$pile" ]; then pile=""; else pile="${pile#*$'\n'}"; fi
+    while IFS= read -r e; do
+      e="${e%$'\r'}"
+      [ -n "$e" ] || continue
+      case "$e" in
+        */)
+          if [ -n "$pile" ]; then
+            pile="$pile"$'\n'"$dir/${e%/}"
+          else
+            pile="$dir/${e%/}"
+          fi ;;
+        *) relatif_dist "$dir/$e" ;;
+      esac
+    done < <(adb -s "$SERIE" shell ls -1p "$dir" 2>/dev/null || true)
+  done
+}
+
+# liste_distante : chemins relatifs des fichiers distants, tries.
+liste_distante() {
+  local brut
+  if brut="$(adb -s "$SERIE" shell find "$DEST" -type f 2>/dev/null)" \
+     && ! printf '%s\n' "$brut" | grep -qiE '(not found|inaccessible|no such file|permission denied)'; then
+    printf '%s\n' "$brut" | tr -d '\r' | while IFS= read -r l; do
+      [ -n "$l" ] || continue
+      relatif_dist "$l"
+    done | LC_ALL=C sort
+  else
+    log "find indisponible a distance : repli sur un parcours ls -1p recursif"
+    liste_repli "$DEST" | LC_ALL=C sort
+  fi
+}
 
 if [ "$EXECUTER" -eq 1 ]; then
-  listing="$(adb -s "$SERIE" shell ls -1 "$DEST" 2>/dev/null | tr -d '\r' || true)"
-  nb_distant="$(printf '%s\n' "$listing" | grep -c . || true)"
+  liste_distant="$(liste_distante)"
+  nb_distant="$(printf '%s\n' "$liste_distant" | grep -c . || true)"
   log "fichiers pousses : $nb_local, listes a distance : $nb_distant"
-  if [ "$nb_distant" != "$nb_local" ]; then
+  if [ "$liste_distant" != "$liste_local" ]; then
+    f_local="$(mktemp)"
+    f_dist="$(mktemp)"
+    printf '%s\n' "$liste_local" > "$f_local"
+    printf '%s\n' "$liste_distant" > "$f_dist"
+    while IFS= read -r f; do
+      if [ -n "$f" ]; then log "  absent a distance : $f"; fi
+    done <<< "$(LC_ALL=C comm -23 "$f_local" "$f_dist" || true)"
+    while IFS= read -r f; do
+      if [ -n "$f" ]; then log "  en trop a distance : $f"; fi
+    done <<< "$(LC_ALL=C comm -13 "$f_local" "$f_dist" || true)"
+    rm -f "$f_local" "$f_dist"
     die "incoherence : $nb_local fichier(s) local(aux) vs $nb_distant distant(s)"
   fi
   log "deploiement termine : $nb_local fichiers dans $DEST"
 else
-  echo "+ adb -s $SERIE shell ls -1 $DEST"
+  echo "+ adb -s $SERIE shell find $DEST -type f"
   log "simulation terminee : aucune modification effectuee ($nb_local fichiers seraient pousses)."
 fi
 exit 0

@@ -166,14 +166,29 @@ if [ -x "$DEPLOY" ]; then
   cat > "$bin/adb" <<'FAKEADB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_LOG"
+DEST="${FAKE_DEST:-/sdcard/koreader/plugins/boardgames.koplugin}"
 case "$*" in
-  *get-state*) echo device ;;
-  *ro.product.model*) echo FakeDevice ;;
-  *"ls -1"*)
-    # Simule le listing distant : autant de lignes que de fichiers du paquet.
-    n="$(find "$FAKE_PAQUET" -type f | wc -l | tr -d ' ')"
-    i=1; while [ "$i" -le "$n" ]; do echo "fichier-$i.lua"; i=$((i + 1)); done
-    ;;
+  *get-state*) echo device; exit 0 ;;
+  *ro.product.model*) echo FakeDevice; exit 0 ;;
+esac
+case "$*" in
+  *"shell find"*)
+    # Simule `find <dest> -type f` : chemins ABSOLUS et fins de ligne CRLF
+    # comme adb. FAKE_SANS_FIND = appareil sans find ; FAKE_MANQUE = un
+    # fichier present en local mais oublie a distance.
+    [ -z "${FAKE_SANS_FIND:-}" ] || { echo "find: not found" >&2; exit 127; }
+    ( cd "$FAKE_PAQUET" && find . -type f -print | sed 's|^\./||' | LC_ALL=C sort ) \
+      | if [ -z "${FAKE_MANQUE:-}" ]; then cat; else grep -vxF "$FAKE_MANQUE" || true; fi \
+      | while IFS= read -r rel; do printf '%s/%s\r\n' "$DEST" "$rel"; done
+    exit 0 ;;
+  *"shell ls -1p"*)
+    # Simule `ls -1p <dir>` : les sous-dossiers finissent par « / ».
+    args="$*"
+    dir="${args##*ls -1p }"
+    rel="${dir#"$DEST"}"; rel="${rel#/}"
+    src="$FAKE_PAQUET${rel:+/$rel}"
+    ( cd "$src" 2>/dev/null && ls -1p ) | sed 's/$/\r/'
+    exit 0 ;;
 esac
 exit 0
 FAKEADB
@@ -213,7 +228,17 @@ FAKEADB
   contient "reel : rm du dossier du plugin" "$log" "shell rm -rf -- /sdcard/koreader/plugins/boardgames.koplugin"
   contient "reel : mkdir du dossier" "$log" "shell mkdir -p -- /sdcard/koreader/plugins/boardgames.koplugin"
   contient "reel : push du paquet" "$log" "push .* /sdcard/koreader/plugins/boardgames.koplugin/"
-  contient "reel : ls distant" "$log" "shell ls -1 /sdcard/koreader/plugins/boardgames.koplugin"
+  contient "reel : liste recursive distante" "$log" "shell find /sdcard/koreader/plugins/boardgames.koplugin -type f"
+
+  # Le paquet contient un SOUS-DOSSIER (docs/regles) : la verification doit le
+  # compter recursivement, sans fausse alerte.
+  nb_paquet="$(find "$paquet_deploy" -type f | wc -l | tr -d ' ')"
+  nb_imbriques="$(find "$paquet_deploy" -mindepth 2 -type f | wc -l | tr -d ' ')"
+  [ "$nb_imbriques" -gt 0 ] && pass "reel : paquet avec $nb_imbriques fichier(s) en sous-dossier" \
+    || fail "reel : paquet sans fichier en sous-dossier (test sans objet)"
+  ne_contient_pas "reel : pas de fausse incoherence (sous-dossier compte)" "$sortie" "incoherence"
+  contient "reel : compte recursif identique au local" "$sortie" "fichiers pousses : $nb_paquet, listes a distance : $nb_paquet"
+  contient "reel : deploiement termine" "$sortie" "deploiement termine : $nb_paquet fichiers"
 
   # Aucun appel adb ne doit viser un autre appareil.
   if grep -v '^-s SERIE-REEL ' "$FAKE_LOG" | grep -q .; then
@@ -225,6 +250,29 @@ FAKEADB
   # Aucune sauvegarde / reglage n'est touche.
   ne_contient_pas "reel : ne touche pas aux *.sav" "$log" "\.sav"
   ne_contient_pas "reel : n'efface pas le dossier koreader" "$log" "rm -rf -- /sdcard/koreader$"
+
+  # =======================================================================
+  # 7) Ecart REEL : un fichier manque a distance -> echec explicite
+  # =======================================================================
+  manquant="docs/regles/$(cd "$paquet_deploy/docs/regles" && ls -1 | head -1)"
+  [ -n "$manquant" ] && pass "ecart : temoin choisi ($manquant)" \
+    || fail "ecart : aucun fichier docs/regles pour le temoin"
+  export FAKE_LOG="$tmp/adb-ecart.log"; : > "$FAKE_LOG"
+  sortie="$(FAKE_MANQUE="$manquant" PATH="$bin:$PATH" bash "$DEPLOY" -s SERIE-REEL --oui --paquet "$paquet_deploy" 2>&1)"; rc=$?
+  [ "$rc" -ne 0 ] && pass "ecart : code non nul" || fail "ecart : code 0 inattendu"
+  contient "ecart : incoherence signalee" "$sortie" "incoherence"
+  contient "ecart : fichier absent nomme" "$sortie" "absent a distance : $manquant"
+
+  # =======================================================================
+  # 8) Repli : appareil sans `find` -> parcours ls -1p recursif, toujours vert
+  # =======================================================================
+  export FAKE_LOG="$tmp/adb-repli.log"; : > "$FAKE_LOG"
+  sortie="$(FAKE_SANS_FIND=1 PATH="$bin:$PATH" bash "$DEPLOY" -s SERIE-REEL --oui --paquet "$paquet_deploy" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && pass "repli sans find : code 0" || { fail "repli sans find : code $rc"; echo "$sortie" >&2; }
+  contient "repli sans find : signale le repli" "$sortie" "repli sur un parcours ls -1p recursif"
+  contient "repli sans find : ls -1p utilise" "$(cat "$FAKE_LOG")" "shell ls -1p /sdcard/koreader/plugins/boardgames.koplugin"
+  contient "repli sans find : sous-dossier parcouru" "$(cat "$FAKE_LOG")" "shell ls -1p /sdcard/koreader/plugins/boardgames.koplugin/docs/regles"
+  contient "repli sans find : deploiement termine" "$sortie" "deploiement termine : $nb_paquet fichiers"
 else
   fail "tools/deploy-android.sh absent ou non executable"
 fi
