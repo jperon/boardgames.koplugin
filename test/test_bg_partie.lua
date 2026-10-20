@@ -197,6 +197,104 @@ push(helpers.runTest("coups : lrawing complet d'un journal de dames", function()
     "b6 d4"
   })
 end))
+local RELIEF = string.rep("0123456789abcdef", 6) .. "0123"
+push(helpers.runTest("serialiser : Terrain/Graine/Relief absents -> aucune ligne en trop", function()
+  local texte = Partie.serialiser(ECHECS)
+  local lignes
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for l in texte:gmatch("[^\n]+") do
+      _accum_0[_len_0] = l
+      _len_0 = _len_0 + 1
+    end
+    lignes = _accum_0
+  end
+  helpers.assertEqual(#lignes, 9, "neuf lignes : les huit en-tetes et la ligne de coups")
+  for _index_0 = 1, #lignes do
+    local l = lignes[_index_0]
+    helpers.assertTrue(l:match("^%[Terrain ") == nil, "pas de ligne Terrain : " .. tostring(l))
+    helpers.assertTrue(l:match("^%[Graine ") == nil, "pas de ligne Graine : " .. tostring(l))
+    helpers.assertTrue(l:match("^%[Relief ") == nil, "pas de ligne Relief : " .. tostring(l))
+  end
+  return helpers.assertEqual(texte, '[Jeu "echecs"]\n[Date "20261013-142501"]\n[Blancs "Humain"]\n[Noirs "Machine (niveau 5)"]\n[Resultat "1-0"]\n[Machine "1"]\n[Joueur "1"]\n[Niveau "5"]\nCoups e2e4|e7e5|f1c4|b8c6|d1h5|g8f6|h5f7', "texte inchange pour une partie sans ces en-tetes")
+end))
+push(helpers.runTest("serialiser : Terrain/Graine/Relief ecrits apres Taille", function()
+  local p = Partie.nouvelle({
+    jeu = "traversal",
+    config = {
+      machine = false,
+      joueur = 1,
+      niveau = 3,
+      terrain = "Everest",
+      graine = 4242,
+      relief = RELIEF
+    },
+    coups = {
+      "a1"
+    }
+  })
+  local lignes
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for l in Partie.serialiser(p):gmatch("[^\n]+") do
+      _accum_0[_len_0] = l
+      _len_0 = _len_0 + 1
+    end
+    lignes = _accum_0
+  end
+  helpers.assertEqual(lignes[6], '[Terrain "Everest"]', "ligne Terrain")
+  helpers.assertEqual(lignes[7], '[Graine "4242"]', "ligne Graine")
+  helpers.assertEqual(lignes[8], '[Relief "' .. RELIEF .. '"]', "ligne Relief")
+  return helpers.assertEqual(lignes[9], "Coups a1", "la ligne de coups reste la derniere")
+end))
+push(helpers.runTest("aller-retour : Terrain/Graine/Relief preserves", function()
+  local p = Partie.nouvelle({
+    jeu = "traversal",
+    config = {
+      machine = false,
+      joueur = 1,
+      niveau = 3,
+      terrain = "Everest",
+      graine = 4242,
+      relief = RELIEF
+    },
+    coups = {
+      "a1",
+      "b2"
+    }
+  })
+  local relu = Partie.parser(Partie.serialiser(p))
+  helpers.assertTrue(relu ~= nil)
+  helpers.assertEqual(relu.config.terrain, "Everest", "terrain preserve")
+  helpers.assertEqual(relu.config.graine, 4242, "graine preservee (nombre)")
+  helpers.assertEqual(relu.config.relief, RELIEF, "relief preserve (chaine de 100 caracteres)")
+  helpers.assertEqual(#relu.config.relief, 100, "relief de 100 caracteres")
+  return helpers.assertEqual(Partie.serialiser(relu), Partie.serialiser(p), "aller-retour stable")
+end))
+push(helpers.runTest("parser : en-tetes Terrain/Graine/Relief absents -> config inchangee", function()
+  local p = Partie.parser('[Jeu "othello"]\nCoups f5\n')
+  helpers.assertTrue(p ~= nil)
+  helpers.assertEqual(p.config.terrain, nil, "pas de terrain")
+  helpers.assertEqual(p.config.graine, nil, "pas de graine")
+  return helpers.assertEqual(p.config.relief, nil, "pas de relief")
+end))
+push(helpers.runTest("parser : Relief reste une chaine (base 17), Terrain/Graine lisibles", function()
+  local texte = '[Jeu "traversal"]\n[Terrain "Alpin"]\n[Graine "0007"]\n[Relief "' .. RELIEF .. '"]\nCoups \n'
+  local p = Partie.parser(texte)
+  helpers.assertTrue(p ~= nil)
+  helpers.assertEqual(p.config.terrain, "Alpin", "terrain textuel")
+  helpers.assertEqual(p.config.graine, 7, "graine numerique")
+  helpers.assertEqual(p.config.relief, RELIEF, "relief inchange")
+  return helpers.assertTrue(type(p.config.relief) == "string", "le relief est une chaine, jamais un nombre")
+end))
+push(helpers.runTest("parser : relief qui ressemble a un nombre reste une chaine", function()
+  local zers = string.rep("0101", 25)
+  local p = Partie.parser('[Jeu "traversal"]\n[Relief "' .. zers .. '"]\nCoups \n')
+  helpers.assertEqual(p.config.relief, zers, "relief conserve tel quel")
+  return helpers.assertTrue(type(p.config.relief) == "string", "toujours une chaine")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

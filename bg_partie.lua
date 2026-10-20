@@ -112,6 +112,15 @@ Partie.serialiser = function(partie)
   if p.config.taille ~= nil then
     entete("Taille", p.config.taille)
   end
+  if p.config.terrain ~= nil then
+    entete("Terrain", p.config.terrain)
+  end
+  if p.config.graine ~= nil then
+    entete("Graine", p.config.graine)
+  end
+  if p.config.relief ~= nil then
+    entete("Relief", p.config.relief)
+  end
   lignes[#lignes + 1] = "Coups " .. tostring(Notation.joindre(p.coups))
   return concat(lignes, "\n")
 end
@@ -155,6 +164,18 @@ Partie.parser = function(texte)
                       else
                         if cle == "Taille" then
                           p.config.taille = tonumber(valeur)
+                        else
+                          if cle == "Terrain" then
+                            p.config.terrain = tonumber(valeur) or valeur
+                          else
+                            if cle == "Graine" then
+                              p.config.graine = tonumber(valeur) or valeur
+                            else
+                              if cle == "Relief" then
+                                p.config.relief = valeur
+                              end
+                            end
+                          end
                         end
                       end
                     end

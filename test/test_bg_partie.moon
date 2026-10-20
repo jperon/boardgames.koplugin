@@ -136,5 +136,75 @@ push helpers.runTest "coups : lrawing complet d'un journal de dames", ->
   relu = Partie.parser Partie.serialiser p
   meme_liste relu.coups, {"c3 e5 g7", "b6 d4"}
 
+-- ==========================================================================
+-- En-tetes de config propres a un jeu (Traversal) : Terrain, Graine, Relief.
+-- Meme schema que [Taille] : ecrits SEULEMENT s'ils existent, ignores a la
+-- lecture sinon.
+-- ==========================================================================
+-- 100 caracteres de hauteur en base 17 (chiffres 0-9 et lettres a-g).
+RELIEF = string.rep("0123456789abcdef", 6) .. "0123"
+
+push helpers.runTest "serialiser : Terrain/Graine/Relief absents -> aucune ligne en trop", ->
+  texte = Partie.serialiser ECHECS
+  lignes = [l for l in texte\gmatch "[^\n]+"]
+  helpers.assertEqual #lignes, 9, "neuf lignes : les huit en-tetes et la ligne de coups"
+  for l in *lignes
+    helpers.assertTrue l\match("^%[Terrain ") == nil, "pas de ligne Terrain : #{l}"
+    helpers.assertTrue l\match("^%[Graine ") == nil, "pas de ligne Graine : #{l}"
+    helpers.assertTrue l\match("^%[Relief ") == nil, "pas de ligne Relief : #{l}"
+  -- Le texte est exactement celui d'avant l'ajout de ces en-tetes.
+  helpers.assertEqual texte,
+    '[Jeu "echecs"]\n[Date "20261013-142501"]\n[Blancs "Humain"]\n[Noirs "Machine (niveau 5)"]\n[Resultat "1-0"]\n[Machine "1"]\n[Joueur "1"]\n[Niveau "5"]\nCoups e2e4|e7e5|f1c4|b8c6|d1h5|g8f6|h5f7',
+    "texte inchange pour une partie sans ces en-tetes"
+
+push helpers.runTest "serialiser : Terrain/Graine/Relief ecrits apres Taille", ->
+  p = Partie.nouvelle {
+    jeu: "traversal"
+    config: {machine: false, joueur: 1, niveau: 3, terrain: "Everest", graine: 4242, relief: RELIEF}
+    coups: {"a1"}
+  }
+  lignes = [l for l in Partie.serialiser(p)\gmatch "[^\n]+"]
+  helpers.assertEqual lignes[6], '[Terrain "Everest"]', "ligne Terrain"
+  helpers.assertEqual lignes[7], '[Graine "4242"]', "ligne Graine"
+  helpers.assertEqual lignes[8], '[Relief "' .. RELIEF .. '"]', "ligne Relief"
+  helpers.assertEqual lignes[9], "Coups a1", "la ligne de coups reste la derniere"
+
+push helpers.runTest "aller-retour : Terrain/Graine/Relief preserves", ->
+  p = Partie.nouvelle {
+    jeu: "traversal"
+    config: {machine: false, joueur: 1, niveau: 3, terrain: "Everest", graine: 4242, relief: RELIEF}
+    coups: {"a1", "b2"}
+  }
+  relu = Partie.parser Partie.serialiser p
+  helpers.assertTrue relu ~= nil
+  helpers.assertEqual relu.config.terrain, "Everest", "terrain preserve"
+  helpers.assertEqual relu.config.graine, 4242, "graine preservee (nombre)"
+  helpers.assertEqual relu.config.relief, RELIEF, "relief preserve (chaine de 100 caracteres)"
+  helpers.assertEqual #relu.config.relief, 100, "relief de 100 caracteres"
+  helpers.assertEqual Partie.serialiser(relu), Partie.serialiser(p), "aller-retour stable"
+
+push helpers.runTest "parser : en-tetes Terrain/Graine/Relief absents -> config inchangee", ->
+  p = Partie.parser '[Jeu "othello"]\nCoups f5\n'
+  helpers.assertTrue p ~= nil
+  helpers.assertEqual p.config.terrain, nil, "pas de terrain"
+  helpers.assertEqual p.config.graine, nil, "pas de graine"
+  helpers.assertEqual p.config.relief, nil, "pas de relief"
+
+push helpers.runTest "parser : Relief reste une chaine (base 17), Terrain/Graine lisibles", ->
+  texte = '[Jeu "traversal"]\n[Terrain "Alpin"]\n[Graine "0007"]\n[Relief "' .. RELIEF .. '"]\nCoups \n'
+  p = Partie.parser texte
+  helpers.assertTrue p ~= nil
+  helpers.assertEqual p.config.terrain, "Alpin", "terrain textuel"
+  helpers.assertEqual p.config.graine, 7, "graine numerique"
+  helpers.assertEqual p.config.relief, RELIEF, "relief inchange"
+  helpers.assertTrue type(p.config.relief) == "string", "le relief est une chaine, jamais un nombre"
+
+push helpers.runTest "parser : relief qui ressemble a un nombre reste une chaine", ->
+  -- 100 caracteres '0'/'1' : tonumber en ferait un nombre enorme.
+  zers = string.rep "0101", 25
+  p = Partie.parser '[Jeu "traversal"]\n[Relief "' .. zers .. '"]\nCoups \n'
+  helpers.assertEqual p.config.relief, zers, "relief conserve tel quel"
+  helpers.assertTrue type(p.config.relief) == "string", "toujours une chaine"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

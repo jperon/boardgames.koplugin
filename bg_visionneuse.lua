@@ -448,7 +448,8 @@ do
       end
       liste = _accum_0
     end
-    if not (self.base.def.rejouer(liste)) then
+    local config = self.partie.config or { }
+    if not (self.base.def.rejouer(liste, config)) then
       self.erreur = "Coup n°" .. tostring(k) .. " illégal : " .. tostring(coup)
       self:_maj_barre()
       self.texte:setText(self:statut())

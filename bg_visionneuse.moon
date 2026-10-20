@@ -11,8 +11,11 @@
 --              base\redessiner! ; la visionneuse calcule sa PROPRE disposition
 --              (bg_disposition) avec les memes marges et tailles d'icones et le
 --              meme nombre de boutons, donc la meme taille de case.
---     partie : table bg_partie ; seul `partie.coups` est utilise (coups BRUTS,
---              cf. docs/formats.md). La liste est recopiee, jamais modifiee.
+--     partie : table bg_partie ; `partie.coups` est utilise (coups BRUTS,
+--              cf. docs/formats.md) ainsi que `partie.config` (config de la
+--              partie ARCHIVEE : taille du Go, terrain/graine/relief…), passee
+--              a `def.rejouer` en second argument. La liste est recopiee,
+--              jamais modifiee.
 --     opts.annotations : (option) fonction (k) -> {texte, classe} ; l'annotation
 --              de la position affichee (k = nombre de coups alloues) est ajoutee
 --              sous la ligne d'etat. Reserve au Lot 3.
@@ -384,6 +387,9 @@ Visionneuse = with InputContainer\extend
   -- Alloue les k premiers coups de l'archive (0 <= k <= n) : repart de la
   -- position initiale puis rejeu. Renvoie faux au premier coup illegal, sans
   -- changer la position affichee (l'erreur est alors memorisee).
+  -- La config de la partie ARCHIVEE est passee a `def.rejouer` en second
+  -- argument (signature `def.rejouer liste, config` de bg_plateau) : un jeu
+  -- qui n'en a pas besoin l'ignore.
   ._allouer = (k) =>
     k = max 0, min @n, k
     coup = if k > 0 then @coups[k] else nil
@@ -393,7 +399,8 @@ Visionneuse = with InputContainer\extend
       @texte\setText @statut!
       return false
     liste = [c for i, c in ipairs @coups when i <= k]
-    unless @base.def.rejouer liste
+    config = @partie.config or {}
+    unless @base.def.rejouer liste, config
       -- Le rejeu a échoué : le moteur est peut-être dans un état intermédiaire.
       -- On ne REDESSINE donc pas — le tampon conserve l'image de k — et
       -- @k reste sur le dernier coup valide ; seul le texte change.

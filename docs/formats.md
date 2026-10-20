@@ -190,13 +190,25 @@ Une partie archivée est une table `bg_partie` sérialisée par `Partie.serialis
 dans `bg_partie.moon` : des en-têtes `[Cle "valeur"]` (chaque champ sur sa
 ligne), puis une ligne `Coups a|b|c` (séparateur `Notation.joindre`). Les
 en-têtes reconnus sont `[Jeu "…"]`, `[Date "AAAAMMJJ-HHMMSS"]`, `[Blancs]`,
-`[Noirs]`, `[Resultat]`, `[Machine]`, `[Joueur]`, `[Niveau]`, `[Taille]` ; les autres
+`[Noirs]`, `[Resultat]`, `[Machine]`, `[Joueur]`, `[Niveau]`, `[Taille]`,
+`[Terrain]`, `[Graine]`, `[Relief]` ; les autres
 en-têtes sont ignorés à la lecture. Un fichier sans en-tête
 `[Jeu]` est refusé. Les valeurs de configuration (Machine, Joueur,
 Niveau, Taille) sont optionnelles : présentes seulement si `config` les définit.
 `[Taille]` (taille du plateau, pour le **Go** : 9, 13 ou 19) est absente des
 archives antérieures et des jeux à taille fixe ; sa lecture se fait par
 `tonumber`, une valeur illisible reste donc `nil`.
+
+`[Terrain]`, `[Graine]` et `[Relief]` sont les **en-têtes de config propres à un
+jeu** (ils n'existent que pour les jeux qui les publient, via
+`def.config_archive`) : `[Terrain]` est le mode de terrain, `[Graine]` la graine
+du générateur, `[Relief]` les 100 caractères de hauteur en clair (base 17, pour
+le **Traversal**). Comme `[Taille]`, ils sont écrits **seulement s'ils
+existent** et **ignorés à la lecture s'ils sont absents** : une archive sans
+eux est donc byte pour byte identique à ce qu'elle était avant. `[Relief]` est
+toujours relu comme une **chaîne** (ses 100 caractères en base 17 peuvent
+avoir l'apparence d'un nombre) ; `[Terrain]` et `[Graine]` sont relus comme des
+nombres quand ils le sont, comme des textes sinon.
 
 ```
 [Jeu "chess"]

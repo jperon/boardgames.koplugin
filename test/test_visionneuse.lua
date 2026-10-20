@@ -277,7 +277,8 @@ ouvrir = function(base, partie, opts)
         _len_0 = _len_0 + 1
       end
       return _accum_0
-    end)()
+    end)(),
+    config = partie.config
   }
   return Visionneuse.ouvrir(base, copie, opts)
 end
@@ -1199,6 +1200,71 @@ push(helpers.runTest("contrat du module : ouvrir exposé comme fonction, Visionn
   helpers.assertTrue(type(M.ouvrir) == "function", "require(...).ouvrir est une fonction")
   helpers.assertTrue(type(M.Visionneuse) == "table", ".Visionneuse existe toujours")
   return helpers.assertTrue(M.Visionneuse.ouvrir == M.ouvrir, "ouvrir pointe sur Visionneuse.ouvrir")
+end))
+push(helpers.runTest("rejeu : la config de la partie ARCHIVEE est passee a def.rejouer", function()
+  local base = construire_base()
+  local config = {
+    terrain = "Everest",
+    graine = 4242,
+    relief = string.rep("0123456789abcdef", 10)
+  }
+  local vrai_rejouer = def.rejouer
+  local appels = { }
+  def.rejouer = function(liste, cfg)
+    appels[#appels + 1] = {
+      liste = liste,
+      config = cfg
+    }
+    return vrai_rejouer(liste)
+  end
+  local v = ouvrir(base, {
+    jeu = "vision",
+    date = "2026-10-13",
+    resultat = "*",
+    coups = {
+      "c1",
+      "c5"
+    },
+    config = config
+  })
+  helpers.assertTrue(#appels >= 1, "def.rejouer appele a l'ouverture")
+  dernier = appels[#appels]
+  helpers.assertTrue(type(dernier.config) == "table", "le second argument est une table")
+  helpers.assertEqual(dernier.config.terrain, "Everest", "terrain transmis")
+  helpers.assertEqual(dernier.config.graine, 4242, "graine transmise")
+  helpers.assertEqual(dernier.config.relief, config.relief, "relief transmis")
+  taper(v, "suivant")
+  dernier = appels[#appels]
+  helpers.assertEqual(dernier.config.terrain, "Everest", "terrain transmis a chaque rejeu")
+  helpers.assertEqual(#dernier.liste, 1, "la liste des coups reste le premier argument")
+  def.rejouer = vrai_rejouer
+  return v:fermer()
+end))
+push(helpers.runTest("rejeu : un def.rejouer qui ignore le second argument n'est pas casse", function()
+  local base = construire_base()
+  local config = {
+    terrain = "Everest"
+  }
+  local vrai_rejouer = def.rejouer
+  def.rejouer = function(liste)
+    return vrai_rejouer(liste)
+  end
+  local v = ouvrir(base, {
+    jeu = "vision",
+    date = "2026-10-13",
+    resultat = "*",
+    coups = {
+      "c1",
+      "c5"
+    },
+    config = config
+  })
+  helpers.assertEqual(v.k, 0, "ouverture propre")
+  taper(v, "suivant")
+  helpers.assertEqual(v.k, 1, "le rejeu a fonctionne")
+  helpers.assertEqual((lignes(v))[#(lignes(v))], "Coup 1 / 2 : blancs c1", "etat coherent")
+  def.rejouer = vrai_rejouer
+  return v:fermer()
 end))
 if not helpers.report(results) then
   os.exit(1)

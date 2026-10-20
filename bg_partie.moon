@@ -7,7 +7,9 @@
 --     -> table partie ; `resultat` vaut "1-0" | "0-1" | "1/2-1/2" | "*"
 --        (partie en cours), `config` = {machine, joueur, niveau} et, pour les
 --        jeux à taille variable (Go), `taille`, `coups` = liste des coups BRUTS
---        du jeu (voir docs/formats.md).
+--        du jeu (voir docs/formats.md). D'autres entrees de config peuvent
+--        etre publiees par le jeu : `terrain`, `graine`, `relief` (Traversal),
+--        ecrites seulement si elles existent, ignorees a la lecture sinon.
 --   Partie.serialiser partie -> texte
 --   Partie.parser texte -> partie | nil, erreur
 --   Partie.resultat_connu resultat -> vrai | faux
@@ -87,6 +89,13 @@ Partie.serialiser = (partie) ->
   -- Taille du plateau (Go) : ABSENTE tant que le jeu ne la publie pas, ce qui
   -- laisse le texte d'une partie sans taille inchange.
   entete "Taille", p.config.taille if p.config.taille ~= nil
+  -- Config propre d'un jeu (Traversal) : ABSENTE tant que le jeu ne la
+  -- publie pas, ce qui laisse le texte d'une partie sans terrain inchange.
+  -- `relief` est une CHAINE (les 100 caracteres de hauteur en base 17) :
+  -- elle n'est jamais lue comme un nombre.
+  entete "Terrain", p.config.terrain if p.config.terrain ~= nil
+  entete "Graine", p.config.graine if p.config.graine ~= nil
+  entete "Relief", p.config.relief if p.config.relief ~= nil
   lignes[#lignes + 1] = "Coups #{Notation.joindre p.coups}"
   concat lignes, "\n"
 
@@ -120,6 +129,16 @@ Partie.parser = (texte) ->
           p.config.niveau = tonumber valeur
         else if cle == "Taille"
           p.config.taille = tonumber valeur
+        else if cle == "Terrain"
+          -- Un mode de terrain peut etre un NOM (texte) ou un indice : la
+          -- valeur est rendue telle qu'elle a ete ecrite (nombre si possible).
+          p.config.terrain = tonumber(valeur) or valeur
+        else if cle == "Graine"
+          p.config.graine = tonumber(valeur) or valeur
+        else if cle == "Relief"
+          -- TOUJOURS une chaine : les 100 caracteres de hauteur en base 17
+          -- peuvent avoir l'apparence d'un nombre (« 000012… »).
+          p.config.relief = valeur
         -- tout autre en-tête est ignoré
     else if reste = ligne\match "^%s*Coups%s*(.*)$"
       p.coups = Notation.separer reste

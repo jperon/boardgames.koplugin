@@ -174,7 +174,7 @@ push = (v) -> results[#results + 1] = v
 -- Ouvre une visionneuse sur une partie (deep-copy des coups : le module ne
 -- doit jamais modifier la partie reçue).
 ouvrir = (base, partie, opts) ->
-  copie = {jeu: partie.jeu, date: partie.date, blancs: partie.blancs, noirs: partie.noirs, resultat: partie.resultat, coups: [c for c in *partie.coups]}
+  copie = {jeu: partie.jeu, date: partie.date, blancs: partie.blancs, noirs: partie.noirs, resultat: partie.resultat, coups: [c for c in *partie.coups], config: partie.config}
   Visionneuse.ouvrir base, copie, opts
 
 -- Tap sur un bouton de la barre, par son ACTION (le rectangle est calculé
@@ -799,6 +799,46 @@ push helpers.runTest "contrat du module : ouvrir exposé comme fonction, Visionn
   helpers.assertTrue type(M.ouvrir) == "function", "require(...).ouvrir est une fonction"
   helpers.assertTrue type(M.Visionneuse) == "table", ".Visionneuse existe toujours"
   helpers.assertTrue M.Visionneuse.ouvrir == M.ouvrir, "ouvrir pointe sur Visionneuse.ouvrir"
+
+push helpers.runTest "rejeu : la config de la partie ARCHIVEE est passee a def.rejouer", ->
+  base = construire_base!
+  config = {terrain: "Everest", graine: 4242, relief: string.rep("0123456789abcdef", 10)}
+  vrai_rejouer = def.rejouer
+  appels = {}
+  -- Faux `def.rejouer` qui ENREGISTRE ses arguments : le second doit etre la
+  -- config de la partie archivee (signature `def.rejouer liste, config`).
+  def.rejouer = (liste, cfg) ->
+    appels[#appels + 1] = {liste: liste, config: cfg}
+    vrai_rejouer liste
+  v = ouvrir base, {jeu: "vision", date: "2026-10-13", resultat: "*", coups: {"c1", "c5"}, config: config}
+  helpers.assertTrue #appels >= 1, "def.rejouer appele a l'ouverture"
+  dernier = appels[#appels]
+  helpers.assertTrue type(dernier.config) == "table", "le second argument est une table"
+  helpers.assertEqual dernier.config.terrain, "Everest", "terrain transmis"
+  helpers.assertEqual dernier.config.graine, 4242, "graine transmise"
+  helpers.assertEqual dernier.config.relief, config.relief, "relief transmis"
+  -- La navigation repose la config (et non la liste des coups).
+  taper v, "suivant"
+  dernier = appels[#appels]
+  helpers.assertEqual dernier.config.terrain, "Everest", "terrain transmis a chaque rejeu"
+  helpers.assertEqual #dernier.liste, 1, "la liste des coups reste le premier argument"
+  def.rejouer = vrai_rejouer
+  v\fermer!
+
+push helpers.runTest "rejeu : un def.rejouer qui ignore le second argument n'est pas casse", ->
+  base = construire_base!
+  config = {terrain: "Everest"}
+  vrai_rejouer = def.rejouer
+  -- def.rejouer ne prend qu'un argument (comme les jeux qui n'ont pas de
+  -- config archivee) : l'argument supplementaire doit etre sans effet.
+  def.rejouer = (liste) -> vrai_rejouer liste
+  v = ouvrir base, {jeu: "vision", date: "2026-10-13", resultat: "*", coups: {"c1", "c5"}, config: config}
+  helpers.assertEqual v.k, 0, "ouverture propre"
+  taper v, "suivant"
+  helpers.assertEqual v.k, 1, "le rejeu a fonctionne"
+  helpers.assertEqual (lignes v)[#(lignes v)], "Coup 1 / 2 : blancs c1", "etat coherent"
+  def.rejouer = vrai_rejouer
+  v\fermer!
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
