@@ -1555,14 +1555,15 @@ jouer_trois = (o) ->
     o\onTap nil, {pos: {x: p.x, y: p.y}}
   o
 
--- Fait avancer l'analyse de fond : le faux UIManager de faux_koreader empile les
--- tâches planifiées SANS les exécuter, on les lance donc à la main (comme la
--- boucle du faux gestionnaire de test/test_analyse_fond). Borné : un réglage
--- inactif replanifie indéfiniment, `tours` fixe le nombre de passages.
+-- Fait avancer l'analyse de fond : à chaque tour on prend la file du faux
+-- UIManager, on la vide AVANT d'exécuter ses tâches, si bien que seules les
+-- tâches replanifiées pendant le tour restent pour le tour suivant ; `tours`
+-- borne le nombre de passages (un réglage inactif replanifie indéfiniment).
 pomper = (tours=200) ->
   n = 0
   while n < tours and #faux.UIManager.planifies > 0
-    taches = [f for f in *faux.UIManager.planifies]
+    taches = faux.UIManager.planifies
+    faux.UIManager.planifies = {}
     for t in *taches
       t!
     n += 1

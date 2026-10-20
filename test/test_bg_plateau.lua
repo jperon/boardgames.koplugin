@@ -2317,18 +2317,8 @@ pomper = function(tours)
   end
   local n = 0
   while n < tours and #faux.UIManager.planifies > 0 do
-    local taches
-    do
-      local _accum_0 = { }
-      local _len_0 = 1
-      local _list_0 = faux.UIManager.planifies
-      for _index_0 = 1, #_list_0 do
-        local f = _list_0[_index_0]
-        _accum_0[_len_0] = f
-        _len_0 = _len_0 + 1
-      end
-      taches = _accum_0
-    end
+    local taches = faux.UIManager.planifies
+    faux.UIManager.planifies = { }
     for _index_0 = 1, #taches do
       local t = taches[_index_0]
       t()
