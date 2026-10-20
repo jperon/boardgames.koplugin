@@ -39,7 +39,11 @@
 # rangée y=590 (x = 117, 259, 400, 542, 685), 6 à 10 sur la rangée y=653.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-KOROOT=${KOROOT:-/home/jacques/programmes/liseuse/koreader}
+# Racine du checkout KOReader DÉRIVÉE de l'emplacement de ce script (portable,
+# plus de chemin d'une autre machine) : le script est dans
+# <racine>/custom_plugins/boardgames.koplugin/test/, soit 3 niveaux sous la
+# racine. Surcharge possible par l'environnement : KOROOT=... test/smoke_emulateur.sh <jeu>
+KOROOT=${KOROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
 OUT=${OUT:-/tmp/bg-smoke-$$}
 D=${DISPLAY_NUM:-98}
 GAME=${1:?jeu manquant (nom ou 0..6)}; shift

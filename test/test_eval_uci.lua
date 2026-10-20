@@ -316,7 +316,44 @@ push(helpers.runTest("deux évaluations successives : la seconde n'est pas méla
   helpers.assertEqual(ev.rendu.wp, Analyse.wp_depuis_cp(86), "cp de la seconde évaluation")
   return ev:fermer()
 end))
-local CHEMIN_STOCKFISH = (os.getenv("BGDG_STOCKFISH")) or "/home/jacques/programmes/liseuse/koreader/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader/stockfish"
+local REPERTOIRE_TEST = (debug.getinfo(1, "S")).source:match("^@?(.*)/") or "."
+local chemin_absolu
+chemin_absolu = function(chemin)
+  if chemin:sub(1, 1) ~= "/" then
+    local p = io.popen("pwd")
+    if p then
+      local ici = p:read("*l")
+      p:close()
+      if ici and ici ~= "" then
+        chemin = tostring(ici) .. "/" .. tostring(chemin)
+      end
+    end
+  end
+  local morceaux = { }
+  local _list_0
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for x in chemin:gmatch("[^/]+") do
+      _accum_0[_len_0] = x
+      _len_0 = _len_0 + 1
+    end
+    _list_0 = _accum_0
+  end
+  for _index_0 = 1, #_list_0 do
+    local m = _list_0[_index_0]
+    if m == ".." then
+      if #morceaux > 0 then
+        morceaux[#morceaux] = nil
+      end
+    elseif m ~= "." then
+      morceaux[#morceaux + 1] = m
+    end
+  end
+  return "/" .. table.concat(morceaux, "/")
+end
+local RACINE_KOREADER = os.getenv("KOREADER_ROOT") or tostring(REPERTOIRE_TEST) .. "/../../.."
+local CHEMIN_STOCKFISH = chemin_absolu(os.getenv("STOCKFISH") or os.getenv("BGDG_STOCKFISH") or tostring(RACINE_KOREADER) .. "/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader/stockfish")
 local existant
 existant = function(chemin)
   local f = io.open(chemin, "rb")
@@ -329,7 +366,7 @@ existant = function(chemin)
 end
 push(helpers.runTest("intégration : vrai Stockfish, position après e2e4 e7e5 (profondeur 8)", function()
   if not (existant(CHEMIN_STOCKFISH)) then
-    print("(binaire absent : test sauté)")
+    print("(binaire absent : test sauté ; chemin essayé : " .. tostring(CHEMIN_STOCKFISH) .. " — définir STOCKFISH pour l'indiquer)")
     return 
   end
   local ev = EvalUci.nouveau({

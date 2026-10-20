@@ -231,8 +231,38 @@ push helpers.runTest "deux évaluations successives : la seconde n'est pas méla
 -- Intégration avec le VRAI binaire (sautée s'il est absent)
 -- --------------------------------------------------------------------------
 
-CHEMIN_STOCKFISH = (os.getenv "BGDG_STOCKFISH") or
-  "/home/jacques/programmes/liseuse/koreader/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader/stockfish"
+-- Chemin du binaire, DÉRIVÉ de l'emplacement de ce fichier (idiome
+-- `debug.getinfo` de bg_uci / ai_rithmomachia) : le plugin est dans
+-- <racine>/custom_plugins/boardgames.koplugin, d'où
+-- test/ (ce fichier) -> ../.. = plugin -> ../../.. = racine KOReader, et le
+-- binaire de l'émulateur est sous
+-- <racine>/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader/stockfish.
+-- Surcharges : STOCKFISH (prioritaire), puis BGDG_STOCKFISH (nom historique),
+-- puis KOREADER_ROOT pour déplacer la racine du checkout.
+REPERTOIRE_TEST = (debug.getinfo 1, "S").source\match("^@?(.*)/") or "."
+
+-- Chemin ABSOLU et normalisé (« .. » résolus, répertoire courant préfixé si le
+-- chemin du module est relatif, lu par `pwd` sous LuaJIT) : le message de saut
+-- affiche ainsi un chemin directement utilisable (STOCKFISH=...).
+chemin_absolu = (chemin) ->
+  if chemin\sub(1, 1) != "/"
+    p = io.popen "pwd"
+    if p
+      ici = p\read "*l"
+      p\close!
+      chemin = "#{ici}/#{chemin}" if ici and ici != ""
+  morceaux = {}
+  for m in *[x for x in chemin\gmatch "[^/]+"]
+    if m == ".."
+      if #morceaux > 0
+        morceaux[#morceaux] = nil
+    elseif m != "."
+      morceaux[#morceaux + 1] = m
+  "/" .. table.concat morceaux, "/"
+
+RACINE_KOREADER = os.getenv("KOREADER_ROOT") or "#{REPERTOIRE_TEST}/../../.."
+CHEMIN_STOCKFISH = chemin_absolu(os.getenv("STOCKFISH") or os.getenv("BGDG_STOCKFISH") or
+  "#{RACINE_KOREADER}/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader/stockfish")
 
 existant = (chemin) ->
   f = io.open chemin, "rb"
@@ -244,7 +274,7 @@ existant = (chemin) ->
 
 push helpers.runTest "intégration : vrai Stockfish, position après e2e4 e7e5 (profondeur 8)", ->
   unless existant CHEMIN_STOCKFISH
-    print "(binaire absent : test sauté)"
+    print "(binaire absent : test sauté ; chemin essayé : #{CHEMIN_STOCKFISH} — définir STOCKFISH pour l'indiquer)"
     return
   ev = EvalUci.nouveau {chemin: CHEMIN_STOCKFISH, profondeur: 8, intervalle: 0}
   ev.rendu = false
