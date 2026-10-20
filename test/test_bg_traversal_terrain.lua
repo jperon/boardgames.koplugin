@@ -107,6 +107,38 @@ push(helpers.runTest("equite manuelle", function()
   end
   return helpers.assertFalse(Terrain.est_equitable(h2))
 end))
+local CIBLES = {
+  plaines = {
+    max_lo = 4,
+    max_hi = 8,
+    plat_lo = 0.40,
+    plat_hi = 0.60,
+    pente2_lo = 0.05,
+    pente2_hi = 0.20,
+    cb_lo = -1.5,
+    cb_hi = 0.5
+  },
+  vallees = {
+    max_lo = 7,
+    max_hi = 11,
+    plat_lo = 0.15,
+    plat_hi = 0.35,
+    pente2_lo = 0.25,
+    pente2_hi = 0.45,
+    cb_lo = -3.5,
+    cb_hi = -0.5
+  },
+  montagnes = {
+    max_lo = 7,
+    max_hi = 10,
+    plat_lo = 0.12,
+    plat_hi = 0.30,
+    pente2_lo = 0.28,
+    pente2_hi = 0.48,
+    cb_lo = 1.5,
+    cb_hi = 4.5
+  }
+}
 local _list_2 = {
   "plaines",
   "vallees",
@@ -115,33 +147,30 @@ local _list_2 = {
 for _index_0 = 1, #_list_2 do
   local mode = _list_2[_index_0]
   push(helpers.runTest("cibles " .. mode, function()
-    local maxs = { }
-    local plats = { }
-    local p2s = { }
-    local cbs = { }
-    for seed = 1, 200 do
+    local cible = CIBLES[mode]
+    local n = 200
+    local hors_max = 0
+    local hors_cb = 0
+    local somme_plat = 0
+    local somme_pente2 = 0
+    for seed = 1, n do
       local h, _ = Terrain.generer(mode, seed)
       local st = Terrain.stats(h)
-      maxs[#maxs + 1] = st.max
-      plats[#plats + 1] = st.plat
-      p2s[#p2s + 1] = st.pente2
-      cbs[#cbs + 1] = st.centre_bord
-    end
-    local avg
-    avg = function(t)
-      local s = 0
-      for _index_1 = 1, #t do
-        local v = t[_index_1]
-        s = s + v
+      if st.max < cible.max_lo or st.max > cible.max_hi then
+        hors_max = hors_max + 1
       end
-      return s / #t
+      if st.centre_bord < cible.cb_lo or st.centre_bord > cible.cb_hi then
+        hors_cb = hors_cb + 1
+      end
+      somme_plat = somme_plat + st.plat
+      somme_pente2 = somme_pente2 + st.pente2
     end
-    local amax_lo = math.min(unpack(maxs))
-    local amax_hi = math.max(unpack(maxs))
-    print(mode .. " max min/moy/max = " .. amax_lo .. "/" .. (math.floor(avg(maxs) * 100) / 100) .. "/" .. amax_hi)
-    print(mode .. " plat moy = " .. (math.floor(avg(plats) * 1000) / 1000))
-    print(mode .. " pente2 moy = " .. (math.floor(avg(p2s) * 1000) / 1000))
-    return print(mode .. " cb min/max = " .. (math.floor(math.min(unpack(cbs)) * 100) / 100) .. "/" .. (math.floor(math.max(unpack(cbs)) * 100) / 100))
+    helpers.assertTrue(hors_max / n <= 0.05, "max hors bornes : " .. tostring(hors_max) .. "/" .. tostring(n) .. " cartes")
+    helpers.assertTrue(hors_cb / n <= 0.05, "centre-bord hors bornes : " .. tostring(hors_cb) .. "/" .. tostring(n) .. " cartes")
+    local plat_moy = somme_plat / n
+    local pente2_moy = somme_pente2 / n
+    helpers.assertTrue(plat_moy >= cible.plat_lo and plat_moy <= cible.plat_hi, "plat moyen " .. tostring(plat_moy) .. " hors [" .. tostring(cible.plat_lo) .. ", " .. tostring(cible.plat_hi) .. "]")
+    return helpers.assertTrue(pente2_moy >= cible.pente2_lo and pente2_moy <= cible.pente2_hi, "pente2 moyenne " .. tostring(pente2_moy) .. " hors [" .. tostring(cible.pente2_lo) .. ", " .. tostring(cible.pente2_hi) .. "]")
   end))
 end
 push(helpers.runTest("everest", function()

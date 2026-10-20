@@ -70,32 +70,38 @@ push helpers.runTest "equite manuelle", ->
     h2[10][x] = 16
   helpers.assertFalse Terrain.est_equitable h2
 
--- cibles par mode
+-- Cibles officielles par mode (spec §4, tableau des cibles) : `max` et
+-- `centre_bord` sont des bornes PAR CARTE (au plus 5 % de cartes hors
+-- bornes sur 200 graines), `plat` et `pente2` des bornes sur la MOYENNE.
+CIBLES = {
+  plaines: {max_lo: 4, max_hi: 8, plat_lo: 0.40, plat_hi: 0.60, pente2_lo: 0.05, pente2_hi: 0.20, cb_lo: -1.5, cb_hi: 0.5}
+  vallees: {max_lo: 7, max_hi: 11, plat_lo: 0.15, plat_hi: 0.35, pente2_lo: 0.25, pente2_hi: 0.45, cb_lo: -3.5, cb_hi: -0.5}
+  montagnes: {max_lo: 7, max_hi: 10, plat_lo: 0.12, plat_hi: 0.30, pente2_lo: 0.28, pente2_hi: 0.48, cb_lo: 1.5, cb_hi: 4.5}
+}
+
+-- cibles par mode : VRAIES assertions (le test échoue si une moyenne est
+-- hors bornes ou si plus de 5 % des cartes sont hors bornes par carte).
 for mode in *{"plaines", "vallees", "montagnes"}
   push helpers.runTest "cibles "..mode, ->
-    maxs = {}
-    plats = {}
-    p2s = {}
-    cbs = {}
-    for seed = 1, 200
+    cible = CIBLES[mode]
+    n = 200
+    hors_max = 0
+    hors_cb = 0
+    somme_plat = 0
+    somme_pente2 = 0
+    for seed = 1, n
       h, _ = Terrain.generer mode, seed
       st = Terrain.stats h
-      maxs[#maxs+1] = st.max
-      plats[#plats+1] = st.plat
-      p2s[#p2s+1] = st.pente2
-      cbs[#cbs+1] = st.centre_bord
-    -- moyennes
-    avg = (t) ->
-      s = 0
-      for v in *t
-        s += v
-      s / #t
-    amax_lo = math.min unpack maxs
-    amax_hi = math.max unpack maxs
-    print mode.." max min/moy/max = "..amax_lo.."/"..(math.floor(avg(maxs)*100)/100).."/"..amax_hi
-    print mode.." plat moy = "..(math.floor(avg(plats)*1000)/1000)
-    print mode.." pente2 moy = "..(math.floor(avg(p2s)*1000)/1000)
-    print mode.." cb min/max = "..(math.floor(math.min(unpack(cbs))*100)/100).."/"..(math.floor(math.max(unpack(cbs))*100)/100)
+      hors_max += 1 if st.max < cible.max_lo or st.max > cible.max_hi
+      hors_cb += 1 if st.centre_bord < cible.cb_lo or st.centre_bord > cible.cb_hi
+      somme_plat += st.plat
+      somme_pente2 += st.pente2
+    helpers.assertTrue hors_max / n <= 0.05, "max hors bornes : #{hors_max}/#{n} cartes"
+    helpers.assertTrue hors_cb / n <= 0.05, "centre-bord hors bornes : #{hors_cb}/#{n} cartes"
+    plat_moy = somme_plat / n
+    pente2_moy = somme_pente2 / n
+    helpers.assertTrue plat_moy >= cible.plat_lo and plat_moy <= cible.plat_hi, "plat moyen #{plat_moy} hors [#{cible.plat_lo}, #{cible.plat_hi}]"
+    helpers.assertTrue pente2_moy >= cible.pente2_lo and pente2_moy <= cible.pente2_hi, "pente2 moyenne #{pente2_moy} hors [#{cible.pente2_lo}, #{cible.pente2_hi}]"
 
 -- everest/mariana exacts
 push helpers.runTest "everest", ->

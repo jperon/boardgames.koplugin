@@ -54,22 +54,22 @@ local PARAMS = {
     jitter = 0.8
   },
   vallees = {
-    K = 9.0,
-    p = 1.5,
+    K = 16.0,
+    p = 1.0,
     ar = 0.45,
     creux = true,
-    g = 3,
+    g = 5,
     cible = -2.0,
-    jitter = 1.4
+    jitter = 1.0
   },
   montagnes = {
-    K = 8.0,
-    p = 1.4,
+    K = 15.0,
+    p = 1.0,
     ar = 0.55,
     creux = false,
-    g = 3,
+    g = 6,
     cible = 3.0,
-    jitter = 1.4
+    jitter = 1.0
   }
 }
 local VOISINS = { }
@@ -183,6 +183,44 @@ contraste = function(H)
     end
   end
   return centre / 16 - bord / nb
+end
+local lisser_flottant
+lisser_flottant = function(h)
+  for passe = 1, 200 do
+    local modifie = false
+    for y = 1, TAILLE do
+      for x = 1, TAILLE do
+        if x < TAILLE then
+          local d = h[y][x + 1] - h[y][x]
+          if d > 2 then
+            local _update_0, _update_1 = y, x + 1
+            h[_update_0][_update_1] = h[_update_0][_update_1] - (d - 2)
+            modifie = true
+          elseif d < -2 then
+            local _update_0, _update_1 = y, x
+            h[_update_0][_update_1] = h[_update_0][_update_1] - (-d - 2)
+            modifie = true
+          end
+        end
+        if y < TAILLE then
+          local d = h[y + 1][x] - h[y][x]
+          if d > 2 then
+            local _update_0, _update_1 = y + 1, x
+            h[_update_0][_update_1] = h[_update_0][_update_1] - (d - 2)
+            modifie = true
+          elseif d < -2 then
+            local _update_0, _update_1 = y, x
+            h[_update_0][_update_1] = h[_update_0][_update_1] - (-d - 2)
+            modifie = true
+          end
+        end
+      end
+    end
+    if not (modifie) then
+      break
+    end
+  end
+  return h
 end
 local lisser
 lisser = function(h)
@@ -306,6 +344,7 @@ construire = function(mode, graine)
       end
     end
   end
+  lisser_flottant(H)
   local h = { }
   for y = 1, TAILLE do
     h[y] = { }

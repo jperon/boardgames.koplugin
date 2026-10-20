@@ -40,17 +40,20 @@ ESSAIS_MAX = 50
 
 -- Paramètres du bruit, CALIBRÉS sur les cibles officielles (spec §4, tableau
 -- des cibles) : K = hauteur maximale visée, p = exposant de concentration
--- (p > 1 : les hauteurs se tassent vers le bas), ar = poids de la forme
--- radiale, creux = vrai si la forme radiale est INVERSÉE (centre creux).
--- g = nombre de cellules de la grille grossière du bruit de valeur.
+-- (p > 1 : les hauteurs se tassent vers le bas ; p = 1 : réponse linéaire,
+-- nécessaire au relief raide de `vallees` et `montagnes`), ar = poids de la
+-- forme radiale, creux = vrai si la forme radiale est INVERSÉE (centre creux).
+-- g = nombre de cellules de la grille grossière du bruit de valeur (grille
+-- fine pour un relief peu plat : les cartes officielles de `vallees` et
+-- `montagnes` ont presque toutes leurs pentes à 0 ou 2).
 --   cible  = contraste centre-bord visé (moyenne des 16 cases centrales
 --             moins moyenne des 36 cases du pourtour) ;
 --   jitter = amplitude de la variation aléatoire de ce contraste d'une carte
 --             à l'autre (elle reste dans les bornes « par carte » du spec).
 PARAMS =
   plaines: {K: 6.0, p: 2.0, ar: 0.10, creux: true, g: 3, cible: -0.5, jitter: 0.8}
-  vallees: {K: 9.0, p: 1.5, ar: 0.45, creux: true, g: 3, cible: -2.0, jitter: 1.4}
-  montagnes: {K: 8.0, p: 1.4, ar: 0.55, creux: false, g: 3, cible: 3.0, jitter: 1.4}
+  vallees: {K: 16.0, p: 1.0, ar: 0.45, creux: true, g: 5, cible: -2.0, jitter: 1.0}
+  montagnes: {K: 15.0, p: 1.0, ar: 0.55, creux: false, g: 6, cible: 3.0, jitter: 1.0}
 
 -- Voisinage orthogonal précalculé (cases 1..100, index = (y-1)*10 + x).
 VOISINS = {}
@@ -152,6 +155,36 @@ contraste = (H) ->
         nb += 1
   centre / 16 - bord / nb
 
+-- Lissage des hauteurs FLOTTANTES : même relaxation (descendre la case la
+-- plus haute de toute arête trop raide), mais par l'excédent EXACT de l'arête
+-- au lieu d'un cran entier. La correction est minimale : le relief raide est
+-- conservé (le max et les pentes 2 du champ arrondi survivent), alors que la
+-- relaxation entière aplatissait les crêtes. L'arrondi qui suit préserve
+-- |Δh| ≤ 2 (si |Δ| ≤ 2 en flottant, l'écart des arrondis vaut au plus 2).
+lisser_flottant = (h) ->
+  for passe = 1, 200
+    modifie = false
+    for y = 1, TAILLE
+      for x = 1, TAILLE
+        if x < TAILLE
+          d = h[y][x + 1] - h[y][x]
+          if d > 2
+            h[y][x + 1] -= d - 2
+            modifie = true
+          elseif d < -2
+            h[y][x] -= -d - 2
+            modifie = true
+        if y < TAILLE
+          d = h[y + 1][x] - h[y][x]
+          if d > 2
+            h[y + 1][x] -= d - 2
+            modifie = true
+          elseif d < -2
+            h[y][x] -= -d - 2
+            modifie = true
+    break unless modifie
+  h
+
 -- Lissage par relaxation (abaisser la case la plus haute).
 lisser = (h) ->
   modifie = true
@@ -235,14 +268,16 @@ construire = (mode, graine) ->
       for x = 1, TAILLE
         H[y][x] += delta * PROFIL[(y - 1) * TAILLE + x]
         H[y][x] = 0 if H[y][x] < 0
+  -- lissage flottant : |Δh| <= 2 partout avant l'arrondi (spec §4 étape 4).
+  lisser_flottant H
   -- arrondi
   h = {}
   for y = 1, TAILLE
     h[y] = {}
     for x = 1, TAILLE
       h[y][x] = floor (H[y][x] + 0.5)
-  -- relaxation : on abaisse la case la plus haute de toute arête trop raide
-  -- jusqu'à |Δh| <= 2 partout (spec §4 étape 4).
+  -- filet de sécurité entier : l'arrondi d'un champ déjà contraint ne peut
+  -- violer |Δh| <= 2, mais la contrainte de la spec §4 étape 4 reste garantie.
   lisser h
   -- minimum à 0, plafond à 16 (D6)
   decaler h
