@@ -9,6 +9,7 @@
 -- Duree totale : quelques millisecondes.
 helpers = require "test.helpers"
 Moteur = require "ai_rithmomachia"
+Recherche = require "bg_search"
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -62,8 +63,12 @@ push helpers.runTest "§2.11 : coup sans victime possible quand une capture exis
   j\placer "rond", B, 5, 4, 4
   j\placer "rond", N, 5, 6, 6
   l = vers j\coups!, 4, 4, 5, 5
-  avec = [c for c in *l when #c.victimes > 0]
-  sans = [c for c in *l when #c.victimes == 0]
+  -- Les captures AVANT (§2.12) sont desormais generees elles aussi vers la
+  -- meme arrivee (de (4,4), le rond noir de (6,6) est menacable sur place) :
+  -- ce test porte sur les captures APRES, on restreint donc aux coups SANS
+  -- victime avant.
+  avec = [c for c in *l when #c.victimes > 0 and #c.victimes_avant == 0]
+  sans = [c for c in *l when #c.victimes == 0 and #c.victimes_avant == 0]
   helpers.assertEqual #avec, 1, "la prise est generee (recherche)"
   helpers.assertEqual #sans, 1, "le coup sans victime aussi (recherche)"
   -- Les deux sont legaux, et `captures_apres` expose la victime.
@@ -85,9 +90,13 @@ push helpers.runTest "§2.11 : sous-ensemble de victimes accepte et joue", ->
   j\placer "rond", N, 5, 6, 6
   apres = j\captures_apres {4, 4}, {5, 5}
   helpers.assertEqual #apres, 2, "deux cases de victime"
-  -- `coups_complets!` enumere les 2^2 sous-ensembles, tous legaux.
+  -- `coups_complets!` enumere les 2^2 sous-ensembles, tous legaux. Meme
+  -- restriction que ci-dessus : les captures AVANT (§2.12), elles aussi
+  -- generees vers (5,5) depuis (4,4), ne sont pas des sous-ensembles de
+  -- captures APRES.
   n = 0
   for c in *vers(j\coups_complets!, 4, 4, 5, 5)
+    continue if #c.victimes_avant > 0
     n += 1
     helpers.assertTrue j\coup_legal(c), "chaque sous-ensemble est legal"
   helpers.assertEqual n, 4, "quatre sous-ensembles (dont l'ensemble vide)"
@@ -304,6 +313,109 @@ push helpers.runTest "sans_verification : capture et destination arbitraires", -
   h1b, h2b = j2\hachage!
   helpers.assertEqual h1, h1b, "hachage h1 identique apres relecture"
   helpers.assertEqual h2, h2b, "hachage h2 identique apres relecture"
+
+-- ==========================================================================
+-- 9) §2.12 generation : les captures AVANT sont des coups comme les autres.
+-- ==========================================================================
+
+push helpers.runTest "§2.12 generation : coups! et coups_complets! produisent les captures avant", ->
+  j = partie B
+  j\placer "rond", B, 5, 4, 4
+  j\placer "rond", N, 5, 5, 5
+  j\placer "rond", N, 5, 7, 7
+  cs = j\coups!
+  ccs = j\coups_complets!
+  avant = [c for c in *cs when #c.victimes_avant > 0]
+  helpers.assertTrue #avant > 0, "coups! doit proposer au moins une capture avant"
+  relais_ok = false
+  for c in *avant
+    helpers.assertTrue c.relais, "un coup avant porte toujours un relais"
+    relais_ok = true if c.relais[1] == 5 and c.relais[2] == 5
+    -- `ordre` doit traiter les victimes AVANT comme les autres captures (elles
+    -- passent en premier, valeur comprise) : 1000 par victime + sa valeur.
+    helpers.assertTrue j\ordre(c) >= 1000, "ordre() compte les victimes avant"
+  helpers.assertTrue relais_ok, "le relais est la case de la victime avant (5,5)"
+  -- Politique de branchement : `coups!` genere la combinaison MAXIMALE de
+  -- victimes avant et, pour les captures APRES, la combinaison maximale ET le
+  -- coup sans victime apres (comme pour les coups sans victime avant).
+  avec_apres = [c for c in *avant when #c.victimes > 0]
+  sans_apres = [c for c in *avant when #c.victimes == 0]
+  helpers.assertTrue #avec_apres > 0, "la capture apres le mouvement est generee"
+  helpers.assertTrue #sans_apres > 0, "le coup avant sans capture apres aussi"
+  -- Chaque coup genere est legal, et aucune generation ne contient de doublon.
+  for liste in *{cs, ccs}
+    vus = {}
+    for c in *liste
+      helpers.assertTrue j\coup_legal(c), "coup genere legal (#{Moteur.codage_coup c})"
+      k = Moteur.codage_coup c
+      helpers.assertFalse vus[k], "aucun doublon (#{k})"
+      vus[k] = true
+  -- Jouer puis annuler chaque coup avant restaure EXACTEMENT l'etat (hachage
+  -- Zobrist compris) : la generation ne mute pas le moteur.
+  h1, h2 = j\hachage!
+  etat = j\exporter!
+  for c in *avant
+    j\jouer c
+    helpers.assertFalse j\piece(c.depart[1], c.depart[2]), "la case de depart est videe"
+    for v in *c.victimes_avant
+      helpers.assertFalse j\piece(v.pos[1], v.pos[2]),
+        "la victime avant #{v.pos[1]},#{v.pos[2]} est retiree"
+    helpers.assertTrue j\piece(c.arrivee[1], c.arrivee[2]), "la piece est arrivee"
+    j\annuler!
+    a1, a2 = j\hachage!
+    helpers.assertEqual a1, h1, "hachage h1 restaure apres #{Moteur.codage_coup c}"
+    helpers.assertEqual a2, h2, "hachage h2 restaure apres #{Moteur.codage_coup c}"
+    helpers.assertEqual j\exporter!, etat, "etat restaure apres #{Moteur.codage_coup c}"
+
+-- ==========================================================================
+-- 10) §2.12 generation : la recherche sait s'en servir.
+-- ==========================================================================
+
+push helpers.runTest "§2.12 generation : la recherche joue la capture avant, seul gain materiel", ->
+  j = partie B
+  -- Carre blanc 4 en (4,8) ; rond noir 12 en (4,12) : 3 cases vides entre eux,
+  -- donc assaut (4 x 3 = 12) DEPUIS la case actuelle. Aucune case d'arrivee du
+  -- carre (reguliers a 3 cases, sauts 3+1) ne remet la victime a sa portee :
+  -- la capture avant est le SEUL gain de materiel.
+  j\placer "carre", B, 4, 4, 8
+  j\placer "rond", N, 12, 4, 12
+  j\placer "rond", N, 3, 8, 16    -- second pion noir : la partie continue
+  j.nul_apres = 100
+  helpers.assertEqual #(j\captures_avant {4, 8}), 1, "la victime avant est menacable sans bouger"
+  for c in *j\coups!
+    if #c.victimes_avant == 0
+      helpers.assertEqual #c.victimes, 0,
+        "aucun coup SANS capture avant ne gagne de materiel (#{Moteur.codage_coup c})"
+  -- Profondeur faible. Le BRUIT est desactive : au niveau 3 il vaut +/- 60
+  -- (bg_search.NIVEAUX), ce qui masque le gain de 12 points de materiel de la
+  -- seule capture avant disponible ; la recherche choisissait alors un coup
+  -- tranquille au hasard du bruit. Sans bruit, la comparaison de materiel
+  -- (`evaluer`) tranche sans ambiguite.
+  c = Recherche.meilleur_coup j, profondeur: 3, bruit: 0
+  helpers.assertTrue c, "un coup doit etre trouve"
+  helpers.assertEqual c.type, "mouvement"
+  helpers.assertTrue #c.victimes_avant > 0,
+    "la recherche doit jouer une capture avant (#{Moteur.codage_coup c})"
+  helpers.assertEqual "#{c.depart[1]},#{c.depart[2]}", "4,8", "depart inchange"
+  helpers.assertEqual "#{c.relais[1]},#{c.relais[2]}", "4,12", "relais sur la victime avant"
+  helpers.assertEqual c.victimes_avant[1].pos[1], 4, "victime avant en colonne 4"
+  helpers.assertEqual c.victimes_avant[1].pos[2], 12, "victime avant en rangee 12"
+  j\jouer c
+  helpers.assertEqual #j.reserve[B], 1, "la victime avant rejoint la reserve du capteur"
+
+-- ==========================================================================
+-- 11) §2.12 generation : rien d'invente dans la position initiale.
+-- ==========================================================================
+
+push helpers.runTest "§2.12 generation : aucune capture avant dans la position initiale", ->
+  j = Moteur.nouveau!
+  for liste in *{j\coups!, j\coups_complets!}
+    for c in *liste
+      helpers.assertEqual #c.victimes_avant, 0,
+        "aucune victime avant au premier tour (#{Moteur.codage_coup c})"
+  -- Et la generation reste celle des regles : aucun coup illegal.
+  for c in *j\coups!
+    helpers.assertTrue j\coup_legal(c), "coup initial legal (#{Moteur.codage_coup c})"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

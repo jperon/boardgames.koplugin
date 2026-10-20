@@ -98,11 +98,13 @@
 --   coup SANS victime ; `coups_complets!` génère tous les sous-ensembles.
 --   L'interface construit elle-même les autres sous-ensembles et les valide
 --   avec `coup_legal`.
--- * Captures AVANT (§2.12) : NI `coups!` NI `coups_complets!` ne les génèrent
---   (le contrat de recherche l'autorise explicitement : le facteur de
---   branchement resterait incontrôlable). Un coup avec `victimes_avant` est
---   construit par l'interface, ou reconstruit depuis le journal par
---   `Moteur.decodage_coup` + `coup_legal`.
+-- * Captures AVANT (§2.12) : `coups!` et `coups_complets!` les génèrent
+--   depuis `mouvements_avant` (facteur de branchement MAÎTRISÉ, cf. la
+--   politique détaillée au-dessus de `mouvements_avant` : `coups!` ne génère
+--   qu'UNE combinaison de victimes avant — une lecture par case de victime —
+--   chaque victime de cette combinaison servant de relais à son tour).
+--   L'interface peut toujours construire d'autres sous-ensembles et les
+--   valider avec `coup_legal`, qui reste l'arbitre.
 -- * Capture avant, premier bond : le saut case de départ -> relais n'est PAS
 --   vérifié comme un mouvement (c'est la capture qui l'autorise : l'assaut et
 --   la puissance capturent à distance). Seul le SECOND bond (relais ->
@@ -871,6 +873,93 @@ sans_doublon_case = (vs) ->
     vus[k] = true
   true
 
+-- Destinations RÉGULIÈRES de `piece` posée en (mx, my) sur le plateau `cc` :
+-- liste {x, y, regulier}. Sert à la génération des captures AVANT (§2.12) et
+-- à la méthode d'interface `destinations` (qui délègue ici).
+destinations_regulieres = (cc, mx, my, piece) ->
+  res = {}
+  vus = {}
+  i0 = idx(mx, my)
+  for u in *unites(piece)
+    for o in *REG[u.forme]
+      nx, ny = mx + o[1], my + o[2]
+      continue unless dans nx, ny
+      ni = idx nx, ny
+      continue if vus[ni] or cc[ni]
+      ch = CHEMIN[i0][ni]
+      libre = true
+      for k = 1, #ch
+        if cc[ch[k]]
+          libre = false
+          break
+      continue unless libre
+      vus[ni] = true
+      res[#res + 1] = {x: nx, y: ny, regulier: true}
+  res
+
+-- Coups avec capture AVANT déplacement (§2.12) : la pièce capture DEPUIS sa
+-- case actuelle, se pose sur le RELAIS — la case d'une des victimes, désormais
+-- libre — puis effectue un mouvement RÉGULIER depuis le relais, avec captures
+-- facultatives à l'arrivée. Ajoute les coups à `res` et rend `res`.
+--
+-- POLITIQUE DE BRANCHEMENT (calquée sur celle des captures APRÈS, cf.
+-- `resolutions_capture`) :
+--   * `coups!` (prune, utilisé par la recherche) : UNE seule combinaison de
+--     victimes avant — une lecture par case de victime, donc « tout ce qui est
+--     capturable d'un coup » (bloc + chaque étage d'une pyramide, §2.9) — et
+--     chaque victime de cette combinaison sert de relais à son tour ; les
+--     captures après suivent la règle commune (combinaisons maximales + coup
+--     sans victime). Coût : (nombre de cases de victime avant) × (destinations
+--     régulières depuis le relais), au lieu d'une explosion combinatoire ;
+--   * `coups_complets!` : TOUS les sous-ensembles non vides de victimes avant,
+--     chacun avec chaque victime du sous-ensemble comme relais, et tous les
+--     sous-ensembles de captures après (contrat d'interface).
+-- Aucun doublon : un couple (sous-ensemble de victimes avant, relais) ne
+-- produit qu'une destination par case, et les coups sans victime avant sont
+-- générés par `mouvements_piece` (donc `victimes_avant` vide par construction).
+-- Le mode « coups libres » (`sans_verification`) n'appelle PAS cette fonction :
+-- la machine y joue légalement (cf. `generer`).
+mouvements_avant = (c, x, y, piece, us, n_u, ennemis, av, res, complets) ->
+  choix = options_capture c, x, y, us, n_u, piece, ennemis, av
+  return res if #choix == 0
+  combos = {}
+  if complets
+    sous_ensembles choix, 1, {}, combos
+  else
+    produit choix, 1, {}, combos
+  for combo in *combos
+    continue if #combo == 0
+    -- Chaque victime du sous-ensemble peut servir de relais (sa case est
+    -- libre une fois la capture faite).
+    for v in *combo
+      rx, ry = v.pos[1], v.pos[2]
+      cc = copie_plateau c
+      ok = true
+      for w in *combo
+        unless retirer_victime cc, w
+          ok = false
+          break
+      continue unless ok
+      cc[idx(x, y)] = nil
+      cc[idx(rx, ry)] = piece
+      -- La liste des pièces adverses ne dépend pas de la destination (la
+      -- pièce déplacée est de notre couleur) : calculée une fois par relais.
+      ennemis_apres = liste_ennemis cc, piece.couleur
+      for d in *destinations_regulieres(cc, rx, ry, piece)
+        nx, ny = d.x, d.y
+        -- La case de départ est vide sur `cc` (la pièce en est partie) mais
+        -- revenir dessus n'est pas un coup : `coup_legal` le refuse.
+        continue if nx == x and ny == y
+        ni = idx(nx, ny)
+        cc[ni] = piece
+        apres = resolutions_capture cc, nx, ny, us, n_u, piece, ennemis_apres, av, complets
+        cc[ni] = nil
+        for combo_apres in *apres
+          res[#res + 1] = {type: "mouvement", depart: {x, y},
+            arrivee: {nx, ny}, victimes: combo_apres, victimes_avant: combo,
+            relais: {rx, ry}, choix: {}}
+  res
+
 etat_vide = ->
   {cols: COLS, rows: ROWS, c: {}, trait: NOIR, pile: {}, h1: 0, h2: 0,
    reserve: {[BLANC]: {}, [NOIR]: {}}, victoires: {}, nul_apres: 100,
@@ -1353,6 +1442,10 @@ with {}
         p = @c[i]
         us = unites p
         mouvements_piece @c, XI[i], YI[i], p, us, #us, ennemis_all, av, res, not prune
+        -- §2.12 : captures AVANT déplacement. Jamais en mode « coups libres »
+        -- (la machine y joue légalement, cf. en-tête).
+        unless @sans_verification
+          mouvements_avant @c, XI[i], YI[i], p, us, #us, ennemis_all, av, res, not prune
       resv = @reserve[@trait]
       if #resv > 0
         vus = {}
@@ -1462,27 +1555,10 @@ with {}
       cc[idx(ax, ay)] = p
       {cc: cc, piece: p, regulier: regulier}
 
-    -- Destinations RÉGULIÈRES de la pièce posée en (mx, my) sur `cc`.
+    -- Destinations RÉGULIÈRES de la pièce posée en (mx, my) sur `cc`
+    -- (délègue à la fonction de module, partagée avec la génération).
     _destinations_regulieres: (cc, mx, my, piece) =>
-      res = {}
-      vus = {}
-      i0 = idx(mx, my)
-      for u in *unites(piece)
-        for o in *REG[u.forme]
-          nx, ny = mx + o[1], my + o[2]
-          continue unless dans nx, ny
-          ni = idx nx, ny
-          continue if vus[ni] or cc[ni]
-          ch = CHEMIN[i0][ni]
-          libre = true
-          for k = 1, #ch
-            if cc[ch[k]]
-              libre = false
-              break
-          continue unless libre
-          vus[ni] = true
-          res[#res + 1] = {x: nx, y: ny, regulier: true}
-      res
+      destinations_regulieres cc, mx, my, piece
 
     -- Victimes capturables SANS déplacer la pièce : elle capture « depuis sa
     -- position actuelle » selon les règles §2 (§2.12). Liste {pos, etage} :

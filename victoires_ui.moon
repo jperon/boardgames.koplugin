@@ -165,6 +165,11 @@ destinations = (jeu, x, y) ->
   for c in *jeu\coups_complets!
     continue unless c.type == "mouvement"
     continue unless c.depart[1] == x and c.depart[2] == y
+    -- Les coups à capture AVANT déplacement (`victimes_avant` non vide,
+    -- avec relais) ne partent pas directement de (x,y) : leurs victimes ne
+    -- sont pas des captures « après le mouvement » décrites ici, on les
+    -- ignore donc (ils passent par la phase de capture avant).
+    continue if c.victimes_avant and #c.victimes_avant > 0
     k = c.arrivee[1] .. "," .. c.arrivee[2]
     e = index[k]
     unless e

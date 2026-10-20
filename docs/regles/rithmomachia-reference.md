@@ -86,6 +86,6 @@ API utilisée par l'interface (tout ce qui suit respecte `jeu.sans_verification`
 - `jeu\destinations(case, relais, victimes_avant)` → `{x, y, regulier}` ; avec `relais`, mouvements réguliers seulement depuis le relais, les cases des `victimes_avant` étant considérées vides ;
 - `jeu\captures_apres(depart, arrivee, victimes_avant, relais)` → options légales après le mouvement (vide si irrégulier) ;
 - `jeu\coup_legal(coup)` → booléen ; `jeu\jouer(coup)`, `jeu\annuler!`.
-`coups!` (recherche) peut se limiter au coup sans victime et aux combinaisons maximales, sans captures avant.
+`coups!` (recherche) génère le coup sans victime, les combinaisons maximales, et les captures avant (relais sur la case d'une victime avant, puis mouvement régulier), hors mode sans vérification.
 
 Chaque règle ci-dessus a **au moins un test** nommé d'après sa section (`§5.3 assaut : …`), construit à la main sur un plateau minimal, et cite la phrase de la source.

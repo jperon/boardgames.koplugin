@@ -1,5 +1,6 @@
 local helpers = require("test.helpers")
 local Moteur = require("ai_rithmomachia")
+local Recherche = require("bg_search")
 local results = { }
 local push
 push = function(v)
@@ -69,7 +70,7 @@ push(helpers.runTest("§2.11 : coup sans victime possible quand une capture exis
     local _len_0 = 1
     for _index_0 = 1, #l do
       local c = l[_index_0]
-      if #c.victimes > 0 then
+      if #c.victimes > 0 and #c.victimes_avant == 0 then
         _accum_0[_len_0] = c
         _len_0 = _len_0 + 1
       end
@@ -82,7 +83,7 @@ push(helpers.runTest("§2.11 : coup sans victime possible quand une capture exis
     local _len_0 = 1
     for _index_0 = 1, #l do
       local c = l[_index_0]
-      if #c.victimes == 0 then
+      if #c.victimes == 0 and #c.victimes_avant == 0 then
         _accum_0[_len_0] = c
         _len_0 = _len_0 + 1
       end
@@ -135,9 +136,20 @@ push(helpers.runTest("§2.11 : sous-ensemble de victimes accepte et joue", funct
   local n = 0
   local _list_0 = vers(j:coups_complets(), 4, 4, 5, 5)
   for _index_0 = 1, #_list_0 do
-    local c = _list_0[_index_0]
-    n = n + 1
-    helpers.assertTrue(j:coup_legal(c), "chaque sous-ensemble est legal")
+    local _continue_0 = false
+    repeat
+      local c = _list_0[_index_0]
+      if #c.victimes_avant > 0 then
+        _continue_0 = true
+        break
+      end
+      n = n + 1
+      helpers.assertTrue(j:coup_legal(c), "chaque sous-ensemble est legal")
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
   end
   helpers.assertEqual(n, 4, "quatre sous-ensembles (dont l'ensemble vide)")
   local c = coup({
@@ -602,6 +614,149 @@ push(helpers.runTest("sans_verification : capture et destination arbitraires", f
   local h1b, h2b = j2:hachage()
   helpers.assertEqual(h1, h1b, "hachage h1 identique apres relecture")
   return helpers.assertEqual(h2, h2b, "hachage h2 identique apres relecture")
+end))
+push(helpers.runTest("§2.12 generation : coups! et coups_complets! produisent les captures avant", function()
+  local j = partie(B)
+  j:placer("rond", B, 5, 4, 4)
+  j:placer("rond", N, 5, 5, 5)
+  j:placer("rond", N, 5, 7, 7)
+  local cs = j:coups()
+  local ccs = j:coups_complets()
+  local avant
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #cs do
+      local c = cs[_index_0]
+      if #c.victimes_avant > 0 then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    avant = _accum_0
+  end
+  helpers.assertTrue(#avant > 0, "coups! doit proposer au moins une capture avant")
+  local relais_ok = false
+  for _index_0 = 1, #avant do
+    local c = avant[_index_0]
+    helpers.assertTrue(c.relais, "un coup avant porte toujours un relais")
+    if c.relais[1] == 5 and c.relais[2] == 5 then
+      relais_ok = true
+    end
+    helpers.assertTrue(j:ordre(c) >= 1000, "ordre() compte les victimes avant")
+  end
+  helpers.assertTrue(relais_ok, "le relais est la case de la victime avant (5,5)")
+  local avec_apres
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #avant do
+      local c = avant[_index_0]
+      if #c.victimes > 0 then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    avec_apres = _accum_0
+  end
+  local sans_apres
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #avant do
+      local c = avant[_index_0]
+      if #c.victimes == 0 then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    sans_apres = _accum_0
+  end
+  helpers.assertTrue(#avec_apres > 0, "la capture apres le mouvement est generee")
+  helpers.assertTrue(#sans_apres > 0, "le coup avant sans capture apres aussi")
+  local _list_0 = {
+    cs,
+    ccs
+  }
+  for _index_0 = 1, #_list_0 do
+    local liste = _list_0[_index_0]
+    local vus = { }
+    for _index_1 = 1, #liste do
+      local c = liste[_index_1]
+      helpers.assertTrue(j:coup_legal(c), "coup genere legal (" .. tostring(Moteur.codage_coup(c)) .. ")")
+      local k = Moteur.codage_coup(c)
+      helpers.assertFalse(vus[k], "aucun doublon (" .. tostring(k) .. ")")
+      vus[k] = true
+    end
+  end
+  local h1, h2 = j:hachage()
+  local etat = j:exporter()
+  for _index_0 = 1, #avant do
+    local c = avant[_index_0]
+    j:jouer(c)
+    helpers.assertFalse(j:piece(c.depart[1], c.depart[2]), "la case de depart est videe")
+    local _list_1 = c.victimes_avant
+    for _index_1 = 1, #_list_1 do
+      local v = _list_1[_index_1]
+      helpers.assertFalse(j:piece(v.pos[1], v.pos[2]), "la victime avant " .. tostring(v.pos[1]) .. "," .. tostring(v.pos[2]) .. " est retiree")
+    end
+    helpers.assertTrue(j:piece(c.arrivee[1], c.arrivee[2]), "la piece est arrivee")
+    j:annuler()
+    local a1, a2 = j:hachage()
+    helpers.assertEqual(a1, h1, "hachage h1 restaure apres " .. tostring(Moteur.codage_coup(c)))
+    helpers.assertEqual(a2, h2, "hachage h2 restaure apres " .. tostring(Moteur.codage_coup(c)))
+    helpers.assertEqual(j:exporter(), etat, "etat restaure apres " .. tostring(Moteur.codage_coup(c)))
+  end
+end))
+push(helpers.runTest("§2.12 generation : la recherche joue la capture avant, seul gain materiel", function()
+  local j = partie(B)
+  j:placer("carre", B, 4, 4, 8)
+  j:placer("rond", N, 12, 4, 12)
+  j:placer("rond", N, 3, 8, 16)
+  j.nul_apres = 100
+  helpers.assertEqual(#(j:captures_avant({
+    4,
+    8
+  })), 1, "la victime avant est menacable sans bouger")
+  local _list_0 = j:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if #c.victimes_avant == 0 then
+      helpers.assertEqual(#c.victimes, 0, "aucun coup SANS capture avant ne gagne de materiel (" .. tostring(Moteur.codage_coup(c)) .. ")")
+    end
+  end
+  local c = Recherche.meilleur_coup(j, {
+    profondeur = 3,
+    bruit = 0
+  })
+  helpers.assertTrue(c, "un coup doit etre trouve")
+  helpers.assertEqual(c.type, "mouvement")
+  helpers.assertTrue(#c.victimes_avant > 0, "la recherche doit jouer une capture avant (" .. tostring(Moteur.codage_coup(c)) .. ")")
+  helpers.assertEqual(tostring(c.depart[1]) .. "," .. tostring(c.depart[2]), "4,8", "depart inchange")
+  helpers.assertEqual(tostring(c.relais[1]) .. "," .. tostring(c.relais[2]), "4,12", "relais sur la victime avant")
+  helpers.assertEqual(c.victimes_avant[1].pos[1], 4, "victime avant en colonne 4")
+  helpers.assertEqual(c.victimes_avant[1].pos[2], 12, "victime avant en rangee 12")
+  j:jouer(c)
+  return helpers.assertEqual(#j.reserve[B], 1, "la victime avant rejoint la reserve du capteur")
+end))
+push(helpers.runTest("§2.12 generation : aucune capture avant dans la position initiale", function()
+  local j = Moteur.nouveau()
+  local _list_0 = {
+    j:coups(),
+    j:coups_complets()
+  }
+  for _index_0 = 1, #_list_0 do
+    local liste = _list_0[_index_0]
+    for _index_1 = 1, #liste do
+      local c = liste[_index_1]
+      helpers.assertEqual(#c.victimes_avant, 0, "aucune victime avant au premier tour (" .. tostring(Moteur.codage_coup(c)) .. ")")
+    end
+  end
+  local _list_1 = j:coups()
+  for _index_0 = 1, #_list_1 do
+    local c = _list_1[_index_0]
+    helpers.assertTrue(j:coup_legal(c), "coup initial legal (" .. tostring(Moteur.codage_coup(c)) .. ")")
+  end
 end))
 if not helpers.report(results) then
   os.exit(1)

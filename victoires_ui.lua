@@ -235,6 +235,10 @@ destinations = function(jeu, x, y)
         _continue_0 = true
         break
       end
+      if c.victimes_avant and #c.victimes_avant > 0 then
+        _continue_0 = true
+        break
+      end
       local k = c.arrivee[1] .. "," .. c.arrivee[2]
       local e = index[k]
       if not (e) then

@@ -1508,6 +1508,152 @@ sans_doublon_case = function(vs)
   end
   return true
 end
+local destinations_regulieres
+destinations_regulieres = function(cc, mx, my, piece)
+  local res = { }
+  local vus = { }
+  local i0 = idx(mx, my)
+  local _list_0 = unites(piece)
+  for _index_0 = 1, #_list_0 do
+    local u = _list_0[_index_0]
+    local _list_1 = REG[u.forme]
+    for _index_1 = 1, #_list_1 do
+      local _continue_0 = false
+      repeat
+        local o = _list_1[_index_1]
+        local nx, ny = mx + o[1], my + o[2]
+        if not (dans(nx, ny)) then
+          _continue_0 = true
+          break
+        end
+        local ni = idx(nx, ny)
+        if vus[ni] or cc[ni] then
+          _continue_0 = true
+          break
+        end
+        local ch = CHEMIN[i0][ni]
+        local libre = true
+        for k = 1, #ch do
+          if cc[ch[k]] then
+            libre = false
+            break
+          end
+        end
+        if not (libre) then
+          _continue_0 = true
+          break
+        end
+        vus[ni] = true
+        res[#res + 1] = {
+          x = nx,
+          y = ny,
+          regulier = true
+        }
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
+  end
+  return res
+end
+local mouvements_avant
+mouvements_avant = function(c, x, y, piece, us, n_u, ennemis, av, res, complets)
+  local choix = options_capture(c, x, y, us, n_u, piece, ennemis, av)
+  if #choix == 0 then
+    return res
+  end
+  local combos = { }
+  if complets then
+    sous_ensembles(choix, 1, { }, combos)
+  else
+    produit(choix, 1, { }, combos)
+  end
+  for _index_0 = 1, #combos do
+    local _continue_0 = false
+    repeat
+      local combo = combos[_index_0]
+      if #combo == 0 then
+        _continue_0 = true
+        break
+      end
+      for _index_1 = 1, #combo do
+        local _continue_1 = false
+        repeat
+          local v = combo[_index_1]
+          local rx, ry = v.pos[1], v.pos[2]
+          local cc = copie_plateau(c)
+          local ok = true
+          for _index_2 = 1, #combo do
+            local w = combo[_index_2]
+            if not (retirer_victime(cc, w)) then
+              ok = false
+              break
+            end
+          end
+          if not (ok) then
+            _continue_1 = true
+            break
+          end
+          cc[idx(x, y)] = nil
+          cc[idx(rx, ry)] = piece
+          local ennemis_apres = liste_ennemis(cc, piece.couleur)
+          local _list_0 = destinations_regulieres(cc, rx, ry, piece)
+          for _index_2 = 1, #_list_0 do
+            local _continue_2 = false
+            repeat
+              local d = _list_0[_index_2]
+              local nx, ny = d.x, d.y
+              if nx == x and ny == y then
+                _continue_2 = true
+                break
+              end
+              local ni = idx(nx, ny)
+              cc[ni] = piece
+              local apres = resolutions_capture(cc, nx, ny, us, n_u, piece, ennemis_apres, av, complets)
+              cc[ni] = nil
+              for _index_3 = 1, #apres do
+                local combo_apres = apres[_index_3]
+                res[#res + 1] = {
+                  type = "mouvement",
+                  depart = {
+                    x,
+                    y
+                  },
+                  arrivee = {
+                    nx,
+                    ny
+                  },
+                  victimes = combo_apres,
+                  victimes_avant = combo,
+                  relais = {
+                    rx,
+                    ry
+                  },
+                  choix = { }
+                }
+              end
+              _continue_2 = true
+            until true
+            if not _continue_2 then
+              break
+            end
+          end
+          _continue_1 = true
+        until true
+        if not _continue_1 then
+          break
+        end
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return res
+end
 local etat_vide
 etat_vide = function()
   return {
@@ -2343,6 +2489,9 @@ do
         local p = self.c[i]
         local us = unites(p)
         mouvements_piece(self.c, XI[i], YI[i], p, us, #us, ennemis_all, av, res, not prune)
+        if not (self.sans_verification) then
+          mouvements_avant(self.c, XI[i], YI[i], p, us, #us, ennemis_all, av, res, not prune)
+        end
       end
       local resv = self.reserve[self.trait]
       if #resv > 0 then
@@ -2527,53 +2676,7 @@ do
       }
     end,
     _destinations_regulieres = function(self, cc, mx, my, piece)
-      local res = { }
-      local vus = { }
-      local i0 = idx(mx, my)
-      local _list_0 = unites(piece)
-      for _index_0 = 1, #_list_0 do
-        local u = _list_0[_index_0]
-        local _list_1 = REG[u.forme]
-        for _index_1 = 1, #_list_1 do
-          local _continue_0 = false
-          repeat
-            local o = _list_1[_index_1]
-            local nx, ny = mx + o[1], my + o[2]
-            if not (dans(nx, ny)) then
-              _continue_0 = true
-              break
-            end
-            local ni = idx(nx, ny)
-            if vus[ni] or cc[ni] then
-              _continue_0 = true
-              break
-            end
-            local ch = CHEMIN[i0][ni]
-            local libre = true
-            for k = 1, #ch do
-              if cc[ch[k]] then
-                libre = false
-                break
-              end
-            end
-            if not (libre) then
-              _continue_0 = true
-              break
-            end
-            vus[ni] = true
-            res[#res + 1] = {
-              x = nx,
-              y = ny,
-              regulier = true
-            }
-            _continue_0 = true
-          until true
-          if not _continue_0 then
-            break
-          end
-        end
-      end
-      return res
+      return destinations_regulieres(cc, mx, my, piece)
     end,
     captures_avant = function(self, case)
       local x, y = xy_de(case)
