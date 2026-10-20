@@ -810,6 +810,52 @@ materiel = (ai) ->
         s += (p.couleur == B and v or -v)
   s
 
+-- Coup d'un niveau, à PROFONDEUR FIXE : c'est ce qui rend les tests de force
+-- reproductibles.
+--
+-- `Recherche.meilleur_coup ai, niveau: n` applique le budget de TEMPS du
+-- niveau (table NIVEAUX de bg_search, mesurée en temps processeur par
+-- os.clock) : l'approfondissement itératif s'arrête donc à une profondeur qui
+-- dépend de la charge de la machine, ce qui désynchronisait aussi le
+-- générateur aléatoire (le bruit du niveau consomme `math.random` à chaque
+-- coup de la racine, et le nombre d'itérations variait). D'où l'échec environ
+-- une fois sur trois du test de force.
+--
+-- Ici la profondeur est FIGÉE et le budget de temps supprimé (`temps:
+-- math.huge` : `Recherche.verifier` ne coupe plus jamais). Comme le nombre
+-- d'itérations ne dépend plus de l'horloge, le nombre d'appels à `math.random`
+-- est fixe : à graine égale, la partie est reproductible au coup près. Le
+-- bruit du niveau est conservé (`bruit: cfg.bruit`), donc c'est bien la force
+-- du niveau que l'on mesure.
+--
+-- Profondeurs retenues = celles que chaque niveau atteint RÉELLEMENT dans son
+-- budget de temps, mesurées ici en instrumentant `profondeur_atteinte` sur
+-- 6 parties de 30 plis de la position symétrique contre un joueur aléatoire
+-- (graine 4242) :
+--   niveau 1 (100 ms, profondeur nominale 1) : profondeur 1 sur 90/90 coups,
+--     8 ms par coup ;
+--   niveau 3 (200 ms, profondeur nominale 2) : profondeur 1 sur 78/90 coups,
+--     profondeur 2 sur les 12 restants, 219 ms par coup ;
+--   niveau 5 (500 ms, profondeur nominale 4) : profondeur 2 sur 89/90 coups,
+--     profondeur 3 sur le dernier, 521 ms par coup.
+-- On fige donc 1 pour le niveau 3 et 2 pour le niveau 5 : les deux tests
+-- opposent le camp fort à un joueur ALÉATOIRE (aucune recherche), le camp
+-- fort cherche donc TOUJOURS plus profond que son adversaire, qui joue au
+-- hasard. Figer la profondeur NOMINALE (2 au niveau 3, 4 au niveau 5) serait
+-- plus lent pour rien : la profondeur 4 n'est jamais atteinte en pratique et
+-- coûterait plusieurs minutes par coup.
+-- Coût mesuré (temps processeur, mêmes 6 parties, budget de temps retiré) :
+-- 0,7 s à profondeur 1 (niveau 3), 28 s à profondeur 2 (niveau 5) ; les deux
+-- tests de force restent ainsi ~30 s à eux deux, dans le budget de la suite.
+PROFONDEUR_PRATIQUE = {[3]: 1, [5]: 2}
+
+coup_niveau = (ai, niveau) ->
+  cfg = Recherche.NIVEAUX[niveau]
+  Recherche.meilleur_coup ai,
+    profondeur: PROFONDEUR_PRATIQUE[niveau] or cfg.profondeur
+    temps: math.huge
+    bruit: cfg.bruit
+
 push helpers.runTest "force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternées)", ->
   math.randomseed 999
   gagnes = 0
@@ -819,7 +865,7 @@ push helpers.runTest "force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternée
     choisir = (ai, coups) ->
       est_fort = (ai.trait == B) == fort_blanc
       return coups[math.random #coups] if not est_fort
-      Recherche.meilleur_coup ai, niveau: 5
+      coup_niveau ai, 5
     issue, ai = joue_partie position_symetrique, choisir, 30
     gagnant = if issue == "nul"
       m = materiel ai
@@ -838,7 +884,7 @@ push helpers.runTest "force : niveau 3 bat un joueur aléatoire (≥ 5/6)", ->
     choisir = (ai, coups) ->
       est_fort = (ai.trait == B) == fort_blanc
       return coups[math.random #coups] if not est_fort
-      Recherche.meilleur_coup ai, niveau: 3
+      coup_niveau ai, 3
     issue, ai = joue_partie position_symetrique, choisir, 30
     gagnant = if issue == "nul"
       m = materiel ai

@@ -1181,6 +1181,19 @@ materiel = function(ai)
   end
   return s
 end
+local PROFONDEUR_PRATIQUE = {
+  [3] = 1,
+  [5] = 2
+}
+local coup_niveau
+coup_niveau = function(ai, niveau)
+  local cfg = Recherche.NIVEAUX[niveau]
+  return Recherche.meilleur_coup(ai, {
+    profondeur = PROFONDEUR_PRATIQUE[niveau] or cfg.profondeur,
+    temps = math.huge,
+    bruit = cfg.bruit
+  })
+end
 push(helpers.runTest("force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternées)", function()
   math.randomseed(999)
   local gagnes = 0
@@ -1193,9 +1206,7 @@ push(helpers.runTest("force : niveau 5 bat niveau 1 (≥ 4/6, couleurs alternée
       if not est_fort then
         return coups[math.random(#coups)]
       end
-      return Recherche.meilleur_coup(ai, {
-        niveau = 5
-      })
+      return coup_niveau(ai, 5)
     end
     local issue, ai = joue_partie(position_symetrique, choisir, 30)
     local gagnant
@@ -1223,9 +1234,7 @@ push(helpers.runTest("force : niveau 3 bat un joueur aléatoire (≥ 5/6)", func
       if not est_fort then
         return coups[math.random(#coups)]
       end
-      return Recherche.meilleur_coup(ai, {
-        niveau = 3
-      })
+      return coup_niveau(ai, 3)
     end
     local issue, ai = joue_partie(position_symetrique, choisir, 30)
     local gagnant
