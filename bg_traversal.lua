@@ -1,0 +1,560 @@
+local abs
+abs = math.abs
+local Traversal = { }
+Traversal.__index = Traversal
+local TAILLE = 10
+local MOUVEMENT = {
+  explorateur = 5,
+  avant_garde = 4,
+  sentinelle = 3
+}
+local FORCE = {
+  explorateur = 1,
+  avant_garde = 2,
+  sentinelle = 3
+}
+local DISPOSITION = {
+  "sentinelle",
+  "avant_garde",
+  "explorateur",
+  "explorateur",
+  "avant_garde",
+  "sentinelle"
+}
+local RANGEE_DEPART = {
+  [1] = 10,
+  [2] = 1
+}
+local RANGEE_SORTIE = {
+  [1] = 1,
+  [2] = 10
+}
+local SORTIE_VIRTUELLE = {
+  [1] = 0,
+  [2] = 11
+}
+local DIRS = {
+  {
+    1,
+    0
+  },
+  {
+    -1,
+    0
+  },
+  {
+    0,
+    1
+  },
+  {
+    0,
+    -1
+  }
+}
+local DIAGONALES = {
+  {
+    1,
+    1
+  },
+  {
+    1,
+    -1
+  },
+  {
+    -1,
+    1
+  },
+  {
+    -1,
+    -1
+  }
+}
+local SAUTS = {
+  {
+    2,
+    0
+  },
+  {
+    -2,
+    0
+  },
+  {
+    0,
+    2
+  },
+  {
+    0,
+    -2
+  }
+}
+local INF = 1e9
+local dans
+dans = function(x, y)
+  return x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
+end
+local cout_pas
+cout_pas = function(h1, h2)
+  return abs(h1 - h2) + 1
+end
+local nouveau
+nouveau = function(hauteurs, joueur)
+  local jeu = {
+    hauteurs = hauteurs,
+    plateau = { },
+    trait = joueur or 1,
+    scores = {
+      0,
+      0
+    },
+    liste_sorties = { },
+    nb_coups = 0,
+    pile = { },
+    compteur = 0
+  }
+  for y = 1, TAILLE do
+    local ligne = { }
+    for x = 1, TAILLE do
+      ligne[x] = nil
+    end
+    jeu.plateau[y] = ligne
+  end
+  setmetatable(jeu, Traversal)
+  return jeu
+end
+Traversal.depuis_hauteurs = function(hauteurs, joueur)
+  if joueur == nil then
+    joueur = 1
+  end
+  local jeu = nouveau(hauteurs, joueur)
+  local _list_0 = {
+    1,
+    2
+  }
+  for _index_0 = 1, #_list_0 do
+    local camp = _list_0[_index_0]
+    local sy = RANGEE_DEPART[camp]
+    for i, col in ipairs({
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    }) do
+      jeu:poser(col, sy, DISPOSITION[i], camp)
+    end
+  end
+  return jeu
+end
+Traversal.vide = function(hauteurs, joueur)
+  if joueur == nil then
+    joueur = 1
+  end
+  return nouveau(hauteurs, joueur)
+end
+Traversal.poser = function(self, x, y, type, camp)
+  self.compteur = self.compteur + 1
+  self.plateau[y][x] = {
+    type = type,
+    camp = camp,
+    id = self.compteur
+  }
+  return nil
+end
+Traversal.hauteur = function(self, x, y)
+  return self.hauteurs[y][x]
+end
+Traversal.cout = function(self, x1, y1, x2, y2)
+  return abs(self.hauteurs[y1][x1] - self.hauteurs[y2][x2]) + 1
+end
+Traversal.piece = function(self, x, y)
+  return self.plateau[y][x]
+end
+Traversal.joueur = function(self)
+  return self.trait
+end
+Traversal.score = function(self, camp)
+  return self.scores[camp]
+end
+Traversal.sorties = function(self)
+  return self.liste_sorties
+end
+Traversal.parcours = function(self, x, y, budget, camp)
+  local dist = { }
+  local dist_ennemi = { }
+  for yy = 1, TAILLE do
+    local dl = { }
+    local de = { }
+    for xx = 1, TAILLE do
+      dl[xx] = INF
+      de[xx] = INF
+    end
+    dist[yy] = dl
+    dist_ennemi[yy] = de
+  end
+  dist[y][x] = 0
+  local change = true
+  while change do
+    change = false
+    for yy = 1, TAILLE do
+      for xx = 1, TAILLE do
+        local d = dist[yy][xx]
+        if d < INF then
+          for _index_0 = 1, #DIRS do
+            local dvec = DIRS[_index_0]
+            local dx, dy = dvec[1], dvec[2]
+            local nx = xx + dx
+            local ny = yy + dy
+            if dans(nx, ny) then
+              local c = d + cout_pas(self.hauteurs[ny][nx], self.hauteurs[yy][xx])
+              if c <= budget then
+                local occ = self.plateau[ny][nx]
+                if occ == nil or (nx == x and ny == y) then
+                  if c < dist[ny][nx] then
+                    dist[ny][nx] = c
+                    change = true
+                  end
+                elseif occ.camp ~= camp then
+                  if c < dist_ennemi[ny][nx] then
+                    dist_ennemi[ny][nx] = c
+                    change = true
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return dist, dist_ennemi
+end
+Traversal.forces = function(self, p, x, y, cx, cy, cout_min, bonus)
+  local camp = p.camp
+  local h_depart = self.hauteurs[y][x]
+  local h_cible = self.hauteurs[cy][cx]
+  local mod = 0
+  if h_depart > h_cible then
+    mod = 1
+  elseif h_depart < h_cible then
+    mod = -1
+  end
+  local force_att = FORCE[p.type] + mod
+  local renfort = 0
+  for _index_0 = 1, #DIRS do
+    local dvec = DIRS[_index_0]
+    local dx, dy = dvec[1], dvec[2]
+    local ax = cx + dx
+    local ay = cy + dy
+    if dans(ax, ay) then
+      local voisin = self.plateau[ay][ax]
+      if voisin then
+        if voisin.camp == camp then
+          if not (ax == x and ay == y) then
+            force_att = force_att + FORCE[voisin.type]
+          end
+        else
+          renfort = renfort + 1
+        end
+      end
+    end
+  end
+  local defenseur = self.plateau[cy][cx]
+  local force_def = FORCE[defenseur.type] + renfort
+  if bonus and p.type == "avant_garde" and cout_min == 4 then
+    force_att = force_att + 1
+  end
+  return force_att, force_def
+end
+Traversal.coups_speciaux = function(self, x, y, dist, dist_ennemi, colonnes, liste)
+  local p = self.plateau[y][x]
+  local camp = p.camp
+  local mv = MOUVEMENT[p.type]
+  local y_sortie = SORTIE_VIRTUELLE[camp]
+  for _index_0 = 1, #DIAGONALES do
+    local dvec = DIAGONALES[_index_0]
+    local dx, dy = dvec[1], dvec[2]
+    local nx = x + dx
+    local ny = y + dy
+    if dans(nx, ny) then
+      local occ = self.plateau[ny][nx]
+      if occ == nil then
+        if dist[ny][nx] > mv then
+          liste[#liste + 1] = {
+            x1 = x,
+            y1 = y,
+            x2 = nx,
+            y2 = ny,
+            genre = "pas",
+            special = "diagonale",
+            prise = nil,
+            force_att = nil,
+            force_def = nil
+          }
+        end
+      elseif occ.camp ~= camp then
+        if dist_ennemi[ny][nx] > mv then
+          local force_att, force_def = self:forces(p, x, y, nx, ny, 1, false)
+          if force_att >= force_def then
+            liste[#liste + 1] = {
+              x1 = x,
+              y1 = y,
+              x2 = nx,
+              y2 = ny,
+              genre = "attaque",
+              special = "diagonale",
+              prise = occ,
+              force_att = force_att,
+              force_def = force_def
+            }
+          end
+        end
+      end
+    else
+      if (camp == 1 and ny < 1) or (camp == 2 and ny > TAILLE) then
+        if dans(nx, 1) and not colonnes[nx] then
+          colonnes[nx] = true
+          liste[#liste + 1] = {
+            x1 = x,
+            y1 = y,
+            x2 = nx,
+            y2 = y_sortie,
+            genre = "sortie",
+            special = "diagonale",
+            prise = nil,
+            force_att = nil,
+            force_def = nil
+          }
+        end
+      end
+    end
+  end
+  for _index_0 = 1, #SAUTS do
+    local dvec = SAUTS[_index_0]
+    local dx, dy = dvec[1], dvec[2]
+    local nx = x + dx
+    local ny = y + dy
+    local ix = x + dx / 2
+    local iy = y + dy / 2
+    local saut_possible = dans(ix, iy) and self.plateau[iy][ix] == nil
+    if dans(nx, ny) then
+      if saut_possible then
+        local occ = self.plateau[ny][nx]
+        if occ == nil then
+          if dist[ny][nx] > mv then
+            liste[#liste + 1] = {
+              x1 = x,
+              y1 = y,
+              x2 = nx,
+              y2 = ny,
+              genre = "pas",
+              special = "saut",
+              prise = nil,
+              force_att = nil,
+              force_def = nil
+            }
+          end
+        elseif occ.camp ~= camp then
+          if dist_ennemi[ny][nx] > mv then
+            local force_att, force_def = self:forces(p, x, y, nx, ny, 1, false)
+            if force_att >= force_def then
+              liste[#liste + 1] = {
+                x1 = x,
+                y1 = y,
+                x2 = nx,
+                y2 = ny,
+                genre = "attaque",
+                special = "saut",
+                prise = occ,
+                force_att = force_att,
+                force_def = force_def
+              }
+            end
+          end
+        end
+      end
+    else
+      if (camp == 1 and ny < 1) or (camp == 2 and ny > TAILLE) then
+        if dans(nx, 1) and saut_possible and not colonnes[nx] then
+          colonnes[nx] = true
+          liste[#liste + 1] = {
+            x1 = x,
+            y1 = y,
+            x2 = nx,
+            y2 = y_sortie,
+            genre = "sortie",
+            special = "saut",
+            prise = nil,
+            force_att = nil,
+            force_def = nil
+          }
+        end
+      end
+    end
+  end
+  return nil
+end
+Traversal.coups_piece = function(self, x, y)
+  local p = self.plateau[y][x]
+  local camp = p.camp
+  local mv = MOUVEMENT[p.type]
+  local liste = { }
+  local dist, dist_ennemi = self:parcours(x, y, mv, camp)
+  for yy = 1, TAILLE do
+    for xx = 1, TAILLE do
+      if not (xx == x and yy == y) and dist[yy][xx] <= mv then
+        liste[#liste + 1] = {
+          x1 = x,
+          y1 = y,
+          x2 = xx,
+          y2 = yy,
+          genre = "pas",
+          special = nil,
+          prise = nil,
+          force_att = nil,
+          force_def = nil
+        }
+      end
+    end
+  end
+  for yy = 1, TAILLE do
+    for xx = 1, TAILLE do
+      if dist_ennemi[yy][xx] <= mv then
+        local force_att, force_def = self:forces(p, x, y, xx, yy, dist_ennemi[yy][xx], true)
+        if force_att >= force_def then
+          liste[#liste + 1] = {
+            x1 = x,
+            y1 = y,
+            x2 = xx,
+            y2 = yy,
+            genre = "attaque",
+            special = nil,
+            prise = self.plateau[yy][xx],
+            force_att = force_att,
+            force_def = force_def
+          }
+        end
+      end
+    end
+  end
+  local rangee = RANGEE_SORTIE[camp]
+  local y_sortie = SORTIE_VIRTUELLE[camp]
+  local colonnes = { }
+  for xx = 1, TAILLE do
+    if self.plateau[rangee][xx] == nil and dist[rangee][xx] <= mv - 1 then
+      colonnes[xx] = true
+    end
+  end
+  if y == rangee then
+    colonnes[x] = true
+  end
+  for xx = 1, TAILLE do
+    if colonnes[xx] then
+      liste[#liste + 1] = {
+        x1 = x,
+        y1 = y,
+        x2 = xx,
+        y2 = y_sortie,
+        genre = "sortie",
+        special = nil,
+        prise = nil,
+        force_att = nil,
+        force_def = nil
+      }
+    end
+  end
+  if p.type == "explorateur" then
+    self:coups_speciaux(x, y, dist, dist_ennemi, colonnes, liste)
+  end
+  return liste
+end
+Traversal.coups = function(self)
+  local liste = { }
+  for y = 1, TAILLE do
+    for x = 1, TAILLE do
+      local p = self.plateau[y][x]
+      if p and p.camp == self.trait then
+        local sous = self:coups_piece(x, y)
+        for _index_0 = 1, #sous do
+          local c = sous[_index_0]
+          liste[#liste + 1] = c
+        end
+      end
+    end
+  end
+  return liste
+end
+Traversal.jouer = function(self, coup)
+  local x1 = coup.x1
+  local y1 = coup.y1
+  local x2 = coup.x2
+  local y2 = coup.y2
+  local p = self.plateau[y1][x1]
+  if not (p) then
+    error("coup sans pièce en " .. tostring(x1) .. "," .. tostring(y1))
+  end
+  local enregistrement = {
+    piece = p,
+    de = {
+      x1,
+      y1
+    },
+    vers = {
+      x2,
+      y2
+    },
+    genre = coup.genre,
+    prise = nil,
+    score_avant = {
+      self.scores[1],
+      self.scores[2]
+    },
+    sorties_n = #self.liste_sorties,
+    nb_coups_avant = self.nb_coups,
+    trait_avant = self.trait
+  }
+  if coup.genre == "sortie" then
+    self.plateau[y1][x1] = nil
+    self.liste_sorties[#self.liste_sorties + 1] = {
+      camp = p.camp,
+      type = p.type
+    }
+    local _update_0 = p.camp
+    self.scores[_update_0] = self.scores[_update_0] + FORCE[p.type]
+  else
+    local prise = self.plateau[y2][x2]
+    if prise and prise.camp ~= p.camp then
+      enregistrement.prise = prise
+      self.plateau[y2][x2] = nil
+    end
+    self.plateau[y2][x2] = p
+    self.plateau[y1][x1] = nil
+  end
+  self.nb_coups = self.nb_coups + 1
+  self.trait = 3 - self.trait
+  self.pile[#self.pile + 1] = enregistrement
+  return nil
+end
+Traversal.annuler = function(self)
+  if #self.pile == 0 then
+    return nil
+  end
+  local e = self.pile[#self.pile]
+  self.pile[#self.pile] = nil
+  if e.genre == "sortie" then
+    self.plateau[e.de[2]][e.de[1]] = e.piece
+    self.liste_sorties[#self.liste_sorties] = nil
+  else
+    self.plateau[e.vers[2]][e.vers[1]] = nil
+    self.plateau[e.de[2]][e.de[1]] = e.piece
+    if e.prise then
+      self.plateau[e.vers[2]][e.vers[1]] = e.prise
+    end
+  end
+  self.scores[1] = e.score_avant[1]
+  self.scores[2] = e.score_avant[2]
+  self.nb_coups = e.nb_coups_avant
+  self.trait = e.trait_avant
+  return nil
+end
+return Traversal
