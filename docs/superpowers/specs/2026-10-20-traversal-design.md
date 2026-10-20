@@ -1,7 +1,9 @@
 # Traversal dans boardgames.koplugin — conception
 
 Date : 2026-10-20. Statut : **définitif** — règles tranchées par le moteur de
-référence officiel (2026-10-20) ; une seule décision d'auteur (D5).
+référence officiel (2026-10-20) ; une seule décision d'auteur (D5, déduite du
+jeu en ligne). Aucun point ouvert hors réglage visuel (D12) et poids de
+l'évaluation de l'IA (§9), qui se règlent par mesure.
 
 ## But
 
@@ -33,6 +35,12 @@ du texte des règles sont levées par le moteur de référence officiel (§11).
   avec `{"terrain": "<mode>"}` →
   `{board, rows, columns, terrain, terrain_selected}` ; 48 cartes échantillonnées
   le 2026-10-20 (3 par mode).
+- Jeu en ligne (serveur, code non public) : la liste complète des raisons de
+  fin affichées par le site est `natural`, `resign`, `timeout`, `abandoned`,
+  `draw_accepted`, `threefold_repetition`, `move_limit`, `move_limit_score`,
+  `move_limit_advancement`, `no_show`, `insufficient_moves`, `inactive` (même
+  module `index-*.js`) ; elle est cohérente avec le moteur local, et ne
+  contient **ni passe, ni fin par blocage**.
 - Note : les noms de fichiers contiennent un hachage de déploiement et changeront ;
   rechercher `localGameEngine` dans la page d'accueil.
 - Règles internes du dépôt : `AGENTS.md`, `docs/formats.md`,
@@ -47,8 +55,8 @@ du texte des règles sont levées par le moteur de référence officiel (§11).
 - **MoonScript uniquement** : `.moon` source, `.lua` généré par `moonc` ;
   jamais de `local`, `end`, `then`, `function`, `:` d'appel de méthode.
 - **Ne pas modifier la base** si un crochet du `def` existe. Les deux seules
-  modifications partagées envisagées sont listées en §10.3 (prérequis, à
-  valider) et doivent rester **strictement additives**.
+  modifications partagées envisagées sont listées en §10.3 (prérequis du
+  lot 0, adoptées) et doivent rester **strictement additives**.
 - Les fonctions du `def` sont appelées en **fonction simple** par la base :
   jamais de flèche épaisse `=>` dans le `def`, jamais d'appel `\`.
 - Tests : `bash test/run.sh <suites>` (MoonScript compilé puis LuaJIT), avec
@@ -138,6 +146,8 @@ pièce sortie.
    sorties. Après chaque action, pour f pair de 2 à ⌊n/3⌋ (n = longueur de
    l'historique), si les trois derniers blocs de f positions sont identiques →
    nulle (raison `repetition`).
+6. **Blocage** (décision d'auteur, D5) : si le camp désormais au trait n'a
+   **aucun coup légal**, il **perd** (raison `blocage`).
 
 **Terrain** : 16 modes officiels (random, mountains, valleys, highlands,
 woodlands, desert, dunes, jungle, meadows, canyons, rivers, ridges, petrified,
@@ -258,7 +268,8 @@ Détails d'implémentation attendus :
   virtuelle hors plateau (0 pour le camp 1, 11 pour le camp 2) et `x2` la
   colonne.
 - La fin de partie est évaluée **après chaque action**, dans l'ordre du §1
-  (sentinelle, deux_pieces, elimination, limite, repetition).
+  (sentinelle, deux_pieces, elimination, limite, repetition, blocage) ;
+  le blocage se constate par `coups!` vide pour le camp au trait.
 
 ## 4. Générateur de terrain
 
@@ -284,14 +295,35 @@ Un seul générateur paramétré, pas sept générateurs :
    garde la carte la plus équilibrée rencontrée. La hauteur des cases de
    départ n'entre pas dans le critère (l'officiel ne l'égalise pas).
 
-Amplitudes calibrées sur l'échantillon officiel : plat 0 ; plaines
-(woodlands/meadows) maximum 4–7 ; vallées et montagnes maximum 8–11 ;
-aléatoire = tirage d'un mode concret ; everest et mariana = formules exactes
-(§1), sans graine. Plafond 16.
+**Cibles par mode** (mesurées sur 70 cartes officielles du 2026-10-20 ; 10
+par mode de référence). Les paramètres du bruit (taille de la grille
+grossière, amplitude, forme radiale) sont laissés libres : **ce sont ces
+cibles, vérifiées par test, qui définissent chaque mode**. Notations : `max` =
+hauteur maximale d'une carte ; `plat` et `pente 2` = part des arêtes
+orthogonales avec `|Δh| = 0` et `|Δh| = 2` ; `centre − bord` = hauteur moyenne
+des 16 cases centrales moins celle des 36 cases du pourtour.
 
-La graine est mémorisée dans l'état et dans la sauvegarde. Le générateur doit
+| Mode | Référence officielle | `max` par carte | `plat` (moyenne) | `pente 2` (moyenne) | `centre − bord` par carte |
+| --- | --- | --- | --- | --- | --- |
+| `plat` | hell | 0 | 1 | 0 | 0 |
+| `plaines` | woodlands | 4..8 | 0,40..0,60 | 0,05..0,20 | −1,5..+0,5 |
+| `vallees` | valleys | 7..11 | 0,15..0,35 | 0,25..0,45 | −3,5..−0,5 |
+| `montagnes` | mountains | 7..10 | 0,12..0,30 | 0,28..0,48 | +1,5..+4,5 |
+| `everest`, `mariana` | idem | formules exactes (§1), sans graine | | | |
+
+Valeurs officielles mesurées (moyennes) : woodlands plat 0,50 / pente 2
+0,12 ; valleys 0,24 / 0,36, centre − bord de −3,4 à −0,9 ; mountains 0,21 /
+0,38, centre − bord de +1,9 à +4,4. `aleatoire` tire uniformément l'un de
+`plaines`, `vallees`, `montagnes` (comme l'officiel, qui résout « random » en
+un mode concret), et le statut l'affiche (« Aléatoire : Montagnes »).
+
+**Graine** : à chaque nouvelle partie, `os.time!` (secondes), sauf si
+`opts.graine` est fourni (tests, reprise d'archive). La graine est mémorisée
+dans l'état et dans la sauvegarde. Le générateur doit
 être **déterministe** (même graine = même carte) et testable : un test vérifie
-le critère d'équité (étape 6) sur 200 graines, la contrainte `|Δh| ≤ 2` entre cases orthogonalement
+le critère d'équité (étape 6) sur 200 graines, les cibles par mode (200
+graines par mode : bornes par carte pour `max` et `centre − bord`, bornes sur
+la moyenne pour `plat` et `pente 2`), la contrainte `|Δh| ≤ 2` entre cases orthogonalement
 adjacentes, le minimum 0, le maximum ≤ 16, la reproductibilité, et les
 formules Everest / Mariana.
 
@@ -317,10 +349,16 @@ formules Everest / Mariana.
    « +1 (charge) » pour l'Avant-garde.
 4. **Sortie** : la sortie se déclenche en tapant la **case de la rangée de
    sortie de la colonne voulue** (la pièce sélectionnée elle-même si elle s'y
-   trouve déjà). Si cette case est aussi une destination ordinaire, on affiche
-   un `ButtonDialog` modal « Aller en c10 / Sortir par c10 / Annuler » ; sinon
-   un `ConfirmBox` modal. Texte spécial pour une Sentinelle qui sort en premier
-   (« sortir la Sentinelle en premier gagne la partie »).
+   trouve déjà). Cette case peut porter une autre action : destination
+   ordinaire, attaque, ou pièce amie à sélectionner (une sortie diagonale
+   d'Explorateur passe au-dessus d'une case occupée). Règle unique : si la
+   case porte **au moins deux** actions, `ButtonDialog` modal listant les
+   actions possibles dans l'ordre fixe « Aller en c10 » / « Attaquer en c10 »
+   / « Sélectionner la pièce en c10 » / « Sortir par c10 », puis « Annuler » ;
+   si la sortie est la seule action, `ConfirmBox` modal. Texte spécial pour
+   une Sentinelle qui sortirait en premier (« sortir la Sentinelle en premier
+   gagne la partie »). L'attaque garde son dialogue de calcul (étape 3),
+   ouvert après le choix « Attaquer ».
 5. **Tap ailleurs** → désélection.
 
 Les destinations spéciales de l'Explorateur (diagonale, saut) sont marquées
@@ -341,6 +379,27 @@ Le calcul `atteignables` + `attaques` est refait à chaque sélection, pas à
 chaque dessin : mettre le résultat en cache dans l'état partagé `S` du module
 (`S.selection`, `S.dests`, `S.attaques`, `S.sortie`), vidé après chaque coup —
 exactement le schéma de la rithmomachie.
+
+### 5.4 Textes d'état
+
+`texte_lignes: 3`. La base ajoute elle-même la dernière ligne « Dernier
+coup : … » (`Notation.ligne_dernier_coup`, docs/formats.md §4) ; le jeu
+fournit :
+
+- **ligne 1, trait et compteurs** : `Aux blancs — score 3 à 0 — coup 37/200`
+  (le numéro est celui du pli à jouer) ;
+- **ligne 2, contexte** : sans sélection `Touchez une de vos pièces.` ; avec
+  sélection le texte du §5.1 (`Avant-garde (force 2, mouvement 4) en d4`) ;
+  après un refus, la raison (`Case hors de portée.`) ;
+- **`noter_dernier!`** : camp + jeton brut du §8.1, comme les autres jeux
+  (`blancs e2xf4`, `noirs e1e0`) ;
+- **fin de partie** (ligne 1) : `Partie finie : <issue> (<raison>, <score>)`,
+  avec `<issue>` = `les blancs gagnent` / `les noirs gagnent` / `partie
+  nulle` et `<raison>` selon `fini.raison` : `sentinelle` → « Sentinelle
+  sortie la première », `deux_pieces` → « deux pièces sorties »,
+  `elimination` → « plus aucune pièce adverse », `limite` → « limite de 200
+  coups » (suivi de « aux points » ou « à l'avancée »), `repetition` →
+  « répétition de position », `blocage` → « aucun coup possible ».
 
 ## 6. Représentation de l'altitude en 2D (cœur du sujet)
 
@@ -541,7 +600,11 @@ qui autorise la profondeur 4–6 sans douleur — très en dessous du coût du G
 `def.controleur` réutilise `Adversaire.nouveau` avec une fabrique `moteur` (le
 schéma du Go, `MOD.MOTEUR_TEST` inclus comme couture de test).
 
-Niveaux (échelle par défaut 1..10) : traduire en `profondeur` et `temps`.
+Niveaux (échelle par défaut 1..10) : **rien à écrire**, la table commune
+`Recherche.NIVEAUX` de `bg_search` traduit déjà le niveau en profondeur, temps
+et bruit (même usage que la rithmomachie, via `Adversaire.nouveau
+{niveau: n}`). Seuls les poids de l'évaluation ci-dessus sont à ajuster par
+parties machine contre machine.
 
 Optionnel (lot 5) : `def.position_copie`, `coup_vers_brut`, `echelle_analyse`
 (à **calibrer par mesure**, jamais au jugé : médiane de |score| des meilleurs
@@ -565,7 +628,10 @@ Nouveau document : il reprend le §1 et le §11 de ce spec, en citant le moteur
 de référence officiel, plus les décisions prises sur les doutes. C'est le
 contrat de vérité du moteur ; les tests s'y réfèrent.
 
-### 10.3 Deux modifications partagées (additives) — à valider
+### 10.3 Deux modifications partagées (additives) — adoptées
+
+Toutes deux sont nécessaires : sans elles, une partie archivée perd sa carte.
+Elles sont additives et sans effet sur les autres jeux.
 
 1. **`bg_partie.moon`** : accepter trois en-têtes optionnels de plus
    (`Terrain`, `Graine`, `Relief`), écrits seulement s'ils existent, ignorés à
@@ -593,7 +659,7 @@ Chaque point ci-dessous a été vérifié dans le moteur de référence officiel
 | **D2** | **Attaque** : est-ce un déplacement sur la case ennemie ou une action séparée nécessitant l'adjacence ? | Déplacement sur la case ennemie : le coût total du chemin orthogonal (entrée dans la cible comprise) doit être ≤ le mouvement ; **aucune adjacence n'est requise** en début de tour. Le texte « adjacent » est contredit par le moteur et par le conseil de stratégie officiel « place tes Avant-gardes à exactement 4 de mouvement ». | Moteur |
 | **D3** | **Saut de l'Explorateur** : franchit-il une pièce sur la case intermédiaire ? | NON : la case intermédiaire doit être **vide et sur le plateau**. | Moteur |
 | **D4** | **Spéciaux de l'Explorateur** : permettent-ils d'**attaquer** et de **sortir** ? | OUI pour les deux ; les deux coups peuvent mener hors du plateau (sortie). | Moteur |
-| **D5** | **Aucun coup légal** (toutes les pièces bloquées) : les règles ne disent rien. | Le cas « plus aucune pièce sur le plateau » est couvert par l'élimination (D14). Reste le camp dont toutes les pièces sont bloquées : **décision d'auteur** — fin de partie, départage comme à la limite de 200 plis, raison `blocage`. Seule règle maison ; pas de `pass` au journal. | Décision d'auteur |
+| **D5** | **Aucun coup légal** (toutes les pièces bloquées) : les règles ne disent rien. | Le cas « plus aucune pièce sur le plateau » est couvert par l'élimination (D14). Pour un camp dont toutes les pièces sont bloquées : **le camp bloqué perd** (raison `blocage`), sans passe. Raisons : jouer est obligatoire (« After moving (or choosing to attack), your turn ends »), le passage de tour n'existe pas ; le jeu en ligne n'a aucune raison de fin « passe » ni « blocage », donc un joueur bloqué n'y peut que perdre au temps (`timeout`) ou par inactivité ; c'est aussi la règle des dames, déjà dans le plugin. Aucune discussion publique trouvée (Reddit, Hacker News, GitHub, DuckDuckGo ; BoardGameGeek inaccessible). | Décision d'auteur, déduite du jeu en ligne |
 | **D6** | **Plage de hauteurs** : les règles ne donnent pas le maximum. | 0..16, minimum ramené à 0 ; `|Δh| ≤ 2` entre cases orthogonalement adjacentes. | API du générateur + moteur |
 | **D7** | **Équité du terrain** : comment la garantir ? | Pas de symétrie, comme l'officiel (aucune des 39 cartes aléatoires échantillonnées n'est symétrique). L'équité est contrôlée par rejet sur le coût de traversée (§4, étape 6) : écart des sommes de coûts de sortie ≤ 7 %, écart du meilleur coût de Sentinelle ≤ 2 — bornes mesurées sur l'échantillon officiel. | Échantillon API |
 | **D8** | **Limite de 200** : plis ou tours complets ? | 200 **actions** (plis) : le compteur `moveCount` du moteur est incrémenté à chaque action, constante 200. | Moteur |
