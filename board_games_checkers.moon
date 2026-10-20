@@ -244,7 +244,7 @@ def_dames = (taille) ->
       return nil if n == 0
       -- Les camps alternent toujours aux Dames : coup impair = blancs.
       camp = if n % 2 == 1 then "blancs" else "noirs"
-      "Dernier coup : #{camp} #{jeu.journal[n]\gsub ' ', '-'}"
+      Notation.ligne_dernier_coup "#{camp} #{jeu.journal[n]\gsub ' ', '-'}"
 
     est_finie: -> jeu.winner != nil or jeu.nulle != nil
     -- Resultat d'une partie finie, pour l'archive et l'export PDN. Un camp qui

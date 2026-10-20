@@ -1030,7 +1030,7 @@ def = {
     n = #(S.journal or {})
     return nil if n == 0
     camp = n % 2 == 1 and "noirs" or "blancs"
-    "Dernier coup : #{camp} #{S.journal[n]}"
+    Notation.ligne_dernier_coup "#{camp} #{S.journal[n]}"
 
   -- Dessin du plateau et des pieces (tampon de la taille exacte du plateau).
   -- Quand le plateau est retourne (ctx.orientation), cases, pieces, selection

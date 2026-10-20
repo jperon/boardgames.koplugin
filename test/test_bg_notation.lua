@@ -61,6 +61,12 @@ push(helpers.runTest("joindre / separer : aller-retour, vide", function()
   helpers.assertEqual(#Notation.separer(""), 0)
   return helpers.assertEqual(#Notation.separer(nil), 0)
 end))
+push(helpers.runTest("ligne_dernier_coup : libellé commun, nil sans coup", function()
+  helpers.assertEqual(Notation.ligne_dernier_coup("blancs e2e4"), "Dernier coup : blancs e2e4")
+  helpers.assertEqual(Notation.ligne_dernier_coup("noirs passe"), "Dernier coup : noirs passe")
+  helpers.assertEqual(Notation.ligne_dernier_coup(nil), nil)
+  return helpers.assertEqual(Notation.ligne_dernier_coup(""), nil)
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

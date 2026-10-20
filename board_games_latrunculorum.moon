@@ -339,9 +339,7 @@ def = {
   -- « Dernier coup : blancs d4 »
   noter_dernier: ->
     return nil if #etat.journal == 0
-    prefixe = _("Dernier coup : ")
-    camp = joueurs[etat.camps[#etat.journal]]
-    "#{prefixe}#{camp} #{etat.journal[#etat.journal]}"
+    Notation.ligne_dernier_coup "#{joueurs[etat.camps[#etat.journal]]} #{etat.journal[#etat.journal]}"
 
   -- Lit la sauvegarde (export du moteur + journal) ; laisse l'etat initial si
   -- absente ou illisible.

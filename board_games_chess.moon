@@ -27,6 +27,7 @@ import floor, max, min from math
 import format from string
 import concat, remove from table
 import unicode from require"bg_utf8"
+Notation = require "bg_notation"
 jeu = require"bg_echecs"
 AdversaireUci = require"adversaire_uci"
 CoupsUci = require"coups_uci"
@@ -627,8 +628,9 @@ def = {
   -- Ligne d'etat « Dernier coup : … ». Le camp est deduit de la parite du
   -- journal (coup impair = blancs) ; nil tant que la partie n'a pas commence.
   noter_dernier: ->
-    return nil if #coups_uci == 0
-    "Dernier coup : #{#coups_uci % 2 == 1 and 'blancs' or 'noirs'} #{coups_uci[#coups_uci]}"
+    n = #coups_uci
+    return nil if n == 0
+    Notation.ligne_dernier_coup "#{n % 2 == 1 and 'blancs' or 'noirs'} #{coups_uci[n]}"
 
   -- Rejoue une liste de coups UCI depuis la position de depart. Remet la
   -- partie a neuf comme `nouvelle_partie_humaine` (coups, promotion en

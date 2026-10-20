@@ -317,7 +317,7 @@ def_dames = function(taille)
       else
         camp = "noirs"
       end
-      return "Dernier coup : " .. tostring(camp) .. " " .. tostring(jeu.journal[n]:gsub(' ', '-'))
+      return Notation.ligne_dernier_coup(tostring(camp) .. " " .. tostring(jeu.journal[n]:gsub(' ', '-')))
     end,
     est_finie = function()
       return jeu.winner ~= nil or jeu.nulle ~= nil

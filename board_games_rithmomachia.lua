@@ -1172,7 +1172,7 @@ def = {
       return nil
     end
     local camp = n % 2 == 1 and "noirs" or "blancs"
-    return "Dernier coup : " .. tostring(camp) .. " " .. tostring(S.journal[n])
+    return Notation.ligne_dernier_coup(tostring(camp) .. " " .. tostring(S.journal[n]))
   end,
   dessiner = function(bb, u, ctx)
     S.font = S.font or Font:getFace("scfont", ui_common.taille_px_vers_police(max(8, floor(u * 0.28))))

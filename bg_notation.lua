@@ -37,4 +37,11 @@ Notation.separer = function(texte)
   end
   return _accum_0
 end
+Notation.LIBELLE_DERNIER_COUP = "Dernier coup : "
+Notation.ligne_dernier_coup = function(texte)
+  if not (texte and texte ~= "") then
+    return nil
+  end
+  return Notation.LIBELLE_DERNIER_COUP .. texte
+end
 return Notation

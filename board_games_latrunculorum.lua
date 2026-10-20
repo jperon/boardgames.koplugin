@@ -452,9 +452,7 @@ local def = {
     if #etat.journal == 0 then
       return nil
     end
-    local prefixe = _("Dernier coup : ")
-    local camp = joueurs[etat.camps[#etat.journal]]
-    return tostring(prefixe) .. tostring(camp) .. " " .. tostring(etat.journal[#etat.journal])
+    return Notation.ligne_dernier_coup(tostring(joueurs[etat.camps[#etat.journal]]) .. " " .. tostring(etat.journal[#etat.journal]))
   end,
   charger_sauvegarde = function()
     local ok, s = pcall(function()

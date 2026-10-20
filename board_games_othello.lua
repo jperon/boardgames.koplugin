@@ -143,7 +143,7 @@ local def = {
     if not (#jeu.journal > 0) then
       return nil
     end
-    return "Dernier coup : " .. tostring(joueurs[jeu.camps[#jeu.camps]]) .. " " .. tostring(jeu.journal[#jeu.journal])
+    return Notation.ligne_dernier_coup(tostring(joueurs[jeu.camps[#jeu.camps]]) .. " " .. tostring(jeu.journal[#jeu.journal]))
   end,
   est_finie = function()
     return (select(2, jeu:coup_possible()))

@@ -104,7 +104,7 @@ def = {
     Partie.nouvelle {jeu: "othello", coups: coups, resultat: "*", config: {}}
   noter_dernier: ->
     return nil unless #jeu.journal > 0
-    "Dernier coup : #{joueurs[jeu.camps[#jeu.camps]]} #{jeu.journal[#jeu.journal]}"
+    Notation.ligne_dernier_coup "#{joueurs[jeu.camps[#jeu.camps]]} #{jeu.journal[#jeu.journal]}"
 
   est_finie: -> (select 2, jeu\coup_possible!)
   resultat_partie: ->

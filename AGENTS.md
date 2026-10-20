@@ -78,7 +78,10 @@ en « Dernier coup : … » dans la zone d'état ; le journal fait partie de
 l'état (annulation, sauvegarde, rechargement). Le module pur `bg_notation`
 fournit les noms de cases (`Notation.nom` / `Notation.case`), la rotation de
 180° d'affichage (`Notation.pivoter`) et la sérialisation d'une liste
-(`Notation.joindre` / `Notation.separer`).
+(`Notation.joindre` / `Notation.separer`). La ligne d'état « Dernier coup :
+… » est assemblée par `Notation.ligne_dernier_coup texte_du_coup` (nil si
+le coup est absent) ; chaque jeu ne fournit que le texte propre au coup
+(« blancs e2e4 », « noirs passe »…).
 
 **Le détail exact (nommage des cases et exceptions, format brut d'un coup
 pour les cinq jeux, ligne du journal dans chaque `.sav`, contrat

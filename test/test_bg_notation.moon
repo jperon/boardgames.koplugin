@@ -48,5 +48,11 @@ push helpers.runTest "joindre / separer : aller-retour, vide", ->
   helpers.assertEqual #Notation.separer(""), 0
   helpers.assertEqual #Notation.separer(nil), 0
 
+push helpers.runTest "ligne_dernier_coup : libellé commun, nil sans coup", ->
+  helpers.assertEqual Notation.ligne_dernier_coup("blancs e2e4"), "Dernier coup : blancs e2e4"
+  helpers.assertEqual Notation.ligne_dernier_coup("noirs passe"), "Dernier coup : noirs passe"
+  helpers.assertEqual Notation.ligne_dernier_coup(nil), nil
+  helpers.assertEqual Notation.ligne_dernier_coup(""), nil
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

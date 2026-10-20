@@ -23,6 +23,7 @@ do
 end
 local unicode
 unicode = require("bg_utf8").unicode
+local Notation = require("bg_notation")
 local jeu = require("bg_echecs")
 local AdversaireUci = require("adversaire_uci")
 local CoupsUci = require("coups_uci")
@@ -801,10 +802,11 @@ local def = {
     return _accum_0
   end,
   noter_dernier = function()
-    if #coups_uci == 0 then
+    local n = #coups_uci
+    if n == 0 then
       return nil
     end
-    return "Dernier coup : " .. tostring(#coups_uci % 2 == 1 and 'blancs' or 'noirs') .. " " .. tostring(coups_uci[#coups_uci])
+    return Notation.ligne_dernier_coup(tostring(n % 2 == 1 and 'blancs' or 'noirs') .. " " .. tostring(coups_uci[n]))
   end,
   rejouer = function(liste)
     if not (type(liste) == "table") then

@@ -29,4 +29,13 @@ Notation.joindre = (liste) -> concat liste, "|"
 
 Notation.separer = (texte) -> [c for c in (texte or "")\gmatch "[^|]+"]
 
+-- Ligne d'etat commune « Dernier coup : … ». `texte` est la partie propre au
+-- jeu (« blancs e2e4 », « noirs passe », « blancs c3-e5-g7 »…) ; nil (ou vide)
+-- quand aucun coup n'a ete joue, la base n'ajoute alors aucune ligne.
+Notation.LIBELLE_DERNIER_COUP = "Dernier coup : "
+
+Notation.ligne_dernier_coup = (texte) ->
+  return nil unless texte and texte != ""
+  Notation.LIBELLE_DERNIER_COUP .. texte
+
 Notation
