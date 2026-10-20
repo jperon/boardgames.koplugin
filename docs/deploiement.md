@@ -47,10 +47,20 @@ Sélectionner l'APK correspondant à l'architecture de l'appareil
 
 `tools/package-plugin.sh` rassemble **uniquement** ce dont KOReader a besoin
 à l'exécution (fichiers `.lua` compilés de la racine, `_meta.lua`, `main.lua`,
-données `*.csv`, dossier `icons/` s'il existe). Il exclut les sources `.moon`,
-la documentation, `test/`, `tools/`, les sauvegardes `*.sav` et les réglages
-utilisateur `bg_reglages_*.lua`. Il échoue si un module requis par un
-`require` du code embarqué manque.
+données `*.csv`, dossier `icons/` s'il existe) **plus la documentation de
+règles lisible sur la liseuse** : tous les `*.md` de la racine sauf les
+documents de développement (`AGENTS.md`, `MOONSCRIPT.md`) et tous les
+`docs/regles/*.md`, l'arborescence relative étant conservée (`docs/regles/…`
+reste à cet endroit dans le paquet). Ajouter une doc de règles ne demande donc
+**aucune** retouche du script : il suffit de créer le fichier.
+
+Restent exclus les sources `.moon`, la documentation de développement
+(`AGENTS.md`, `MOONSCRIPT.md`, `docs/superpowers/`, `docs/deploiement.md`,
+`docs/stockfish.md`, `docs/formats.md` et tout autre sous-dossier de `docs/`),
+`test/`, `tools/`, les sauvegardes `*.sav` et les réglages utilisateur
+`bg_reglages_*.lua`. `Rithmomachia.md` est en plus **obligatoire** (ouvert au
+runtime par `show_rules`) : son absence fait échouer le script. Le script
+échoue aussi si un module requis par un `require` du code embarqué manque.
 
 ```sh
 tools/package-plugin.sh /tmp/boardgames.koplugin

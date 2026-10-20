@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
 # Prepare un dossier de deploiement PROPRE pour le plugin boardgames, contenant
 # uniquement ce dont KOReader a besoin a l'execution (code compile *.lua, fichier
-# _meta.lua, main.lua, donnees *.csv lues au runtime, fichiers de regles *.md
-# OUVERTS au runtime, ressources eventuelles).
+# _meta.lua, main.lua, donnees *.csv lues au runtime, DOCUMENTATION DE REGLES
+# lisible sur la liseuse, ressources eventuelles).
 #
 # Usage : tools/package-plugin.sh <dossier_destination>
 #
-# Sont EXCLUS : test/, docs/, tools/, les sources *.moon, la DOCUMENTATION *.md
-# (MOONSCRIPT.md, AGENTS.md, Latrunculorum.md, docs/**), Conversation.txt, log,
-# *.sdr, .git*, tests/, les sauvegardes *.sav et les reglages utilisateur
+# Sont EXCLUS : test/, tools/, les sources *.moon, la DOCUMENTATION DE
+# DEVELOPPEMENT (AGENTS.md, MOONSCRIPT.md a la racine ; docs/superpowers/,
+# docs/deploiement.md, docs/stockfish.md, docs/formats.md), Conversation.txt,
+# log, *.sdr, .git*, les sauvegardes *.sav et les reglages utilisateur
 # bg_reglages_*.lua.
 #
-# Regle des *.md : un fichier de regles n'est copie que s'il est LU A
-# L'EXECUTION par le code du plugin (aujourd'hui Rithmomachia.md, ouvert par
-# `show_rules`). La liste est explicite (FICHIERS_REGLES) : ne jamais elargir a
-# `*.md`, sinon la documentation partirait dans le paquet. Un fichier de cette
-# liste absent de la racine du plugin fait echouer le script (paquet incomplet).
+# Regle des *.md (pas de liste fichier par fichier, pour qu'une nouvelle doc de
+# regles soit embarquee sans retoucher ce script) :
+#   - tous les *.md de la RACINE, sauf AGENTS.md et MOONSCRIPT.md ;
+#   - tous les docs/regles/*.md.
+# L'arborescence relative est conservee (docs/regles/x.md reste a cet endroit
+# dans le paquet). Rithmomachia.md est en plus OBLIGATOIRE : il est ouvert au
+# runtime par `show_rules`, et son absence fait echouer le script (paquet
+# incomplet). Tout autre sous-dossier de docs/ reste exclu.
 #
 # Le script imprime la liste des fichiers copies et la taille totale, puis
 # verifie que tout module du plugin requis par un `require` du code embarque est
@@ -35,9 +39,10 @@ Usage : tools/package-plugin.sh <dossier_destination>
 
 Prepare <dossier_destination> (recree) avec uniquement les fichiers
 d'execution du plugin : *.lua de la racine (hors bg_reglages_*.lua), les
-donnees *.csv lues au runtime, les fichiers de regles *.md lus au runtime
-(liste explicite FICHIERS_REGLES ; la documentation *.md reste exclue) et le
-dossier icons/ s'il existe.
+donnees *.csv lues au runtime, la documentation de regles (*.md de la racine
+sauf AGENTS.md et MOONSCRIPT.md, plus docs/regles/*.md, arborescence
+conservee) et le dossier icons/ s'il existe. La documentation de
+developpement reste exclue.
 
 Variables : PLUGIN_ROOT (racine du plugin, defaut : parent de tools/).
 EOF
@@ -86,11 +91,41 @@ for f in "$PLUGIN_ROOT"/*.csv; do
   copies=$((copies + 1))
 done
 
-# Fichiers de regles OUVERTS AU RUNTIME par le code du plugin. Liste explicite :
+# --- Documentation de regles (*.md) ----------------------------------------
+# Regle simple et stable : *.md de la RACINE sauf les documents de developpement
+# (AGENTS.md, MOONSCRIPT.md), plus docs/regles/*.md. Une nouvelle doc de regles
+# est ainsi embarquee sans retoucher ce script.
+DOCS_DEV_RACINE=(AGENTS.md MOONSCRIPT.md)
+
+for f in "$PLUGIN_ROOT"/*.md; do
+  [ -e "$f" ] || continue
+  base="$(basename "$f")"
+  exclu=0
+  for dev in "${DOCS_DEV_RACINE[@]}"; do
+    [ "$base" = "$dev" ] && exclu=1
+  done
+  [ "$exclu" -eq 1 ] && continue
+  cp -p "$f" "$DEST/"
+  copies=$((copies + 1))
+done
+
+# Docs de regles rangees sous docs/regles/ : arborescence relative conservee.
+if [ -d "$PLUGIN_ROOT/docs/regles" ]; then
+  mkdir -p "$DEST/docs/regles"
+  for f in "$PLUGIN_ROOT"/docs/regles/*.md; do
+    [ -e "$f" ] || continue
+    cp -p "$f" "$DEST/docs/regles/"
+    copies=$((copies + 1))
+  done
+  rmdir "$DEST/docs/regles" 2>/dev/null || true
+  rmdir "$DEST/docs" 2>/dev/null || true
+fi
+
+# Fichiers de regles OBLIGATOIRES : OUVERTS AU RUNTIME par le code du plugin.
 #   - Rithmomachia.md : ouvert par `show_rules` dans board_games_rithmomachia.moon
 #     (ReaderUI:showReader).
-# Volontairement ABSENTS : AGENTS.md, MOONSCRIPT.md, Latrunculorum.md (jamais lu
-# a l'execution : bg_regles.moon fournit le texte des regles) et docs/**.md.
+# Ils sont deja copies par la regle *.md ci-dessus ; on verifie ici qu'ils
+# existent (paquet incomplet sinon).
 FICHIERS_REGLES=(
   Rithmomachia.md
 )
@@ -98,8 +133,6 @@ FICHIERS_REGLES=(
 for base in "${FICHIERS_REGLES[@]}"; do
   f="$PLUGIN_ROOT/$base"
   [ -f "$f" ] || die "fichier de regles lu au runtime introuvable : $f"
-  cp -p "$f" "$DEST/"
-  copies=$((copies + 1))
 done
 
 if [ -d "$PLUGIN_ROOT/icons" ]; then

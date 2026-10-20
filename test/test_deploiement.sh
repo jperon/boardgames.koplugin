@@ -51,21 +51,41 @@ sortie="$(bash "$PACKAGE" "$dest" 2>&1)"; rc=$?
 [ -f "$dest/main.lua" ] && pass "paquet : main.lua present" || fail "paquet : main.lua absent"
 [ -f "$dest/_meta.lua" ] && pass "paquet : _meta.lua present" || fail "paquet : _meta.lua absent"
 [ -f "$dest/rithmomachia.csv" ] && pass "paquet : rithmomachia.csv present" || fail "paquet : rithmomachia.csv absent"
-# Regles LUES A L'EXECUTION : `show_rules` ouvre Rithmomachia.md (absent avant
-# la correction, alors que tools/package-plugin.sh excluait tous les *.md).
+# Regles LUES A L'EXECUTION : `show_rules` ouvre Rithmomachia.md.
 [ -f "$dest/Rithmomachia.md" ] && pass "paquet : Rithmomachia.md present (regles lues au runtime)" \
   || fail "paquet : Rithmomachia.md absent (show_rules ne trouvera rien)"
+# Regle *.md : toute la doc de regles part sur la liseuse.
+[ -f "$dest/Latrunculorum.md" ] && pass "paquet : Latrunculorum.md present (regles)" \
+  || fail "paquet : Latrunculorum.md absent (regles non embarquees)"
+nb_regles=0
+for f in "$RACINE"/docs/regles/*.md; do
+  [ -e "$f" ] || continue
+  rel="docs/regles/$(basename "$f")"
+  nb_regles=$((nb_regles + 1))
+  [ -f "$dest/$rel" ] && pass "paquet : $rel present (arborescence conservee)" \
+    || fail "paquet : $rel absent"
+done
+[ "$nb_regles" -gt 0 ] && pass "paquet : $nb_regles doc(s) docs/regles/*.md verifiee(s)" \
+  || fail "aucun docs/regles/*.md dans le depot (test sans objet)"
 
 nb_lua="$(find "$dest" -maxdepth 1 -name '*.lua' | wc -l | tr -d ' ')"
 [ "$nb_lua" -gt 0 ] && pass "paquet : $nb_lua fichier(s) .lua inclus" || fail "paquet : aucun .lua"
 
-# Seuls les fichiers de regles lus au runtime passent : la documentation reste
-# dehors, et notamment Latrunculorum.md (jamais ouvert par le code).
-for motif in '*.moon' 'Conversation.txt' 'MOONSCRIPT.md' 'AGENTS.md' 'Latrunculorum.md' '*.sav' '*.sdr'; do
+# Les sources et la documentation de DEVELOPPEMENT restent dehors.
+for motif in '*.moon' 'Conversation.txt' '*.sav' '*.sdr'; do
   nb="$(find "$dest" -name "$motif" | wc -l | tr -d ' ')"
   [ "$nb" -eq 0 ] && pass "paquet : aucun $motif" || fail "paquet : $motif present ($nb)"
 done
-for d in test docs tools; do
+for exclu in AGENTS.md MOONSCRIPT.md docs/deploiement.md docs/stockfish.md docs/formats.md; do
+  [ ! -e "$dest/$exclu" ] && pass "paquet : $exclu exclu" || fail "paquet : $exclu inclus"
+done
+[ ! -e "$dest/docs/superpowers" ] && pass "paquet : docs/superpowers exclu" \
+  || fail "paquet : docs/superpowers inclus"
+# Seul docs/regles est admis sous docs/.
+nb_docs="$(find "$dest/docs" -type f ! -path "$dest/docs/regles/*" 2>/dev/null | wc -l | tr -d ' ')"
+[ "$nb_docs" -eq 0 ] && pass "paquet : docs/ limite a docs/regles" \
+  || fail "paquet : $nb_docs fichier(s) hors docs/regles sous docs/"
+for d in test tools; do
   [ ! -e "$dest/$d" ] && pass "paquet : dossier $d exclu" || fail "paquet : dossier $d inclus"
 done
 
@@ -78,12 +98,16 @@ contient "paquet : affiche la taille" "$sortie" "taille totale"
 # ===========================================================================
 
 faux="$tmp/fauxplugin"
-mkdir -p "$faux"
+mkdir -p "$faux/docs/regles"
 cp "$RACINE/main.lua" "$RACINE/_meta.lua" "$faux/"
 cp "$RACINE/rithmomachia.csv" "$RACINE/Rithmomachia.md" "$faux/"
 printf 'return {}\n' > "$faux/bg_reglages_joueur.lua"
 printf 'x\n' > "$faux/partie.sav"
-printf 'ignorer\n' > "$faux/notes.md"
+printf 'regles maison\n' > "$faux/Latrunculorum.md"
+printf 'developpement\n' > "$faux/AGENTS.md"
+printf 'developpement\n' > "$faux/MOONSCRIPT.md"
+printf 'reference\n' > "$faux/docs/regles/ref.md"
+printf 'developpement\n' > "$faux/docs/deploiement.md"
 sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" "$tmp/paquet-faux" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && pass "paquet factice : code 0" || { fail "paquet factice : code $rc"; echo "$sortie" >&2; }
 [ -e "$tmp/paquet-faux/bg_reglages_joueur.lua" ] && fail "paquet : bg_reglages_*.lua devrait etre exclu" \
@@ -92,8 +116,16 @@ sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" "$tmp/paquet-faux" 2>&1)"; rc=$?
   || pass "paquet : *.sav exclu"
 [ -e "$tmp/paquet-faux/Rithmomachia.md" ] && pass "paquet factice : Rithmomachia.md copie" \
   || fail "paquet factice : Rithmomachia.md absent"
-[ -e "$tmp/paquet-faux/notes.md" ] && fail "paquet : un *.md hors liste devrait etre exclu" \
-  || pass "paquet : les *.md hors liste explicite sont exclus"
+# Regle *.md : les docs de regles de la racine et docs/regles/ passent...
+[ -e "$tmp/paquet-faux/Latrunculorum.md" ] && pass "paquet factice : *.md de racine (Latrunculorum.md) copie" \
+  || fail "paquet factice : Latrunculorum.md absent"
+[ -e "$tmp/paquet-faux/docs/regles/ref.md" ] && pass "paquet factice : docs/regles/*.md copie (arborescence)" \
+  || fail "paquet factice : docs/regles/ref.md absent"
+# ... la documentation de developpement non.
+for exclu in AGENTS.md MOONSCRIPT.md docs/deploiement.md; do
+  [ -e "$tmp/paquet-faux/$exclu" ] && fail "paquet : $exclu devrait etre exclu" \
+    || pass "paquet : $exclu exclu"
+done
 
 # ... et un fichier de regles lu au runtime manquant fait echouer le paquet.
 faux_sans_regles="$tmp/fauxplugin-sans-regles"
