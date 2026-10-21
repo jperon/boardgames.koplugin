@@ -928,6 +928,82 @@ push(helpers.runTest("module charge : une partie existe avant toute nouvelle par
   helpers.assertEqual(M.def.joueur_au_trait(), 1, "joueur_au_trait sans nouvelle partie")
   return helpers.assertTrue(#M.def.texte_statut() >= 1, "texte_statut sans nouvelle partie")
 end))
+push(helpers.runTest("analyse : coup_vers_brut et evaluation par bg_search", function()
+  def.nouvelle_partie_humaine({ })
+  local pos = def.position_ia()
+  local c = pos:coups()[1]
+  helpers.assertEqual(def.coup_vers_brut(c), pos:jeton(c), "coup brut = jeton")
+  helpers.assertEqual(def.echelle_analyse, 40, "echelle calibree")
+  local R = require("bg_search")
+  local sc = R.scores_racine(pos, {
+    profondeur = 2,
+    elaguer = true
+  })
+  return helpers.assertTrue(#sc > 0, "scores de la racine")
+end))
+push(helpers.runTest("analyse : bg_eval_search sur une position de Traversal", function()
+  local FauxUIM = require("test.faux_uimanager")
+  local EvalSearch = require("bg_eval_search")
+  local evaluer
+  evaluer = function(position)
+    local uim = FauxUIM.nouveau()
+    local ev = EvalSearch.nouveau({
+      uimanager = uim,
+      tranche = 50,
+      profondeur = 2,
+      echelle = def.echelle_analyse,
+      coup_vers_brut = def.coup_vers_brut
+    })
+    local rendu = nil
+    ev:evaluer({
+      k = 0,
+      position = position
+    }, function(r)
+      rendu = r
+    end)
+    uim:avancer(100000)
+    return rendu
+  end
+  def.nouvelle_partie_humaine({ })
+  local pos = def.position_ia()
+  local r = evaluer(pos)
+  helpers.assertTrue(r ~= nil, "un resultat")
+  helpers.assertFalse(r.terminale, "position non terminale")
+  helpers.assertTrue(r.wp > 0 and r.wp < 1, "wp dans ]0,1[ (" .. tostring(r.wp) .. ")")
+  helpers.assertTrue(pos:coup_depuis_jeton(r.meilleur) ~= nil, "meilleur coup brut legal (" .. tostring(r.meilleur) .. ")")
+  local hs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for y = 1, 10 do
+      do
+        local _accum_1 = { }
+        local _len_1 = 1
+        for x = 1, 10 do
+          _accum_1[_len_1] = 0
+          _len_1 = _len_1 + 1
+        end
+        _accum_0[_len_0] = _accum_1
+      end
+      _len_0 = _len_0 + 1
+    end
+    hs = _accum_0
+  end
+  local fin = Traversal.vide(hs, 1)
+  fin:poser(5, 1, "sentinelle", 1)
+  fin:poser(1, 5, "explorateur", 2)
+  local _list_0 = fin:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if c.genre == "sortie" then
+      fin:jouer(c)
+      break
+    end
+  end
+  local r2 = evaluer(fin)
+  helpers.assertTrue(r2.terminale, "fin de partie terminale")
+  return helpers.assertEqual(r2.wp, 0, "le camp au trait (noirs) a perdu")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

@@ -77,7 +77,11 @@ EvalSearch.avancer_tranche = function(self)
   if self.pret then
     local pret
     pret, self.pret = self.pret, nil
-    self:rendre(pret)
+    local rappel = self.rappel
+    self.rappel = nil
+    if rappel and not self.ferme then
+      rappel(pret)
+    end
     return 
   end
   if not (self.recherche) then

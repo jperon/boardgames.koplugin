@@ -147,17 +147,26 @@ push(helpers.runTest("terminale : mat (0), pat (1/2), victoire (1)", function()
   })
   helpers.assertTrue(r1.terminale, "mat/victoire = terminale")
   helpers.assertEqual(r1.meilleur, nil, "pas de meilleur coup")
+  helpers.assertEqual(r1.wp, 0, "camp au trait battu")
   local r2 = evaluer_etendre(ev, {
     k = 5,
     position = Morpion.nouveau("OOO......")
   })
   helpers.assertTrue(r2.terminale)
-  helpers.assertEqual(r2.wp, 0.5, "position nulle")
+  helpers.assertEqual(r2.wp, 0, "camp au trait battu")
   local r3 = evaluer_etendre(ev, {
     k = 9,
     position = Morpion.nouveau("XOXXXOOOX")
   })
-  return helpers.assertEqual(r3.wp, 0.5, "partie nulle")
+  helpers.assertEqual(r3.wp, 0, "camp au trait battu")
+  local m4 = Morpion.nouveau("XOXXOOOXX")
+  if m4:fin() == 0 then
+    local r4 = evaluer_etendre(ev, {
+      k = 9,
+      position = m4
+    })
+    return helpers.assertEqual(r4.wp, 0.5, "partie nulle")
+  end
 end))
 push(helpers.runTest("non bloquant : le rappel n'arrive qu'après plusieurs tranches", function()
   local uim = FauxUIM.nouveau()

@@ -850,6 +850,11 @@ def = {
     end
     return Notation.ligne_dernier_coup(tostring(joueurs[camp]) .. " " .. tostring(jetons[n]))
   end,
+  coup_vers_brut = function(coup)
+    return Traversal.jeton(S.jeu, coup)
+  end,
+  echelle_analyse = 40,
+  profondeur_analyse = 3,
   joueur_au_trait = function()
     return S.jeu:joueur()
   end,

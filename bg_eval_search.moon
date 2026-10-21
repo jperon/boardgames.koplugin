@@ -111,8 +111,13 @@ EvalSearch.avancer_tranche = =>
   @tache = nil
   return if @ferme
   if @pret
+    -- Résultat terminal DÉJÀ construit par `evaluer` : il est rendu tel quel.
+    -- (Le passer à `rendre`, qui attend une LISTE de scores, le prenait pour
+    -- une position sans coup et rendait toujours wp 0,5, même perdue/gagnée.)
     pret, @pret = @pret, nil
-    @rendre pret
+    rappel = @rappel
+    @rappel = nil
+    rappel pret if rappel and not @ferme
     return
   return unless @recherche
   fini, scores = @recherche\avancer_scores @tranche

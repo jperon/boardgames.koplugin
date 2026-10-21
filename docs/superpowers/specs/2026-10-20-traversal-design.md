@@ -650,7 +650,14 @@ Elles sont additives et sans effet sur les autres jeux.
    (case MOTEUR, comme `def.tap`), l'appeler ; sans ce crochet, comportement
    inchangé. Additive : aucun autre jeu ne le définit.
 
-Aucune autre modification de la base n'est prévue. Si une quatrième devenait
+4. **`bg_eval_search.moon`** (correctif, 2026-10-21, trouvé en branchant
+   l'analyse de Traversal) : le résultat d'une position TERMINALE, déjà
+   construit par `evaluer`, était repassé à `rendre`, qui attend une liste de
+   scores : tous les jeux recevaient wp 0,5 pour une partie gagnée ou perdue.
+   Il est désormais rendu tel quel ; `test_eval_search` attendait la valeur
+   fausse et a été corrigé.
+
+Aucune autre modification de la base n'est prévue. Si une cinquième devenait
 nécessaire, la documenter ici **avant** de la coder.
 
 ## 11. Résolution des doutes

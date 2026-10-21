@@ -823,5 +823,53 @@ push helpers.runTest "module charge : une partie existe avant toute nouvelle par
   helpers.assertEqual M.def.joueur_au_trait!, 1, "joueur_au_trait sans nouvelle partie"
   helpers.assertTrue #M.def.texte_statut! >= 1, "texte_statut sans nouvelle partie"
 
+-- Crochets d'analyse : le coup brut d'un coup du moteur est son jeton, et
+-- bg_eval_search (en memoire) evalue une position de Traversal sans erreur.
+push helpers.runTest "analyse : coup_vers_brut et evaluation par bg_search", ->
+  def.nouvelle_partie_humaine {}
+  pos = def.position_ia!
+  c = pos\coups![1]
+  helpers.assertEqual def.coup_vers_brut(c), pos\jeton(c), "coup brut = jeton"
+  helpers.assertEqual def.echelle_analyse, 40, "echelle calibree"
+  R = require "bg_search"
+  sc = R.scores_racine pos, {profondeur: 2, elaguer: true}
+  helpers.assertTrue #sc > 0, "scores de la racine"
+
+-- L'evaluateur REEL de l'analyse (bg_eval_search, celui que la base choisit
+-- pour Traversal) rend un wp, un meilleur coup brut legal, et traite une fin
+-- de partie comme terminale (contrat de fin!).
+push helpers.runTest "analyse : bg_eval_search sur une position de Traversal", ->
+  FauxUIM = require "test.faux_uimanager"
+  EvalSearch = require "bg_eval_search"
+  evaluer = (position) ->
+    uim = FauxUIM.nouveau!
+    ev = EvalSearch.nouveau {
+      uimanager: uim, tranche: 50, profondeur: 2
+      echelle: def.echelle_analyse, coup_vers_brut: def.coup_vers_brut
+    }
+    rendu = nil
+    ev\evaluer {k: 0, :position}, (r) -> rendu = r
+    uim\avancer 100000
+    rendu
+  def.nouvelle_partie_humaine {}
+  pos = def.position_ia!
+  r = evaluer pos
+  helpers.assertTrue r != nil, "un resultat"
+  helpers.assertFalse r.terminale, "position non terminale"
+  helpers.assertTrue r.wp > 0 and r.wp < 1, "wp dans ]0,1[ (#{r.wp})"
+  helpers.assertTrue pos\coup_depuis_jeton(r.meilleur) != nil, "meilleur coup brut legal (#{r.meilleur})"
+  -- Fin de partie : Sentinelle blanche sortie en premier.
+  hs = [[0 for x = 1, 10] for y = 1, 10]
+  fin = Traversal.vide hs, 1
+  fin\poser 5, 1, "sentinelle", 1
+  fin\poser 1, 5, "explorateur", 2
+  for c in *fin\coups!
+    if c.genre == "sortie"
+      fin\jouer c
+      break
+  r2 = evaluer fin
+  helpers.assertTrue r2.terminale, "fin de partie terminale"
+  helpers.assertEqual r2.wp, 0, "le camp au trait (noirs) a perdu"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

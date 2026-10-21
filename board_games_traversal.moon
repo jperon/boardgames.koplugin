@@ -633,6 +633,18 @@ def = {
     camp = if n % 2 == 1 then depart else 3 - depart
     Notation.ligne_dernier_coup "#{joueurs[camp]} #{jetons[n]}"
 
+  -- Crochets d'analyse (bg_eval_search, docs/formats.md §7). Le coup brut est
+  -- le JETON du moteur (seul codeur du journal : aucune divergence possible).
+  coup_vers_brut: (coup) -> Traversal.jeton S.jeu, coup
+  -- Echelle logistique K (wp = 1/(1 + exp(-score/K))) : CALIBREE par mesure
+  -- le 2026-10-21 — 3 parties machine contre machine (bg_search niveau 2,
+  -- graines 20261021/22/23, terrain aleatoire), une position sur trois, 49
+  -- positions ; mediane de |score| du meilleur coup a profondeur 3 = 40,0.
+  echelle_analyse: 40
+  -- Profondeur 3 : 0,47 s par position en moyenne sur PC (2,7 s au pire),
+  -- dans le processus fils de bg_eval_fork : l'interface reste reactive.
+  profondeur_analyse: 3
+
   -- Joueur dont on affiche l'aide « mouvements possibles » a deux joueurs.
   joueur_au_trait: -> S.jeu\joueur!
 

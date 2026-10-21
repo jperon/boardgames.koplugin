@@ -138,17 +138,25 @@ push helpers.runTest "terminale : mat (0), pat (1/2), victoire (1)", ->
     echelle: K
     coup_vers_brut: brut_valeur
   }
-  -- « XXXOO.... » : les X (au trait) viennent de gagner.
+  -- « XXXOO.... » : les X viennent de gagner, les O sont au trait et ont
+  -- perdu (fin! = −MAT) : wp 0. (Ce test attendait 0,5 : un résultat
+  -- terminal était repassé à `rendre` et toujours rendu nul.)
   r1 = evaluer_etendre ev, {k: 5, position: Morpion.nouveau "XXXOO...."}
   helpers.assertTrue r1.terminale, "mat/victoire = terminale"
   helpers.assertEqual r1.meilleur, nil, "pas de meilleur coup"
-  -- « OOOXX.XX. » : les X sont mates, c'est donc à eux de jouer.
+  helpers.assertEqual r1.wp, 0, "camp au trait battu"
+  -- « OOO...... » : les O ont gagné, les X sont au trait : wp 0.
   r2 = evaluer_etendre ev, {k: 5, position: Morpion.nouveau "OOO......"}
   helpers.assertTrue r2.terminale
-  helpers.assertEqual r2.wp, 0.5, "position nulle"
-  -- Plateau plein sans ligne gagnante : nulle.
+  helpers.assertEqual r2.wp, 0, "camp au trait battu"
+  -- « XOXXXOOOX » : diagonale X (cases 1, 5, 9), les O au trait ont perdu.
   r3 = evaluer_etendre ev, {k: 9, position: Morpion.nouveau "XOXXXOOOX"}
-  helpers.assertEqual r3.wp, 0.5, "partie nulle"
+  helpers.assertEqual r3.wp, 0, "camp au trait battu"
+  -- Nulle réelle : plateau plein sans ligne (« XOXXOOOXX ») -> wp 0,5.
+  m4 = Morpion.nouveau "XOXXOOOXX"
+  if m4\fin! == 0
+    r4 = evaluer_etendre ev, {k: 9, position: m4}
+    helpers.assertEqual r4.wp, 0.5, "partie nulle"
 
 -- ===========================================================================
 -- Non-blocage, annulation, fermeture
