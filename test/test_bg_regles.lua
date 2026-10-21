@@ -66,7 +66,7 @@ local trav = Regles.texte("traversal")
 push(helpers.runTest("traversal : texte non vide et titre", function()
   helpers.assertTrue(type(trav) == "string", "texte est une chaine")
   helpers.assertTrue(#trav > 400, "texte > 400 caracteres (" .. tostring(#trav) .. ")")
-  return helpers.assertEqual(Regles.titre("traversal"), "Traversal")
+  return helpers.assertEqual(Regles.titre("traversal"), "Règles de Traversal")
 end))
 push(helpers.runTest("traversal : nomme les trois pieces", function()
   local _list_0 = {

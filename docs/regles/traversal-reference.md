@@ -49,7 +49,7 @@ Six pièces par camp, deux de chaque type ; **mouvement + force = 6**.
 | --- | --- | --- | --- |
 | Explorateur | 5 | 1 | Au lieu du déplacement normal : 1 pas **diagonal** ou saut orthogonal de **2** cases, **en ignorant la hauteur** (D3, D4). |
 | Avant-garde | 4 | 2 | +1 en attaque si le coût **minimal** du trajet jusqu'à la case cible (entrée dans la cible comprise) vaut **exactement 4** (D10). |
-| Sentinelle | 3 | 3 | Si elle est la **toute première** pièce (des deux camps) à sortir, son camp gagne immédiatement (D5 non concerné : voir §7). |
+| Sentinelle | 3 | 3 | Si elle est la **toute première** pièce (des deux camps) à sortir, son camp gagne immédiatement. |
 
 **Disposition de départ** : colonnes moteur `x = 3..8` (la légende officielle
 « colonnes 2-7 » compte à partir de 0), ordre **S V E E V S** (Sentinelles aux

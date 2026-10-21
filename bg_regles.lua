@@ -236,13 +236,13 @@ local texte_traversal = table.concat({
   "",
   "Au lieu du déplacement normal, l'Explorateur peut faire un pas en diagonale, ou sauter deux cases tout droit, sans tenir compte de la hauteur. Le saut ne passe jamais par-dessus une pièce.",
   "",
-  "L'Avant-garde a un mouvement de 4 et une force de 2. Elle gagne 1 point d'attaque si le plus court chemin jusqu'à la cible coûte exactement 4, entrée comprise : c'est le bonus de charge.",
+  "L'Avant-garde a un mouvement de 4 et une force de 2. Elle gagne 1 en attaque si le plus court chemin jusqu'à la cible coûte exactement 4.",
   "",
   "La Sentinelle a un mouvement de 3 et une force de 3. Si elle sort la première, son camp gagne tout de suite.",
   "",
   "Se déplacer",
   "",
-  "Une pièce se déplace tout droit, en haut, en bas, à gauche ou à droite, et peut changer de direction en chemin.",
+  "Une pièce avance case par case, sans diagonale, et peut tourner en chemin.",
   "",
   "Un pas coûte la différence de hauteur plus 1 : à plat, 1 point ; monter ou descendre de 2 coûte 3.",
   "",
@@ -250,7 +250,7 @@ local texte_traversal = table.concat({
   "",
   "Attaquer",
   "",
-  "Pour attaquer, tu entres sur la case ennemie, si le chemin reste dans ton mouvement : rien ne doit être collé à toi au départ.",
+  "Pour attaquer, tu entres sur la case ennemie, si le chemin tient dans ton mouvement, même si elle est loin.",
   "",
   "Ta force d'attaque est la force de ta pièce, plus 1 si tu pars d'une case plus haute que la cible, moins 1 si tu pars plus bas, plus la force des autres pièces amies collées à la cible.",
   "",
@@ -264,11 +264,11 @@ local texte_traversal = table.concat({
   "",
   "Si une Sentinelle sort la première, son camp gagne tout de suite. La partie s'arrête aussi après deux pièces sorties : le plus haut score gagne, une égalité est une nulle.",
   "",
-  "Un camp qui n'a plus de pièce sur le plateau perd : sa plus forte pièce restante donne ses derniers points.",
+  "Si un camp n'a plus aucune pièce sur le plateau, la partie s'arrête : chaque camp ajoute à son score la force de sa plus forte pièce encore sur le plateau, et le plus haut score gagne.",
   "",
   "Après 200 coups, on départage au score, puis par la pièce la plus proche de la sortie, la plus forte à distance égale.",
   "",
-  "Trois fois la même position donnent une nulle. Un camp sans aucun coup légal perd."
+  "Si la même suite de positions revient trois fois de suite, c'est une nulle. Un camp qui n'a aucun coup possible perd."
 }, "\n")
 local textes = {
   othello = texte_othello,
@@ -288,7 +288,7 @@ local titres = {
   latrunculorum = "Règles du Latrunculorum",
   rithmomachia = "Règles de la Rithmomachie",
   go = "Règles du Go",
-  traversal = "Traversal"
+  traversal = "Règles de Traversal"
 }
 local Regles = {
   texte = function(nom)

@@ -62,7 +62,7 @@ trav = Regles.texte "traversal"
 push helpers.runTest "traversal : texte non vide et titre", ->
   helpers.assertTrue type(trav) == "string", "texte est une chaine"
   helpers.assertTrue #trav > 400, "texte > 400 caracteres (#{#trav})"
-  helpers.assertEqual Regles.titre("traversal"), "Traversal"
+  helpers.assertEqual Regles.titre("traversal"), "Règles de Traversal"
 
 push helpers.runTest "traversal : nomme les trois pieces", ->
   for nom in *{"Sentinelle", "Explorateur", "Avant-garde"}
