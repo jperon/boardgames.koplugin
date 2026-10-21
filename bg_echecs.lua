@@ -311,6 +311,137 @@ do
   end
   Pion = _class_0
 end
+local ROI_FINAL_960 = {
+  h = 7,
+  a = 3
+}
+local TOUR_FINALE_960 = {
+  h = 6,
+  a = 4
+}
+local GLYPHE_960_BLANC = {
+  K = "♔",
+  Q = "♕",
+  R = "♖",
+  B = "♗",
+  N = "♘"
+}
+local GLYPHE_960_NOIR = {
+  K = "♚",
+  Q = "♛",
+  R = "♜",
+  B = "♝",
+  N = "♞"
+}
+local chaine_960_valide
+chaine_960_valide = function(chaine)
+  if not (type(chaine) == "string" and #chaine == 8) then
+    return false
+  end
+  local comptes = { }
+  for i = 1, 8 do
+    local c = chaine:sub(i, i)
+    if not (GLYPHE_960_BLANC[c]) then
+      return false
+    end
+    comptes[c] = (comptes[c] or 0) + 1
+  end
+  return comptes.K == 1 and comptes.Q == 1 and comptes.R == 2 and comptes.B == 2 and comptes.N == 2
+end
+local lignes_960
+lignes_960 = function(chaine)
+  local dos_blanc
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, 8 do
+      _accum_0[_len_0] = GLYPHE_960_BLANC[chaine:sub(i, i)]
+      _len_0 = _len_0 + 1
+    end
+    dos_blanc = _accum_0
+  end
+  local dos_noir
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for i = 1, 8 do
+      _accum_0[_len_0] = GLYPHE_960_NOIR[chaine:sub(i, i)]
+      _len_0 = _len_0 + 1
+    end
+    dos_noir = _accum_0
+  end
+  return {
+    concat(dos_blanc),
+    "♙♙♙♙♙♙♙♙",
+    "□□□□□□□□",
+    "□□□□□□□□",
+    "□□□□□□□□",
+    "□□□□□□□□",
+    "♟♟♟♟♟♟♟♟",
+    concat(dos_noir)
+  }
+end
+local entre_960
+entre_960 = function(a, b)
+  local pas = a <= b and 1 or -1
+  local r = { }
+  local x = a
+  while true do
+    r[#r + 1] = x
+    if x == b then
+      break
+    end
+    x = x + pas
+  end
+  return r
+end
+local placer_roque_960
+placer_roque_960 = function(plateau, roi, tour, pos_roi, pos_tour)
+  local kx, ky
+  do
+    local _obj_0 = roi.position
+    kx, ky = _obj_0[1], _obj_0[2]
+  end
+  local tx, ty
+  do
+    local _obj_0 = tour.position
+    tx, ty = _obj_0[1], _obj_0[2]
+  end
+  plateau[ky][kx] = false
+  plateau[ty][tx] = false
+  roi.position = Position(pos_roi)
+  plateau[pos_roi[2]][pos_roi[1]] = roi
+  tour.position = Position(pos_tour)
+  plateau[pos_tour[2]][pos_tour[1]] = tour
+  return true
+end
+local viser_tour_960
+viser_tour_960 = function(roi, arrivee)
+  local x, y
+  do
+    local _obj_0 = roi.position
+    x, y = _obj_0[1], _obj_0[2]
+  end
+  local ax, ay
+  ax, ay = arrivee[1], arrivee[2]
+  if not (ay == y) then
+    return nil
+  end
+  local echiquier = roi.plateau
+  local cible = echiquier[ay] and echiquier[ay][ax]
+  if cible and cible._let == "T" and cible.couleur == roi.couleur then
+    return cible
+  end
+  if ax == 7 or ax == 3 then
+    for tx = 1, 8 do
+      local t = echiquier[y][tx]
+      if t and t._let == "T" and t.couleur == roi.couleur and (tx > x) == (ax == 7) then
+        return t
+      end
+    end
+  end
+  return nil
+end
 local Roi
 do
   local _class_0
@@ -325,6 +456,19 @@ do
       do
         local _obj_0 = self.position
         x, y = _obj_0[1], _obj_0[2]
+      end
+      if self.plateau.chess960 then
+        do
+          local tour = viser_tour_960(self, arrivee)
+          if tour then
+            return tour
+          end
+        end
+        local mv = self:mouvement(self.position, arrivee)
+        if select(2, mv:abs()) == 1 then
+          return true
+        end
+        return false
       end
       local mv = self:mouvement(self.position, arrivee)
       if select(2, mv:abs()) == 1 then
@@ -741,6 +885,9 @@ do
     end)(), "\n")
   end
   _with_0.charger = function(self)
+    self.chess960 = false
+    self.droits_roque = nil
+    self.origines_tours = nil
     self.plateau = nil
     do
       local f = open(SAV)
@@ -809,6 +956,7 @@ do
     end
     self.plateau.pieces = pieces
     self.plateau.historique = self.historique
+    self.plateau.chess960 = self.chess960
     self.roi = { }
     local _list_0 = self:pieces()
     for _index_0 = 1, #_list_0 do
@@ -818,7 +966,13 @@ do
       end
     end
   end
-  _with_0.commencer = function(self)
+  _with_0.commencer = function(self, chaine)
+    if chaine ~= nil then
+      return self:disposer_960(chaine)
+    end
+    self.chess960 = false
+    self.origines_tours = nil
+    self.droits_roque = nil
     self.joueur = blanc
     self.historique = { }
     self.coups_uci = { }
@@ -910,24 +1064,45 @@ do
     if valide then
       local x, y
       x, y = pos[1], pos[2]
-      self.piece:deplacer(pos)
-      if roque then
-        roque.position_initiale = roque.position
-        roque:deplacer(Position({
-          (x + self.depart[1]) / 2,
+      local roi_avant = nil
+      local tour_avant = nil
+      if self.chess960 and roque then
+        roi_avant = self.piece.position
+        tour_avant = roque.position
+        local cote = tour_avant[1] > roi_avant[1] and "h" or "a"
+        local cible_roi = Position({
+          ROI_FINAL_960[cote],
           y
-        }))
+        })
+        local cible_tour = Position({
+          TOUR_FINALE_960[cote],
+          y
+        })
+        placer_roque_960(self.plateau, self.piece, roque, cible_roi, cible_tour)
+      else
+        self.piece:deplacer(pos)
+        if roque then
+          roque.position_initiale = roque.position
+          roque:deplacer(Position({
+            (x + self.depart[1]) / 2,
+            y
+          }))
+        end
       end
       local roi_menace, cause = self:case_menacee(self.roi[self.joueur].position)
       if roi_menace and not self.sans_verification then
         self.message = "Il faut sortir de l'échec : " .. cause
-        self.piece:deplacer(self.depart)
-        self.plateau[y][x] = prise or false
+        if self.chess960 and roque then
+          placer_roque_960(self.plateau, self.piece, roque, roi_avant, tour_avant)
+        else
+          self.piece:deplacer(self.depart)
+          self.plateau[y][x] = prise or false
+          if roque then
+            roque:deplacer(roque.position_initiale)
+          end
+        end
         self.piece = nil
         self.clics_piece = 0
-        if roque then
-          roque:deplacer(roque.position_initiale)
-        end
         return 
       end
       if prise and self.prise_en_passant and passage_valide(self.prise_en_passant, self.piece, self.depart, pos) then
@@ -947,6 +1122,9 @@ do
         if self.piece.vulnerable_en_passant then
           self.prise_en_passant = self.piece
         end
+      end
+      if self.chess960 then
+        self:maj_droits_960(prise)
       end
       local coup = tostring(self.piece._let) .. tostring(self.depart) .. tostring(prise and 'x' or '-') .. tostring(pos)
       local prochain_joueur = (self.joueur == blanc) and "noirs" or "blancs"
@@ -1022,10 +1200,30 @@ do
     local x2, y2
     x2, y2 = arrivee[1], arrivee[2]
     local prise = self.plateau[y2][x2] or (not ignorer_passage and passage_valide(self.prise_en_passant, piece, piece.position, arrivee) and self.prise_en_passant)
+    if self.chess960 and piece and piece.roi and prise and prise._let == "T" and prise.couleur == piece.couleur and y2 == piece.position[2] then
+      prise = false
+    end
     if prise and prise.couleur == piece.couleur then
       return nil, "Couleur identique : " .. tostring(piece.couleur) .. ", " .. tostring(prise.couleur)
     end
     local legal = piece:autorise(arrivee, prise or check_attack)
+    if self.chess960 and roque and piece and piece.roi and type(legal) == "table" and legal._let == "T" then
+      if self:roque_960_valide(piece, legal, arrivee) then
+        return true, false, legal
+      end
+      local tx, ty
+      do
+        local _obj_0 = legal.position
+        tx, ty = _obj_0[1], _obj_0[2]
+      end
+      if not (x2 == tx and y2 == ty) then
+        local mv = Mouvement(piece.position, arrivee)
+        if select(2, mv:abs()) == 1 and self:chemin_libre(piece.position, arrivee) then
+          return true, prise, false
+        end
+      end
+      return false
+    end
     if roque and type(legal) == "table" and legal._let == "T" then
       if self:case_menacee(piece.position) then
         legal = false
@@ -1075,6 +1273,142 @@ do
         break
       end
     end
+  end
+  _with_0.disposer_960 = function(self, chaine)
+    if not (chaine_960_valide(chaine)) then
+      return nil, "chaîne 960 invalide : " .. tostring(tostring(chaine))
+    end
+    self.chess960 = true
+    self.joueur = blanc
+    self.historique = { }
+    self.coups_uci = { }
+    self.piece = nil
+    self.depart = nil
+    self.message = ""
+    self.clics_piece = 0
+    self.prise_en_passant = nil
+    self.a_promouvoir = nil
+    self.origines_tours = {
+      [blanc] = { },
+      [noir] = { }
+    }
+    self.droits_roque = {
+      [blanc] = { },
+      [noir] = { }
+    }
+    self:creer_plateau(lignes_960(chaine))
+    local _list_0 = {
+      blanc,
+      noir
+    }
+    for _index_0 = 1, #_list_0 do
+      local couleur = _list_0[_index_0]
+      local dos = couleur == blanc and 8 or 1
+      for x = 1, 8 do
+        local p = self.plateau[dos][x]
+        if p and p._let == "T" then
+          self.origines_tours[couleur][#self.origines_tours[couleur] + 1] = x
+          self.droits_roque[couleur][x] = true
+        end
+      end
+    end
+    return true
+  end
+  _with_0.droits_960 = function(self, couleur)
+    couleur = couleur or self.joueur
+    local droits = self.droits_roque and self.droits_roque[couleur]
+    local _tbl_0 = { }
+    for col, _ in pairs(droits or { }) do
+      _tbl_0[col] = true
+    end
+    return _tbl_0
+  end
+  _with_0.maj_droits_960 = function(self, prise)
+    if not (self.chess960 and self.droits_roque) then
+      return 
+    end
+    if self.piece and self.piece.roi then
+      self.droits_roque[self.piece.couleur] = { }
+    elseif self.piece and self.piece._let == "T" and self.depart then
+      local dos = self.piece.couleur == blanc and 8 or 1
+      if self.depart[2] == dos then
+        self.droits_roque[self.piece.couleur][self.depart[1]] = nil
+      end
+    end
+    if prise and prise._let == "T" and prise.position then
+      local dos = prise.couleur == blanc and 8 or 1
+      if prise.position[2] == dos then
+        local dr = self.droits_roque[prise.couleur]
+        if dr then
+          dr[prise.position[1]] = nil
+        end
+      end
+    end
+    return true
+  end
+  _with_0.roque_960_valide = function(self, roi, tour, arrivee)
+    if not (roi and tour and arrivee) then
+      return false
+    end
+    if not (tour._let == "T" and tour.couleur == roi.couleur) then
+      return false
+    end
+    local kx, ky
+    do
+      local _obj_0 = roi.position
+      kx, ky = _obj_0[1], _obj_0[2]
+    end
+    local tx, ty
+    do
+      local _obj_0 = tour.position
+      tx, ty = _obj_0[1], _obj_0[2]
+    end
+    local ax, ay
+    ax, ay = arrivee[1], arrivee[2]
+    local dos = roi.couleur == blanc and 8 or 1
+    if not (ky == dos and ty == dos and ay == dos) then
+      return false
+    end
+    local cote = tx > kx and "h" or (tx < kx and "a" or nil)
+    if not (cote) then
+      return false
+    end
+    local dest_roi = ROI_FINAL_960[cote]
+    local dest_tour = TOUR_FINALE_960[cote]
+    if not ((ax == tx and ay == ty) or (ax == dest_roi and ay == dos)) then
+      return false
+    end
+    local droits = self.droits_roque and self.droits_roque[roi.couleur]
+    if not (droits and droits[tx]) then
+      return false
+    end
+    local _list_0 = entre_960(kx, dest_roi)
+    for _index_0 = 1, #_list_0 do
+      local x = _list_0[_index_0]
+      local p = self.plateau[dos][x]
+      if p and p ~= roi and p ~= tour then
+        return false
+      end
+    end
+    local _list_1 = entre_960(tx, dest_tour)
+    for _index_0 = 1, #_list_1 do
+      local x = _list_1[_index_0]
+      local p = self.plateau[dos][x]
+      if p and p ~= roi and p ~= tour then
+        return false
+      end
+    end
+    local _list_2 = entre_960(kx, dest_roi)
+    for _index_0 = 1, #_list_2 do
+      local x = _list_2[_index_0]
+      if self:case_menacee(Position({
+        x,
+        dos
+      })) then
+        return false
+      end
+    end
+    return true
   end
   _with_0.generer_position_960 = function(self, n)
     pieces = {
