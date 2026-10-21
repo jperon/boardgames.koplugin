@@ -15,6 +15,7 @@ package.loaded["ui/gesturerange"] = {
   end
 }
 package.loaded["ui/widget/textboxwidget"].setText = function() end
+package.loaded["ui/widget/textviewer"] = faux.widget()
 package.loaded["ffi/blitbuffer"] = {
   COLOR_BLACK = 0x000000,
   COLOR_WHITE = 0xFFFFFF,
@@ -362,5 +363,31 @@ push(helpers.runTest("archive 960 : config (chaine) et PGN depuis la FEN 960", f
   helpers.assertTrue(def.rejouer(imp.coups, imp.config), "archive 960 rejouee depuis sa position")
   helpers.assertEqual(jeu.chaine_960, cfg.chaine, "rejeu depuis le bon depart")
   return helpers.assertEqual(concat(def.coups(), " "), "e2e4", "coups rejoues")
+end))
+push(helpers.runTest("aide 960 : le bouton Regles ouvre le texte 960", function()
+  nettoyer()
+  local o = construire(true)
+  helpers.assertEqual(o.def.regles_nom, "chess960", "cle de regles propre au 960")
+  faux.UIManager.affichages = { }
+  o:action_bouton("regles")
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d, "un widget affiche")
+  helpers.assertTrue(d.modal, "viewer modal (au-dessus du plateau)")
+  helpers.assertEqual(d.title, "Règles du Chess 960", "titre des regles 960")
+  helpers.assertTrue(d.text:find("roque", 1, true) ~= nil, "le texte parle du roque")
+  helpers.assertTrue(d.text:find("960 positions", 1, true) ~= nil, "le texte parle du tirage")
+  return helpers.assertEqual(def.regles_nom, nil, "le def commun reste classique")
+end))
+push(helpers.runTest("aide classique : le bouton Regles garde les regles des echecs", function()
+  nettoyer()
+  local o = construire(false)
+  helpers.assertEqual(o.def.regles_nom, nil, "aucune cle de variante")
+  faux.UIManager.affichages = { }
+  o:action_bouton("regles")
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue(d, "un widget affiche")
+  helpers.assertTrue(d.modal, "viewer modal")
+  helpers.assertEqual(d.title, "Règles des Échecs", "titre classique inchange")
+  return helpers.assertEqual(d.text:find("960", 1, true), nil, "pas de regles 960")
 end))
 return helpers.report(results)

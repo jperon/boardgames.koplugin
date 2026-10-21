@@ -27,6 +27,12 @@ BoardGames = with WidgetContainer\extend{
       title: _"Show Chess",
       general: true,
     })
+    Dispatcher\registerAction("chess960_show", {
+      category: "none",
+      event: "Chess960Show",
+      title: _("Show Chess 960"),
+      general: true,
+    })
     Dispatcher\registerAction("checkers_show", {
       category: "none",
       event: "CheckersShow",
@@ -80,6 +86,10 @@ BoardGames = with WidgetContainer\extend{
           callback: -> @playChess!
         },
         {
+          text: _("Chess 960"),
+          callback: -> @playChess960!
+        },
+        {
           text: _"Checkers",
           callback: -> @playCheckers!
         },
@@ -115,6 +125,14 @@ BoardGames = with WidgetContainer\extend{
     ChessModule = require"board_games_chess"
     chess_widget = ChessModule.Plateau\new parent: @
     UIManager\show chess_widget
+
+  -- Chess 960 (échecs aléatoires Fischer) : MÊME module, option de widget
+  -- `chess960: true`. Le mode a ses propres sauvegardes (chess960.sav) et son
+  -- propre texte de règles (bg_regles « chess960 »).
+  .playChess960 = =>
+    ChessModule = require"board_games_chess"
+    chess960_widget = ChessModule.Plateau\new {parent: @, chess960: true}
+    UIManager\show chess960_widget
 
   .playCheckers = =>
     -- Load Checkers (8×8) module and show the board directly.
@@ -157,6 +175,8 @@ BoardGames = with WidgetContainer\extend{
     UIManager\show TraversalModule.Plateau\new parent: @
 
   .onChessShow = => @playChess!
+
+  .onChess960Show = => @playChess960!
 
   .onCheckersShow = => @playCheckers!
 

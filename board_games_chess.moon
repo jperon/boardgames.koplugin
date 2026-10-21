@@ -1175,6 +1175,10 @@ def_pour = (mode_960) ->
     d.fichier_partie = NOM_PARTIE_960
     d.fichier_config = NOM_CONFIG_960
     d.titre = "Échecs 960"
+    -- Regles propres a la variante : le bouton « Règles » ouvre alors le
+    -- texte bg_regles « chess960 » (roque 960, tirage de la position), et non
+    -- les regles classiques. Uniquement en 960 : le `def` commun les garde.
+    d.regles_nom = "chess960"
   d
 
 -- `Plateau\new chess960: true` : le mode est lu AVANT l'init de la base, qui

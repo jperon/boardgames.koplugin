@@ -14,6 +14,12 @@
 --   def.fichier_config       (option) nom du fichier de config ; par defaut
 --                            "<nom>_config.sav"
 --   def.titre                titre du dialogue de nouvelle partie
+--   def.regles_nom           (option) cle du texte de regles dans le module
+--                            `bg_regles` (`Regles.texte` / `Regles.titre`) ;
+--                            par defaut `def.nom`. Sert aux VARIANTES d'un
+--                            meme jeu, qui partagent le `def` mais ont leurs
+--                            propres regles (echecs : "chess" -> "chess960").
+--                            Inchange pour les jeux qui ne le declarent pas.
 --   def.colonnes, def.lignes dimensions du plateau en cases (8x8, 8x16…)
 --   def.taille_min_icone     (option) cote minimal d'une icone ; par defaut
 --                            Screen:scaleBySize(40)
@@ -1065,12 +1071,15 @@ BasePlateau = with InputContainer\extend
   -- (un dialogue non modal serait masque par la pile de UIManager).
   .ouvrir_regles = =>
     ok, Regles = pcall require, "bg_regles"
-    texte = ok and Regles and Regles.texte and Regles.texte @def.nom
+    -- Cle du texte : `def.regles_nom` pour une variante (Chess 960), sinon le
+    -- nom du jeu (comportement historique).
+    cle = @def.regles_nom or @def.nom
+    texte = ok and Regles and Regles.texte and Regles.texte cle
     unless texte
       InfoMessage = require "ui/widget/infomessage"
       UIManager\show InfoMessage\new text: "Règles indisponibles", modal: true
       return true
-    titre = (ok and Regles and Regles.titre and Regles.titre @def.nom) or @def.titre
+    titre = (ok and Regles and Regles.titre and Regles.titre cle) or @def.titre
     TextViewer = require "ui/widget/textviewer"
     UIManager\show TextViewer\new {title: titre, text: texte, modal: true}
     trace @def.nom, ": règles ouvertes"

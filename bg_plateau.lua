@@ -899,7 +899,8 @@ do
   end
   _with_0.ouvrir_regles = function(self)
     local ok, Regles = pcall(require, "bg_regles")
-    local texte = ok and Regles and Regles.texte and Regles.texte(self.def.nom)
+    local cle = self.def.regles_nom or self.def.nom
+    local texte = ok and Regles and Regles.texte and Regles.texte(cle)
     if not (texte) then
       local InfoMessage = require("ui/widget/infomessage")
       UIManager:show(InfoMessage:new({
@@ -908,7 +909,7 @@ do
       }))
       return true
     end
-    local titre = (ok and Regles and Regles.titre and Regles.titre(self.def.nom)) or self.def.titre
+    local titre = (ok and Regles and Regles.titre and Regles.titre(cle)) or self.def.titre
     local TextViewer = require("ui/widget/textviewer")
     UIManager:show(TextViewer:new({
       title = titre,

@@ -1406,6 +1406,7 @@ def_pour = function(mode_960)
     d.fichier_partie = NOM_PARTIE_960
     d.fichier_config = NOM_CONFIG_960
     d.titre = "Échecs 960"
+    d.regles_nom = "chess960"
   end
   return d
 end

@@ -1,10 +1,10 @@
 -- test/test_bg_regles.moon
--- Tests purs de bg_regles : presence des huit textes, bornes de taille,
+-- Tests purs de bg_regles : presence des neuf textes (chess 960 compris), bornes de taille,
 -- lignes courtes, pas de markdown, titre non vide, cle inconnue -> nil.
 helpers = require "test.helpers"
 Regles = require "bg_regles"
 
-cles = { "othello", "checkers", "dames", "chess", "latrunculorum", "rithmomachia", "go", "traversal" }
+cles = { "othello", "checkers", "dames", "chess", "chess960", "latrunculorum", "rithmomachia", "go", "traversal" }
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -53,6 +53,21 @@ push helpers.runTest "latrunculorum : plus de regles abrogees", ->
   interdits = {"Terminer", "enchaîn", "obligatoire"}
   for i = 1, #interdits
     helpers.assertEqual lat\find(interdits[i], 1, true), nil, "ne doit pas contenir #{interdits[i]}"
+
+-- Chess 960 : variante des echecs (def.regles_nom du plateau). Le texte doit
+-- dire ce qui CHANGE (tirage de la position, numero affiche, roque a la 960)
+-- et renvoyer aux echecs pour le reste, sans recopier les regles classiques.
+texte960 = Regles.texte "chess960"
+
+push helpers.runTest "chess960 : titre et contenu propres a la variante", ->
+  helpers.assertEqual Regles.titre("chess960"), "Règles du Chess 960"
+  for mot in *{"960", "tirées au sort", "couleurs opposées", "entre les deux tours", "miroir", "numéro"}
+    helpers.assertTrue texte960\find(mot, 1, true) != nil, "mentionne #{mot}"
+  for mot in *{"en g", "en c", "en f ou en d", "libres", "échec", "attaquée"}
+    helpers.assertTrue texte960\find(mot, 1, true) != nil, "regle du roque : #{mot}"
+  helpers.assertTrue texte960\find("ta propre tour", 1, true) != nil, "saisie du roque (roi puis tour)"
+  helpers.assertTrue texte960\find("règles sont celles des échecs", 1, true) != nil,
+    "renvoie aux regles des echecs pour le reste"
 
 -- Traversal : le texte doit decrire les vraies regles de la spec
 -- docs/superpowers/specs/2026-10-20-traversal-design.md §1 (source de

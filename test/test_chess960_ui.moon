@@ -29,6 +29,9 @@ package.loaded["ui/widget/iconwidget"] = faux.widget!
 package.loaded["ui/geometry"] = {new: (_, o) -> o or {}}
 package.loaded["ui/gesturerange"] = {new: (_, o) -> o or {}}
 package.loaded["ui/widget/textboxwidget"].setText = ->
+-- TextViewer : double generique (conserve title/text/modal). Sert au test de
+-- l'action « regles » : le texte doit suivre le MODE (960 ou classique).
+package.loaded["ui/widget/textviewer"] = faux.widget!
 -- Tampon complet (le doublon generique ne renvoie qu'une methode).
 package.loaded["ffi/blitbuffer"] = {
   COLOR_BLACK: 0x000000
@@ -319,5 +322,34 @@ push helpers.runTest "archive 960 : config (chaine) et PGN depuis la FEN 960", -
   helpers.assertTrue def.rejouer(imp.coups, imp.config), "archive 960 rejouee depuis sa position"
   helpers.assertEqual jeu.chaine_960, cfg.chaine, "rejeu depuis le bon depart"
   helpers.assertEqual concat(def.coups!, " "), "e2e4", "coups rejoues"
+
+-- ==========================================================================
+-- 8) Aide : le bouton « Regles » suit le MODE (960 ou classique)
+-- ==========================================================================
+push helpers.runTest "aide 960 : le bouton Regles ouvre le texte 960", ->
+  nettoyer!
+  o = construire true
+  helpers.assertEqual o.def.regles_nom, "chess960", "cle de regles propre au 960"
+  faux.UIManager.affichages = {}
+  o\action_bouton "regles"
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d, "un widget affiche"
+  helpers.assertTrue d.modal, "viewer modal (au-dessus du plateau)"
+  helpers.assertEqual d.title, "Règles du Chess 960", "titre des regles 960"
+  helpers.assertTrue d.text\find("roque", 1, true) != nil, "le texte parle du roque"
+  helpers.assertTrue d.text\find("960 positions", 1, true) != nil, "le texte parle du tirage"
+  helpers.assertEqual def.regles_nom, nil, "le def commun reste classique"
+
+push helpers.runTest "aide classique : le bouton Regles garde les regles des echecs", ->
+  nettoyer!
+  o = construire false
+  helpers.assertEqual o.def.regles_nom, nil, "aucune cle de variante"
+  faux.UIManager.affichages = {}
+  o\action_bouton "regles"
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertTrue d, "un widget affiche"
+  helpers.assertTrue d.modal, "viewer modal"
+  helpers.assertEqual d.title, "Règles des Échecs", "titre classique inchange"
+  helpers.assertEqual d.text\find("960", 1, true), nil, "pas de regles 960"
 
 helpers.report results
