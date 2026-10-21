@@ -1,5 +1,5 @@
 -- test/test_ui_traversal.moon
--- Le `def` de Traversal branche sur `bg_plateau` (deux HUMAINS pour ce lot) :
+-- Le `def` de Traversal branche sur `bg_plateau` (deux humains OU machine) :
 -- dimensions et contrat du `def`, selection puis destination (spec §5.1),
 -- dialogue de calcul d'une attaque, confirmation d'une sortie, dialogue des
 -- cases portant plusieurs actions, instantanes et `.sav` (§8.2), rejeu d'une
@@ -88,7 +88,7 @@ bouton_de = (d, texte) ->
 -- ===========================================================================
 -- 1) Contrat du `def`
 -- ===========================================================================
-push helpers.runTest "def : dimensions, camps, texte et deux humains", ->
+push helpers.runTest "def : dimensions, camps, texte et machine possible", ->
   helpers.assertEqual def.nom, "traversal", "nom du jeu"
   helpers.assertEqual def.titre, "Traversal", "titre"
   helpers.assertEqual def.colonnes, 10, "10 colonnes"
@@ -96,13 +96,12 @@ push helpers.runTest "def : dimensions, camps, texte et deux humains", ->
   helpers.assertEqual def.texte_lignes, 3, "trois lignes d'etat garanties"
   helpers.assertEqual def.noms_camps[1], "blancs", "camp 1 = blancs"
   helpers.assertEqual def.noms_camps[2], "noirs", "camp 2 = noirs"
-  helpers.assertFalse def.machine_possible, "aucune machine dans ce lot"
+  helpers.assertTrue def.machine_possible, "la machine est possible"
   helpers.assertTrue module.Plateau != nil, "Plateau exporte"
   helpers.assertTrue S != nil, "etat partage exporte"
-  -- Aucune machine : tout tap est humain, jamais de reflection.
-  helpers.assertTrue def.cote_humain {machine: false, joueur: 1}, "cote humain"
+  -- A deux humains (`machine` faux) : tout tap est humain, aucune reflection.
+  helpers.assertTrue def.cote_humain {machine: false, joueur: 1}, "deux humains"
   helpers.assertFalse def.a_la_machine {machine: false, joueur: 1}, "pas de machine"
-  helpers.assertFalse def.a_la_machine {machine: true, joueur: 1}, "pas de machine non plus"
   -- A deux humains le plateau n'est jamais retourne (§5, spec §2).
   helpers.assertFalse def.orientation {machine: false, joueur: 1}, "deux humains"
   helpers.assertFalse def.orientation {machine: false, joueur: 2}, "deux humains, camp 2"
@@ -541,6 +540,93 @@ push helpers.runTest "dessiner : sélection seule sans aide, surcouche complète
   helpers.assertEqual dernier.y1, 3, "origine du dernier coup"
   helpers.assertEqual dernier.x2, 6, "arrivée du dernier coup"
   helpers.assertEqual dernier.y2, 3, "arrivée du dernier coup"
+
+-- ===========================================================================
+-- 10) Machine : copie de position, coup du controleur, tour de la machine
+-- ===========================================================================
+push helpers.runTest "position_ia : copie independante, le jeu vivant ne bouge pas", ->
+  -- Position REELLE (l'export du moteur est un journal rejoue : une position
+  -- bricolee avec `vide` + `poser` ne serait pas serialisable).
+  def.nouvelle_partie_humaine {machine: true, joueur: 1}
+  avant = def.exporter!
+  n_coups = #(S.jeu\coups!)
+  n_journal = def.coups_joues!
+  p = def.position_ia!
+  helpers.assertTrue p != nil, "une position pour le controleur"
+  helpers.assertTrue p != S.jeu, "ce n'est pas le jeu vivant"
+  helpers.assertEqual p\joueur!, 1, "meme camp au trait"
+  helpers.assertEqual #(p\coups!), n_coups, "meme liste de coups que le vivant"
+  -- `bg_search` joue et annule sur la copie : le vivant doit rester intact.
+  p\jouer (p\coups!)[1]
+  helpers.assertEqual p\joueur!, 2, "la copie a bien avance"
+  helpers.assertEqual def.coups_joues!, n_journal, "aucun coup joue sur le vivant"
+  helpers.assertEqual def.exporter!, avant, "instantane du vivant inchange"
+  helpers.assertEqual #(S.jeu\coups!), n_coups, "coups du vivant intacts"
+  helpers.assertEqual S.jeu\joueur!, 1, "le trait du vivant n'a pas change"
+
+push helpers.runTest "appliquer_coup_machine : joue le coup du controleur sur S.jeu", ->
+  def.nouvelle_partie_humaine {machine: true, joueur: 1}
+  def.tap 5, 10
+  helpers.assertTrue S.selection != nil, "une piece est selectionnee"
+  p = def.position_ia!
+  coup = (p\coups!)[1]
+  jeton = p\jeton coup
+  helpers.assertTrue def.appliquer_coup_machine(coup, p), "le coup est joue"
+  helpers.assertEqual S.selection, nil, "selection videe"
+  helpers.assertEqual def.coups_joues!, 1, "un coup au compteur"
+  helpers.assertEqual (def.coups!)[1], jeton, "le meme jeton entre au journal"
+  helpers.assertEqual S.jeu\joueur!, 2, "le trait a change"
+  -- Machine sans coup (ou jeton absent) : rien ne change, faux.
+  helpers.assertFalse def.appliquer_coup_machine(nil, p), "aucun coup : rien"
+  helpers.assertFalse def.appliquer_coup_machine({x1: 1, y1: 1, x2: 1, y2: 1}, p),
+    "coup etranger : rien"
+  helpers.assertEqual def.coups_joues!, 1, "compteur inchange"
+
+push helpers.runTest "tour de la machine : a_la_machine et cote_humain", ->
+  cfg = {machine: true, joueur: 1}
+  -- Au trait du joueur 1 : c'est l'humain.
+  jeu = vide 1
+  jeu\poser 5, 5, "explorateur", 1
+  jeu\poser 5, 6, "explorateur", 2
+  preparer jeu
+  helpers.assertTrue def.cote_humain(cfg), "l'humain est au trait"
+  helpers.assertFalse def.a_la_machine(cfg), "pas encore a la machine"
+  -- Au trait du joueur 2 : c'est la machine.
+  jeu2 = vide 2
+  jeu2\poser 5, 5, "explorateur", 1
+  jeu2\poser 5, 6, "explorateur", 2
+  preparer jeu2
+  helpers.assertFalse def.cote_humain(cfg), "l'humain n'est pas au trait"
+  helpers.assertTrue def.a_la_machine(cfg), "c'est a la machine"
+  -- Humain camp 2 : les roles s'inversent.
+  cfg2 = {machine: true, joueur: 2}
+  helpers.assertTrue def.cote_humain(cfg2), "l'humain (camp 2) est au trait"
+  helpers.assertFalse def.a_la_machine(cfg2), "ce n'est pas a la machine"
+  -- Partie finie : plus aucune reflection, meme au trait de la machine.
+  jeu2.fin_partie = {vainqueur: 1, raison: "blocage"}
+  helpers.assertFalse def.a_la_machine(cfg), "partie finie : aucune reflection"
+  -- Deux humains : les deux camps sont humains, jamais la machine.
+  preparer (vide 1)
+  cfg3 = {machine: false, joueur: 2}
+  helpers.assertTrue def.cote_humain(cfg3), "deux humains, camp 1 au trait"
+  helpers.assertFalse def.a_la_machine(cfg3), "deux humains : jamais la machine"
+
+push helpers.runTest "machine : bg_search fournit un coup que appliquer_coup_machine joue", ->
+  def.nouvelle_partie_humaine {machine: true, joueur: 1}
+  -- Un coup humain pour passer le trait au camp 2 (la machine).
+  def.tap 5, 10
+  def.tap 5, 9
+  helpers.assertEqual def.joueur_au_trait!, 2, "aux noirs : a la machine"
+  Recherche = require "bg_search"
+  p = def.position_ia!
+  coup = Recherche.meilleur_coup p, {niveau: 1}
+  helpers.assertTrue coup != nil, "un coup du moteur"
+  jeton = p\jeton coup
+  helpers.assertTrue def.appliquer_coup_machine(coup, p), "le coup est joue"
+  helpers.assertEqual def.coups_joues!, 2, "un coup de plus au compteur"
+  helpers.assertEqual (def.coups!)[2], jeton, "le jeton du moteur entre au journal"
+  helpers.assertEqual S.jeu\joueur!, 1, "le trait repasse au camp 1"
+  helpers.assertEqual #p\coups_joues!, 1, "la copie du controleur reste intacte"
 
 -- ===========================================================================
 -- Rapport

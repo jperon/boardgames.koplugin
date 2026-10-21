@@ -417,7 +417,7 @@ def = {
   lignes = TAILLE,
   noms_camps = joueurs,
   texte_lignes = 3,
-  machine_possible = false,
+  machine_possible = true,
   nouvelle_partie_humaine = function(config)
     S.jeu = Traversal.commencer({
       mode = S.mode or "aleatoire"
@@ -598,10 +598,25 @@ def = {
     return lignes
   end,
   cote_humain = function(cfg)
-    return true
+    return not cfg.machine or S.jeu:joueur() == cfg.joueur
   end,
   a_la_machine = function(cfg)
-    return false
+    return (cfg.machine and S.jeu:joueur() == 3 - cfg.joueur and not S.jeu:fin()) or false
+  end,
+  position_ia = function()
+    return Traversal.importer(S.jeu:exporter())
+  end,
+  appliquer_coup_machine = function(coup, position)
+    if not (coup and position) then
+      return false
+    end
+    local c = S.jeu:coup_depuis_jeton(position:jeton(coup))
+    if not (c) then
+      return false
+    end
+    S.jeu:jouer(c)
+    vider_selection()
+    return true
   end
 }
 local Plateau = BasePlateau.etendre(def)

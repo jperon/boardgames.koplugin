@@ -1,7 +1,8 @@
 -- board_games_traversal.moon
 -- Traversal, adopte de la base factorisee `bg_plateau` (API du `def` en tete
--- de bg_plateau.moon). Ce lot branche le jeu a DEUX HUMAINS : la machine
--- viendra dans un lot ulterieur (`machine_possible: false` pour l'instant).
+-- de bg_plateau.moon). Le jeu se joue a deux humains OU contre la machine
+-- (`bg_traversal` respecte le contrat de `bg_search` : le controleur commun
+-- `Adversaire` cherche directement sur une COPIE de la position).
 --
 -- Reference : docs/superpowers/specs/2026-10-20-traversal-design.md
 --   §5.1 interaction a deux taps (precedent de la rithmomachie),
@@ -350,8 +351,8 @@ def = {
   noms_camps: joueurs
   -- Le statut porte beaucoup d'information (trait, score, pli, selection).
   texte_lignes: 3
-  -- Deux humains pour ce lot : la machine viendra avec `ai_traversal`.
-  machine_possible: false
+  -- La machine joue sur `bg_traversal`, qui respecte le contrat de `bg_search`.
+  machine_possible: true
 
   nouvelle_partie_humaine: (config) ->
     S.jeu = Traversal.commencer {mode: S.mode or "aleatoire"}
@@ -497,9 +498,29 @@ def = {
       lignes[#lignes + 1] = "Touchez une de vos pièces."
     lignes
 
-  -- Aucune machine dans ce lot : tout tap est humain, aucune reflection.
-  cote_humain: (cfg) -> true
-  a_la_machine: (cfg) -> false
+  -- Camp humain au trait ? A deux humains (`cfg.machine` faux), les deux camps
+  -- sont humains : la base laisse donc toujours jouer.
+  cote_humain: (cfg) -> not cfg.machine or S.jeu\joueur! == cfg.joueur
+  -- Tour de la machine : le camp adverse est au trait et la partie dure
+  -- (comme la rithmomachie et les dames, une partie finie ne relance rien).
+  a_la_machine: (cfg) ->
+    (cfg.machine and S.jeu\joueur! == 3 - cfg.joueur and not S.jeu\fin!) or false
+
+  -- Position du controleur : une COPIE INDEPENDANTE, reconstruite par le
+  -- moteur a partir de son export (le rejeu reconstruit aussi l'historique de
+  -- repetition). `bg_search` joue et annule sur cette copie, jamais sur le
+  -- moteur vivant.
+  position_ia: -> Traversal.importer S.jeu\exporter!
+  -- Coup du moteur (objet de la copie, applique par son JETON) : on retrouve
+  -- le coup equivalent de la position vivante et on le joue. Un coup absent
+  -- (machine sans coup, jeton inconnu) ne change rien et renvoie faux.
+  appliquer_coup_machine: (coup, position) ->
+    return false unless coup and position
+    c = S.jeu\coup_depuis_jeton position\jeton coup
+    return false unless c
+    S.jeu\jouer c
+    vider_selection!
+    true
 }
 
 Plateau = BasePlateau.etendre def
