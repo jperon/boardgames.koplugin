@@ -1,5 +1,28 @@
 local helpers = require("test.helpers")
 local faux = require("test.faux_koreader")
+local Reglages = require("bg_ouverture").Reglages
+local magasin = { }
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = function(chemin)
+  local _update_0 = chemin
+  magasin[_update_0] = magasin[_update_0] or { }
+  local d = magasin[chemin]
+  return {
+    readSetting = function(_, cle)
+      return d[cle]
+    end,
+    saveSetting = function(_, cle, v)
+      d[cle] = v
+    end,
+    flush = function()
+      return true
+    end,
+    close = function()
+      return true
+    end
+  }
+end
+os.execute("mkdir -p tests/tmp")
 local Traversal = require("bg_traversal")
 local Terrain = require("bg_traversal_terrain")
 local Notation = require("bg_notation")
@@ -19,6 +42,7 @@ package.loaded["bg_traversal_rendu"] = {
 local UI = faux.UIManager
 local module = require("board_games_traversal")
 local def, S = module.def, module.S
+local Rendu = require("bg_traversal_rendu")
 local results = { }
 local push
 push = function(v)
@@ -716,6 +740,186 @@ push(helpers.runTest("machine : bg_search fournit un coup que appliquer_coup_mac
   helpers.assertEqual((def.coups())[2], jeton, "le jeton du moteur entre au journal")
   helpers.assertEqual(S.jeu:joueur(), 1, "le trait repasse au camp 1")
   return helpers.assertEqual(#p:coups_joues(), 1, "la copie du controleur reste intacte")
+end))
+local depot
+depot = function()
+  return magasin[Reglages.chemin("traversal")]
+end
+local base_reglages
+base_reglages = function()
+  local b = { }
+  b.fermer_reglages = function()
+    b.ferme = true
+  end
+  b.ouvrir_reglages = function()
+    b.rouvert = true
+  end
+  b.redessiner = function()
+    b.redessine = true
+  end
+  return b
+end
+local texte_des_lignes
+texte_des_lignes = function(d)
+  local textes = { }
+  local _list_0 = d.buttons
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    textes[#textes + 1] = ligne[1].text
+  end
+  return table.concat(textes, "/")
+end
+push(helpers.runTest("réglage Terrain : le choix vaut pour la PROCHAINE nouvelle partie", function()
+  local d = depot()
+  d.terrain = nil
+  S.mode = nil
+  local base = base_reglages()
+  local lignes = def.reglages_extra(base)
+  helpers.assertEqual(type(lignes), "table", "reglages propres au jeu")
+  helpers.assertEqual(#lignes, 2, "une ligne terrain + une ligne relief")
+  helpers.assertEqual(lignes[1][1].text, "Terrain : Aléatoire", "libelle du terrain memorise")
+  reinit_affichages()
+  lignes[1][1].callback()
+  helpers.assertTrue(base.ferme, "les reglages sont refermes avant le choix")
+  local dlg = affiche()
+  helpers.assertTrue(dlg.modal, "dialogue Terrain modal (plateau modal)")
+  helpers.assertEqual(texte_des_lignes(dlg), "Aléatoire/Montagnes/Vallées/Plaines/Plat/Everest/Mariana", "les sept terrains du §5.2, dans l'ordre");
+  (bouton_de(dlg, "Vallées")).callback()
+  helpers.assertEqual(#UI.fermetures, 1, "le dialogue de choix est referme")
+  helpers.assertEqual(S.mode, "vallees", "terrain memorise en memoire")
+  helpers.assertEqual((Reglages.ouvrir("traversal")):readSetting("terrain"), "vallees", "reglage persistant (meme mecanisme que le komi du Go)")
+  helpers.assertTrue(base.rouvert, "les reglages se rouvrent apres le choix")
+  helpers.assertTrue(base.redessine, "le plateau est redessine")
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1
+  })
+  helpers.assertEqual(S.jeu.mode, "vallees", "terrain de la prochaine partie")
+  S.mode = nil
+  helpers.assertEqual((def.reglages_extra(base))[1][1].text, "Terrain : Vallées", "libelle relu depuis le reglage")
+  def.nouvelle_partie_humaine({
+    machine = false,
+    joueur = 1
+  })
+  helpers.assertEqual(S.jeu.mode, "vallees", "reglage relu comme le komi du Go")
+  S.mode = nil
+  d.terrain = nil
+end))
+push(helpers.runTest("réglage Relief : trois modes, transmis au rendu, hors historique d'annulation", function()
+  local d = depot()
+  d.relief = nil
+  S.relief = nil
+  local base = base_reglages()
+  local modes = { }
+  local vrai_dessiner = Rendu.dessiner
+  Rendu.dessiner = function(bb, u, ctx, jeu, opts)
+    modes[#modes + 1] = opts.mode
+    return true
+  end
+  local ctx = {
+    nuit = false,
+    orientation = false,
+    aide = false
+  }
+  local dessiner
+  dessiner = function()
+    return def.dessiner({ }, 40, ctx)
+  end
+  local ok, err = pcall(function()
+    local lignes = def.reglages_extra(base)
+    helpers.assertEqual(lignes[2][1].text, "Relief : Chiffres + relief", "libelle du relief")
+    dessiner()
+    helpers.assertEqual(modes[1], "chiffres_relief", "defaut : Chiffres + relief")
+    local extra = def.boutons_extra[1]
+    helpers.assertEqual(extra.nom, "Relief", "bouton extra « Relief »")
+    helpers.assertEqual(extra.icone, "texture-box", "icone stock (resources/icons/mdlight)")
+    local n_coups = def.coups_joues()
+    local n_pile = #(S.jeu.pile or { })
+    base_factice.appels = 0
+    extra.rappel()
+    helpers.assertEqual(S.relief, "relief", "mode suivant : Relief seul")
+    dessiner()
+    helpers.assertEqual(modes[2], "relief", "Relief seul transmis au rendu")
+    extra.rappel()
+    dessiner()
+    helpers.assertEqual(modes[3], "chiffres", "Chiffres transmis au rendu")
+    extra.rappel()
+    dessiner()
+    helpers.assertEqual(modes[4], "chiffres_relief", "retour au debut du cycle")
+    helpers.assertEqual(base_factice.appels, 0, "aucun passage par la machinerie commune")
+    helpers.assertEqual(def.coups_joues(), n_coups, "aucun coup joue")
+    helpers.assertEqual(#(S.jeu.pile or { }), n_pile, "aucune annulation empilee par le jeu")
+    helpers.assertEqual((Reglages.ouvrir("traversal")):readSetting("relief"), "chiffres_relief", "mode persistant (meme mecanisme que le komi du Go)")
+    reinit_affichages()
+    lignes[2][1].callback()
+    local dlg = affiche()
+    helpers.assertTrue(dlg.modal, "dialogue Relief modal")
+    helpers.assertEqual(texte_des_lignes(dlg), "Chiffres/Chiffres + relief/Relief seul", "les trois modes du §5.2");
+    (bouton_de(dlg, "Relief seul")).callback()
+    return helpers.assertEqual(S.relief, "relief", "choix direct depuis les reglages")
+  end)
+  Rendu.dessiner = vrai_dessiner
+  if not (ok) then
+    error(err)
+  end
+  S.relief = nil
+  d.relief = nil
+end))
+push(helpers.runTest("appui long : InfoMessage modale (hauteurs, couts, pièce)", function()
+  local carte
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for y = 1, 10 do
+      do
+        local _accum_1 = { }
+        local _len_1 = 1
+        for x = 1, 10 do
+          _accum_1[_len_1] = 4
+          _len_1 = _len_1 + 1
+        end
+        _accum_0[_len_0] = _accum_1
+      end
+      _len_0 = _len_0 + 1
+    end
+    carte = _accum_0
+  end
+  carte[4][5] = 2
+  carte[5][4] = 4
+  carte[5][6] = 3
+  carte[6][5] = 4
+  preparer(Traversal.vide(carte, 1))
+  reinit_affichages()
+  helpers.assertEqual(def.appui_long(5, 5), false, "un inspecteur ne change pas l'etat")
+  local info = affiche()
+  helpers.assertTrue(info.modal, "InfoMessage modale (plateau modal)")
+  local t = info.text
+  helpers.assertTrue(t:find("Autour de e6 (hauteur 4)", 1, true) ~= nil, "case et hauteur dans le titre (§6.5)")
+  local lignes = { }
+  for l in t:gmatch("[^\n]+") do
+    lignes[#lignes + 1] = l
+  end
+  helpers.assertEqual(lignes[1], "Autour de e6 (hauteur 4)", "premiere ligne")
+  helpers.assertEqual(lignes[2], " 4  2  4", "fenetre 3x3 : rangee du haut")
+  helpers.assertEqual(lignes[3], " 4  ●  3", "fenetre 3x3 : rangee de la case (centre marque)")
+  helpers.assertEqual(lignes[4], " 4  4  4", "fenetre 3x3 : rangee du bas")
+  helpers.assertEqual(lignes[5], "Coûts : haut 3, gauche 1, droite 2, bas 1", "couts vers les quatre voisins (§6.5)")
+  helpers.assertEqual(lignes[6], nil, "aucune pièce : aucune ligne de pièce")
+  S.jeu:poser(5, 5, "avant_garde", 1)
+  reinit_affichages()
+  def.appui_long(5, 5)
+  local t2 = affiche().text
+  helpers.assertTrue(t2:find("Pièce : Avant-garde (force 2, mouvement 4)", 1, true) ~= nil, "pièce de la case decrite")
+  reinit_affichages()
+  def.appui_long(1, 1)
+  local t3 = affiche().text
+  local lignes3 = { }
+  for l in t3:gmatch("[^\n]+") do
+    lignes3[#lignes3 + 1] = l
+  end
+  helpers.assertEqual(lignes3[1], "Autour de a10 (hauteur 4)", "coin du plateau")
+  helpers.assertEqual(lignes3[2]:find("%S"), nil, "rangee hors plateau : blanche")
+  return helpers.assertEqual(lignes3[5], "Coûts : droite 1, bas 1", "voisins hors plateau omis")
 end))
 push(helpers.runTest("module charge : une partie existe avant toute nouvelle partie", function()
   package.loaded["board_games_traversal"] = nil

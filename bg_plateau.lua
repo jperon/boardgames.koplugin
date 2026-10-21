@@ -367,7 +367,17 @@ do
         })
       })
     }
-    self.ges_events.Hold = { }
+    self.ges_events.Hold = {
+      GestureRange:new({
+        ges = "hold",
+        range = Geom:new({
+          x = p.x,
+          y = p.y,
+          w = p.w,
+          h = p.h
+        })
+      })
+    }
     local _list_0 = self.barre.boutons
     for _index_0 = 1, #_list_0 do
       local b = _list_0[_index_0]
@@ -1601,10 +1611,23 @@ do
   end
   _with_0.onHold = function(self, _, g)
     local pos = g.pos
-    local b = Barre.trouver(self.barre, (pos.x or pos[1]), (pos.y or pos[2]))
+    local x = pos.x or pos[1]
+    local y = pos.y or pos[2]
+    local b = Barre.trouver(self.barre, x, y)
     if b then
       trace(self.def.nom, ": appui long", b.nom)
       Barre.afficher_nom(b.nom)
+      return true
+    end
+    if self.def.appui_long and self:_dans_plateau(x, y) then
+      local c, r
+      do
+        local _obj_0 = self:vers_case(x, y)
+        c, r = _obj_0[1], _obj_0[2]
+      end
+      trace(self.def.nom, ": appui long plateau", c, r)
+      self.def.appui_long(c, r)
+      self:redessiner()
     end
     return true
   end

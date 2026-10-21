@@ -24,12 +24,15 @@
 
 ButtonDialog = require "ui/widget/buttondialog"
 ConfirmBox = require "ui/widget/confirmbox"
+InfoMessage = require "ui/widget/infomessage"
 UIManager = require "ui/uimanager"
 import max from math
+import concat from table
 Traversal = require "bg_traversal"
 Terrain = require "bg_traversal_terrain"
 Rendu = require "bg_traversal_rendu"
 Notation = require "bg_notation"
+Reglages = require("bg_ouverture").Reglages
 BasePlateau = require("bg_plateau").BasePlateau
 ok_ds, DataStorage = pcall require, "datastorage"
 
@@ -56,7 +59,8 @@ S = {
   dests: nil        -- aide : cases vides atteignables, {x, y, reste, special}
   attaques: nil     -- aide : cibles d'attaque, {x, y, reste}
   sorties: nil      -- aide : colonnes de sortie possibles (x)
-  mode: nil         -- mode de terrain des PROCHAINES parties (nil = aleatoire)
+  mode: nil         -- mode de terrain des PROCHAINES parties (nil = non lu)
+  relief: nil       -- mode d'affichage du relief (nil = non lu)
   dialogue: nil     -- ButtonDialog ouvert, ferme avant d'en ouvrir un autre
 }
 -- Partie par defaut des le chargement (comme Othello et Go) : la base dessine
@@ -339,6 +343,159 @@ importer = (s) ->
   true
 
 -- ===========================================================================
+-- Reglages PROPRES au jeu (spec §5.2) : le TERRAIN des prochaines parties et
+-- le MODE D'AFFICHAGE du relief.
+--
+-- Persistance : exactement le mecanisme du komi du Go (`board_games_go`,
+-- `komi_courant!` / `poser_komi`) — la valeur vit dans les reglages du jeu
+-- (`Reglages.ouvrir "traversal"\readSetting "terrain"`) et non dans le
+-- fichier de partie, `Reglages.sauver` l'ecrit, et une valeur inconnue ou
+-- absente retombe sur le defaut. Une seule difference : la lecture est
+-- MEMORISEE dans `S.mode` / `S.relief`, pour qu'un redessin (donc un
+-- `opts.mode` par case) n'ouvre pas un fichier de reglages.
+-- ===========================================================================
+-- Terrains proposes, dans l'ordre du menu ; les valeurs sont celles du MOTEUR
+-- (`Terrain.generer`, spec §3 et §4). « aleatoire » en tire une concrete.
+TERRAINS = {
+  {valeur: "aleatoire", libelle: "Aléatoire"}
+  {valeur: "montagnes", libelle: "Montagnes"}
+  {valeur: "vallees", libelle: "Vallées"}
+  {valeur: "plaines", libelle: "Plaines"}
+  {valeur: "plat", libelle: "Plat"}
+  {valeur: "everest", libelle: "Everest"}
+  {valeur: "mariana", libelle: "Mariana"}
+}
+MODE_DEFAUT = "aleatoire"
+-- Modes d'affichage du relief (spec §5.2, §6.4 et §6.5), dans l'ordre du
+-- cycle du bouton extra « Relief » ; les valeurs sont celles de
+-- `Rendu.dessiner` (`opts.mode`).
+RELIEFS = {
+  {valeur: "chiffres", libelle: "Chiffres"}
+  {valeur: "chiffres_relief", libelle: "Chiffres + relief"}
+  {valeur: "relief", libelle: "Relief seul"}
+}
+RELIEF_DEFAUT = "chiffres_relief"
+
+-- Valeur memorisee pour la cle `cle`, ou nil (reglage absent, lecture
+-- impossible). Comme `komi_courant` du Go, aucune exception ne remonte : un
+-- KOReader sans `luasettings` (tests) doit seulement rendre le defaut.
+reglage_memorise = (cle) ->
+  ok, v = pcall ->
+    (Reglages.ouvrir "traversal")\readSetting cle
+  if ok then v else nil
+
+-- Valeur de `liste` egale a `v`, ou nil : toute valeur memorisee hors liste
+-- est ignoree (meme tolerance que les komis du Go).
+valeur_connue = (liste, v) ->
+  for e in *liste
+    return e.valeur if e.valeur == v
+  nil
+
+libelle_de = (liste, v) ->
+  for e in *liste
+    return e.libelle if e.valeur == v
+  v
+
+-- Terrain des PROCHAINES parties : `S.mode` (cache) sinon le reglage
+-- memorise sinon MODE_DEFAUT. `nouvelle_partie_humaine` le consomme.
+terrain_courant = ->
+  S.mode or= (valeur_connue TERRAINS, reglage_memorise("terrain")) or MODE_DEFAUT
+  S.mode
+
+texte_terrain = -> "Terrain : #{libelle_de TERRAINS, terrain_courant!}"
+
+-- Pose le terrain memorise ; la PROCHAINE nouvelle partie en tient compte
+-- (la partie en cours garde sa carte).
+poser_terrain = (mode) ->
+  S.mode = mode
+  Reglages.sauver "traversal", {terrain: mode}
+  mode
+
+-- Choix du terrain : dialogue modal, meme deroule que le komi du Go (les
+-- reglages s'effacent, le dialogue du choix prend la place, puis les reglages
+-- se rouvrent : jamais deux dialogues empiles).
+choisir_terrain = (base) ->
+  base\fermer_reglages! if base and base.fermer_reglages
+  choix = nil
+  poser = (mode) ->
+    UIManager\close choix if choix
+    choix = nil
+    poser_terrain mode
+    base\redessiner! if base and base.redessiner
+    base\ouvrir_reglages! if base and base.ouvrir_reglages
+  lignes = {}
+  for t in *TERRAINS
+    lignes[#lignes + 1] = {{text: t.libelle, callback: -> poser t.valeur}}
+  choix = ButtonDialog\new {title: "Terrain", modal: true, buttons: lignes}
+  UIManager\show choix
+  true
+
+-- Mode d'affichage du relief : `S.relief` (cache) sinon le reglage memorise
+-- sinon « Chiffres + relief » (defaut du §5.2).
+relief_courant = ->
+  S.relief or= (valeur_connue RELIEFS, reglage_memorise("relief")) or RELIEF_DEFAUT
+  S.relief
+
+texte_relief = -> "Relief : #{libelle_de RELIEFS, relief_courant!}"
+
+poser_relief = (mode) ->
+  S.relief = mode
+  Reglages.sauver "traversal", {relief: mode}
+  mode
+
+-- Mode suivant du cycle Chiffres -> Chiffres + relief -> Relief seul ->
+-- Chiffres (bouton extra « Relief »).
+relief_suivant = ->
+  i = 1
+  for n, e in ipairs RELIEFS
+    i = n + 1 if e.valeur == relief_courant!
+  RELIEFS[(i - 1) % #RELIEFS + 1].valeur
+
+-- Bouton extra « Relief » : fait tourner le MODE D'AFFICHAGE.
+-- Ce n'est PAS un coup : on n'appelle pas `jouer_humain` (aucun instantane
+-- d'annulation n'est empile, rien n'entre au journal). Le redessin n'est pas
+-- fait ici : la base le fait elle-meme apres un bouton extra qui n'a pas de
+-- `def.action_extra` (bg_plateau.onTap : `_maj_barre`, `sauver`, `redessiner`).
+tourner_relief = ->
+  poser_relief relief_suivant!
+  true
+
+-- Choix du mode d'affichage : meme deroule que le choix du terrain.
+choisir_relief = (base) ->
+  base\fermer_reglages! if base and base.fermer_reglages
+  choix = nil
+  poser = (mode) ->
+    UIManager\close choix if choix
+    choix = nil
+    poser_relief mode
+    base\redessiner! if base and base.redessiner
+    base\ouvrir_reglages! if base and base.ouvrir_reglages
+  lignes = {}
+  for r in *RELIEFS
+    lignes[#lignes + 1] = {{text: r.libelle, callback: -> poser r.valeur}}
+  choix = ButtonDialog\new {title: "Relief", modal: true, buttons: lignes}
+  UIManager\show choix
+  true
+
+-- Hauteur d'une case de la fenetre d'inspection, sur DEUX caracteres (0..16),
+-- ou deux espaces hors du plateau : les colonnes de la fenetre 3x3 restent
+-- alignees et une case hors plateau reste blanche (spec §6.5).
+cellule = (x, y, jeu) ->
+  return "  " unless x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
+  ("%2d")\format jeu\hauteur x, y
+
+-- Ligne de couts vers les quatre voisins ORTHOGONAUX (spec §1 : |dh| + 1),
+-- dans l'ordre fixe haut, gauche, droite, bas ; un voisin hors plateau est
+-- omis. Rend une chaine vide s'il n'y a aucun voisin (plateau 1x1).
+couts_voisins = (jeu, x, y) ->
+  couts = {}
+  for v in *{{0, -1, "haut"}, {-1, 0, "gauche"}, {1, 0, "droite"}, {0, 1, "bas"}}
+    nx, ny = x + v[1], y + v[2]
+    continue unless nx >= 1 and nx <= TAILLE and ny >= 1 and ny <= TAILLE
+    couts[#couts + 1] = "#{v[3]} #{jeu\cout x, y, nx, ny}"
+  concat couts, ", "
+
+-- ===========================================================================
 -- Le `def`
 -- ===========================================================================
 def = {
@@ -355,7 +512,9 @@ def = {
   machine_possible: true
 
   nouvelle_partie_humaine: (config) ->
-    S.jeu = Traversal.commencer {mode: S.mode or "aleatoire"}
+    -- Terrain memorise par le reglage « Terrain » (spec §5.2) : il vaut pour
+    -- la PROCHAINE partie, la carte en cours n'est jamais regeneree.
+    S.jeu = Traversal.commencer {mode: terrain_courant!}
     vider_selection!
     true
 
@@ -419,6 +578,50 @@ def = {
     relief = (Terrain.vers_texte S.jeu.hauteurs)\gsub "%s", ""
     {terrain: S.jeu.mode, graine: S.jeu.graine, relief: relief}
 
+  -- Reglages PROPRES au jeu (spec §5.2), ajoutes par la base APRES les
+  -- reglages communs (`def.reglages_extra`, cf. bg_plateau) : le terrain des
+  -- prochaines parties, puis le mode d'affichage du relief.
+  reglages_extra: (base) ->
+    {
+      {{text: texte_terrain!, callback: -> choisir_terrain base}}
+      {{text: texte_relief!, callback: -> choisir_relief base}}
+    }
+
+  -- Bouton extra « Relief » (spec §5.2 et §6.5) : icone STOCK
+  -- `resources/icons/mdlight/texture-box.svg`. Il fait tourner les trois
+  -- modes d'affichage et redessine SANS toucher a l'historique d'annulation :
+  -- le rappel ne joue aucun coup (`jouer_humain` n'est pas appele).
+  boutons_extra: {
+    {icone: "texture-box", nom: "Relief", rappel: -> tourner_relief!}
+  }
+
+  -- Inspecteur du plateau (spec §6.5, §10.3 point 3) : APPUI LONG sur une
+  -- case. Fenetre 3x3 des hauteurs autour de la case (cases hors plateau
+  -- blanches, la case elle-meme au centre), puis les couts vers les quatre
+  -- voisins, et la piece s'il y en a une. Le chiffre reste accessible par ce
+  -- seul chemin en mode « Relief seul » (§6.5), et sert de verification des
+  -- calculs de deplacement et de combat dans les deux autres modes.
+  appui_long: (x, y) ->
+    return false unless S.jeu
+    return false unless x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
+    jeu = S.jeu
+    lignes = {"Autour de #{case_nom x, y} (hauteur #{jeu\hauteur x, y})"}
+    for dy = -1, 1
+      cellules = {}
+      for dx = -1, 1
+        cellules[#cellules + 1] = if dx == 0 and dy == 0
+          " ●"
+        else
+          cellule (x + dx), (y + dy), jeu
+      lignes[#lignes + 1] = concat cellules, " "
+    couts = couts_voisins jeu, x, y
+    lignes[#lignes + 1] = "Coûts : " .. couts if couts != ""
+    p = jeu\piece x, y
+    if p
+      lignes[#lignes + 1] = "Pièce : #{ETIQUETTE[p.type]} (force #{FORCE[p.type]}, mouvement #{MOUVEMENT[p.type]})"
+    UIManager\show InfoMessage\new {text: concat(lignes, "\n"), modal: true}
+    false
+
   -- Camp du dernier coup : les actions alternent strictement depuis le camp
   -- qui a commence la partie (le camp 1 en pratique), la parite du journal
   -- suffit donc a le deduire (comme la rithmomachie).
@@ -443,6 +646,7 @@ def = {
   -- d'attaque et les chevrons de sortie (spec §7).
   dessiner: (bb, u, ctx) ->
     opts = {
+      mode: relief_courant!
       selection: S.selection
       dernier: dernier_coup!
     }

@@ -12,6 +12,23 @@
 -- structure des `buttons` d'un `ButtonDialog`.
 helpers = require "test.helpers"
 faux = require "test.faux_koreader"
+-- Reglages du jeu : `bg_ouverture.Reglages` ouvre un fichier LuaSettings, absent
+-- sous les tests. On injecte donc, AVANT le require du module d'interface, un
+-- magasin en memoire — exactement ce que fait test_bg_plateau. Les reglages
+-- propres a Traversal (terrain, relief) sont memorises la, comme le komi du Go.
+Reglages = require("bg_ouverture").Reglages
+magasin = {}
+Reglages.data_dir = "./tests/tmp"
+Reglages.new_settings = (chemin) ->
+  magasin[chemin] or= {}
+  d = magasin[chemin]
+  {
+    readSetting: (_, cle) -> d[cle]
+    saveSetting: (_, cle, v) -> d[cle] = v
+    flush: -> true
+    close: -> true
+  }
+os.execute "mkdir -p tests/tmp"
 Traversal = require "bg_traversal"
 Terrain = require "bg_traversal_terrain"
 Notation = require "bg_notation"
@@ -30,6 +47,9 @@ package.loaded["bg_traversal_rendu"] = {
 UI = faux.UIManager
 module = require "board_games_traversal"
 def, S = module.def, module.S
+-- Le rendu enregistreur installe plus haut : les tests du mode d'affichage y
+-- posent un ESPION (remplace puis restaure).
+Rendu = require "bg_traversal_rendu"
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -627,6 +647,169 @@ push helpers.runTest "machine : bg_search fournit un coup que appliquer_coup_mac
   helpers.assertEqual (def.coups!)[2], jeton, "le jeton du moteur entre au journal"
   helpers.assertEqual S.jeu\joueur!, 1, "le trait repasse au camp 1"
   helpers.assertEqual #p\coups_joues!, 1, "la copie du controleur reste intacte"
+
+-- ===========================================================================
+-- 11) Reglages propres au jeu (§5.2) et inspecteur du plateau (§6.5)
+-- ===========================================================================
+-- Les reglages vivent dans le magasin injecte plus haut, comme le komi du Go.
+depot = -> magasin[Reglages.chemin "traversal"]
+
+-- Base factice minimale des dialogues de reglages (le vrai plateau fournit
+-- `fermer_reglages` / `ouvrir_reglages` / `redessiner`).
+base_reglages = ->
+  b = {}
+  b.fermer_reglages = -> b.ferme = true
+  b.ouvrir_reglages = -> b.rouvert = true
+  b.redessiner = -> b.redessine = true
+  b
+
+texte_des_lignes = (d) ->
+  textes = {}
+  for ligne in *d.buttons
+    textes[#textes + 1] = ligne[1].text
+  table.concat textes, "/"
+
+push helpers.runTest "réglage Terrain : le choix vaut pour la PROCHAINE nouvelle partie", ->
+  d = depot!
+  d.terrain = nil
+  S.mode = nil
+  base = base_reglages!
+  lignes = def.reglages_extra base
+  helpers.assertEqual type(lignes), "table", "reglages propres au jeu"
+  helpers.assertEqual #lignes, 2, "une ligne terrain + une ligne relief"
+  -- Defaut : aucune valeur memorisee -> « Aléatoire » (spec §5.2).
+  helpers.assertEqual lignes[1][1].text, "Terrain : Aléatoire", "libelle du terrain memorise"
+  reinit_affichages!
+  lignes[1][1].callback!
+  helpers.assertTrue base.ferme, "les reglages sont refermes avant le choix"
+  dlg = affiche!
+  helpers.assertTrue dlg.modal, "dialogue Terrain modal (plateau modal)"
+  helpers.assertEqual texte_des_lignes(dlg),
+    "Aléatoire/Montagnes/Vallées/Plaines/Plat/Everest/Mariana",
+    "les sept terrains du §5.2, dans l'ordre"
+  -- Un choix : memoire du module ET reglage persistant (comme le komi du Go).
+  (bouton_de dlg, "Vallées").callback!
+  helpers.assertEqual #UI.fermetures, 1, "le dialogue de choix est referme"
+  helpers.assertEqual S.mode, "vallees", "terrain memorise en memoire"
+  helpers.assertEqual (Reglages.ouvrir "traversal")\readSetting("terrain"), "vallees",
+    "reglage persistant (meme mecanisme que le komi du Go)"
+  helpers.assertTrue base.rouvert, "les reglages se rouvrent apres le choix"
+  helpers.assertTrue base.redessine, "le plateau est redessine"
+  def.nouvelle_partie_humaine {machine: false, joueur: 1}
+  helpers.assertEqual S.jeu.mode, "vallees", "terrain de la prochaine partie"
+  -- Le reglage survit a la perte du cache (rechargement du module).
+  S.mode = nil
+  helpers.assertEqual (def.reglages_extra(base))[1][1].text, "Terrain : Vallées",
+    "libelle relu depuis le reglage"
+  def.nouvelle_partie_humaine {machine: false, joueur: 1}
+  helpers.assertEqual S.jeu.mode, "vallees", "reglage relu comme le komi du Go"
+  -- Remise en etat : les autres tests attendent une carte aleatoire.
+  S.mode = nil
+  d.terrain = nil
+
+push helpers.runTest "réglage Relief : trois modes, transmis au rendu, hors historique d'annulation", ->
+  d = depot!
+  d.relief = nil
+  S.relief = nil
+  base = base_reglages!
+  -- Espion sur le RENDU : on veut le mode RECU par Rendu.dessiner. L'espion
+  -- est TOUJOURS retire avant de rendre la main (meme si le test echoue).
+  modes = {}
+  vrai_dessiner = Rendu.dessiner
+  Rendu.dessiner = (bb, u, ctx, jeu, opts) ->
+    modes[#modes + 1] = opts.mode
+    true
+  ctx = {nuit: false, orientation: false, aide: false}
+  dessiner = -> def.dessiner {}, 40, ctx
+  ok, err = pcall ->
+    -- Defaut du §5.2 : « Chiffres + relief ».
+    lignes = def.reglages_extra base
+    helpers.assertEqual lignes[2][1].text, "Relief : Chiffres + relief", "libelle du relief"
+    dessiner!
+    helpers.assertEqual modes[1], "chiffres_relief", "defaut : Chiffres + relief"
+    -- Le bouton extra « Relief » fait tourner le cycle, sans jouer de coup.
+    extra = def.boutons_extra[1]
+    helpers.assertEqual extra.nom, "Relief", "bouton extra « Relief »"
+    helpers.assertEqual extra.icone, "texture-box", "icone stock (resources/icons/mdlight)"
+    n_coups = def.coups_joues!
+    n_pile = #(S.jeu.pile or {})
+    base_factice.appels = 0
+    extra.rappel!
+    helpers.assertEqual S.relief, "relief", "mode suivant : Relief seul"
+    dessiner!
+    helpers.assertEqual modes[2], "relief", "Relief seul transmis au rendu"
+    extra.rappel!
+    dessiner!
+    helpers.assertEqual modes[3], "chiffres", "Chiffres transmis au rendu"
+    extra.rappel!
+    dessiner!
+    helpers.assertEqual modes[4], "chiffres_relief", "retour au debut du cycle"
+    -- Ni coup, ni instantane d'annulation : `jouer_humain` n'est pas appele.
+    helpers.assertEqual base_factice.appels, 0, "aucun passage par la machinerie commune"
+    helpers.assertEqual def.coups_joues!, n_coups, "aucun coup joue"
+    helpers.assertEqual #(S.jeu.pile or {}), n_pile, "aucune annulation empilee par le jeu"
+    helpers.assertEqual (Reglages.ouvrir "traversal")\readSetting("relief"), "chiffres_relief",
+      "mode persistant (meme mecanisme que le komi du Go)"
+    -- Les trois modes sont aussi proposes dans les reglages.
+    reinit_affichages!
+    lignes[2][1].callback!
+    dlg = affiche!
+    helpers.assertTrue dlg.modal, "dialogue Relief modal"
+    helpers.assertEqual texte_des_lignes(dlg), "Chiffres/Chiffres + relief/Relief seul",
+      "les trois modes du §5.2"
+    (bouton_de dlg, "Relief seul").callback!
+    helpers.assertEqual S.relief, "relief", "choix direct depuis les reglages"
+  Rendu.dessiner = vrai_dessiner
+  error err unless ok
+  -- Remise en etat.
+  S.relief = nil
+  d.relief = nil
+
+push helpers.runTest "appui long : InfoMessage modale (hauteurs, couts, pièce)", ->
+  -- Carte plate de 4 avec quatre voisins de hauteurs distinctes : les couts
+  -- (|dh| + 1, spec §1) tombent dans l'ordre haut 3, gauche 1, droite 2, bas 1
+  -- de l'exemple du §6.5.
+  carte = [[4 for x = 1, 10] for y = 1, 10]
+  carte[4][5] = 2
+  carte[5][4] = 4
+  carte[5][6] = 3
+  carte[6][5] = 4
+  preparer Traversal.vide carte, 1
+  reinit_affichages!
+  helpers.assertEqual def.appui_long(5, 5), false, "un inspecteur ne change pas l'etat"
+  info = affiche!
+  helpers.assertTrue info.modal, "InfoMessage modale (plateau modal)"
+  t = info.text
+  helpers.assertTrue t\find("Autour de e6 (hauteur 4)", 1, true) != nil,
+    "case et hauteur dans le titre (§6.5)"
+  lignes = {}
+  for l in t\gmatch "[^\n]+"
+    lignes[#lignes + 1] = l
+  helpers.assertEqual lignes[1], "Autour de e6 (hauteur 4)", "premiere ligne"
+  helpers.assertEqual lignes[2], " 4  2  4", "fenetre 3x3 : rangee du haut"
+  helpers.assertEqual lignes[3], " 4  ●  3", "fenetre 3x3 : rangee de la case (centre marque)"
+  helpers.assertEqual lignes[4], " 4  4  4", "fenetre 3x3 : rangee du bas"
+  helpers.assertEqual lignes[5], "Coûts : haut 3, gauche 1, droite 2, bas 1",
+    "couts vers les quatre voisins (§6.5)"
+  helpers.assertEqual lignes[6], nil, "aucune pièce : aucune ligne de pièce"
+  -- Une pièce sur la case : son nom, sa force et son mouvement.
+  S.jeu\poser 5, 5, "avant_garde", 1
+  reinit_affichages!
+  def.appui_long 5, 5
+  t2 = affiche!.text
+  helpers.assertTrue t2\find("Pièce : Avant-garde (force 2, mouvement 4)", 1, true) != nil,
+    "pièce de la case decrite"
+  -- Coin du plateau : les cases et les voisins HORS plateau sont omis (cases
+  -- blanches dans la fenetre, aucun cout).
+  reinit_affichages!
+  def.appui_long 1, 1
+  t3 = affiche!.text
+  lignes3 = {}
+  for l in t3\gmatch "[^\n]+"
+    lignes3[#lignes3 + 1] = l
+  helpers.assertEqual lignes3[1], "Autour de a10 (hauteur 4)", "coin du plateau"
+  helpers.assertEqual lignes3[2]\find("%S"), nil, "rangee hors plateau : blanche"
+  helpers.assertEqual lignes3[5], "Coûts : droite 1, bas 1", "voisins hors plateau omis"
 
 -- ===========================================================================
 -- Rapport

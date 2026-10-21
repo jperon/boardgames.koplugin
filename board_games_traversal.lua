@@ -1,12 +1,16 @@
 local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
+local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local max
 max = math.max
+local concat
+concat = table.concat
 local Traversal = require("bg_traversal")
 local Terrain = require("bg_traversal_terrain")
 local Rendu = require("bg_traversal_rendu")
 local Notation = require("bg_notation")
+local Reglages = require("bg_ouverture").Reglages
 local BasePlateau = require("bg_plateau").BasePlateau
 local ok_ds, DataStorage = pcall(require, "datastorage")
 local TAILLE = 10
@@ -37,6 +41,7 @@ local S = {
   attaques = nil,
   sorties = nil,
   mode = nil,
+  relief = nil,
   dialogue = nil
 }
 S.jeu = Traversal.commencer({ })
@@ -410,6 +415,262 @@ importer = function(s)
   vider_selection()
   return true
 end
+local TERRAINS = {
+  {
+    valeur = "aleatoire",
+    libelle = "Aléatoire"
+  },
+  {
+    valeur = "montagnes",
+    libelle = "Montagnes"
+  },
+  {
+    valeur = "vallees",
+    libelle = "Vallées"
+  },
+  {
+    valeur = "plaines",
+    libelle = "Plaines"
+  },
+  {
+    valeur = "plat",
+    libelle = "Plat"
+  },
+  {
+    valeur = "everest",
+    libelle = "Everest"
+  },
+  {
+    valeur = "mariana",
+    libelle = "Mariana"
+  }
+}
+local MODE_DEFAUT = "aleatoire"
+local RELIEFS = {
+  {
+    valeur = "chiffres",
+    libelle = "Chiffres"
+  },
+  {
+    valeur = "chiffres_relief",
+    libelle = "Chiffres + relief"
+  },
+  {
+    valeur = "relief",
+    libelle = "Relief seul"
+  }
+}
+local RELIEF_DEFAUT = "chiffres_relief"
+local reglage_memorise
+reglage_memorise = function(cle)
+  local ok, v = pcall(function()
+    return (Reglages.ouvrir("traversal")):readSetting(cle)
+  end)
+  if ok then
+    return v
+  else
+    return nil
+  end
+end
+local valeur_connue
+valeur_connue = function(liste, v)
+  for _index_0 = 1, #liste do
+    local e = liste[_index_0]
+    if e.valeur == v then
+      return e.valeur
+    end
+  end
+  return nil
+end
+local libelle_de
+libelle_de = function(liste, v)
+  for _index_0 = 1, #liste do
+    local e = liste[_index_0]
+    if e.valeur == v then
+      return e.libelle
+    end
+  end
+  return v
+end
+local terrain_courant
+terrain_courant = function()
+  S.mode = S.mode or ((valeur_connue(TERRAINS, reglage_memorise("terrain"))) or MODE_DEFAUT)
+  return S.mode
+end
+local texte_terrain
+texte_terrain = function()
+  return "Terrain : " .. tostring(libelle_de(TERRAINS, terrain_courant()))
+end
+local poser_terrain
+poser_terrain = function(mode)
+  S.mode = mode
+  Reglages.sauver("traversal", {
+    terrain = mode
+  })
+  return mode
+end
+local choisir_terrain
+choisir_terrain = function(base)
+  if base and base.fermer_reglages then
+    base:fermer_reglages()
+  end
+  local choix = nil
+  local poser
+  poser = function(mode)
+    if choix then
+      UIManager:close(choix)
+    end
+    choix = nil
+    poser_terrain(mode)
+    if base and base.redessiner then
+      base:redessiner()
+    end
+    if base and base.ouvrir_reglages then
+      return base:ouvrir_reglages()
+    end
+  end
+  local lignes = { }
+  for _index_0 = 1, #TERRAINS do
+    local t = TERRAINS[_index_0]
+    lignes[#lignes + 1] = {
+      {
+        text = t.libelle,
+        callback = function()
+          return poser(t.valeur)
+        end
+      }
+    }
+  end
+  choix = ButtonDialog:new({
+    title = "Terrain",
+    modal = true,
+    buttons = lignes
+  })
+  UIManager:show(choix)
+  return true
+end
+local relief_courant
+relief_courant = function()
+  S.relief = S.relief or ((valeur_connue(RELIEFS, reglage_memorise("relief"))) or RELIEF_DEFAUT)
+  return S.relief
+end
+local texte_relief
+texte_relief = function()
+  return "Relief : " .. tostring(libelle_de(RELIEFS, relief_courant()))
+end
+local poser_relief
+poser_relief = function(mode)
+  S.relief = mode
+  Reglages.sauver("traversal", {
+    relief = mode
+  })
+  return mode
+end
+local relief_suivant
+relief_suivant = function()
+  local i = 1
+  for n, e in ipairs(RELIEFS) do
+    if e.valeur == relief_courant() then
+      i = n + 1
+    end
+  end
+  return RELIEFS[(i - 1) % #RELIEFS + 1].valeur
+end
+local tourner_relief
+tourner_relief = function()
+  poser_relief(relief_suivant())
+  return true
+end
+local choisir_relief
+choisir_relief = function(base)
+  if base and base.fermer_reglages then
+    base:fermer_reglages()
+  end
+  local choix = nil
+  local poser
+  poser = function(mode)
+    if choix then
+      UIManager:close(choix)
+    end
+    choix = nil
+    poser_relief(mode)
+    if base and base.redessiner then
+      base:redessiner()
+    end
+    if base and base.ouvrir_reglages then
+      return base:ouvrir_reglages()
+    end
+  end
+  local lignes = { }
+  for _index_0 = 1, #RELIEFS do
+    local r = RELIEFS[_index_0]
+    lignes[#lignes + 1] = {
+      {
+        text = r.libelle,
+        callback = function()
+          return poser(r.valeur)
+        end
+      }
+    }
+  end
+  choix = ButtonDialog:new({
+    title = "Relief",
+    modal = true,
+    buttons = lignes
+  })
+  UIManager:show(choix)
+  return true
+end
+local cellule
+cellule = function(x, y, jeu)
+  if not (x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE) then
+    return "  "
+  end
+  return ("%2d"):format(jeu:hauteur(x, y))
+end
+local couts_voisins
+couts_voisins = function(jeu, x, y)
+  local couts = { }
+  local _list_0 = {
+    {
+      0,
+      -1,
+      "haut"
+    },
+    {
+      -1,
+      0,
+      "gauche"
+    },
+    {
+      1,
+      0,
+      "droite"
+    },
+    {
+      0,
+      1,
+      "bas"
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local _continue_0 = false
+    repeat
+      local v = _list_0[_index_0]
+      local nx, ny = x + v[1], y + v[2]
+      if not (nx >= 1 and nx <= TAILLE and ny >= 1 and ny <= TAILLE) then
+        _continue_0 = true
+        break
+      end
+      couts[#couts + 1] = tostring(v[3]) .. " " .. tostring(jeu:cout(x, y, nx, ny))
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return concat(couts, ", ")
+end
 def = {
   nom = "traversal",
   titre = "Traversal",
@@ -420,7 +681,7 @@ def = {
   machine_possible = true,
   nouvelle_partie_humaine = function(config)
     S.jeu = Traversal.commencer({
-      mode = S.mode or "aleatoire"
+      mode = terrain_courant()
     })
     vider_selection()
     return true
@@ -509,6 +770,71 @@ def = {
       relief = relief
     }
   end,
+  reglages_extra = function(base)
+    return {
+      {
+        {
+          text = texte_terrain(),
+          callback = function()
+            return choisir_terrain(base)
+          end
+        }
+      },
+      {
+        {
+          text = texte_relief(),
+          callback = function()
+            return choisir_relief(base)
+          end
+        }
+      }
+    }
+  end,
+  boutons_extra = {
+    {
+      icone = "texture-box",
+      nom = "Relief",
+      rappel = function()
+        return tourner_relief()
+      end
+    }
+  },
+  appui_long = function(x, y)
+    if not (S.jeu) then
+      return false
+    end
+    if not (x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE) then
+      return false
+    end
+    local jeu = S.jeu
+    local lignes = {
+      "Autour de " .. tostring(case_nom(x, y)) .. " (hauteur " .. tostring(jeu:hauteur(x, y)) .. ")"
+    }
+    for dy = -1, 1 do
+      local cellules = { }
+      for dx = -1, 1 do
+        if dx == 0 and dy == 0 then
+          cellules[#cellules + 1] = " ●"
+        else
+          cellules[#cellules + 1] = cellule((x + dx), (y + dy), jeu)
+        end
+      end
+      lignes[#lignes + 1] = concat(cellules, " ")
+    end
+    local couts = couts_voisins(jeu, x, y)
+    if couts ~= "" then
+      lignes[#lignes + 1] = "Coûts : " .. couts
+    end
+    local p = jeu:piece(x, y)
+    if p then
+      lignes[#lignes + 1] = "Pièce : " .. tostring(ETIQUETTE[p.type]) .. " (force " .. tostring(FORCE[p.type]) .. ", mouvement " .. tostring(MOUVEMENT[p.type]) .. ")"
+    end
+    UIManager:show(InfoMessage:new({
+      text = concat(lignes, "\n"),
+      modal = true
+    }))
+    return false
+  end,
   noter_dernier = function()
     local jetons = S.jeu:coups_joues()
     local n = #jetons
@@ -532,6 +858,7 @@ def = {
   end,
   dessiner = function(bb, u, ctx)
     local opts = {
+      mode = relief_courant(),
       selection = S.selection,
       dernier = dernier_coup()
     }

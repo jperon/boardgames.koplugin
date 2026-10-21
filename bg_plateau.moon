@@ -147,6 +147,12 @@
 --                            est toujours celle du camp des blancs.)
 --   def.tap x, y             interaction humaine -> vrai si l'etat a change
 --                            (x, y = case MOTEUR, jamais case ecran)
+--   def.appui_long x, y      (option) appui long sur le PLATEAU, recu en case
+--                            MOTEUR comme def.tap ; sert d'inspecteur au jeu
+--                            (Traversal : fenetre 3x3 des hauteurs, §6.5 du
+--                            spec). La base redessine ensuite le plateau. Sans
+--                            ce crochet, un appui long sur le plateau ne fait
+--                            rien, exactement comme avant.
 --   def.texte_statut!        -> liste de lignes d'etat
 --   def.coups!               (option) -> liste des coups bruts joues depuis le
 --                            debut de la partie (voir `def.rejouer!`) ; le
@@ -588,12 +594,14 @@ BasePlateau = with InputContainer\extend
 
   -- Zones tactiles : le plateau + un range tap/hold par bouton de la barre.
   -- Ranges tous sous les clefs Tap / Hold : onTap/onHold routent le point
-  -- vers le plateau ou le bouton concerne.
+  -- vers le plateau ou le bouton concerne. Le PLATEAU a lui aussi sa range
+  -- hold (def.appui_long, spec Traversal §10.3 point 3) : elle couvre le meme
+  -- rectangle que sa range tap.
   .init_gestes = =>
     @ges_events = {}
     p = @disposition.plateau
     @ges_events.Tap = {GestureRange\new ges: "tap", range: Geom\new x: p.x, y: p.y, w: p.w, h: p.h}
-    @ges_events.Hold = {}
+    @ges_events.Hold = {GestureRange\new ges: "hold", range: Geom\new x: p.x, y: p.y, w: p.w, h: p.h}
     for b in *@barre.boutons
       r = b.rect
       @ges_events.Tap[#@ges_events.Tap + 1] = GestureRange\new ges: "tap", range: Geom\new x: r.x, y: r.y, w: r.w, h: r.h
@@ -1527,10 +1535,20 @@ BasePlateau = with InputContainer\extend
 
   .onHold = (_, g) =>
     pos = g.pos
-    b = Barre.trouver @barre, (pos.x or pos[1]), (pos.y or pos[2])
+    x = pos.x or pos[1]
+    y = pos.y or pos[2]
+    b = Barre.trouver @barre, x, y
     if b
       trace @def.nom, ": appui long", b.nom
       Barre.afficher_nom b.nom
+      return true
+    -- Plateau : inspecteur PROPRE au jeu (def.appui_long, case MOTEUR comme
+    -- def.tap). Sans ce crochet, rien ne se passe : comportement inchange.
+    if @def.appui_long and @_dans_plateau x, y
+      {c, r} = @vers_case x, y
+      trace @def.nom, ": appui long plateau", c, r
+      @def.appui_long c, r
+      @redessiner!
     true
 
   -- -- Affichage / fermeture ----------------------------------------------

@@ -217,9 +217,9 @@ push helpers.runTest "init : disposition, tampon, zones tactiles, historique", -
   helpers.assertTrue o.disposition and o.disposition.plateau.u > 0
   helpers.assertTrue o.bb, "tampon créé"
   helpers.assertTrue o.barre and #o.barre.boutons == 6, "barre standard + « Parties »"
-  -- 1 range tap pour le plateau + 1 par bouton.
+  -- 1 range tap + 1 range hold sur le plateau, puis 1 par bouton.
   helpers.assertEqual #o.ges_events.Tap, 1 + 6
-  helpers.assertEqual #o.ges_events.Hold, 6
+  helpers.assertEqual #o.ges_events.Hold, 1 + 6
   helpers.assertTrue o.historique, "historique présent"
 
 push helpers.runTest "texte d'état : TextBoxWidget reçoit width = texte.w", ->
@@ -1025,6 +1025,45 @@ push helpers.runTest "appui long : affiche le nom du bouton", ->
   d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertEqual d.text, o.barre.boutons[1].nom
   helpers.assertTrue d.modal
+
+-- def.appui_long (spec Traversal §10.3 point 3) : appui long sur le PLATEAU,
+-- recu en case MOTEUR comme def.tap. Additif : sans le crochet, rien ne change.
+push helpers.runTest "appui long sur le plateau : def.appui_long recoit la case moteur", ->
+  o = construire!
+  recu = {}
+  def.appui_long = (c, r) -> recu[#recu + 1] = {c: c, r: r}
+  faux.UIManager.affichages = {}
+  p = position_case o, 2, 3
+  o\onHold nil, {pos: {x: p.x, y: p.y}}
+  helpers.assertEqual #recu, 1, "un appel du crochet"
+  helpers.assertEqual recu[1].c, 2, "colonne moteur"
+  helpers.assertEqual recu[1].r, 3, "rangee moteur"
+  -- Aucune bulle de bouton : le point n'est pas sur la barre.
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucun dialogue de bouton"
+  -- Un appui long sur un BOUTON ne declenche pas l'inspecteur.
+  b = o.barre.boutons[1].rect
+  o\onHold nil, {pos: {x: b.x + 1, y: b.y + 1}}
+  helpers.assertEqual #recu, 1, "le crochet ne recoit pas les appuis sur la barre"
+  def.appui_long = nil
+
+push helpers.runTest "appui long sur le plateau : sans def.appui_long, rien ne se passe", ->
+  o = construire!
+  helpers.assertEqual def.appui_long, nil, "le faux jeu ne fournit pas le crochet"
+  faux.UIManager.affichages = {}
+  p = position_case o, 2, 2
+  ok = pcall -> o\onHold nil, {pos: {x: p.x, y: p.y}}
+  helpers.assertTrue ok, "appui long sur le plateau sans crochet : aucune erreur"
+  helpers.assertEqual #faux.UIManager.affichages, 0, "aucun dialogue"
+
+push helpers.runTest "appui long sur le plateau : hors plateau, le crochet n'est pas appele", ->
+  o = construire!
+  appels = 0
+  def.appui_long = -> appels += 1
+  p = o.disposition.plateau
+  ok = pcall -> o\onHold nil, {pos: {x: p.x - 5, y: p.y - 5}}
+  def.appui_long = nil
+  helpers.assertTrue ok, "aucune erreur hors du plateau"
+  helpers.assertEqual appels, 0, "aucun appel hors du plateau"
 
 push helpers.runTest "fichiers de partie/config surchargés (compat. sauvegardes)", ->
   def.fichier_partie = "fauxjeu_machine.sav"

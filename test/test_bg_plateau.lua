@@ -314,7 +314,7 @@ push(helpers.runTest("init : disposition, tampon, zones tactiles, historique", f
   helpers.assertTrue(o.bb, "tampon créé")
   helpers.assertTrue(o.barre and #o.barre.boutons == 6, "barre standard + « Parties »")
   helpers.assertEqual(#o.ges_events.Tap, 1 + 6)
-  helpers.assertEqual(#o.ges_events.Hold, 6)
+  helpers.assertEqual(#o.ges_events.Hold, 1 + 6)
   return helpers.assertTrue(o.historique, "historique présent")
 end))
 push(helpers.runTest("texte d'état : TextBoxWidget reçoit width = texte.w", function()
@@ -1500,6 +1500,72 @@ push(helpers.runTest("appui long : affiche le nom du bouton", function()
   local d = faux.UIManager.affichages[#faux.UIManager.affichages]
   helpers.assertEqual(d.text, o.barre.boutons[1].nom)
   return helpers.assertTrue(d.modal)
+end))
+push(helpers.runTest("appui long sur le plateau : def.appui_long recoit la case moteur", function()
+  local o = construire()
+  recu = { }
+  def.appui_long = function(c, r)
+    recu[#recu + 1] = {
+      c = c,
+      r = r
+    }
+  end
+  faux.UIManager.affichages = { }
+  local p = position_case(o, 2, 3)
+  o:onHold(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  helpers.assertEqual(#recu, 1, "un appel du crochet")
+  helpers.assertEqual(recu[1].c, 2, "colonne moteur")
+  helpers.assertEqual(recu[1].r, 3, "rangee moteur")
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun dialogue de bouton")
+  local b = o.barre.boutons[1].rect
+  o:onHold(nil, {
+    pos = {
+      x = b.x + 1,
+      y = b.y + 1
+    }
+  })
+  helpers.assertEqual(#recu, 1, "le crochet ne recoit pas les appuis sur la barre")
+  def.appui_long = nil
+end))
+push(helpers.runTest("appui long sur le plateau : sans def.appui_long, rien ne se passe", function()
+  local o = construire()
+  helpers.assertEqual(def.appui_long, nil, "le faux jeu ne fournit pas le crochet")
+  faux.UIManager.affichages = { }
+  local p = position_case(o, 2, 2)
+  local ok = pcall(function()
+    return o:onHold(nil, {
+      pos = {
+        x = p.x,
+        y = p.y
+      }
+    })
+  end)
+  helpers.assertTrue(ok, "appui long sur le plateau sans crochet : aucune erreur")
+  return helpers.assertEqual(#faux.UIManager.affichages, 0, "aucun dialogue")
+end))
+push(helpers.runTest("appui long sur le plateau : hors plateau, le crochet n'est pas appele", function()
+  local o = construire()
+  local appels = 0
+  def.appui_long = function()
+    appels = appels + 1
+  end
+  local p = o.disposition.plateau
+  local ok = pcall(function()
+    return o:onHold(nil, {
+      pos = {
+        x = p.x - 5,
+        y = p.y - 5
+      }
+    })
+  end)
+  def.appui_long = nil
+  helpers.assertTrue(ok, "aucune erreur hors du plateau")
+  return helpers.assertEqual(appels, 0, "aucun appel hors du plateau")
 end))
 push(helpers.runTest("fichiers de partie/config surchargés (compat. sauvegardes)", function()
   def.fichier_partie = "fauxjeu_machine.sav"
