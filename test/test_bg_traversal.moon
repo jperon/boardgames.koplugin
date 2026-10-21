@@ -1180,5 +1180,27 @@ push helpers.runTest "traversal : fin! suit le contrat de bg_search", ->
   jeu\jouer c
   helpers.assertEqual jeu\fini!.vainqueur, 1, "et gagne"
 
+-- Parties COMPLETES machine contre machine (bg_search des deux cotes) : la
+-- recherche traverse des fins de partie, chaque partie se termine (au plus
+-- 200 plis) sur un resultat valide, et le rejeu du journal redonne la meme
+-- fin. C'est ce test qui manquait pour le contrat de fin! (cf. plus haut).
+push helpers.runTest "traversal : parties completes machine contre machine", ->
+  modes = {"plat", "plaines", "vallees", "montagnes"}
+  for g = 1, 4
+    jeu = Traversal.commencer {mode: modes[g], graine: 100 + g}
+    n = 0
+    while not jeu\fin!
+      c = Recherche.meilleur_coup jeu, {niveau: 2, temps: 50}
+      helpers.assertTrue c != nil, "un coup tant que la partie dure (#{modes[g]}, pli #{n})"
+      jeu\jouer c
+      n += 1
+      helpers.assertTrue n <= 200, "au plus 200 plis"
+    r = jeu\resultat!
+    helpers.assertTrue r == "1-0" or r == "0-1" or r == "1/2-1/2", "resultat valide (#{r})"
+    copie = Traversal.importer jeu\exporter!
+    helpers.assertTrue copie\fin! != nil, "le rejeu redonne une partie finie"
+    helpers.assertEqual copie\fini!.raison, jeu\fini!.raison, "meme raison de fin"
+    print "    #{modes[g]} : #{n} plis, #{r}, #{jeu\fini!.raison}"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
