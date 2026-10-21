@@ -1294,6 +1294,76 @@ push(helpers.runTest("traversal : le hachage distingue le type de la piece sorti
   local b1, b2 = b:hachage()
   return helpers.assertTrue((a1 ~= b1 or a2 ~= b2), "hachages differents")
 end))
+local alea
+alea = function(graine)
+  local etat = graine
+  return function(n)
+    etat = (etat * 1103515245 + 12345) % 2147483648
+    return etat % n + 1
+  end
+end
+push(helpers.runTest("traversal : hachage incremental == recalcul complet (300 coups)", function()
+  for g = 1, 3 do
+    local jeu = Traversal.commencer({
+      mode = "montagnes",
+      graine = g
+    })
+    local r = alea(g)
+    for i = 1, 300 do
+      if jeu:fin() then
+        break
+      end
+      local cs = jeu:coups()
+      if r(4) == 1 and #jeu.pile > 0 then
+        jeu:annuler()
+      else
+        jeu:jouer(cs[r(#cs)])
+      end
+      local a1, a2 = jeu:hachage()
+      local b1, b2 = Traversal.hachage_reference(jeu)
+      helpers.assertTrue(a1 == b1 and a2 == b2, "hachage coherent (graine " .. tostring(g) .. ", coup " .. tostring(i) .. ")")
+    end
+  end
+end))
+push(helpers.runTest("traversal : parcours a seaux == parcours de reference (200 positions)", function()
+  local n = 0
+  for g = 1, 4 do
+    local jeu = Traversal.commencer({
+      mode = "vallees",
+      graine = 10 + g
+    })
+    local r = alea(100 + g)
+    for i = 1, 50 do
+      if jeu:fin() then
+        break
+      end
+      for y = 1, 10 do
+        for x = 1, 10 do
+          local p = jeu:piece(x, y)
+          if p then
+            local mv = ({
+              explorateur = 5,
+              avant_garde = 4,
+              sentinelle = 3
+            })[p.type]
+            local d1, e1 = jeu:parcours(x, y, mv, p.camp)
+            local d2, e2 = Traversal.parcours_reference(jeu, x, y, mv, p.camp)
+            for yy = 1, 10 do
+              for xx = 1, 10 do
+                local ok = (d1[yy][xx] == d2[yy][xx] or (d1[yy][xx] > mv and d2[yy][xx] > mv)) and (e1[yy][xx] == e2[yy][xx] or (e1[yy][xx] > mv and e2[yy][xx] > mv))
+                helpers.assertTrue(ok, "couts identiques en " .. tostring(xx) .. "," .. tostring(yy) .. " depuis " .. tostring(x) .. "," .. tostring(y))
+              end
+            end
+          end
+        end
+      end
+      n = n + 1
+      local cs = jeu:coups()
+      jeu:jouer(cs[r(#cs)])
+    end
+  end
+  return helpers.assertTrue(n >= 100, "assez de positions comparees (" .. tostring(n) .. ")")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

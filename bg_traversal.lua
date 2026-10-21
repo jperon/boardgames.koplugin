@@ -1,5 +1,8 @@
-local abs
-abs = math.abs
+local abs, floor
+do
+  local _obj_0 = math
+  abs, floor = _obj_0.abs, _obj_0.floor
+end
 local concat
 concat = table.concat
 local bxor
@@ -96,6 +99,43 @@ local SAUTS = {
   }
 }
 local INF = 1e9
+local PLAT = TAILLE * TAILLE
+local VOISINS = { }
+local XS = { }
+local YS = { }
+local RP1 = { }
+local RP2 = { }
+for y = 1, TAILLE do
+  for x = 1, TAILLE do
+    local i = (y - 1) * TAILLE + x
+    local g = i - 1
+    if x == 1 then
+      g = 0
+    end
+    local d = i + 1
+    if x == TAILLE then
+      d = 0
+    end
+    local h = i - TAILLE
+    if y == 1 then
+      h = 0
+    end
+    local b = i + TAILLE
+    if y == TAILLE then
+      b = 0
+    end
+    VOISINS[i] = {
+      g,
+      d,
+      h,
+      b
+    }
+    XS[i] = x
+    YS[i] = y
+    RP1[i] = y - 1
+    RP2[i] = TAILLE - y
+  end
+end
 local MAT = Recherche.MAT
 local INDICE_TYPE = {
   explorateur = 1,
@@ -105,6 +145,36 @@ local INDICE_TYPE = {
 local ZPIECE = Zobrist.table(100, 6)
 local ZTRAIT = Zobrist.table(2, 1)
 local ZSORTIE = Zobrist.table(6, 2)
+local xor_piece
+xor_piece = function(jeu, i_case, i_type)
+  local k = ZPIECE[i_case][i_type]
+  jeu.h1 = bxor(jeu.h1, k[1])
+  jeu.h2 = bxor(jeu.h2, k[2])
+  return nil
+end
+local xor_sortie
+xor_sortie = function(jeu, i_type, rang)
+  if rang <= 2 then
+    local k = ZSORTIE[i_type][rang]
+    jeu.h1 = bxor(jeu.h1, k[1])
+    jeu.h2 = bxor(jeu.h2, k[2])
+  end
+  return nil
+end
+local xor_trait
+xor_trait = function(jeu, trait)
+  local k = ZTRAIT[trait][1]
+  jeu.h1 = bxor(jeu.h1, k[1])
+  jeu.h2 = bxor(jeu.h2, k[2])
+  return nil
+end
+local remplir
+remplir = function(t, v)
+  for i = 1, TAILLE * TAILLE do
+    t[i] = v
+  end
+  return t
+end
 local dans
 dans = function(x, y)
   return x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
@@ -132,16 +202,36 @@ nouveau = function(hauteurs, joueur)
     joueur_initial = joueur or 1,
     mode = nil,
     graine = nil,
-    historique = { }
+    historique = { },
+    h1 = 0,
+    h2 = 0,
+    n_sorties = {
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    },
+    coups_cache = nil,
+    b_dist = remplir({ }, INF),
+    b_ennemi = remplir({ }, INF),
+    b_touched = { },
+    b_touched_n = 0,
+    b_seaux = { },
+    p_plat = { },
+    h_plat = remplir({ }, 0)
   }
   for y = 1, TAILLE do
     local ligne = { }
     for x = 1, TAILLE do
       ligne[x] = nil
+      jeu.h_plat[(y - 1) * TAILLE + x] = hauteurs[y][x]
     end
     jeu.plateau[y] = ligne
   end
   setmetatable(jeu, Traversal)
+  xor_trait(jeu, jeu.trait)
   jeu.historique[1] = jeu:cle_position()
   return jeu
 end
@@ -188,11 +278,16 @@ Traversal.commencer = function(opts)
 end
 Traversal.poser = function(self, x, y, type, camp)
   self.compteur = self.compteur + 1
-  self.plateau[y][x] = {
+  local piece = {
     type = type,
     camp = camp,
     id = self.compteur
   }
+  self.plateau[y][x] = piece
+  local i = (y - 1) * TAILLE + x
+  self.p_plat[i] = piece
+  xor_piece(self, i, (camp - 1) * 3 + INDICE_TYPE[type])
+  self.coups_cache = nil
   if #self.pile == 0 then
     if #self.historique == 0 then
       self.historique[1] = self:cle_position()
@@ -203,53 +298,23 @@ Traversal.poser = function(self, x, y, type, camp)
   return nil
 end
 Traversal.cle_position = function(self)
-  local morceaux = {
-    "t" .. tostring(self.trait)
-  }
-  local pieces = { }
-  for y = 1, TAILLE do
-    for x = 1, TAILLE do
-      local p = self.plateau[y][x]
-      if p then
-        pieces[#pieces + 1] = tostring(p.camp) .. ":" .. tostring(p.type) .. ":" .. tostring(x) .. ":" .. tostring(y)
-      end
-    end
-  end
-  table.sort(pieces)
-  for _index_0 = 1, #pieces do
-    local s = pieces[_index_0]
-    morceaux[#morceaux + 1] = s
-  end
-  morceaux[#morceaux + 1] = "s"
-  local sorties = { }
-  local _list_0 = self.liste_sorties
-  for _index_0 = 1, #_list_0 do
-    local st = _list_0[_index_0]
-    sorties[#sorties + 1] = tostring(st.camp) .. ":" .. tostring(st.type)
-  end
-  table.sort(sorties)
-  for _index_0 = 1, #sorties do
-    local s = sorties[_index_0]
-    morceaux[#morceaux + 1] = s
-  end
-  return table.concat(morceaux, "|")
+  return tostring(self.h1) .. ":" .. tostring(self.h2)
 end
 Traversal.avancee = function(self, camp)
   local d_min = 99
   local f_max = 0
-  for y = 1, TAILLE do
-    for x = 1, TAILLE do
-      local p = self.plateau[y][x]
-      if p and p.camp == camp then
-        local d = 10 - y
-        if camp == 1 then
-          d = y - 1
-        end
-        local f = FORCE[p.type]
-        if d < d_min or (d == d_min and f > f_max) then
-          d_min = d
-          f_max = f
-        end
+  local pp = self.p_plat
+  for i = 1, PLAT do
+    local p = pp[i]
+    if p and p.camp == camp then
+      local d = RP2[i]
+      if camp == 1 then
+        d = RP1[i]
+      end
+      local f = FORCE[p.type]
+      if d < d_min or (d == d_min and f > f_max) then
+        d_min = d
+        f_max = f
       end
     end
   end
@@ -363,7 +428,99 @@ Traversal.importer = function(texte)
   jeu.graine = tonumber(graine)
   return jeu
 end
+Traversal.parcours_plat = function(self, x, y, budget, camp)
+  local dist = self.b_dist
+  local dist_ennemi = self.b_ennemi
+  local touched = self.b_touched
+  for i = 1, self.b_touched_n do
+    local j = touched[i]
+    dist[j] = INF
+    dist_ennemi[j] = INF
+  end
+  self.b_touched_n = 0
+  local seaux = self.b_seaux
+  for b = 0, budget do
+    local s = seaux[b]
+    if s then
+      s[0] = 0
+    else
+      s = { }
+      seaux[b] = s
+      s[0] = 0
+    end
+  end
+  local pp = self.p_plat
+  local hp = self.h_plat
+  local depart = (y - 1) * TAILLE + x
+  dist[depart] = 0
+  touched[1] = depart
+  self.b_touched_n = 1
+  local seau0 = seaux[0]
+  seau0[0] = 1
+  seau0[1] = depart
+  for b = 0, budget do
+    local s = seaux[b]
+    local n = s[0]
+    local k = 1
+    while k <= n do
+      local i = s[k]
+      k = k + 1
+      if dist[i] == b then
+        local h0 = hp[i]
+        local v = VOISINS[i]
+        for d = 1, 4 do
+          local j = v[d]
+          if j ~= 0 then
+            local c = b + abs(hp[j] - h0) + 1
+            if c <= budget then
+              local occ = pp[j]
+              if occ == nil then
+                if c < dist[j] then
+                  if dist[j] == INF then
+                    self.b_touched_n = self.b_touched_n + 1
+                    touched[self.b_touched_n] = j
+                  end
+                  dist[j] = c
+                  local sc = seaux[c]
+                  local m = sc[0] + 1
+                  sc[0] = m
+                  sc[m] = j
+                end
+              elseif occ.camp ~= camp then
+                if c < dist_ennemi[j] then
+                  if dist_ennemi[j] == INF then
+                    self.b_touched_n = self.b_touched_n + 1
+                    touched[self.b_touched_n] = j
+                  end
+                  dist_ennemi[j] = c
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return dist, dist_ennemi
+end
 Traversal.parcours = function(self, x, y, budget, camp)
+  local dp, ep = self:parcours_plat(x, y, budget, camp)
+  local dist = { }
+  local dist_ennemi = { }
+  for yy = 1, TAILLE do
+    local dl = { }
+    local de = { }
+    for xx = 1, TAILLE do
+      local i = (yy - 1) * TAILLE + xx
+      dl[xx] = dp[i]
+      de[xx] = ep[i]
+    end
+    dist[yy] = dl
+    dist_ennemi[yy] = de
+  end
+  return dist, dist_ennemi
+end
+Traversal.parcours_reference = function(jeu, x, y, budget, camp)
   local dist = { }
   local dist_ennemi = { }
   for yy = 1, TAILLE do
@@ -390,9 +547,9 @@ Traversal.parcours = function(self, x, y, budget, camp)
             local nx = xx + dx
             local ny = yy + dy
             if dans(nx, ny) then
-              local c = d + cout_pas(self.hauteurs[ny][nx], self.hauteurs[yy][xx])
+              local c = d + cout_pas(jeu.hauteurs[ny][nx], jeu.hauteurs[yy][xx])
               if c <= budget then
-                local occ = self.plateau[ny][nx]
+                local occ = jeu.plateau[ny][nx]
                 if occ == nil or (nx == x and ny == y) then
                   if c < dist[ny][nx] then
                     dist[ny][nx] = c
@@ -425,25 +582,56 @@ Traversal.forces = function(self, p, x, y, cx, cy, cout_min, bonus)
   end
   local force_att = FORCE[p.type] + mod
   local renfort = 0
-  for _index_0 = 1, #DIRS do
-    local dvec = DIRS[_index_0]
-    local dx, dy = dvec[1], dvec[2]
-    local ax = cx + dx
-    local ay = cy + dy
-    if dans(ax, ay) then
-      local voisin = self.plateau[ay][ax]
-      if voisin then
-        if voisin.camp == camp then
-          if not (ax == x and ay == y) then
-            force_att = force_att + FORCE[voisin.type]
-          end
-        else
-          renfort = renfort + 1
+  local plan = self.plateau
+  if cx > 1 then
+    local voisin = plan[cy][cx - 1]
+    if voisin then
+      if voisin.camp == camp then
+        if not (cx - 1 == x and cy == y) then
+          force_att = force_att + FORCE[voisin.type]
         end
+      else
+        renfort = renfort + 1
       end
     end
   end
-  local defenseur = self.plateau[cy][cx]
+  if cx < TAILLE then
+    local voisin = plan[cy][cx + 1]
+    if voisin then
+      if voisin.camp == camp then
+        if not (cx + 1 == x and cy == y) then
+          force_att = force_att + FORCE[voisin.type]
+        end
+      else
+        renfort = renfort + 1
+      end
+    end
+  end
+  if cy > 1 then
+    local voisin = plan[cy - 1][cx]
+    if voisin then
+      if voisin.camp == camp then
+        if not (cx == x and cy - 1 == y) then
+          force_att = force_att + FORCE[voisin.type]
+        end
+      else
+        renfort = renfort + 1
+      end
+    end
+  end
+  if cy < TAILLE then
+    local voisin = plan[cy + 1][cx]
+    if voisin then
+      if voisin.camp == camp then
+        if not (cx == x and cy + 1 == y) then
+          force_att = force_att + FORCE[voisin.type]
+        end
+      else
+        renfort = renfort + 1
+      end
+    end
+  end
+  local defenseur = plan[cy][cx]
   local force_def = FORCE[defenseur.type] + renfort
   if bonus and p.type == "avant_garde" and cout_min == 4 then
     force_att = force_att + 1
@@ -463,7 +651,7 @@ Traversal.coups_speciaux = function(self, x, y, dist, dist_ennemi, colonnes, lis
     if dans(nx, ny) then
       local occ = self.plateau[ny][nx]
       if occ == nil then
-        if dist[ny][nx] > mv then
+        if dist[(ny - 1) * TAILLE + nx] > mv then
           liste[#liste + 1] = {
             x1 = x,
             y1 = y,
@@ -477,7 +665,7 @@ Traversal.coups_speciaux = function(self, x, y, dist, dist_ennemi, colonnes, lis
           }
         end
       elseif occ.camp ~= camp then
-        if dist_ennemi[ny][nx] > mv then
+        if dist_ennemi[(ny - 1) * TAILLE + nx] > mv then
           local force_att, force_def = self:forces(p, x, y, nx, ny, 1, false)
           if force_att >= force_def then
             liste[#liste + 1] = {
@@ -525,7 +713,7 @@ Traversal.coups_speciaux = function(self, x, y, dist, dist_ennemi, colonnes, lis
       if saut_possible then
         local occ = self.plateau[ny][nx]
         if occ == nil then
-          if dist[ny][nx] > mv then
+          if dist[(ny - 1) * TAILLE + nx] > mv then
             liste[#liste + 1] = {
               x1 = x,
               y1 = y,
@@ -539,7 +727,7 @@ Traversal.coups_speciaux = function(self, x, y, dist, dist_ennemi, colonnes, lis
             }
           end
         elseif occ.camp ~= camp then
-          if dist_ennemi[ny][nx] > mv then
+          if dist_ennemi[(ny - 1) * TAILLE + nx] > mv then
             local force_att, force_def = self:forces(p, x, y, nx, ny, 1, false)
             if force_att >= force_def then
               liste[#liste + 1] = {
@@ -583,10 +771,14 @@ Traversal.coups_piece = function(self, x, y)
   local camp = p.camp
   local mv = MOUVEMENT[p.type]
   local liste = { }
-  local dist, dist_ennemi = self:parcours(x, y, mv, camp)
+  local dist, dist_ennemi = self:parcours_plat(x, y, mv, camp)
+  local depart = (y - 1) * TAILLE + x
+  local pp = self.p_plat
+  local i = 0
   for yy = 1, TAILLE do
     for xx = 1, TAILLE do
-      if not (xx == x and yy == y) and dist[yy][xx] <= mv then
+      i = i + 1
+      if i ~= depart and dist[i] <= mv then
         liste[#liste + 1] = {
           x1 = x,
           y1 = y,
@@ -601,10 +793,13 @@ Traversal.coups_piece = function(self, x, y)
       end
     end
   end
+  i = 0
   for yy = 1, TAILLE do
     for xx = 1, TAILLE do
-      if dist_ennemi[yy][xx] <= mv then
-        local force_att, force_def = self:forces(p, x, y, xx, yy, dist_ennemi[yy][xx], true)
+      i = i + 1
+      local d = dist_ennemi[i]
+      if d <= mv then
+        local force_att, force_def = self:forces(p, x, y, xx, yy, d, true)
         if force_att >= force_def then
           liste[#liste + 1] = {
             x1 = x,
@@ -613,7 +808,7 @@ Traversal.coups_piece = function(self, x, y)
             y2 = yy,
             genre = "attaque",
             special = nil,
-            prise = self.plateau[yy][xx],
+            prise = pp[i],
             force_att = force_att,
             force_def = force_def
           }
@@ -624,8 +819,9 @@ Traversal.coups_piece = function(self, x, y)
   local rangee = RANGEE_SORTIE[camp]
   local y_sortie = SORTIE_VIRTUELLE[camp]
   local colonnes = { }
+  local base = (rangee - 1) * TAILLE
   for xx = 1, TAILLE do
-    if self.plateau[rangee][xx] == nil and dist[rangee][xx] <= mv - 1 then
+    if pp[base + xx] == nil and dist[base + xx] <= mv - 1 then
       colonnes[xx] = true
     end
   end
@@ -656,20 +852,70 @@ Traversal.coups = function(self)
   if self.fin_partie then
     return { }
   end
+  local c = self.coups_cache
+  if not (c) then
+    c = self:calculer_coups()
+    self.coups_cache = c
+  end
+  return c
+end
+Traversal.coups_en_cache = function(self)
+  local c = self.coups_cache
+  if not (c) then
+    c = self:calculer_coups()
+    self.coups_cache = c
+  end
+  return c
+end
+Traversal.a_un_coup = function(self)
+  local pp = self.p_plat
+  for i = 1, PLAT do
+    local p = pp[i]
+    if p and p.camp == self.trait then
+      if #(self:coups_piece(XS[i], YS[i])) > 0 then
+        return true
+      end
+    end
+  end
+  return false
+end
+Traversal.calculer_coups = function(self)
   local liste = { }
-  for y = 1, TAILLE do
-    for x = 1, TAILLE do
-      local p = self.plateau[y][x]
-      if p and p.camp == self.trait then
-        local sous = self:coups_piece(x, y)
-        for _index_0 = 1, #sous do
-          local c = sous[_index_0]
-          liste[#liste + 1] = c
-        end
+  local pp = self.p_plat
+  for i = 1, PLAT do
+    local p = pp[i]
+    if p and p.camp == self.trait then
+      local sous = self:coups_piece(XS[i], YS[i])
+      for _index_0 = 1, #sous do
+        local c = sous[_index_0]
+        liste[#liste + 1] = c
       end
     end
   end
   return liste
+end
+Traversal.ordre = function(self, coup)
+  local p = self.plateau[coup.y1][coup.x1]
+  if not (p) then
+    return 0
+  end
+  if coup.genre == "sortie" then
+    if p.type == "sentinelle" then
+      return 3000000
+    end
+    return 2000000
+  end
+  if coup.genre == "attaque" then
+    local fa = coup.force_att or 0
+    local fd = coup.force_def or 0
+    return 1000000 + 1000 * fd + 100 * (fa - fd)
+  end
+  local camp = p.camp
+  local reste = coup.y2 - 1
+  if camp == 2 then
+    reste = TAILLE - coup.y2
+  end
+  return 10000 - 1000 * reste
 end
 Traversal.jouer = function(self, coup)
   local x1 = coup.x1
@@ -680,6 +926,10 @@ Traversal.jouer = function(self, coup)
   if not (p) then
     error("coup sans pièce en " .. tostring(x1) .. "," .. tostring(y1))
   end
+  self.coups_cache = nil
+  local i_type = (p.camp - 1) * 3 + INDICE_TYPE[p.type]
+  local i_de = (y1 - 1) * TAILLE + x1
+  local i_vers = (y2 - 1) * TAILLE + x2
   local enregistrement = {
     piece = p,
     de = {
@@ -705,23 +955,35 @@ Traversal.jouer = function(self, coup)
   }
   if coup.genre == "sortie" then
     self.plateau[y1][x1] = nil
+    self.p_plat[i_de] = nil
     self.liste_sorties[#self.liste_sorties + 1] = {
       camp = p.camp,
       type = p.type
     }
     local _update_0 = p.camp
     self.scores[_update_0] = self.scores[_update_0] + FORCE[p.type]
+    xor_piece(self, i_de, i_type)
+    local n = self.n_sorties[i_type] + 1
+    self.n_sorties[i_type] = n
+    xor_sortie(self, i_type, n)
   else
     local prise = self.plateau[y2][x2]
     if prise and prise.camp ~= p.camp then
       enregistrement.prise = prise
       self.plateau[y2][x2] = nil
+      xor_piece(self, i_vers, (prise.camp - 1) * 3 + INDICE_TYPE[prise.type])
     end
     self.plateau[y2][x2] = p
     self.plateau[y1][x1] = nil
+    self.p_plat[i_vers] = p
+    self.p_plat[i_de] = nil
+    xor_piece(self, i_de, i_type)
+    xor_piece(self, i_vers, i_type)
   end
   self.nb_coups = self.nb_coups + 1
+  xor_trait(self, self.trait)
   self.trait = 3 - self.trait
+  xor_trait(self, self.trait)
   self:verifier_fin(coup, p)
   self.journal[#self.journal + 1] = self:jeton(coup)
   self.pile[#self.pile + 1] = enregistrement
@@ -808,7 +1070,13 @@ Traversal.verifier_fin = function(self, coup, p)
     end
     f = f + 2
   end
-  if #(self:coups()) == 0 then
+  local bloque = nil
+  if self.coups_cache then
+    bloque = #self.coups_cache == 0
+  else
+    bloque = not self:a_un_coup()
+  end
+  if bloque then
     self.fin_partie = {
       vainqueur = 3 - self.trait,
       raison = "blocage"
@@ -826,24 +1094,22 @@ Traversal.vainqueur_points = function(self)
   return 2
 end
 Traversal.camp_present = function(self, camp)
-  for y = 1, TAILLE do
-    for x = 1, TAILLE do
-      local p = self.plateau[y][x]
-      if p and p.camp == camp then
-        return true
-      end
+  local pp = self.p_plat
+  for i = 1, PLAT do
+    local p = pp[i]
+    if p and p.camp == camp then
+      return true
     end
   end
   return false
 end
 Traversal.plus_forte = function(self, camp)
   local m = 0
-  for y = 1, TAILLE do
-    for x = 1, TAILLE do
-      local p = self.plateau[y][x]
-      if p and p.camp == camp and FORCE[p.type] > m then
-        m = FORCE[p.type]
-      end
+  local pp = self.p_plat
+  for i = 1, PLAT do
+    local p = pp[i]
+    if p and p.camp == camp and FORCE[p.type] > m then
+      m = FORCE[p.type]
     end
   end
   return m
@@ -873,20 +1139,38 @@ Traversal.annuler = function(self)
   end
   local e = self.pile[#self.pile]
   self.pile[#self.pile] = nil
+  self.coups_cache = nil
+  local piece = e.piece
+  local i_type = (piece.camp - 1) * 3 + INDICE_TYPE[piece.type]
+  local i_de = (e.de[2] - 1) * TAILLE + e.de[1]
+  local i_vers = (e.vers[2] - 1) * TAILLE + e.vers[1]
   if e.genre == "sortie" then
     self.plateau[e.de[2]][e.de[1]] = e.piece
+    self.p_plat[i_de] = e.piece
     self.liste_sorties[#self.liste_sorties] = nil
+    local n = self.n_sorties[i_type]
+    xor_sortie(self, i_type, n)
+    self.n_sorties[i_type] = n - 1
+    xor_piece(self, i_de, i_type)
   else
     self.plateau[e.vers[2]][e.vers[1]] = nil
     self.plateau[e.de[2]][e.de[1]] = e.piece
+    self.p_plat[i_vers] = nil
+    self.p_plat[i_de] = e.piece
+    xor_piece(self, i_vers, i_type)
+    xor_piece(self, i_de, i_type)
     if e.prise then
       self.plateau[e.vers[2]][e.vers[1]] = e.prise
+      self.p_plat[i_vers] = e.prise
+      xor_piece(self, i_vers, (e.prise.camp - 1) * 3 + INDICE_TYPE[e.prise.type])
     end
   end
   self.scores[1] = e.score_avant[1]
   self.scores[2] = e.score_avant[2]
   self.nb_coups = e.nb_coups_avant
+  xor_trait(self, self.trait)
   self.trait = e.trait_avant
+  xor_trait(self, self.trait)
   self.fin_partie = e.fini_avant
   while #self.historique > e.historique_n do
     self.historique[#self.historique] = nil
@@ -897,10 +1181,13 @@ Traversal.annuler = function(self)
   return nil
 end
 Traversal.hachage = function(self)
+  return self.h1, self.h2
+end
+Traversal.hachage_reference = function(jeu)
   local h1, h2 = 0, 0
   for y = 1, TAILLE do
     for x = 1, TAILLE do
-      local p = self.plateau[y][x]
+      local p = jeu.plateau[y][x]
       if p then
         local k = ZPIECE[(y - 1) * TAILLE + x][(p.camp - 1) * 3 + INDICE_TYPE[p.type]]
         h1 = bxor(h1, k[1])
@@ -908,11 +1195,11 @@ Traversal.hachage = function(self)
       end
     end
   end
-  local k = ZTRAIT[self.trait][1]
+  local k = ZTRAIT[jeu.trait][1]
   h1 = bxor(h1, k[1])
   h2 = bxor(h2, k[2])
   local vus = { }
-  local _list_0 = self.liste_sorties
+  local _list_0 = jeu.liste_sorties
   for _index_0 = 1, #_list_0 do
     local st = _list_0[_index_0]
     local i = (st.camp - 1) * 3 + INDICE_TYPE[st.type]
@@ -926,31 +1213,32 @@ Traversal.hachage = function(self)
   return h1, h2
 end
 Traversal.evaluer = function(self)
-  if self.fin_partie then
-    if self.fin_partie.vainqueur == "nulle" then
+  local f = self.fin_partie
+  if f then
+    if f.vainqueur == "nulle" then
       return 0
     end
-    if self.fin_partie.vainqueur == self.trait then
+    if f.vainqueur == self.trait then
       return MAT
     end
     return -MAT
   end
-  local neuf = 1080 * (self.scores[self.trait] - self.scores[3 - self.trait])
-  for y = 1, TAILLE do
-    for x = 1, TAILLE do
-      local p = self.plateau[y][x]
-      if p then
-        local f = FORCE[p.type]
-        local reste = y - 1
-        if p.camp == 2 then
-          reste = TAILLE - y
-        end
-        local v = (40 * (9 - reste) + 135) * f
-        if p.camp == self.trait then
-          neuf = neuf + v
-        else
-          neuf = neuf - v
-        end
+  local trait = self.trait
+  local neuf = 1080 * (self.scores[trait] - self.scores[3 - trait])
+  local pp = self.p_plat
+  for i = 1, PLAT do
+    local p = pp[i]
+    if p then
+      local force = FORCE[p.type]
+      local reste = RP1[i]
+      if p.camp == 2 then
+        reste = RP2[i]
+      end
+      local v = (40 * (9 - reste) + 135) * force
+      if p.camp == trait then
+        neuf = neuf + v
+      else
+        neuf = neuf - v
       end
     end
   end

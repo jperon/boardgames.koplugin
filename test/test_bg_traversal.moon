@@ -1113,5 +1113,52 @@ push helpers.runTest "traversal : le hachage distingue le type de la piece sorti
   b1, b2 = b\hachage!
   helpers.assertTrue (a1 != b1 or a2 != b2), "hachages differents"
 
+-- Optimisations : le hachage INCRÉMENTAL égale le recalcul complet, et le
+-- Dijkstra à seaux rend les mêmes coûts que l'ancien Bellman-Ford, sur des
+-- parties aléatoires (coups joués et annulés).
+alea = (graine) ->
+  etat = graine
+  (n) ->
+    etat = (etat * 1103515245 + 12345) % 2147483648
+    etat % n + 1
+
+push helpers.runTest "traversal : hachage incremental == recalcul complet (300 coups)", ->
+  for g = 1, 3
+    jeu = Traversal.commencer {mode: "montagnes", graine: g}
+    r = alea g
+    for i = 1, 300
+      break if jeu\fin!
+      cs = jeu\coups!
+      if r(4) == 1 and #jeu.pile > 0
+        jeu\annuler!
+      else
+        jeu\jouer cs[r #cs]
+      a1, a2 = jeu\hachage!
+      b1, b2 = Traversal.hachage_reference jeu
+      helpers.assertTrue a1 == b1 and a2 == b2, "hachage coherent (graine #{g}, coup #{i})"
+
+push helpers.runTest "traversal : parcours a seaux == parcours de reference (200 positions)", ->
+  n = 0
+  for g = 1, 4
+    jeu = Traversal.commencer {mode: "vallees", graine: 10 + g}
+    r = alea 100 + g
+    for i = 1, 50
+      break if jeu\fin!
+      for y = 1, 10
+        for x = 1, 10
+          p = jeu\piece x, y
+          if p
+            mv = ({explorateur: 5, avant_garde: 4, sentinelle: 3})[p.type]
+            d1, e1 = jeu\parcours x, y, mv, p.camp
+            d2, e2 = Traversal.parcours_reference jeu, x, y, mv, p.camp
+            for yy = 1, 10
+              for xx = 1, 10
+                ok = (d1[yy][xx] == d2[yy][xx] or (d1[yy][xx] > mv and d2[yy][xx] > mv)) and (e1[yy][xx] == e2[yy][xx] or (e1[yy][xx] > mv and e2[yy][xx] > mv))
+                helpers.assertTrue ok, "couts identiques en #{xx},#{yy} depuis #{x},#{y}"
+      n += 1
+      cs = jeu\coups!
+      jeu\jouer cs[r #cs]
+  helpers.assertTrue n >= 100, "assez de positions comparees (#{n})"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

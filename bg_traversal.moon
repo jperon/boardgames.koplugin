@@ -18,7 +18,7 @@
 -- Représentation (spec §2) : `x` de 1 à 10 de gauche à droite, `y` de 1 à 10
 -- de haut en bas ; `hauteurs[y][x]` (entier) ; `plateau[y][x]` = nil |
 -- {type: "explorateur"|"avant_garde"|"sentinelle", camp: 1|2, id: n}.
-import abs from math
+import abs, floor from math
 import concat from table
 import bxor from require "bit"
 Recherche = require "bg_search"
@@ -46,6 +46,35 @@ DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 DIAGONALES = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
 SAUTS = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}}
 INF = 1e9
+
+-- Index PLAT d'une case : (y − 1) · 10 + x, de 1 à 100. Les tampons plats du
+-- parcours, les pièces et les hauteurs sont indexés ainsi, ce qui évite les
+-- doubles indexations `[y][x]` et les tests de bord dans les boucles chaudes.
+-- VOISINS[i] = les 4 voisins orthogonaux (0 = hors plateau), XS / YS = les
+-- coordonnées de la case, RP1 / RP2 = les rangées restantes des camps 1 et 2.
+PLAT = TAILLE * TAILLE
+VOISINS = {}
+XS = {}
+YS = {}
+RP1 = {}
+RP2 = {}
+for y = 1, TAILLE
+  for x = 1, TAILLE
+    i = (y - 1) * TAILLE + x
+    g = i - 1
+    g = 0 if x == 1
+    d = i + 1
+    d = 0 if x == TAILLE
+    h = i - TAILLE
+    h = 0 if y == 1
+    b = i + TAILLE
+    b = 0 if y == TAILLE
+    VOISINS[i] = {g, d, h, b}
+    XS[i] = x
+    YS[i] = y
+    RP1[i] = y - 1
+    RP2[i] = TAILLE - y
+
 -- Valeur de mat : la constante de `bg_search` (spec §3, contrat de recherche).
 MAT = Recherche.MAT
 -- Clés Zobrist (spec §3) : par case et état de pièce (camp × type), par camp
@@ -55,6 +84,36 @@ INDICE_TYPE = {explorateur: 1, avant_garde: 2, sentinelle: 3}
 ZPIECE = Zobrist.table 100, 6
 ZTRAIT = Zobrist.table 2, 1
 ZSORTIE = Zobrist.table 6, 2
+
+-- Mises à jour Zobrist INCRÉMENTALES (spec §3) : chaque modification du
+-- plateau (pièce retirée ou posée), du camp au trait ou de la liste des
+-- sorties applique un XOR — la même opération l'annule. Le rang d'une pièce
+-- sortie se compte par (camp, type), et seules les deux premières sorties de
+-- chaque couple comptent, comme dans `hachage_reference`.
+xor_piece = (jeu, i_case, i_type) ->
+  k = ZPIECE[i_case][i_type]
+  jeu.h1 = bxor jeu.h1, k[1]
+  jeu.h2 = bxor jeu.h2, k[2]
+  nil
+
+xor_sortie = (jeu, i_type, rang) ->
+  if rang <= 2
+    k = ZSORTIE[i_type][rang]
+    jeu.h1 = bxor jeu.h1, k[1]
+    jeu.h2 = bxor jeu.h2, k[2]
+  nil
+
+xor_trait = (jeu, trait) ->
+  k = ZTRAIT[trait][1]
+  jeu.h1 = bxor jeu.h1, k[1]
+  jeu.h2 = bxor jeu.h2, k[2]
+  nil
+
+-- Table PLATE de 100 cases remplie à `v` (tampons réutilisés du parcours).
+remplir = (t, v) ->
+  for i = 1, TAILLE * TAILLE
+    t[i] = v
+  t
 
 dans = (x, y) -> x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
 
@@ -86,13 +145,40 @@ nouveau = (hauteurs, joueur) ->
     -- position, position initiale comprise ; `jouer` empile la clé
     -- d'après-coup, `annuler!` tronque à `historique_n`.
     historique: {}
+    -- Hachage Zobrist INCRÉMENTAL (spec §3) : `h1`, `h2` suivent le plateau,
+    -- le camp au trait et les sorties ; `hachage!` et `cle_position` sont en
+    -- O(1) au lieu d'un balayage du plateau.
+    h1: 0
+    h2: 0
+    -- Nombre de pièces sorties par état (camp × type) : rang de ZSORTIE.
+    n_sorties: {0, 0, 0, 0, 0, 0}
+    -- Cache de la liste de coups de la position courante (invalidé par
+    -- `jouer`, `annuler!` et `poser`) : `verifier_fin` et `bg_search`
+    -- partagent ainsi un seul calcul.
+    coups_cache: nil
+    -- Tampons réutilisés du parcours (tables plates de 100 cases, index
+    -- `(y − 1) · 10 + x`) ; `b_touched` ne remet à INF que les cases salies
+    -- au parcours précédent.
+    b_dist: remplir {}, INF
+    b_ennemi: remplir {}, INF
+    b_touched: {}
+    b_touched_n: 0
+    b_seaux: {}
+    -- Vues PLATES de la position, tenues à jour par `poser`, `jouer` et
+    -- `annuler!` : pièces (index de case) et hauteurs. C'est la seule
+    -- représentation lue par les boucles chaudes (parcours, évaluation).
+    p_plat: {}
+    h_plat: remplir {}, 0
   }
   for y = 1, TAILLE
     ligne = {}
     for x = 1, TAILLE
       ligne[x] = nil
+      jeu.h_plat[(y - 1) * TAILLE + x] = hauteurs[y][x]
     jeu.plateau[y] = ligne
   setmetatable jeu, Traversal
+  -- Clé du camp au trait (le plateau est vide : seules les poses la suivent).
+  xor_trait jeu, jeu.trait
   jeu.historique[1] = jeu\cle_position!
   jeu
 
@@ -130,7 +216,12 @@ Traversal.commencer = (opts) ->
 -- point 5).
 Traversal.poser = (x, y, type, camp) =>
   @compteur += 1
-  @plateau[y][x] = {type: type, camp: camp, id: @compteur}
+  piece = {type: type, camp: camp, id: @compteur}
+  @plateau[y][x] = piece
+  i = (y - 1) * TAILLE + x
+  @p_plat[i] = piece
+  xor_piece @, i, (camp - 1) * 3 + INDICE_TYPE[type]
+  @coups_cache = nil
   if #@pile == 0
     if #@historique == 0
       @historique[1] = @\cle_position!
@@ -138,27 +229,11 @@ Traversal.poser = (x, y, type, camp) =>
       @historique[#@historique] = @\cle_position!
   nil
 
--- Clé de position (spec §1, point 5) : trait + pièces du plateau triées
--- (camp, type, x, y) + sorties triées (camp, type).
-Traversal.cle_position = =>
-  morceaux = {"t#{@trait}"}
-  pieces = {}
-  for y = 1, TAILLE
-    for x = 1, TAILLE
-      p = @plateau[y][x]
-      if p
-        pieces[#pieces + 1] = "#{p.camp}:#{p.type}:#{x}:#{y}"
-  table.sort pieces
-  for s in *pieces
-    morceaux[#morceaux + 1] = s
-  morceaux[#morceaux + 1] = "s"
-  sorties = {}
-  for st in *@liste_sorties
-    sorties[#sorties + 1] = "#{st.camp}:#{st.type}"
-  table.sort sorties
-  for s in *sorties
-    morceaux[#morceaux + 1] = s
-  table.concat morceaux, "|"
+-- Clé de position (spec §1, point 5) : trait + pièces du plateau + sorties,
+-- condensés par le hachage Zobrist incrémental — même rôle que l'ancienne
+-- chaîne triée, en O(1). Deux positions identiques ont la même clé, et
+-- `annuler!` restaure la clé de l'état précédent par construction.
+Traversal.cle_position = => "#{@h1}:#{@h2}"
 
 -- Avancée d'un camp (spec §1, point 4) : distance de sa pièce la plus proche
 -- de la sortie (rangées restantes : y − 1 pour le camp 1, 10 − y pour le
@@ -167,17 +242,16 @@ Traversal.cle_position = =>
 Traversal.avancee = (camp) =>
   d_min = 99
   f_max = 0
-  for y = 1, TAILLE
-    for x = 1, TAILLE
-      p = @plateau[y][x]
-      if p and p.camp == camp
-        d = 10 - y
-        if camp == 1
-          d = y - 1
-        f = FORCE[p.type]
-        if d < d_min or (d == d_min and f > f_max)
-          d_min = d
-          f_max = f
+  pp = @p_plat
+  for i = 1, PLAT
+    p = pp[i]
+    if p and p.camp == camp
+      d = RP2[i]
+      d = RP1[i] if camp == 1
+      f = FORCE[p.type]
+      if d < d_min or (d == d_min and f > f_max)
+        d_min = d
+        f_max = f
   return d_min, f_max
 
 -- Accesseurs.
@@ -273,8 +347,99 @@ Traversal.importer = (texte) ->
 -- occupées sont TERMINALES : une case ennemie atteinte devient une cible
 -- d'attaque au coût MINIMAL, on ne traverse jamais une pièce (amie ou
 -- ennemie) ; la case de départ n'est jamais une destination.
--- Renvoie les coûts minimaux des cases vides et des cases ennemies.
+--
+-- Dijkstra à SEAUX (coûts entiers, budget ≤ 5) : seules les cases
+-- atteignables dans le budget sont visitées, au lieu du Bellman-Ford sur tout
+-- le plateau. Les deux grilles de résultats sont des tables PLATES (index
+-- `(y − 1) · 10 + x`) réutilisées d'un appel à l'autre : aucune allocation par
+-- appel, et seules les cases salies au parcours précédent sont remises à INF.
+-- Une case jamais atteinte dans le budget vaut INF. Les tampons rendus sont
+-- écrasés par le parcours suivant.
+Traversal.parcours_plat = (x, y, budget, camp) =>
+  dist = @b_dist
+  dist_ennemi = @b_ennemi
+  touched = @b_touched
+  for i = 1, @b_touched_n
+    j = touched[i]
+    dist[j] = INF
+    dist_ennemi[j] = INF
+  @b_touched_n = 0
+  -- Un seau par coût entier de 0 au budget ; l'indice 0 compte les cases.
+  seaux = @b_seaux
+  for b = 0, budget
+    s = seaux[b]
+    if s
+      s[0] = 0
+    else
+      s = {}
+      seaux[b] = s
+      s[0] = 0
+  pp = @p_plat
+  hp = @h_plat
+  depart = (y - 1) * TAILLE + x
+  dist[depart] = 0
+  touched[1] = depart
+  @b_touched_n = 1
+  seau0 = seaux[0]
+  seau0[0] = 1
+  seau0[1] = depart
+  for b = 0, budget
+    s = seaux[b]
+    n = s[0]
+    k = 1
+    while k <= n
+      i = s[k]
+      k += 1
+      -- entrée périmée : la case a été atteinte moins cher depuis
+      if dist[i] == b
+        h0 = hp[i]
+        v = VOISINS[i]
+        for d = 1, 4
+          j = v[d]
+          if j != 0
+            c = b + abs(hp[j] - h0) + 1
+            if c <= budget
+              occ = pp[j]
+              if occ == nil
+                if c < dist[j]
+                  if dist[j] == INF
+                    @b_touched_n += 1
+                    touched[@b_touched_n] = j
+                  dist[j] = c
+                  sc = seaux[c]
+                  m = sc[0] + 1
+                  sc[0] = m
+                  sc[m] = j
+              elseif occ.camp != camp
+                if c < dist_ennemi[j]
+                  if dist_ennemi[j] == INF
+                    @b_touched_n += 1
+                    touched[@b_touched_n] = j
+                  dist_ennemi[j] = c
+  dist, dist_ennemi
+
+-- Parcours PUBLIC (interface : mouvement restant affiché par l'aide) : mêmes
+-- coûts que `parcours_plat`, rendus en grilles `[y][x]` neuves (INF = non
+-- atteinte), indépendantes des tampons internes.
 Traversal.parcours = (x, y, budget, camp) =>
+  dp, ep = @\parcours_plat x, y, budget, camp
+  dist = {}
+  dist_ennemi = {}
+  for yy = 1, TAILLE
+    dl = {}
+    de = {}
+    for xx = 1, TAILLE
+      i = (yy - 1) * TAILLE + xx
+      dl[xx] = dp[i]
+      de[xx] = ep[i]
+    dist[yy] = dl
+    dist_ennemi[yy] = de
+  dist, dist_ennemi
+
+-- Ancien parcours (Bellman-Ford sur tout le plateau, grilles 10 × 10) :
+-- RÉFÉRENCE des tests seulement, pour vérifier que le Dijkstra à seaux rend
+-- exactement les mêmes coûts.
+Traversal.parcours_reference = (jeu, x, y, budget, camp) ->
   dist = {}
   dist_ennemi = {}
   for yy = 1, TAILLE
@@ -298,9 +463,9 @@ Traversal.parcours = (x, y, budget, camp) =>
             nx = xx + dx
             ny = yy + dy
             if dans nx, ny
-              c = d + cout_pas(@hauteurs[ny][nx], @hauteurs[yy][xx])
+              c = d + cout_pas(jeu.hauteurs[ny][nx], jeu.hauteurs[yy][xx])
               if c <= budget
-                occ = @plateau[ny][nx]
+                occ = jeu.plateau[ny][nx]
                 if occ == nil or (nx == x and ny == y)
                   if c < dist[ny][nx]
                     dist[ny][nx] = c
@@ -331,19 +496,42 @@ Traversal.forces = (p, x, y, cx, cy, cout_min, bonus) =>
     mod = -1
   force_att = FORCE[p.type] + mod
   renfort = 0
-  for dvec in *DIRS
-    dx, dy = dvec[1], dvec[2]
-    ax = cx + dx
-    ay = cy + dy
-    if dans ax, ay
-      voisin = @plateau[ay][ax]
-      if voisin
-        if voisin.camp == camp
-          if not (ax == x and ay == y)
-            force_att += FORCE[voisin.type]
-        else
-          renfort += 1
-  defenseur = @plateau[cy][cx]
+  -- Voisins orthogonaux de la case cible, déroulés : plus d'itérateur alloué
+  -- par appel (`for dvec in *DIRS`).
+  plan = @plateau
+  if cx > 1
+    voisin = plan[cy][cx - 1]
+    if voisin
+      if voisin.camp == camp
+        if not (cx - 1 == x and cy == y)
+          force_att += FORCE[voisin.type]
+      else
+        renfort += 1
+  if cx < TAILLE
+    voisin = plan[cy][cx + 1]
+    if voisin
+      if voisin.camp == camp
+        if not (cx + 1 == x and cy == y)
+          force_att += FORCE[voisin.type]
+      else
+        renfort += 1
+  if cy > 1
+    voisin = plan[cy - 1][cx]
+    if voisin
+      if voisin.camp == camp
+        if not (cx == x and cy - 1 == y)
+          force_att += FORCE[voisin.type]
+      else
+        renfort += 1
+  if cy < TAILLE
+    voisin = plan[cy + 1][cx]
+    if voisin
+      if voisin.camp == camp
+        if not (cx == x and cy + 1 == y)
+          force_att += FORCE[voisin.type]
+      else
+        renfort += 1
+  defenseur = plan[cy][cx]
   force_def = FORCE[defenseur.type] + renfort
   if bonus and p.type == "avant_garde" and cout_min == 4
     force_att += 1
@@ -368,10 +556,10 @@ Traversal.coups_speciaux = (x, y, dist, dist_ennemi, colonnes, liste) =>
     if dans nx, ny
       occ = @plateau[ny][nx]
       if occ == nil
-        if dist[ny][nx] > mv
+        if dist[(ny - 1) * TAILLE + nx] > mv
           liste[#liste + 1] = {x1: x, y1: y, x2: nx, y2: ny, genre: "pas", special: "diagonale", prise: nil, force_att: nil, force_def: nil}
       elseif occ.camp != camp
-        if dist_ennemi[ny][nx] > mv
+        if dist_ennemi[(ny - 1) * TAILLE + nx] > mv
           force_att, force_def = @\forces p, x, y, nx, ny, 1, false
           if force_att >= force_def
             liste[#liste + 1] = {x1: x, y1: y, x2: nx, y2: ny, genre: "attaque", special: "diagonale", prise: occ, force_att: force_att, force_def: force_def}
@@ -391,10 +579,10 @@ Traversal.coups_speciaux = (x, y, dist, dist_ennemi, colonnes, liste) =>
       if saut_possible
         occ = @plateau[ny][nx]
         if occ == nil
-          if dist[ny][nx] > mv
+          if dist[(ny - 1) * TAILLE + nx] > mv
             liste[#liste + 1] = {x1: x, y1: y, x2: nx, y2: ny, genre: "pas", special: "saut", prise: nil, force_att: nil, force_def: nil}
         elseif occ.camp != camp
-          if dist_ennemi[ny][nx] > mv
+          if dist_ennemi[(ny - 1) * TAILLE + nx] > mv
             force_att, force_def = @\forces p, x, y, nx, ny, 1, false
             if force_att >= force_def
               liste[#liste + 1] = {x1: x, y1: y, x2: nx, y2: ny, genre: "attaque", special: "saut", prise: occ, force_att: force_att, force_def: force_def}
@@ -412,27 +600,36 @@ Traversal.coups_piece = (x, y) =>
   camp = p.camp
   mv = MOUVEMENT[p.type]
   liste = {}
-  dist, dist_ennemi = @\parcours x, y, mv, camp
-  -- (a) pas vers les cases VIDES
+  dist, dist_ennemi = @\parcours_plat x, y, mv, camp
+  depart = (y - 1) * TAILLE + x
+  pp = @p_plat
+  -- (a) pas vers les cases VIDES ; l'ordre y puis x est celui des tables
+  -- plates, donc identique à celui de la référence.
+  i = 0
   for yy = 1, TAILLE
     for xx = 1, TAILLE
-      if not (xx == x and yy == y) and dist[yy][xx] <= mv
+      i += 1
+      if i != depart and dist[i] <= mv
         liste[#liste + 1] = {x1: x, y1: y, x2: xx, y2: yy, genre: "pas", special: nil, prise: nil, force_att: nil, force_def: nil}
   -- (b) attaques : une attaque perdante n'est jamais proposée
+  i = 0
   for yy = 1, TAILLE
     for xx = 1, TAILLE
-      if dist_ennemi[yy][xx] <= mv
-        force_att, force_def = @\forces p, x, y, xx, yy, dist_ennemi[yy][xx], true
+      i += 1
+      d = dist_ennemi[i]
+      if d <= mv
+        force_att, force_def = @\forces p, x, y, xx, yy, d, true
         if force_att >= force_def
-          liste[#liste + 1] = {x1: x, y1: y, x2: xx, y2: yy, genre: "attaque", special: nil, prise: @plateau[yy][xx], force_att: force_att, force_def: force_def}
+          liste[#liste + 1] = {x1: x, y1: y, x2: xx, y2: yy, genre: "attaque", special: nil, prise: pp[i], force_att: force_att, force_def: force_def}
   -- (c) sorties (D1) : chaque case de la rangée de sortie atteinte avec
   -- reste >= 1 (coût minimal <= mouvement - 1), plus la case de départ si
   -- la pièce s'y trouve déjà ; une seule sortie par colonne.
   rangee = RANGEE_SORTIE[camp]
   y_sortie = SORTIE_VIRTUELLE[camp]
   colonnes = {}
+  base = (rangee - 1) * TAILLE
   for xx = 1, TAILLE
-    if @plateau[rangee][xx] == nil and dist[rangee][xx] <= mv - 1
+    if pp[base + xx] == nil and dist[base + xx] <= mv - 1
       colonnes[xx] = true
   if y == rangee
     colonnes[x] = true
@@ -447,18 +644,72 @@ Traversal.coups_piece = (x, y) =>
 -- Liste DÉTERMINISTE des coups du camp au trait (spec §3, contrat bg_search) :
 -- {x1, y1, x2, y2, genre: "pas"|"attaque"|"sortie", special: nil|
 -- "diagonale"|"saut", prise: pièce|nil, force_att, force_def}.
+-- La liste est calculée UNE fois par position puis copiée à chaque appel :
+-- `verifier_fin` (détection de blocage) et `bg_search` partagent donc le même
+-- calcul, et chaque appel rend des tables neuves (bg_search trie la liste en
+-- place et compare les coups par identité).
 Traversal.coups = =>
   -- La partie terminée n'a plus de coups (spec §1, points 1–6).
   return {} if @fin_partie
+  c = @coups_cache
+  unless c
+    c = @\calculer_coups!
+    @coups_cache = c
+  c
+
+-- Liste de coups de la position courante, SANS recopier le cache : même
+-- table que `coups!`. Sert au test de blocage de `verifier_fin`.
+Traversal.coups_en_cache = =>
+  c = @coups_cache
+  unless c
+    c = @\calculer_coups!
+    @coups_cache = c
+  c
+
+-- Vrai si le camp au trait a au moins un coup légal (test de blocage, spec §1
+-- point 6) : sort dès le premier coup trouvé, sans construire la liste
+-- complète. Équivalent exact de `#coups! > 0`.
+Traversal.a_un_coup = =>
+  pp = @p_plat
+  for i = 1, PLAT
+    p = pp[i]
+    if p and p.camp == @trait
+      return true if #(@\coups_piece XS[i], YS[i]) > 0
+  false
+
+-- Calcul complet de la liste des coups (camp au trait), dans l'ordre
+-- déterministe : pièces en ordre de balayage, puis coups de chaque pièce.
+Traversal.calculer_coups = =>
   liste = {}
-  for y = 1, TAILLE
-    for x = 1, TAILLE
-      p = @plateau[y][x]
-      if p and p.camp == @trait
-        sous = @\coups_piece x, y
-        for c in *sous
-          liste[#liste + 1] = c
+  pp = @p_plat
+  for i = 1, PLAT
+    p = pp[i]
+    if p and p.camp == @trait
+      sous = @\coups_piece XS[i], YS[i]
+      for c in *sous
+        liste[#liste + 1] = c
   liste
+
+-- Priorité d'ordonnancement (méthode OPTIONNELLE du contrat `bg_search`, plus
+-- grand = exploré d'abord) : sorties d'abord (une sentinelle sortie gagne
+-- immédiatement, donc encore plus haut), puis attaques classées par force du
+-- défenseur (à défenseur égal, le meilleur échange d'abord), puis pas qui
+-- avancent vers la sortie. N'influe que sur l'ordre d'exploration, jamais sur
+-- les coups légaux ni sur l'évaluation.
+Traversal.ordre = (coup) =>
+  p = @plateau[coup.y1][coup.x1]
+  return 0 unless p
+  if coup.genre == "sortie"
+    return 3000000 if p.type == "sentinelle"
+    return 2000000
+  if coup.genre == "attaque"
+    fa = coup.force_att or 0
+    fd = coup.force_def or 0
+    return 1000000 + 1000 * fd + 100 * (fa - fd)
+  camp = p.camp
+  reste = coup.y2 - 1
+  reste = TAILLE - coup.y2 if camp == 2
+  10000 - 1000 * reste
 
 -- Application d'un coup (spec §1) : prise retirée, pièce déplacée ; pour une
 -- sortie la pièce quitte le plateau, rejoint `sorties` et marque les points
@@ -471,6 +722,11 @@ Traversal.jouer = (coup) =>
   y2 = coup.y2
   p = @plateau[y1][x1]
   error "coup sans pièce en #{x1},#{y1}" unless p
+  -- La position change : le cache de coups et le hachage suivent.
+  @coups_cache = nil
+  i_type = (p.camp - 1) * 3 + INDICE_TYPE[p.type]
+  i_de = (y1 - 1) * TAILLE + x1
+  i_vers = (y2 - 1) * TAILLE + x2
   enregistrement = {
     piece: p
     de: {x1, y1}
@@ -487,17 +743,29 @@ Traversal.jouer = (coup) =>
   }
   if coup.genre == "sortie"
     @plateau[y1][x1] = nil
+    @p_plat[i_de] = nil
     @liste_sorties[#@liste_sorties + 1] = {camp: p.camp, type: p.type}
     @scores[p.camp] += FORCE[p.type]
+    xor_piece @, i_de, i_type
+    n = @n_sorties[i_type] + 1
+    @n_sorties[i_type] = n
+    xor_sortie @, i_type, n
   else
     prise = @plateau[y2][x2]
     if prise and prise.camp != p.camp
       enregistrement.prise = prise
       @plateau[y2][x2] = nil
+      xor_piece @, i_vers, (prise.camp - 1) * 3 + INDICE_TYPE[prise.type]
     @plateau[y2][x2] = p
     @plateau[y1][x1] = nil
+    @p_plat[i_vers] = p
+    @p_plat[i_de] = nil
+    xor_piece @, i_de, i_type
+    xor_piece @, i_vers, i_type
   @nb_coups += 1
+  xor_trait @, @trait
   @trait = 3 - @trait
+  xor_trait @, @trait
   @\verifier_fin coup, p
   @journal[#@journal + 1] = @\jeton coup
   @pile[#@pile + 1] = enregistrement
@@ -558,7 +826,12 @@ Traversal.verifier_fin = (coup, p) =>
   -- 6) Blocage (spec §1, D5) : si le camp désormais au trait n'a aucun coup
   -- légal, il perd. `coups!` renvoie {} si la partie est finie, donc ce test
   -- ne s'applique qu'à une partie encore en cours.
-  if #(@\coups!) == 0
+  bloque = nil
+  if @coups_cache
+    bloque = #@coups_cache == 0
+  else
+    bloque = not @\a_un_coup!
+  if bloque
     @fin_partie = {vainqueur: 3 - @trait, raison: "blocage"}
   nil
 
@@ -570,21 +843,21 @@ Traversal.vainqueur_points = =>
 
 -- Ce camp a encore au moins une pièce sur le plateau ?
 Traversal.camp_present = (camp) =>
-  for y = 1, TAILLE
-    for x = 1, TAILLE
-      p = @plateau[y][x]
-      if p and p.camp == camp
-        return true
+  pp = @p_plat
+  for i = 1, PLAT
+    p = pp[i]
+    if p and p.camp == camp
+      return true
   false
 
 -- Force de base de la plus forte pièce d'un camp sur le plateau (0 si aucune).
 Traversal.plus_forte = (camp) =>
   m = 0
-  for y = 1, TAILLE
-    for x = 1, TAILLE
-      p = @plateau[y][x]
-      if p and p.camp == camp and FORCE[p.type] > m
-        m = FORCE[p.type]
+  pp = @p_plat
+  for i = 1, PLAT
+    p = pp[i]
+    if p and p.camp == camp and FORCE[p.type] > m
+      m = FORCE[p.type]
   m
 
 -- État de fin (spec §1, points 1–6) : `fin!` dit si la partie est terminée,
@@ -607,18 +880,36 @@ Traversal.annuler = =>
   return nil if #@pile == 0
   e = @pile[#@pile]
   @pile[#@pile] = nil
+  @coups_cache = nil
+  piece = e.piece
+  i_type = (piece.camp - 1) * 3 + INDICE_TYPE[piece.type]
+  i_de = (e.de[2] - 1) * TAILLE + e.de[1]
+  i_vers = (e.vers[2] - 1) * TAILLE + e.vers[1]
   if e.genre == "sortie"
     @plateau[e.de[2]][e.de[1]] = e.piece
+    @p_plat[i_de] = e.piece
     @liste_sorties[#@liste_sorties] = nil
+    n = @n_sorties[i_type]
+    xor_sortie @, i_type, n
+    @n_sorties[i_type] = n - 1
+    xor_piece @, i_de, i_type
   else
     @plateau[e.vers[2]][e.vers[1]] = nil
     @plateau[e.de[2]][e.de[1]] = e.piece
+    @p_plat[i_vers] = nil
+    @p_plat[i_de] = e.piece
+    xor_piece @, i_vers, i_type
+    xor_piece @, i_de, i_type
     if e.prise
       @plateau[e.vers[2]][e.vers[1]] = e.prise
+      @p_plat[i_vers] = e.prise
+      xor_piece @, i_vers, (e.prise.camp - 1) * 3 + INDICE_TYPE[e.prise.type]
   @scores[1] = e.score_avant[1]
   @scores[2] = e.score_avant[2]
   @nb_coups = e.nb_coups_avant
+  xor_trait @, @trait
   @trait = e.trait_avant
+  xor_trait @, @trait
   @fin_partie = e.fini_avant
   while #@historique > e.historique_n
     @historique[#@historique] = nil
@@ -627,27 +918,28 @@ Traversal.annuler = =>
   nil
 
 -- Hachage Zobrist (spec §3, contrat bg_search) : deux entiers 32 bits
--- (`h1, h2 = jeu\hachage!`, comme les autres jeux du dépôt). Clés des pièces
--- (camp, type, case), du camp au trait et du nombre de sorties de chaque camp.
--- Recalculé à chaque appel : deux positions identiques atteintes par des
--- chemins différents ont le même hachage, et `annuler!` le restaure par
--- construction.
-Traversal.hachage = =>
+-- (`h1, h2 = jeu\hachage!`), maintenus INCRÉMENTALEMENT par `jouer`,
+-- `annuler!` et `poser` (XOR des clés touchées). O(1) : c'est la même valeur
+-- que `hachage_reference`, qui recompte tout le plateau.
+Traversal.hachage = => @h1, @h2
+
+-- Hachage complet de référence (ancien calcul O(plateau), gardé pour le test
+-- de cohérence de l'incrémental). Clés des pièces (camp, type, case), du camp
+-- au trait et des pièces sorties par (camp, type) et rang.
+Traversal.hachage_reference = (jeu) ->
   h1, h2 = 0, 0
   for y = 1, TAILLE
     for x = 1, TAILLE
-      p = @plateau[y][x]
+      p = jeu.plateau[y][x]
       if p
         k = ZPIECE[(y - 1) * TAILLE + x][(p.camp - 1) * 3 + INDICE_TYPE[p.type]]
         h1 = bxor h1, k[1]
         h2 = bxor h2, k[2]
-  k = ZTRAIT[@trait][1]
+  k = ZTRAIT[jeu.trait][1]
   h1 = bxor h1, k[1]
   h2 = bxor h2, k[2]
-  -- Pièces sorties par (camp, type) et rang : le TYPE compte (le score en
-  -- dépend : une pièce sortie de force 1 ou 2, partie toujours en cours).
   vus = {}
-  for st in *@liste_sorties
+  for st in *jeu.liste_sorties
     i = (st.camp - 1) * 3 + INDICE_TYPE[st.type]
     vus[i] = (vus[i] or 0) + 1
     if vus[i] <= 2
@@ -665,23 +957,25 @@ Traversal.hachage = =>
 -- antisymétrie exacte entre positions miroir). Partie finie : ±MAT, ou 0 pour
 -- une nulle, toujours du point de vue du camp au trait.
 Traversal.evaluer = =>
-  if @fin_partie
-    return 0 if @fin_partie.vainqueur == "nulle"
-    return MAT if @fin_partie.vainqueur == @trait
+  f = @fin_partie
+  if f
+    return 0 if f.vainqueur == "nulle"
+    return MAT if f.vainqueur == @trait
     return -MAT
-  neuf = 1080 * (@scores[@trait] - @scores[3 - @trait])
-  for y = 1, TAILLE
-    for x = 1, TAILLE
-      p = @plateau[y][x]
-      if p
-        f = FORCE[p.type]
-        reste = y - 1
-        reste = TAILLE - y if p.camp == 2
-        v = (40 * (9 - reste) + 135) * f
-        if p.camp == @trait
-          neuf += v
-        else
-          neuf -= v
+  trait = @trait
+  neuf = 1080 * (@scores[trait] - @scores[3 - trait])
+  pp = @p_plat
+  for i = 1, PLAT
+    p = pp[i]
+    if p
+      force = FORCE[p.type]
+      reste = RP1[i]
+      reste = RP2[i] if p.camp == 2
+      v = (40 * (9 - reste) + 135) * force
+      if p.camp == trait
+        neuf += v
+      else
+        neuf -= v
   neuf / 9
 
 Traversal
