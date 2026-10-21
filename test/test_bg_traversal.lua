@@ -626,6 +626,281 @@ push(helpers.runTest("traversal : annuler! restaure fin et scores apres chaque f
   helpers.assertTrue(elim:piece(5, 6) ~= nil, "prise restauree")
   return helpers.assertEqual(elim:joueur(), 1, "trait restaure (elimination)")
 end))
+push(helpers.runTest("traversal : limite 200 = victoire aux points", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(5, 2, "explorateur", 1)
+  jeu:poser(1, 10, "sentinelle", 1)
+  jeu:poser(8, 8, "explorateur", 2)
+  jeu:poser(1, 1, "sentinelle", 2)
+  local c1 = trouver(jeu:coups(), 5, 2, 5, 0, "sortie")
+  helpers.assertTrue(c1 ~= nil, "sortie proposee")
+  jeu:jouer(c1)
+  helpers.assertFalse(jeu:fin(), "pas de fin apres une seule sortie")
+  helpers.assertEqual(jeu:score(1), 1, "score camp 1")
+  jeu.nb_coups = 199
+  local c2 = trouver(jeu:coups(), 1, 1, 1, 2, "pas")
+  helpers.assertTrue(c2 ~= nil, "pas propose pour le camp 2")
+  jeu:jouer(c2)
+  helpers.assertEqual(jeu.nb_coups, 200, "200e pli")
+  helpers.assertTrue(jeu:fin(), "partie finie a 200 plis")
+  local f = jeu:fini()
+  helpers.assertEqual(f.vainqueur, 1, "le camp 1 gagne aux points")
+  helpers.assertEqual(f.raison, "limite", "raison limite")
+  helpers.assertEqual(f.detail, "points", "detail points")
+  return helpers.assertEqual(jeu:resultat(), "1-0", "resultat 1-0")
+end))
+push(helpers.runTest("traversal : limite 200 = victoire a l'avancee", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(5, 2, "explorateur", 1)
+  jeu:poser(1, 10, "sentinelle", 1)
+  jeu:poser(5, 8, "explorateur", 2)
+  jeu:poser(1, 1, "sentinelle", 2)
+  jeu.nb_coups = 199
+  local c = trouver(jeu:coups(), 1, 10, 1, 9, "pas")
+  helpers.assertTrue(c ~= nil, "pas propose pour le camp 1")
+  jeu:jouer(c)
+  helpers.assertTrue(jeu:fin(), "partie finie a 200 plis")
+  local f = jeu:fini()
+  helpers.assertEqual(f.vainqueur, 1, "le camp 1 gagne a l'avancee (distance 1 contre 2)")
+  helpers.assertEqual(f.raison, "limite", "raison limite")
+  helpers.assertEqual(f.detail, "avancee", "detail avancee")
+  return helpers.assertEqual(jeu:resultat(), "1-0", "resultat 1-0")
+end))
+push(helpers.runTest("traversal : limite 200 = avancee departagee par la force", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(5, 3, "sentinelle", 1)
+  jeu:poser(1, 10, "explorateur", 1)
+  jeu:poser(5, 8, "explorateur", 2)
+  jeu:poser(1, 1, "explorateur", 2)
+  jeu.nb_coups = 199
+  local c = trouver(jeu:coups(), 1, 10, 2, 10, "pas")
+  helpers.assertTrue(c ~= nil, "pas propose pour le camp 1")
+  jeu:jouer(c)
+  helpers.assertTrue(jeu:fin(), "partie finie a 200 plis")
+  local f = jeu:fini()
+  helpers.assertEqual(f.vainqueur, 1, "le camp 1 gagne (sentinelle contre explorateur a distance 2)")
+  helpers.assertEqual(f.raison, "limite", "raison limite")
+  return helpers.assertEqual(f.detail, "avancee", "detail avancee")
+end))
+push(helpers.runTest("traversal : limite 200 = nulle si egalite complete", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(5, 2, "explorateur", 1)
+  jeu:poser(1, 10, "sentinelle", 1)
+  jeu:poser(5, 9, "explorateur", 2)
+  jeu:poser(1, 1, "sentinelle", 2)
+  jeu.nb_coups = 199
+  local c = trouver(jeu:coups(), 1, 10, 1, 9, "pas")
+  helpers.assertTrue(c ~= nil, "pas propose pour le camp 1")
+  jeu:jouer(c)
+  helpers.assertTrue(jeu:fin(), "partie finie a 200 plis")
+  local f = jeu:fini()
+  helpers.assertEqual(f.vainqueur, "nulle", "egalite distance 1 et force 1 = nulle")
+  helpers.assertEqual(f.raison, "limite", "raison limite")
+  helpers.assertTrue(f.detail == nil, "detail nil")
+  return helpers.assertEqual(jeu:resultat(), "1/2-1/2", "resultat 1/2-1/2")
+end))
+push(helpers.runTest("traversal : pas de fin a 199 coups", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(2, 5, "explorateur", 1)
+  jeu:poser(1, 10, "sentinelle", 1)
+  jeu:poser(9, 5, "explorateur", 2)
+  jeu:poser(10, 1, "sentinelle", 2)
+  jeu.nb_coups = 198
+  local c1 = trouver(jeu:coups(), 2, 5, 2, 4, "pas")
+  helpers.assertTrue(c1 ~= nil, "pas propose (coup 199)")
+  jeu:jouer(c1)
+  helpers.assertEqual(jeu.nb_coups, 199, "199e pli")
+  helpers.assertFalse(jeu:fin(), "pas de fin a 199 coups")
+  local c2 = trouver(jeu:coups(), 9, 5, 9, 6, "pas")
+  helpers.assertTrue(c2 ~= nil, "pas propose (coup 200)")
+  jeu:jouer(c2)
+  helpers.assertEqual(jeu.nb_coups, 200, "200e pli")
+  helpers.assertTrue(jeu:fin(), "fin a 200 coups")
+  return helpers.assertEqual(jeu:fini().raison, "limite", "raison limite")
+end))
+local sequence_repetition = {
+  {
+    4,
+    5,
+    5,
+    5
+  },
+  {
+    7,
+    7,
+    7,
+    6
+  },
+  {
+    5,
+    5,
+    5,
+    6
+  },
+  {
+    7,
+    6,
+    7,
+    7
+  },
+  {
+    5,
+    6,
+    5,
+    5
+  },
+  {
+    7,
+    7,
+    7,
+    6
+  },
+  {
+    5,
+    5,
+    5,
+    6
+  },
+  {
+    7,
+    6,
+    7,
+    7
+  },
+  {
+    5,
+    6,
+    5,
+    5
+  },
+  {
+    7,
+    7,
+    7,
+    6
+  },
+  {
+    5,
+    5,
+    5,
+    6
+  },
+  {
+    7,
+    6,
+    7,
+    7
+  }
+}
+push(helpers.runTest("traversal : repetition = nulle au 12e coup, pas avant", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(4, 5, "explorateur", 1)
+  jeu:poser(7, 7, "explorateur", 2)
+  helpers.assertEqual(#jeu.historique, 1, "l'historique contient la position initiale")
+  for i, m in ipairs(sequence_repetition) do
+    local c = trouver(jeu:coups(), m[1], m[2], m[3], m[4], "pas")
+    helpers.assertTrue(c ~= nil, "pas propose (coup " .. tostring(i) .. ")")
+    jeu:jouer(c)
+    if i < 12 then
+      helpers.assertFalse(jeu:fin(), "pas de fin avant le 12e coup (coup " .. tostring(i) .. ")")
+      helpers.assertEqual(#jeu.historique, i + 1, "une cle par coup (coup " .. tostring(i) .. ")")
+    end
+  end
+  helpers.assertTrue(jeu:fin(), "partie finie au 12e coup")
+  local f = jeu:fini()
+  helpers.assertEqual(f.vainqueur, "nulle", "repetition = nulle")
+  helpers.assertEqual(f.raison, "repetition", "raison repetition")
+  helpers.assertEqual(jeu:resultat(), "1/2-1/2", "resultat 1/2-1/2")
+  return helpers.assertEqual(#jeu.historique, 13, "position initiale + 12 cles")
+end))
+local blocage_H
+blocage_H = function()
+  local H = plat()
+  H[5][4] = 2
+  H[5][6] = 2
+  H[4][5] = 2
+  H[6][5] = 2
+  return H
+end
+push(helpers.runTest("traversal : blocage = le camp bloque perd", function()
+  local jeu = Traversal.vide(blocage_H(), 1)
+  jeu:poser(5, 5, "sentinelle", 2)
+  jeu:poser(4, 5, "sentinelle", 1)
+  jeu:poser(6, 5, "sentinelle", 1)
+  jeu:poser(5, 4, "sentinelle", 1)
+  jeu:poser(5, 6, "sentinelle", 1)
+  jeu:poser(1, 1, "explorateur", 1)
+  local c = trouver(jeu:coups(), 1, 1, 1, 2, "pas")
+  helpers.assertTrue(c ~= nil, "pas propose pour le camp 1")
+  helpers.assertFalse(jeu:fin(), "partie en cours avant le coup")
+  jeu:jouer(c)
+  helpers.assertTrue(jeu:fin(), "partie finie par blocage")
+  local f = jeu:fini()
+  helpers.assertEqual(f.vainqueur, 1, "le camp 1 gagne, le camp 2 bloque perd")
+  helpers.assertEqual(f.raison, "blocage", "raison blocage")
+  return helpers.assertEqual(jeu:resultat(), "1-0", "resultat 1-0")
+end))
+push(helpers.runTest("traversal : annuler! restaure fin et historique apres limite, repetition, blocage", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(5, 2, "explorateur", 1)
+  jeu:poser(1, 10, "sentinelle", 1)
+  jeu:poser(8, 8, "explorateur", 2)
+  jeu:poser(1, 1, "sentinelle", 2)
+  local s = trouver(jeu:coups(), 5, 2, 5, 0, "sortie")
+  jeu:jouer(s)
+  jeu.nb_coups = 199
+  local h_limite = #jeu.historique
+  local c = trouver(jeu:coups(), 1, 1, 1, 2, "pas")
+  jeu:jouer(c)
+  helpers.assertTrue(jeu:fin(), "fin limite")
+  helpers.assertEqual(jeu:fini().raison, "limite", "raison limite")
+  jeu:annuler()
+  helpers.assertFalse(jeu:fin(), "plus de fin apres annuler (limite)")
+  helpers.assertTrue(jeu:fini() == nil, "fini! nil (limite)")
+  helpers.assertTrue(jeu:resultat() == nil, "resultat nil (limite)")
+  helpers.assertEqual(#jeu.historique, h_limite, "historique restaure (limite)")
+  helpers.assertEqual(jeu.nb_coups, 199, "compteur restaure (limite)")
+  helpers.assertEqual(jeu:joueur(), 2, "trait restaure (limite)")
+  helpers.assertEqual(jeu:score(1), 1, "score camp 1 conserve (limite)")
+  local rep = Traversal.vide(plat(), 1)
+  rep:poser(4, 5, "explorateur", 1)
+  rep:poser(7, 7, "explorateur", 2)
+  for i, m in ipairs(sequence_repetition) do
+    local rc = trouver(rep:coups(), m[1], m[2], m[3], m[4], "pas")
+    helpers.assertTrue(rc ~= nil, "pas propose en repetition (coup " .. tostring(i) .. ")")
+    if i < 12 then
+      rep:jouer(rc)
+    else
+      local h_rep = #rep.historique
+      helpers.assertEqual(h_rep, 12, "12 cles avant le 12e coup")
+      rep:jouer(rc)
+      helpers.assertTrue(rep:fin(), "fin repetition")
+      helpers.assertEqual(rep:fini().raison, "repetition", "raison repetition")
+      rep:annuler()
+      helpers.assertFalse(rep:fin(), "plus de fin apres annuler (repetition)")
+      helpers.assertTrue(rep:fini() == nil, "fini! nil (repetition)")
+      helpers.assertEqual(#rep.historique, h_rep, "historique restaure (repetition)")
+      helpers.assertEqual(rep:joueur(), 2, "trait restaure (repetition)")
+    end
+  end
+  local bl = Traversal.vide(blocage_H(), 1)
+  bl:poser(5, 5, "sentinelle", 2)
+  bl:poser(4, 5, "sentinelle", 1)
+  bl:poser(6, 5, "sentinelle", 1)
+  bl:poser(5, 4, "sentinelle", 1)
+  bl:poser(5, 6, "sentinelle", 1)
+  bl:poser(1, 1, "explorateur", 1)
+  local h_bl = #bl.historique
+  local bc = trouver(bl:coups(), 1, 1, 1, 2, "pas")
+  bl:jouer(bc)
+  helpers.assertTrue(bl:fin(), "fin blocage")
+  helpers.assertEqual(bl:fini().raison, "blocage", "raison blocage")
+  bl:annuler()
+  helpers.assertFalse(bl:fin(), "plus de fin apres annuler (blocage)")
+  helpers.assertTrue(bl:fini() == nil, "fini! nil (blocage)")
+  helpers.assertEqual(#bl.historique, h_bl, "historique restaure (blocage)")
+  return helpers.assertEqual(bl:joueur(), 1, "trait restaure (blocage)")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

@@ -110,7 +110,8 @@ nouveau = function(hauteurs, joueur)
     fin_partie = nil,
     nb_coups = 0,
     pile = { },
-    compteur = 0
+    compteur = 0,
+    historique = { }
   }
   for y = 1, TAILLE do
     local ligne = { }
@@ -120,6 +121,7 @@ nouveau = function(hauteurs, joueur)
     jeu.plateau[y] = ligne
   end
   setmetatable(jeu, Traversal)
+  jeu.historique[1] = jeu:cle_position()
   return jeu
 end
 Traversal.depuis_hauteurs = function(hauteurs, joueur)
@@ -160,7 +162,67 @@ Traversal.poser = function(self, x, y, type, camp)
     camp = camp,
     id = self.compteur
   }
+  if #self.pile == 0 then
+    if #self.historique == 0 then
+      self.historique[1] = self:cle_position()
+    else
+      self.historique[#self.historique] = self:cle_position()
+    end
+  end
   return nil
+end
+Traversal.cle_position = function(self)
+  local morceaux = {
+    "t" .. tostring(self.trait)
+  }
+  local pieces = { }
+  for y = 1, TAILLE do
+    for x = 1, TAILLE do
+      local p = self.plateau[y][x]
+      if p then
+        pieces[#pieces + 1] = tostring(p.camp) .. ":" .. tostring(p.type) .. ":" .. tostring(x) .. ":" .. tostring(y)
+      end
+    end
+  end
+  table.sort(pieces)
+  for _index_0 = 1, #pieces do
+    local s = pieces[_index_0]
+    morceaux[#morceaux + 1] = s
+  end
+  morceaux[#morceaux + 1] = "s"
+  local sorties = { }
+  local _list_0 = self.liste_sorties
+  for _index_0 = 1, #_list_0 do
+    local st = _list_0[_index_0]
+    sorties[#sorties + 1] = tostring(st.camp) .. ":" .. tostring(st.type)
+  end
+  table.sort(sorties)
+  for _index_0 = 1, #sorties do
+    local s = sorties[_index_0]
+    morceaux[#morceaux + 1] = s
+  end
+  return table.concat(morceaux, "|")
+end
+Traversal.avancee = function(self, camp)
+  local d_min = 99
+  local f_max = 0
+  for y = 1, TAILLE do
+    for x = 1, TAILLE do
+      local p = self.plateau[y][x]
+      if p and p.camp == camp then
+        local d = 10 - y
+        if camp == 1 then
+          d = y - 1
+        end
+        local f = FORCE[p.type]
+        if d < d_min or (d == d_min and f > f_max) then
+          d_min = d
+          f_max = f
+        end
+      end
+    end
+  end
+  return d_min, f_max
 end
 Traversal.hauteur = function(self, x, y)
   return self.hauteurs[y][x]
@@ -516,7 +578,8 @@ Traversal.jouer = function(self, coup)
     sorties_n = #self.liste_sorties,
     nb_coups_avant = self.nb_coups,
     trait_avant = self.trait,
-    fini_avant = self.fin_partie
+    fini_avant = self.fin_partie,
+    historique_n = #self.historique
   }
   if coup.genre == "sortie" then
     self.plateau[y1][x1] = nil
@@ -565,6 +628,67 @@ Traversal.verifier_fin = function(self, coup, p)
     self.fin_partie = {
       vainqueur = self:vainqueur_points(),
       raison = "elimination"
+    }
+  end
+  if self.fin_partie then
+    return nil
+  end
+  if self.nb_coups >= 200 then
+    if self.scores[1] ~= self.scores[2] then
+      self.fin_partie = {
+        vainqueur = self:vainqueur_points(),
+        raison = "limite",
+        detail = "points"
+      }
+    else
+      local d1, f1 = self:avancee(1)
+      local d2, f2 = self:avancee(2)
+      if d1 < d2 or (d1 == d2 and f1 > f2) then
+        self.fin_partie = {
+          vainqueur = 1,
+          raison = "limite",
+          detail = "avancee"
+        }
+      elseif d2 < d1 or (d1 == d2 and f2 > f1) then
+        self.fin_partie = {
+          vainqueur = 2,
+          raison = "limite",
+          detail = "avancee"
+        }
+      else
+        self.fin_partie = {
+          vainqueur = "nulle",
+          raison = "limite",
+          detail = nil
+        }
+      end
+    end
+    return nil
+  end
+  self.historique[#self.historique + 1] = self:cle_position()
+  local n = #self.historique
+  local f = 2
+  while 3 * f <= n do
+    local egales = true
+    for i = 1, f do
+      if self.historique[n - f + i] ~= self.historique[n - 2 * f + i] or self.historique[n - f + i] ~= self.historique[n - 3 * f + i] then
+        egales = false
+        break
+      end
+    end
+    if egales then
+      self.fin_partie = {
+        vainqueur = "nulle",
+        raison = "repetition"
+      }
+      return nil
+    end
+    f = f + 2
+  end
+  if #(self:coups()) == 0 then
+    self.fin_partie = {
+      vainqueur = 3 - self.trait,
+      raison = "blocage"
     }
   end
   return nil
@@ -641,6 +765,9 @@ Traversal.annuler = function(self)
   self.nb_coups = e.nb_coups_avant
   self.trait = e.trait_avant
   self.fin_partie = e.fini_avant
+  while #self.historique > e.historique_n do
+    self.historique[#self.historique] = nil
+  end
   return nil
 end
 return Traversal

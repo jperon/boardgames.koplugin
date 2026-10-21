@@ -7,12 +7,12 @@
 --
 -- Module pur : aucun `require` KOReader (spec §3).
 --
--- Fin de partie (sous-lot 1b, spec §1 « Fin de partie » points 1 à 3) :
--- sentinelle sortie en premier, deux pièces sorties, élimination.
+-- Fin de partie (sous-lot 1b, spec §1 « Fin de partie » points 1 à 6) :
+-- sentinelle sortie en premier, deux pièces sorties, élimination, limite de
+-- 200 coups, répétition, blocage.
 --
--- HORS PÉRIMÈTRE (prévu aux lots suivants) : limite de 200 coups, règle de
--- répétition, blocage, journal, export / import, générateur de terrain,
--- hachage et évaluation.
+-- HORS PÉRIMÈTRE (prévu aux lots suivants) : journal, export / import,
+-- générateur de terrain, hachage et évaluation.
 --
 -- Représentation (spec §2) : `x` de 1 à 10 de gauche à droite, `y` de 1 à 10
 -- de haut en bas ; `hauteurs[y][x]` (entier) ; `plateau[y][x]` = nil |
@@ -52,7 +52,7 @@ nouveau = (hauteurs, joueur) ->
     trait: joueur or 1
     scores: {0, 0}
     liste_sorties: {}
-    -- Fin de partie (spec §1, points 1–3) : nil ou
+    -- Fin de partie (spec §1, points 1–6) : nil ou
     -- {vainqueur: 1|2|"nulle", raison: string}. Le champ s'appelle
     -- `fin_partie` et non `fini`, qui serait masqué par la méthode homonyme
     -- (un champ brut l'emporte toujours sur `__index`).
@@ -60,6 +60,10 @@ nouveau = (hauteurs, joueur) ->
     nb_coups: 0
     pile: {}
     compteur: 0
+    -- Historique des clés de position (spec §1, point 5) : une entrée par
+    -- position, position initiale comprise ; `jouer` empile la clé
+    -- d'après-coup, `annuler!` tronque à `historique_n`.
+    historique: {}
   }
   for y = 1, TAILLE
     ligne = {}
@@ -67,6 +71,7 @@ nouveau = (hauteurs, joueur) ->
       ligne[x] = nil
     jeu.plateau[y] = ligne
   setmetatable jeu, Traversal
+  jeu.historique[1] = jeu\cle_position!
   jeu
 
 -- Position de départ complète (spec §1) : les deux camps, colonnes x = 3..8,
@@ -83,11 +88,61 @@ Traversal.depuis_hauteurs = (hauteurs, joueur=1) ->
 Traversal.vide = (hauteurs, joueur=1) ->
   nouveau hauteurs, joueur
 
--- Pose d'une pièce (spec §2) : `type` et `camp` explicites.
+-- Pose d'une pièce (spec §2) : `type` et `camp` explicites. Tant qu'aucun
+-- coup n'est joué, recalcule la dernière clé d'historique pour que les
+-- positions construites par poses successives soient correctes (spec §1,
+-- point 5).
 Traversal.poser = (x, y, type, camp) =>
   @compteur += 1
   @plateau[y][x] = {type: type, camp: camp, id: @compteur}
+  if #@pile == 0
+    if #@historique == 0
+      @historique[1] = @\cle_position!
+    else
+      @historique[#@historique] = @\cle_position!
   nil
+
+-- Clé de position (spec §1, point 5) : trait + pièces du plateau triées
+-- (camp, type, x, y) + sorties triées (camp, type).
+Traversal.cle_position = =>
+  morceaux = {"t#{@trait}"}
+  pieces = {}
+  for y = 1, TAILLE
+    for x = 1, TAILLE
+      p = @plateau[y][x]
+      if p
+        pieces[#pieces + 1] = "#{p.camp}:#{p.type}:#{x}:#{y}"
+  table.sort pieces
+  for s in *pieces
+    morceaux[#morceaux + 1] = s
+  morceaux[#morceaux + 1] = "s"
+  sorties = {}
+  for st in *@liste_sorties
+    sorties[#sorties + 1] = "#{st.camp}:#{st.type}"
+  table.sort sorties
+  for s in *sorties
+    morceaux[#morceaux + 1] = s
+  table.concat morceaux, "|"
+
+-- Avancée d'un camp (spec §1, point 4) : distance de sa pièce la plus proche
+-- de la sortie (rangées restantes : y − 1 pour le camp 1, 10 − y pour le
+-- camp 2) et, à distance égale, force de base de la plus forte d'entre elles.
+-- Renvoie distance, force (distance 99, force 0 si aucune pièce).
+Traversal.avancee = (camp) =>
+  d_min = 99
+  f_max = 0
+  for y = 1, TAILLE
+    for x = 1, TAILLE
+      p = @plateau[y][x]
+      if p and p.camp == camp
+        d = 10 - y
+        if camp == 1
+          d = y - 1
+        f = FORCE[p.type]
+        if d < d_min or (d == d_min and f > f_max)
+          d_min = d
+          f_max = f
+  return d_min, f_max
 
 -- Accesseurs.
 Traversal.hauteur = (x, y) => @hauteurs[y][x]
@@ -277,7 +332,7 @@ Traversal.coups_piece = (x, y) =>
 -- {x1, y1, x2, y2, genre: "pas"|"attaque"|"sortie", special: nil|
 -- "diagonale"|"saut", prise: pièce|nil, force_att, force_def}.
 Traversal.coups = =>
-  -- La partie terminée n'a plus de coups (spec §1, points 1–3).
+  -- La partie terminée n'a plus de coups (spec §1, points 1–6).
   return {} if @fin_partie
   liste = {}
   for y = 1, TAILLE
@@ -311,6 +366,7 @@ Traversal.jouer = (coup) =>
     nb_coups_avant: @nb_coups
     trait_avant: @trait
     fini_avant: @fin_partie
+    historique_n: #@historique
   }
   if coup.genre == "sortie"
     @plateau[y1][x1] = nil
@@ -329,8 +385,10 @@ Traversal.jouer = (coup) =>
   @pile[#@pile + 1] = enregistrement
   nil
 
--- Fin de partie (spec §1 « Fin de partie », points 1 à 3) : évaluée après
--- chaque action, à la PREMIÈRE condition remplie.
+-- Fin de partie (spec §1 « Fin de partie », points 1 à 6) : évaluée après
+-- chaque action, à la PREMIÈRE condition remplie. Appelée après le changement
+-- de trait et l'incrément du compteur : le point 6 teste donc le camp
+-- désormais au trait, et le point 5 empile la clé d'après-coup.
 Traversal.verifier_fin = (coup, p) =>
   if coup.genre == "sortie" and #@liste_sorties == 1 and p.type == "sentinelle"
     -- 1) Sentinelle toute première pièce sortie : victoire immédiate.
@@ -344,6 +402,44 @@ Traversal.verifier_fin = (coup, p) =>
     for camp in *{1, 2}
       @scores[camp] += @\plus_forte camp
     @fin_partie = {vainqueur: @\vainqueur_points!, raison: "elimination"}
+  if @fin_partie
+    return nil
+  if @nb_coups >= 200
+    -- 4) Limite de 200 plis (spec §1, D8–D9) : score, sinon pièce la plus
+    -- proche de la sortie, à distance égale la plus forte, sinon nulle.
+    if @scores[1] != @scores[2]
+      @fin_partie = {vainqueur: @\vainqueur_points!, raison: "limite", detail: "points"}
+    else
+      d1, f1 = @\avancee 1
+      d2, f2 = @\avancee 2
+      if d1 < d2 or (d1 == d2 and f1 > f2)
+        @fin_partie = {vainqueur: 1, raison: "limite", detail: "avancee"}
+      elseif d2 < d1 or (d1 == d2 and f2 > f1)
+        @fin_partie = {vainqueur: 2, raison: "limite", detail: "avancee"}
+      else
+        @fin_partie = {vainqueur: "nulle", raison: "limite", detail: nil}
+    return nil
+  -- 5) Répétition (spec §1, D13) : empile la clé d'après-coup, puis pour
+  -- f pair de 2 à plancher(n/3), si les trois derniers blocs de f clés sont
+  -- identiques élément par élément → nulle.
+  @historique[#@historique + 1] = @\cle_position!
+  n = #@historique
+  f = 2
+  while 3 * f <= n
+    egales = true
+    for i = 1, f
+      if @historique[n - f + i] != @historique[n - 2 * f + i] or @historique[n - f + i] != @historique[n - 3 * f + i]
+        egales = false
+        break
+    if egales
+      @fin_partie = {vainqueur: "nulle", raison: "repetition"}
+      return nil
+    f += 2
+  -- 6) Blocage (spec §1, D5) : si le camp désormais au trait n'a aucun coup
+  -- légal, il perd. `coups!` renvoie {} si la partie est finie, donc ce test
+  -- ne s'applique qu'à une partie encore en cours.
+  if #(@\coups!) == 0
+    @fin_partie = {vainqueur: 3 - @trait, raison: "blocage"}
   nil
 
 -- Camp en tête aux points ; égalité → "nulle".
@@ -371,7 +467,7 @@ Traversal.plus_forte = (camp) =>
         m = FORCE[p.type]
   m
 
--- État de fin (spec §1, points 1–3) : `fin!` dit si la partie est terminée,
+-- État de fin (spec §1, points 1–6) : `fin!` dit si la partie est terminée,
 -- `fini!` donne {vainqueur: 1|2|"nulle", raison: ...} ou nil.
 Traversal.fin = => @fin_partie != nil
 Traversal.fini = => @fin_partie
@@ -404,6 +500,8 @@ Traversal.annuler = =>
   @nb_coups = e.nb_coups_avant
   @trait = e.trait_avant
   @fin_partie = e.fini_avant
+  while #@historique > e.historique_n
+    @historique[#@historique] = nil
   nil
 
 Traversal

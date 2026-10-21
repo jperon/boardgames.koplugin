@@ -1,8 +1,8 @@
 -- test_bg_traversal.moon
--- Tests du sous-lot 1a : le cœur des règles dans `bg_traversal.moon`
+-- Tests des sous-lots 1a–1b : le cœur des règles et la fin de partie complète
+-- dans `bg_traversal.moon`
 -- (spec docs/superpowers/specs/2026-10-20-traversal-design.md §1–§3).
--- Hors périmètre : fin de partie, répétition, journal/export/import,
--- générateur, hachage, évaluation.
+-- Hors périmètre : journal/export/import, générateur, hachage, évaluation.
 helpers = require "test.helpers"
 Traversal = require "bg_traversal"
 import concat from table
@@ -572,6 +572,220 @@ push helpers.runTest "traversal : annuler! restaure fin et scores apres chaque f
   helpers.assertTrue elim\piece(5, 5) != nil, "attaquant restaure"
   helpers.assertTrue elim\piece(5, 6) != nil, "prise restauree"
   helpers.assertEqual elim\joueur!, 1, "trait restaure (elimination)"
+
+-- (29) Limite de 200 coups : score différent → victoire aux points.
+push helpers.runTest "traversal : limite 200 = victoire aux points", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "sentinelle", 1
+  jeu\poser 8, 8, "explorateur", 2
+  jeu\poser 1, 1, "sentinelle", 2
+  c1 = trouver jeu\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue c1 != nil, "sortie proposee"
+  jeu\jouer c1
+  helpers.assertFalse jeu\fin!, "pas de fin apres une seule sortie"
+  helpers.assertEqual jeu\score(1), 1, "score camp 1"
+  jeu.nb_coups = 199
+  c2 = trouver jeu\coups!, 1, 1, 1, 2, "pas"
+  helpers.assertTrue c2 != nil, "pas propose pour le camp 2"
+  jeu\jouer c2
+  helpers.assertEqual jeu.nb_coups, 200, "200e pli"
+  helpers.assertTrue jeu\fin!, "partie finie a 200 plis"
+  f = jeu\fini!
+  helpers.assertEqual f.vainqueur, 1, "le camp 1 gagne aux points"
+  helpers.assertEqual f.raison, "limite", "raison limite"
+  helpers.assertEqual f.detail, "points", "detail points"
+  helpers.assertEqual jeu\resultat!, "1-0", "resultat 1-0"
+
+-- (30) Limite de 200 coups à score égal : pièce la plus proche gagne.
+push helpers.runTest "traversal : limite 200 = victoire a l'avancee", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "sentinelle", 1
+  jeu\poser 5, 8, "explorateur", 2
+  jeu\poser 1, 1, "sentinelle", 2
+  jeu.nb_coups = 199
+  c = trouver jeu\coups!, 1, 10, 1, 9, "pas"
+  helpers.assertTrue c != nil, "pas propose pour le camp 1"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "partie finie a 200 plis"
+  f = jeu\fini!
+  helpers.assertEqual f.vainqueur, 1, "le camp 1 gagne a l'avancee (distance 1 contre 2)"
+  helpers.assertEqual f.raison, "limite", "raison limite"
+  helpers.assertEqual f.detail, "avancee", "detail avancee"
+  helpers.assertEqual jeu\resultat!, "1-0", "resultat 1-0"
+
+-- (31) Limite à égalité de distance : la pièce la plus forte gagne.
+push helpers.runTest "traversal : limite 200 = avancee departagee par la force", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 3, "sentinelle", 1
+  jeu\poser 1, 10, "explorateur", 1
+  jeu\poser 5, 8, "explorateur", 2
+  jeu\poser 1, 1, "explorateur", 2
+  jeu.nb_coups = 199
+  c = trouver jeu\coups!, 1, 10, 2, 10, "pas"
+  helpers.assertTrue c != nil, "pas propose pour le camp 1"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "partie finie a 200 plis"
+  f = jeu\fini!
+  helpers.assertEqual f.vainqueur, 1, "le camp 1 gagne (sentinelle contre explorateur a distance 2)"
+  helpers.assertEqual f.raison, "limite", "raison limite"
+  helpers.assertEqual f.detail, "avancee", "detail avancee"
+
+-- (32) Limite à égalité complète : nulle.
+push helpers.runTest "traversal : limite 200 = nulle si egalite complete", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "sentinelle", 1
+  jeu\poser 5, 9, "explorateur", 2
+  jeu\poser 1, 1, "sentinelle", 2
+  jeu.nb_coups = 199
+  c = trouver jeu\coups!, 1, 10, 1, 9, "pas"
+  helpers.assertTrue c != nil, "pas propose pour le camp 1"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "partie finie a 200 plis"
+  f = jeu\fini!
+  helpers.assertEqual f.vainqueur, "nulle", "egalite distance 1 et force 1 = nulle"
+  helpers.assertEqual f.raison, "limite", "raison limite"
+  helpers.assertTrue f.detail == nil, "detail nil"
+  helpers.assertEqual jeu\resultat!, "1/2-1/2", "resultat 1/2-1/2"
+
+-- (33) Pas de fin à 199 coups : le seuil est exactement 200.
+push helpers.runTest "traversal : pas de fin a 199 coups", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 2, 5, "explorateur", 1
+  jeu\poser 1, 10, "sentinelle", 1
+  jeu\poser 9, 5, "explorateur", 2
+  jeu\poser 10, 1, "sentinelle", 2
+  jeu.nb_coups = 198
+  c1 = trouver jeu\coups!, 2, 5, 2, 4, "pas"
+  helpers.assertTrue c1 != nil, "pas propose (coup 199)"
+  jeu\jouer c1
+  helpers.assertEqual jeu.nb_coups, 199, "199e pli"
+  helpers.assertFalse jeu\fin!, "pas de fin a 199 coups"
+  c2 = trouver jeu\coups!, 9, 5, 9, 6, "pas"
+  helpers.assertTrue c2 != nil, "pas propose (coup 200)"
+  jeu\jouer c2
+  helpers.assertEqual jeu.nb_coups, 200, "200e pli"
+  helpers.assertTrue jeu\fin!, "fin a 200 coups"
+  helpers.assertEqual jeu\fini!.raison, "limite", "raison limite"
+
+-- (34) Répétition : aller-retour de deux pièces, nulle au 12e coup, pas avant.
+-- Le cycle (positions P1..P4) exclut la position initiale P0 : après le 11e
+-- coup, le premier bloc de 4 contient encore P0 et diffère des deux autres.
+sequence_repetition = {
+  {4, 5, 5, 5}, {7, 7, 7, 6}, {5, 5, 5, 6}, {7, 6, 7, 7},
+  {5, 6, 5, 5}, {7, 7, 7, 6}, {5, 5, 5, 6}, {7, 6, 7, 7},
+  {5, 6, 5, 5}, {7, 7, 7, 6}, {5, 5, 5, 6}, {7, 6, 7, 7}
+}
+push helpers.runTest "traversal : repetition = nulle au 12e coup, pas avant", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 4, 5, "explorateur", 1
+  jeu\poser 7, 7, "explorateur", 2
+  helpers.assertEqual #jeu.historique, 1, "l'historique contient la position initiale"
+  for i, m in ipairs sequence_repetition
+    c = trouver jeu\coups!, m[1], m[2], m[3], m[4], "pas"
+    helpers.assertTrue c != nil, "pas propose (coup #{i})"
+    jeu\jouer c
+    if i < 12
+      helpers.assertFalse jeu\fin!, "pas de fin avant le 12e coup (coup #{i})"
+      helpers.assertEqual #jeu.historique, i + 1, "une cle par coup (coup #{i})"
+  helpers.assertTrue jeu\fin!, "partie finie au 12e coup"
+  f = jeu\fini!
+  helpers.assertEqual f.vainqueur, "nulle", "repetition = nulle"
+  helpers.assertEqual f.raison, "repetition", "raison repetition"
+  helpers.assertEqual jeu\resultat!, "1/2-1/2", "resultat 1/2-1/2"
+  helpers.assertEqual #jeu.historique, 13, "position initiale + 12 cles"
+
+-- (35) Blocage : le camp sans aucun coup perd.
+-- La sentinelle du camp 2 en (5,5) (hauteur 0) est cerclée par quatre
+-- sentinelles du camp 1 (hauteur 2) : attaquer vers le haut coûte 3 et
+-- rapporte 3 − 1 = 2 contre 3, donc aucune attaque n'est légale et aucun
+-- passage n'est possible (spec §1, D5 et D15).
+blocage_H = ->
+  H = plat!
+  H[5][4] = 2
+  H[5][6] = 2
+  H[4][5] = 2
+  H[6][5] = 2
+  H
+push helpers.runTest "traversal : blocage = le camp bloque perd", ->
+  jeu = Traversal.vide blocage_H!, 1
+  jeu\poser 5, 5, "sentinelle", 2
+  jeu\poser 4, 5, "sentinelle", 1
+  jeu\poser 6, 5, "sentinelle", 1
+  jeu\poser 5, 4, "sentinelle", 1
+  jeu\poser 5, 6, "sentinelle", 1
+  jeu\poser 1, 1, "explorateur", 1
+  c = trouver jeu\coups!, 1, 1, 1, 2, "pas"
+  helpers.assertTrue c != nil, "pas propose pour le camp 1"
+  helpers.assertFalse jeu\fin!, "partie en cours avant le coup"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "partie finie par blocage"
+  f = jeu\fini!
+  helpers.assertEqual f.vainqueur, 1, "le camp 1 gagne, le camp 2 bloque perd"
+  helpers.assertEqual f.raison, "blocage", "raison blocage"
+  helpers.assertEqual jeu\resultat!, "1-0", "resultat 1-0"
+
+-- (36) annuler! après limite, répétition et blocage : fin effacée, historique restauré.
+push helpers.runTest "traversal : annuler! restaure fin et historique apres limite, repetition, blocage", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 5, 2, "explorateur", 1
+  jeu\poser 1, 10, "sentinelle", 1
+  jeu\poser 8, 8, "explorateur", 2
+  jeu\poser 1, 1, "sentinelle", 2
+  s = trouver jeu\coups!, 5, 2, 5, 0, "sortie"
+  jeu\jouer s
+  jeu.nb_coups = 199
+  h_limite = #jeu.historique
+  c = trouver jeu\coups!, 1, 1, 1, 2, "pas"
+  jeu\jouer c
+  helpers.assertTrue jeu\fin!, "fin limite"
+  helpers.assertEqual jeu\fini!.raison, "limite", "raison limite"
+  jeu\annuler!
+  helpers.assertFalse jeu\fin!, "plus de fin apres annuler (limite)"
+  helpers.assertTrue jeu\fini! == nil, "fini! nil (limite)"
+  helpers.assertTrue jeu\resultat! == nil, "resultat nil (limite)"
+  helpers.assertEqual #jeu.historique, h_limite, "historique restaure (limite)"
+  helpers.assertEqual jeu.nb_coups, 199, "compteur restaure (limite)"
+  helpers.assertEqual jeu\joueur!, 2, "trait restaure (limite)"
+  helpers.assertEqual jeu\score(1), 1, "score camp 1 conserve (limite)"
+  rep = Traversal.vide plat!, 1
+  rep\poser 4, 5, "explorateur", 1
+  rep\poser 7, 7, "explorateur", 2
+  for i, m in ipairs sequence_repetition
+    rc = trouver rep\coups!, m[1], m[2], m[3], m[4], "pas"
+    helpers.assertTrue rc != nil, "pas propose en repetition (coup #{i})"
+    if i < 12
+      rep\jouer rc
+    else
+      h_rep = #rep.historique
+      helpers.assertEqual h_rep, 12, "12 cles avant le 12e coup"
+      rep\jouer rc
+      helpers.assertTrue rep\fin!, "fin repetition"
+      helpers.assertEqual rep\fini!.raison, "repetition", "raison repetition"
+      rep\annuler!
+      helpers.assertFalse rep\fin!, "plus de fin apres annuler (repetition)"
+      helpers.assertTrue rep\fini! == nil, "fini! nil (repetition)"
+      helpers.assertEqual #rep.historique, h_rep, "historique restaure (repetition)"
+      helpers.assertEqual rep\joueur!, 2, "trait restaure (repetition)"
+  bl = Traversal.vide blocage_H!, 1
+  bl\poser 5, 5, "sentinelle", 2
+  bl\poser 4, 5, "sentinelle", 1
+  bl\poser 6, 5, "sentinelle", 1
+  bl\poser 5, 4, "sentinelle", 1
+  bl\poser 5, 6, "sentinelle", 1
+  bl\poser 1, 1, "explorateur", 1
+  h_bl = #bl.historique
+  bc = trouver bl\coups!, 1, 1, 1, 2, "pas"
+  bl\jouer bc
+  helpers.assertTrue bl\fin!, "fin blocage"
+  helpers.assertEqual bl\fini!.raison, "blocage", "raison blocage"
+  bl\annuler!
+  helpers.assertFalse bl\fin!, "plus de fin apres annuler (blocage)"
+  helpers.assertTrue bl\fini! == nil, "fini! nil (blocage)"
+  helpers.assertEqual #bl.historique, h_bl, "historique restaure (blocage)"
+  helpers.assertEqual bl\joueur!, 1, "trait restaure (blocage)"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
