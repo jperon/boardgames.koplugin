@@ -27,7 +27,10 @@ package.loaded["ffi/blitbuffer"] = {
       end,
       paintCircle = (function() end),
       paintRect = (function() end),
-      setRotation = (function() end)
+      setRotation = (function() end),
+      free = function(self)
+        self.libere = true
+      end
     }
   end
 }
@@ -2952,6 +2955,198 @@ push(helpers.runTest("noms_camps : SANS le crochet, les libellés ne bougent pas
   helpers.assertEqual(d2.buttons[2][1].text, "Noirs : non")
   vider_unjoueur()
   store[Reglages.chemin("fauxjeu")].aide = nil
+end))
+local apercu_peints = { }
+local hauteur_voulue = 120
+local apercu_largeur = nil
+local def_apercu
+do
+  local _tbl_0 = { }
+  for k, v in pairs(def) do
+    _tbl_0[k] = v
+  end
+  def_apercu = _tbl_0
+end
+def_apercu.nom = "fauxapercu"
+def_apercu.titre = "Faux aperçu"
+def_apercu.apercu = {
+  hauteur = function(largeur)
+    apercu_largeur = largeur
+    return hauteur_voulue
+  end,
+  dessiner = function(bb, rect)
+    apercu_peints[#apercu_peints + 1] = {
+      bb = bb,
+      rect = rect
+    }
+    return true
+  end
+}
+local PlateauApercu = Bg.BasePlateau.etendre(def_apercu)
+local SAV_AP = "./tests/tmp/fauxapercu.sav"
+local CSAV_AP = "./tests/tmp/fauxapercu_config.sav"
+local construire_apercu
+construire_apercu = function(h)
+  if h ~= nil then
+    hauteur_voulue = h
+  end
+  apercu_peints = { }
+  apercu_largeur = nil
+  os.remove(SAV_AP)
+  os.remove(CSAV_AP)
+  local o = PlateauApercu:new({
+    parent = nil
+  })
+  o:appliquer_config({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  }, true)
+  return o
+end
+local chevauche
+chevauche = function(a, b)
+  return a and b and a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+end
+local ligne_texte
+ligne_texte = function()
+  return Device.screen:scaleBySize(26)
+end
+push(helpers.runTest("aperçu : SANS def.apercu, disposition et texte inchangés", function()
+  vider_unjoueur()
+  faux.fixer_taille(600, 800)
+  local o = nil
+  local appels = avec_espion(function()
+    o = construire()
+  end)
+  local ref = Disp.calculer(appels[#appels])
+  local _list_0 = {
+    "x",
+    "y",
+    "w",
+    "h"
+  }
+  for _index_0 = 1, #_list_0 do
+    local k = _list_0[_index_0]
+    helpers.assertEqual(o.disposition.texte[k], ref.texte[k], "texte." .. tostring(k) .. " identique")
+    helpers.assertEqual(o.disposition.plateau[k], ref.plateau[k], "plateau." .. tostring(k) .. " identique")
+    helpers.assertEqual(o.disposition.barre[k], ref.barre[k], "barre." .. tostring(k) .. " identique")
+  end
+  helpers.assertEqual(o.apercu_rect, nil, "aucun aperçu sans def.apercu")
+  helpers.assertEqual(o.apercu_img, nil, "aucun widget d'aperçu")
+  helpers.assertEqual(o.apercu_bb, nil, "aucun tampon d'aperçu")
+  helpers.assertEqual(o.texte.height, ref.texte.h, "hauteur du texte = texte.h")
+  helpers.assertEqual(o.texte.width, ref.texte.w, "largeur du texte = texte.w")
+  helpers.assertEqual(o.texte.overlap_offset[1], ref.texte.x)
+  return helpers.assertEqual(o.texte.overlap_offset[2], ref.texte.y)
+end))
+push(helpers.runTest("aperçu : bande en haut de la zone de texte, dessinée à l'ouverture", function()
+  vider_unjoueur()
+  faux.fixer_taille(1072, 1448)
+  local o = nil
+  local appels = avec_espion(function()
+    o = construire_apercu(120)
+  end)
+  local ref = Disp.calculer(appels[#appels])
+  local ligne = ligne_texte()
+  helpers.assertTrue(ref.texte.h > 120 + 2 * ligne, "zone de texte assez haute pour 120 px + 2 lignes")
+  local r = o.apercu_rect
+  helpers.assertTrue(r, "un aperçu est calculé")
+  helpers.assertEqual(r.h, 120, "hauteur souhaitée respectée")
+  helpers.assertEqual(r.x, ref.texte.x, "même x que la zone de texte")
+  helpers.assertEqual(r.y, ref.texte.y, "bande en HAUT de la zone de texte")
+  helpers.assertEqual(r.w, ref.texte.w, "toute la largeur de la zone de texte")
+  helpers.assertEqual(apercu_largeur, ref.texte.w, "hauteur() reçoit la largeur disponible")
+  helpers.assertEqual(o.texte.overlap_offset[1], ref.texte.x)
+  helpers.assertEqual(o.texte.overlap_offset[2], ref.texte.y + 120, "texte sous l'aperçu")
+  helpers.assertEqual(o.texte.height, ref.texte.h - 120, "texte = reste de la zone")
+  helpers.assertFalse(chevauche(r, o.disposition.plateau), "aperçu hors du plateau")
+  local _list_0 = o.barre.boutons
+  for _index_0 = 1, #_list_0 do
+    local b = _list_0[_index_0]
+    helpers.assertFalse(chevauche(r, b.rect), "aperçu hors du bouton " .. tostring(b.nom))
+  end
+  local texte_rect = {
+    x = o.texte.overlap_offset[1],
+    y = o.texte.overlap_offset[2],
+    w = o.texte.width,
+    h = o.texte.height
+  }
+  helpers.assertFalse(chevauche(r, texte_rect), "aperçu hors du texte d'état")
+  helpers.assertTrue(o.apercu_img, "ImageWidget d'aperçu dans le groupe")
+  helpers.assertTrue(o.apercu_img.image == o.apercu_bb, "le widget porte le tampon courant")
+  helpers.assertEqual(o.apercu_img.overlap_offset[1], r.x)
+  helpers.assertEqual(o.apercu_img.overlap_offset[2], r.y)
+  helpers.assertEqual(o.apercu_bb:getWidth(), r.w, "largeur du tampon = rect.w")
+  helpers.assertEqual(o.apercu_bb:getHeight(), r.h, "hauteur du tampon = rect.h")
+  helpers.assertTrue(#apercu_peints >= 1, "def.apercu.dessiner appelé à l'ouverture")
+  local dernier = apercu_peints[#apercu_peints]
+  helpers.assertTrue(dernier.bb == o.apercu_bb, "le tampon peint est celui du widget")
+  helpers.assertEqual(dernier.rect.x, r.x)
+  helpers.assertEqual(dernier.rect.y, r.y)
+  helpers.assertEqual(dernier.rect.w, r.w)
+  helpers.assertEqual(dernier.rect.h, r.h)
+  local n = #apercu_peints
+  local bb_avant = o.apercu_bb
+  local p = position_case(o, 1, 1)
+  o:onTap(nil, {
+    pos = {
+      x = p.x,
+      y = p.y
+    }
+  })
+  helpers.assertTrue(#apercu_peints > n, "def.apercu.dessiner rappelé après un coup")
+  helpers.assertTrue(o.apercu_bb ~= bb_avant, "nouveau tampon")
+  helpers.assertTrue(bb_avant.libere, "ancien tampon libéré")
+  helpers.assertFalse(o.apercu_bb.libere, "le tampon courant n'est pas libéré")
+  helpers.assertTrue(o.apercu_img.image == o.apercu_bb, "le widget suit le nouveau tampon")
+  helpers.assertTrue(apercu_peints[#apercu_peints].bb == o.apercu_bb, "dernier dessin dans le tampon courant")
+  helpers.assertEqual(apercu_peints[#apercu_peints].rect.h, 120, "même bande après le coup")
+  return faux.fixer_taille(600, 800)
+end))
+push(helpers.runTest("aperçu : hauteur démesurée bornée, 2 lignes de texte garanties", function()
+  vider_unjoueur()
+  faux.fixer_taille(600, 800)
+  local o = nil
+  local appels = avec_espion(function()
+    o = construire_apercu(100000)
+  end)
+  local ref = Disp.calculer(appels[#appels])
+  local ligne = ligne_texte()
+  local r = o.apercu_rect
+  helpers.assertTrue(r, "un aperçu est calculé")
+  helpers.assertEqual(r.h, ref.texte.h - 2 * ligne, "borné à texte.h - 2 lignes")
+  helpers.assertTrue(r.h < 100000, "hauteur démesurée effectivement bornée")
+  helpers.assertEqual(o.texte.height, 2 * ligne, "il reste exactement 2 lignes de texte")
+  helpers.assertEqual(o.texte.overlap_offset[2], ref.texte.y + r.h)
+  helpers.assertEqual(r.y + r.h + o.texte.height, ref.texte.y + ref.texte.h, "aperçu en haut, texte en bas (aucun trou)")
+  return faux.fixer_taille(600, 800)
+end))
+push(helpers.runTest("aperçu : hauteur 0 (ou nil) -> aucun aperçu", function()
+  vider_unjoueur()
+  faux.fixer_taille(600, 800)
+  local o = nil
+  local appels = avec_espion(function()
+    o = construire_apercu(0)
+  end)
+  local ref = Disp.calculer(appels[#appels])
+  helpers.assertEqual(o.apercu_rect, nil, "aucun aperçu")
+  helpers.assertEqual(o.apercu_img, nil, "aucun widget d'aperçu")
+  helpers.assertEqual(o.apercu_bb, nil, "aucun tampon d'aperçu")
+  helpers.assertEqual(#apercu_peints, 0, "def.apercu.dessiner jamais appelé")
+  helpers.assertEqual(o.texte.height, ref.texte.h, "texte = zone entière")
+  helpers.assertEqual(o.texte.overlap_offset[2], ref.texte.y)
+  def_apercu.apercu.hauteur = function()
+    return nil
+  end
+  local o2 = construire_apercu(120)
+  helpers.assertEqual(o2.apercu_rect, nil, "hauteur nil = pas d'aperçu")
+  helpers.assertEqual(#apercu_peints, 0, "dessiner jamais appelé (nil)")
+  def_apercu.apercu.hauteur = function(largeur)
+    apercu_largeur = largeur
+    return hauteur_voulue
+  end
+  return faux.fixer_taille(600, 800)
 end))
 if not helpers.report(results) then
   os.exit(1)

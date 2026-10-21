@@ -191,6 +191,30 @@ do
     self.texte_min_w = max(0, floor(car * self:_scale(TEXTE_CHASSE_DP)))
     return self.texte_min_h, self.texte_min_w
   end
+  _with_0._liberer_apercu = function(self)
+    if self.apercu_bb and self.apercu_bb.free then
+      self.apercu_bb:free()
+    end
+    self.apercu_bb = nil
+    return true
+  end
+  _with_0._dessiner_apercu = function(self)
+    if not (self.apercu_rect and self.def.apercu and self.def.apercu.dessiner) then
+      return false
+    end
+    self:_liberer_apercu()
+    self.apercu_bb = Blitbuffer.new(self.apercu_rect.w, self.apercu_rect.h)
+    self.apercu_bb:fill(self:_couleur_opposee())
+    if self.apercu_img then
+      self.apercu_img.image = self.apercu_bb
+      self.apercu_img.overlap_offset = {
+        self.apercu_rect.x,
+        self.apercu_rect.y
+      }
+    end
+    self.def.apercu.dessiner(self.apercu_bb, self.apercu_rect)
+    return true
+  end
   _with_0._recalculer = function(self)
     self.taille_max_icone = self:_taille_max()
     local nb = #Barre.standard + #self:_extras()
@@ -227,6 +251,28 @@ do
     }
     local tx, ty = self.disposition.texte.x, self.disposition.texte.y
     local tw, th = self.disposition.texte.w, self.disposition.texte.h
+    self:_liberer_apercu()
+    self.apercu_rect = nil
+    self.apercu_img = nil
+    if self.def.apercu and self.def.apercu.hauteur then
+      local souhaitee = self.def.apercu.hauteur(tw)
+      souhaitee = (type(souhaitee) == "number" and souhaitee or 0)
+      local reserve = max(0, th - 2 * self:_scale(TEXTE_LIGNE_DP))
+      local h_apercu = min(max(0, floor(souhaitee)), reserve)
+      if h_apercu > 0 then
+        self.apercu_rect = {
+          x = tx,
+          y = ty,
+          w = tw,
+          h = h_apercu
+        }
+        ty = ty + h_apercu
+        th = th - h_apercu
+      end
+    end
+    if self.def.apercu then
+      trace(self.def.nom, ": apercu h=" .. tostring(self.apercu_rect and self.apercu_rect.h or 0))
+    end
     local taille_police = 20
     if th > 0 and th < 2 * (1.3 * 20) then
       taille_police = 16
@@ -245,8 +291,18 @@ do
       tx,
       ty
     }
+    if self.apercu_rect then
+      self.apercu_bb = Blitbuffer.new(self.apercu_rect.w, self.apercu_rect.h)
+      self.apercu_bb:fill(self:_couleur_opposee())
+      self.apercu_img = ImageWidget:new({
+        image = self.apercu_bb
+      })
+    end
     local groupe = OverlapGroup:new({ })
     groupe[#groupe + 1] = self.plateau_img
+    if self.apercu_img then
+      groupe[#groupe + 1] = self.apercu_img
+    end
     groupe[#groupe + 1] = self.texte
     groupe[#groupe + 1] = Barre.widget(self.barre)
     self.groupe = groupe
@@ -1396,6 +1452,7 @@ do
   end
   _with_0.redessiner = function(self)
     self.def.dessiner(self.bb, self.u, self:ctx())
+    self:_dessiner_apercu()
     self:apres_eval_fond()
     UIManager:setDirty(self, function()
       return "ui", self[1][1].dimen

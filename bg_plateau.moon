@@ -39,6 +39,28 @@
 -- Les deux minima sont de simples CHAMPS de la table d'options : une version
 -- de bg_disposition qui ne les connait pas les ignore (0 = comportement
 -- historique, aucun changement pour les jeux qui ne declarent rien).
+--   def.apercu              (option) apercu generique dans la MARGE, dessine
+--                            par le jeu : {hauteur: (largeur) -> px,
+--                            dessiner: (bb, rect) -> nil}.
+--                            `hauteur` recoit la largeur disponible (celle de
+--                            la zone de texte d'etat) et rend la hauteur
+--                            SOUHAITEE en pixels ; 0 (ou nil) = pas d'apercu.
+--                            La base prend une BANDE EN HAUT de la zone de
+--                            texte (bg_disposition n'est PAS modifiee : le
+--                            plateau et les boutons ne bougent jamais), de
+--                            hauteur min(hauteur(largeur), texte.h - 2 lignes
+--                            de texte) : le texte d'etat garde toujours au
+--                            moins deux lignes sous l'apercu. Si le resultat
+--                            est <= 0, il n'y a pas d'apercu.
+--                            `dessiner` peint dans le Blitbuffer `bb` (taille
+--                            EXACTE de l'apercu, coordonnees LOCALES 0..w-1,
+--                            0..h-1) et recoit `rect` = {x, y, w, h} en
+--                            coordonnees ECRAN. Le tampon est recree (ancien
+--                            libere) et `dessiner` rappele a CHAQUE redessin
+--                            du plateau (coup, annulation, reprise,
+--                            changement de taille d'icones, orientation).
+--                            La base expose `@apercu_rect` (nil sans apercu)
+--                            et `@apercu_img` (ImageWidget du groupe).
 --   def.echelle_niveau       (option) echelle de difficulte {min, max, pas,
 --                            defaut, libelle} ; par defaut {min: 1, max: 10,
 --                            pas: 1, defaut: 5, libelle: "niveau"}. Les echecs
@@ -196,6 +218,10 @@
 --                         referme dans onCloseWidget.
 --   @machine_reflechit    vrai pendant la reflexion de la machine : l'analyse
 --                         de fond attend qu'elle soit terminee.
+--   @apercu_rect          rect ECRAN {x, y, w, h} de l'apercu de marge
+--                         (def.apercu), nil quand le jeu n'en declare pas ou
+--                         que la bande disponible est nulle ; @apercu_img est
+--                         son ImageWidget, @apercu_bb son Blitbuffer.
 --
 -- =========================================================================
 -- Exemple d'adoption (Othello)
@@ -425,6 +451,31 @@ BasePlateau = with InputContainer\extend
     @texte_min_w = max 0, floor(car * @_scale TEXTE_CHASSE_DP)
     return @texte_min_h, @texte_min_w
 
+  -- Libere le tampon de l'apercu de marge (def.apercu) s'il existe : appele
+  -- avant d'en recreer un (chaque redessin) et avant de reconstruire la
+  -- disposition. Le doublon de test peut ne pas exposer `free` : on ne libere
+  -- que ce qui le peut (jamais d'erreur pour un tampon sans `free`).
+  ._liberer_apercu = =>
+    if @apercu_bb and @apercu_bb.free
+      @apercu_bb\free!
+    @apercu_bb = nil
+    true
+
+  -- (Re)peint l'apercu de marge : le tampon est RECREE a chaque redessin et
+  -- l'ancien LIBERE (un apercu peut changer d'aspect d'un coup a l'autre :
+  -- aucun reste du dessin precedent), puis `def.apercu.dessiner` le remplit, en
+  -- coordonnees LOCALES. Sans def.apercu ou sans bande disponible : rien.
+  ._dessiner_apercu = =>
+    return false unless @apercu_rect and @def.apercu and @def.apercu.dessiner
+    @_liberer_apercu!
+    @apercu_bb = Blitbuffer.new @apercu_rect.w, @apercu_rect.h
+    @apercu_bb\fill @_couleur_opposee!
+    if @apercu_img
+      @apercu_img.image = @apercu_bb
+      @apercu_img.overlap_offset = {@apercu_rect.x, @apercu_rect.y}
+    @def.apercu.dessiner @apercu_bb, @apercu_rect
+    true
+
   -- (Re)calcule disposition, tampon, barre, texte et widgets. Reutilise par init
   -- et par le changement de taille d'icones (reglage utilisateur).
   ._recalculer = =>
@@ -459,6 +510,25 @@ BasePlateau = with InputContainer\extend
     -- le signale (le statut reste lisible comme ligne unique tronquee).
     tx, ty = @disposition.texte.x, @disposition.texte.y
     tw, th = @disposition.texte.w, @disposition.texte.h
+    -- APERCU DE MARGE (def.apercu) : une BANDE EN HAUT de la zone de texte
+    -- d'etat, jamais ailleurs (bg_disposition n'est pas modifiee : plateau et
+    -- boutons ne bougent pas). Hauteur = min(hauteur(largeur), texte.h - deux
+    -- lignes de texte) : le statut garde TOUJOURS au moins deux lignes sous
+    -- l'apercu. <= 0 (pas de def.apercu, hauteur nulle, zone trop courte) :
+    -- aucun apercu, comportement historique STRICTEMENT inchange.
+    @_liberer_apercu!
+    @apercu_rect = nil
+    @apercu_img = nil
+    if @def.apercu and @def.apercu.hauteur
+      souhaitee = @def.apercu.hauteur tw
+      souhaitee = (type(souhaitee) == "number" and souhaitee or 0)
+      reserve = max 0, th - 2 * @_scale TEXTE_LIGNE_DP
+      h_apercu = min max(0, floor(souhaitee)), reserve
+      if h_apercu > 0
+        @apercu_rect = {x: tx, y: ty, w: tw, h: h_apercu}
+        ty += h_apercu
+        th -= h_apercu
+    trace @def.nom, ": apercu h=#{@apercu_rect and @apercu_rect.h or 0}" if @def.apercu
     taille_police = 20
     if th > 0 and th < 2 * (1.3 * 20)
       taille_police = 16
@@ -471,8 +541,15 @@ BasePlateau = with InputContainer\extend
     trace "texte x=#{tx} y=#{ty} w=#{tw} h=#{th} police=#{taille_police}"
     trace @def.nom, ": texte h=0 (bande saturee) : statut en ligne courte" if th == 0
     @texte.overlap_offset = {tx, ty}
+    -- Widget de l'apercu : tampon de la taille EXACTE du rect, peint par
+    -- `_dessiner_apercu` a chaque redessin du plateau.
+    if @apercu_rect
+      @apercu_bb = Blitbuffer.new @apercu_rect.w, @apercu_rect.h
+      @apercu_bb\fill @_couleur_opposee!
+      @apercu_img = ImageWidget\new image: @apercu_bb
     groupe = OverlapGroup\new {}
     groupe[#groupe + 1] = @plateau_img
+    groupe[#groupe + 1] = @apercu_img if @apercu_img
     groupe[#groupe + 1] = @texte
     groupe[#groupe + 1] = Barre.widget @barre
     @groupe = groupe
@@ -1335,6 +1412,9 @@ BasePlateau = with InputContainer\extend
 
   .redessiner = =>
     @def.dessiner @bb, @u, @ctx!
+    -- L'apercu de marge (def.apercu) suit le MEME point de redessin que le
+    -- plateau : coup, annulation, reprise, nouvelle partie, orientation.
+    @_dessiner_apercu!
     -- Le TEXTE D'ETAT est une fenetre distincte du plateau, et son refresh est
     -- lui aussi distinct : `UIManager\setDirty @texte` (fait par KOReader quand
     -- le TEXTE change) etait absent — un changement de TEXTE SEUL (la ligne
