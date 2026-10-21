@@ -1,5 +1,6 @@
 -- test/test_chess960.moon
--- Chess960 : generation des 960 positions, puis ROQUE 960.
+-- Chess960 : generation des 960 positions, ROQUE 960, puis FORMATS (FEN et
+-- PGN en Shredder-FEN / X-FEN, reprise d'une sauvegarde).
 --
 -- Le roque 960 est exerce sur des dispositions de depart publiees
 -- (`disposer_960 chaine`), pas sur des parties : les cases qui doivent etre
@@ -20,6 +21,8 @@
 helpers = require "test.helpers"
 jeu = require "bg_echecs"
 CoupsUci = require "coups_uci"
+Fen = require "bg_fen"
+Pgn = require "bg_pgn"
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -242,6 +245,151 @@ push helpers.runTest "classique inchangee : commencer() desarme le 960", ->
   helpers.assertEqual en("f1"), "T", "tour classique en f1"
   helpers.assertEqual en("e1"), ".", "e1 libere"
   helpers.assertEqual en("h1"), ".", "h1 libere"
+
+-- --------------------------------------------------------------------------
+-- FEN : format classique inchange, Chess960 en Shredder-FEN, X-FEN en lecture
+-- --------------------------------------------------------------------------
+
+-- Moteur de travail isole (meme fabrique que `bg_pgn`) : la partie du
+-- singleton `jeu` n'est jamais touchee par un chargement de FEN.
+moteur = -> Pgn.nouveau_moteur!
+
+-- Colonnes (triees) des tours ayant encore leur droit de roque 960.
+colonnes_droits = (m, couleur) ->
+  cols = {}
+  for col in pairs (m.droits_roque and m.droits_roque[couleur] or {})
+    cols[#cols + 1] = col
+  table.sort cols
+  table.concat cols, ","
+
+push helpers.runTest "FEN : position de depart classique inchangee (KQkq)", ->
+  m = moteur!
+  m\commencer!
+  helpers.assertEqual Fen.exporter(m),
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "FEN de la position initiale"
+  -- Apres un coup de tour, le droit correspondant disparait de la FEN.
+  for uci in *{"g1f3", "g8f6", "h1g1", "f6g8"}
+    ok, err = Pgn.appliquer m, uci
+    helpers.assertTrue ok, "coup #{uci} joue (#{err})"
+  helpers.assertEqual Fen.champ_droits(m), "Qkq", "droit K perdu apres Rh1-g1"
+
+push helpers.runTest "FEN 960 : droits ecrits en Shredder-FEN (colonnes des tours)", ->
+  -- « BBQNNRKR » : tours en f et h ; Blancs « HF », Noirs « hf ».
+  m = moteur!
+  m\commencer "BBQNNRKR"
+  helpers.assertEqual Fen.exporter(m),
+    "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1",
+    "FEN 960 en Shredder-FEN"
+  -- Les quatre droits, et eux seuls, sont armes.
+  helpers.assertEqual colonnes_droits(m, 1), "6,8", "tours blanches f et h"
+  helpers.assertEqual colonnes_droits(m, 2), "6,8", "tours noires f et h"
+
+push helpers.runTest "FEN 960 : aller-retour position, trait, droits et journal", ->
+  m = moteur!
+  -- Partie 960 dont la disposition est la classique : ses droits s'ecrivent
+  -- donc en Shredder-FEN (« HAha »), pas « KQkq ».
+  m\commencer "RNBQKBNR"
+  -- Quelques coups qui ne touchent pas aux droits de roque.
+  for uci in *{"g1f3", "g8f6", "b1c3", "b8c6"}
+    ok, err = Pgn.appliquer m, uci
+    helpers.assertTrue ok, "coup #{uci} joue (#{err})"
+  texte = Fen.exporter m
+  helpers.assertEqual texte,
+    "r1bqkb1r/pppppppp/2n2n2/8/8/2N2N2/PPPPPPPP/R1BQKB1R w HAha - 0 1",
+    "position apres quatre coups de cavalier, droits 960 intacts"
+  r = moteur!
+  ok, err = Fen.charger r, texte
+  helpers.assertTrue ok, "chargement : #{err}"
+  helpers.assertTrue r.chess960, "droits en lettres de colonnes -> 960"
+  helpers.assertEqual r.chaine_960, nil,
+    "rangee de fond abimee : la chaine n'est plus lisible dans le FEN"
+  helpers.assertEqual r\afficher!, m\afficher!, "meme plateau apres aller-retour"
+  helpers.assertEqual Fen.exporter(r), texte, "FEN identique apres aller-retour"
+  helpers.assertEqual colonnes_droits(r, 1), "1,8", "droits blancs relus"
+  -- La chaine de depart se transmet a part (elle fait partie de l'etat
+  -- sauvegarde) : la position redevient completement decrite.
+  r2 = moteur!
+  ok, err = Fen.charger r2, texte, {chess960: true, chaine: "RNBQKBNR"}
+  helpers.assertTrue ok, "chargement avec chaine : #{err}"
+  helpers.assertEqual r2.chaine_960, "RNBQKBNR", "chaine de depart relue"
+
+push helpers.runTest "FEN 960 : droits partiels preserves a l'aller-retour", ->
+  m = moteur!
+  m\commencer "BBQNNRKR"
+  -- Seul le droit de la tour f subsiste pour les Blancs (tour h devenue
+  -- inamovible, par exemple apres un coup de roi et un retour) : la FEN ne
+  -- doit porter que « F » pour eux.
+  m.droits_roque[1][8] = nil
+  texte = Fen.exporter m
+  helpers.assertEqual texte,
+    "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w Fhf - 0 1",
+    "droits partiels ecrits tels quels"
+  r = moteur!
+  ok, err = Fen.charger r, texte
+  helpers.assertTrue ok, "chargement : #{err}"
+  helpers.assertEqual colonnes_droits(r, 1), "6", "un seul droit blanc relu"
+  helpers.assertEqual colonnes_droits(r, 2), "6,8", "les deux droits noirs relus"
+  helpers.assertEqual Fen.exporter(r), texte, "FEN identique apres aller-retour"
+
+push helpers.runTest "FEN : X-FEN « KQkq » lu comme la tour la plus exterieure", ->
+  -- Disposition ou le roi n'est pas en e : X-FEN designe, du cote h comme du
+  -- cote a, la tour la plus eloignee du roi.
+  texte = "rkrbbnnq/pppppppp/8/8/8/8/PPPPPPPP/RKRBBNNQ w KQkq - 0 1"
+  r = moteur!
+  ok, err = Fen.charger r, texte
+  helpers.assertTrue ok, "chargement X-FEN : #{err}"
+  helpers.assertTrue r.chess960, "rangee de fond non classique -> 960"
+  helpers.assertEqual colonnes_droits(r, 1), "1,3", "tours a et c (les deux seules)"
+  helpers.assertEqual colonnes_droits(r, 2), "1,3", "idem pour les Noirs"
+  helpers.assertEqual r.chaine_960, "RKRBBNNQ", "chaine relue"
+  -- Reecriture en Shredder-FEN (cote h d'abord).
+  helpers.assertEqual Fen.exporter(r),
+    "rkrbbnnq/pppppppp/8/8/8/8/PPPPPPPP/RKRBBNNQ w CAca - 0 1",
+    "reecriture en Shredder-FEN"
+  -- Un droit orphelin (aucune tour sur la colonne) est ignore, pas fatal.
+  ok, err = Fen.charger r, "rkrbbnnq/pppppppp/8/8/8/8/PPPPPPPP/RKRBBNNQ w Hh - 0 1"
+  helpers.assertTrue ok, "droit sans tour ignore : #{err}"
+  helpers.assertEqual colonnes_droits(r, 1), "", "aucun droit blanc"
+
+push helpers.runTest "FEN : prise en passant ecrite et relue", ->
+  m = moteur!
+  m\commencer!
+  ok, err = Pgn.appliquer m, "e2e4"
+  helpers.assertTrue ok, "e2e4 joue (#{err})"
+  helpers.assertEqual Fen.exporter(m),
+    "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1",
+    "case de prise en passant e3"
+  r = moteur!
+  ok, err = Fen.charger r, Fen.exporter(m)
+  helpers.assertTrue ok, "chargement : #{err}"
+  helpers.assertTrue r.prise_en_passant, "prise en passant armee"
+  helpers.assertEqual tostring(r.prise_en_passant.position), "e4", "pion vulnerable en e4"
+  -- La FEN relue est classique (« KQkq ») : elle se reecrit a l'identique.
+  helpers.assertFalse r.chess960, "position classique relue"
+  helpers.assertEqual Fen.exporter(r), Fen.exporter(m), "FEN identique apres aller-retour"
+
+push helpers.runTest "FEN : une position classique chargee reste classique", ->
+  r = moteur!
+  ok, err = Fen.charger r, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+  helpers.assertTrue ok, "chargement : #{err}"
+  -- « RNBQKBNR » est une chaine 960 valide, mais ecrite « KQkq » elle est
+  -- classique : les deux modes y jouent le roque de la meme facon, et une
+  -- partie 960 a cette disposition s'ecrirait « HAha ».
+  helpers.assertFalse r.chess960, "disposition classique ecrite KQkq -> classique"
+  helpers.assertEqual r.droits_roque, nil, "aucun droit 960"
+  helpers.assertEqual Fen.exporter(r),
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    "reecriture classique inchangee"
+  -- Une position sans rangee de fond 960 (ici un fou blanc en moins) reste
+  -- classique elle aussi.
+  ok, err = Fen.charger r, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1"
+  helpers.assertTrue ok, "chargement : #{err}"
+  helpers.assertFalse r.chess960, "position non 960 -> partie classique"
+  helpers.assertEqual r.droits_roque, nil, "aucun droit 960"
+  helpers.assertEqual Fen.exporter(r),
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1",
+    "reecriture classique inchangee"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -1,6 +1,8 @@
 local helpers = require("test.helpers")
 local jeu = require("bg_echecs")
 local CoupsUci = require("coups_uci")
+local Fen = require("bg_fen")
+local Pgn = require("bg_pgn")
 local results = { }
 local push
 push = function(v)
@@ -242,6 +244,129 @@ push(helpers.runTest("classique inchangee : commencer() desarme le 960", functio
   helpers.assertEqual(en("f1"), "T", "tour classique en f1")
   helpers.assertEqual(en("e1"), ".", "e1 libere")
   return helpers.assertEqual(en("h1"), ".", "h1 libere")
+end))
+local moteur
+moteur = function()
+  return Pgn.nouveau_moteur()
+end
+local colonnes_droits
+colonnes_droits = function(m, couleur)
+  local cols = { }
+  for col in pairs((m.droits_roque and m.droits_roque[couleur] or { })) do
+    cols[#cols + 1] = col
+  end
+  table.sort(cols)
+  return table.concat(cols, ",")
+end
+push(helpers.runTest("FEN : position de depart classique inchangee (KQkq)", function()
+  local m = moteur()
+  m:commencer()
+  helpers.assertEqual(Fen.exporter(m), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "FEN de la position initiale")
+  local _list_0 = {
+    "g1f3",
+    "g8f6",
+    "h1g1",
+    "f6g8"
+  }
+  for _index_0 = 1, #_list_0 do
+    local uci = _list_0[_index_0]
+    local ok, err = Pgn.appliquer(m, uci)
+    helpers.assertTrue(ok, "coup " .. tostring(uci) .. " joue (" .. tostring(err) .. ")")
+  end
+  return helpers.assertEqual(Fen.champ_droits(m), "Qkq", "droit K perdu apres Rh1-g1")
+end))
+push(helpers.runTest("FEN 960 : droits ecrits en Shredder-FEN (colonnes des tours)", function()
+  local m = moteur()
+  m:commencer("BBQNNRKR")
+  helpers.assertEqual(Fen.exporter(m), "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1", "FEN 960 en Shredder-FEN")
+  helpers.assertEqual(colonnes_droits(m, 1), "6,8", "tours blanches f et h")
+  return helpers.assertEqual(colonnes_droits(m, 2), "6,8", "tours noires f et h")
+end))
+push(helpers.runTest("FEN 960 : aller-retour position, trait, droits et journal", function()
+  local m = moteur()
+  m:commencer("RNBQKBNR")
+  local _list_0 = {
+    "g1f3",
+    "g8f6",
+    "b1c3",
+    "b8c6"
+  }
+  for _index_0 = 1, #_list_0 do
+    local uci = _list_0[_index_0]
+    local ok, err = Pgn.appliquer(m, uci)
+    helpers.assertTrue(ok, "coup " .. tostring(uci) .. " joue (" .. tostring(err) .. ")")
+  end
+  local texte = Fen.exporter(m)
+  helpers.assertEqual(texte, "r1bqkb1r/pppppppp/2n2n2/8/8/2N2N2/PPPPPPPP/R1BQKB1R w HAha - 0 1", "position apres quatre coups de cavalier, droits 960 intacts")
+  local r = moteur()
+  local ok, err = Fen.charger(r, texte)
+  helpers.assertTrue(ok, "chargement : " .. tostring(err))
+  helpers.assertTrue(r.chess960, "droits en lettres de colonnes -> 960")
+  helpers.assertEqual(r.chaine_960, nil, "rangee de fond abimee : la chaine n'est plus lisible dans le FEN")
+  helpers.assertEqual(r:afficher(), m:afficher(), "meme plateau apres aller-retour")
+  helpers.assertEqual(Fen.exporter(r), texte, "FEN identique apres aller-retour")
+  helpers.assertEqual(colonnes_droits(r, 1), "1,8", "droits blancs relus")
+  local r2 = moteur()
+  ok, err = Fen.charger(r2, texte, {
+    chess960 = true,
+    chaine = "RNBQKBNR"
+  })
+  helpers.assertTrue(ok, "chargement avec chaine : " .. tostring(err))
+  return helpers.assertEqual(r2.chaine_960, "RNBQKBNR", "chaine de depart relue")
+end))
+push(helpers.runTest("FEN 960 : droits partiels preserves a l'aller-retour", function()
+  local m = moteur()
+  m:commencer("BBQNNRKR")
+  m.droits_roque[1][8] = nil
+  local texte = Fen.exporter(m)
+  helpers.assertEqual(texte, "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w Fhf - 0 1", "droits partiels ecrits tels quels")
+  local r = moteur()
+  local ok, err = Fen.charger(r, texte)
+  helpers.assertTrue(ok, "chargement : " .. tostring(err))
+  helpers.assertEqual(colonnes_droits(r, 1), "6", "un seul droit blanc relu")
+  helpers.assertEqual(colonnes_droits(r, 2), "6,8", "les deux droits noirs relus")
+  return helpers.assertEqual(Fen.exporter(r), texte, "FEN identique apres aller-retour")
+end))
+push(helpers.runTest("FEN : X-FEN « KQkq » lu comme la tour la plus exterieure", function()
+  local texte = "rkrbbnnq/pppppppp/8/8/8/8/PPPPPPPP/RKRBBNNQ w KQkq - 0 1"
+  local r = moteur()
+  local ok, err = Fen.charger(r, texte)
+  helpers.assertTrue(ok, "chargement X-FEN : " .. tostring(err))
+  helpers.assertTrue(r.chess960, "rangee de fond non classique -> 960")
+  helpers.assertEqual(colonnes_droits(r, 1), "1,3", "tours a et c (les deux seules)")
+  helpers.assertEqual(colonnes_droits(r, 2), "1,3", "idem pour les Noirs")
+  helpers.assertEqual(r.chaine_960, "RKRBBNNQ", "chaine relue")
+  helpers.assertEqual(Fen.exporter(r), "rkrbbnnq/pppppppp/8/8/8/8/PPPPPPPP/RKRBBNNQ w CAca - 0 1", "reecriture en Shredder-FEN")
+  ok, err = Fen.charger(r, "rkrbbnnq/pppppppp/8/8/8/8/PPPPPPPP/RKRBBNNQ w Hh - 0 1")
+  helpers.assertTrue(ok, "droit sans tour ignore : " .. tostring(err))
+  return helpers.assertEqual(colonnes_droits(r, 1), "", "aucun droit blanc")
+end))
+push(helpers.runTest("FEN : prise en passant ecrite et relue", function()
+  local m = moteur()
+  m:commencer()
+  local ok, err = Pgn.appliquer(m, "e2e4")
+  helpers.assertTrue(ok, "e2e4 joue (" .. tostring(err) .. ")")
+  helpers.assertEqual(Fen.exporter(m), "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", "case de prise en passant e3")
+  local r = moteur()
+  ok, err = Fen.charger(r, Fen.exporter(m))
+  helpers.assertTrue(ok, "chargement : " .. tostring(err))
+  helpers.assertTrue(r.prise_en_passant, "prise en passant armee")
+  helpers.assertEqual(tostring(r.prise_en_passant.position), "e4", "pion vulnerable en e4")
+  helpers.assertFalse(r.chess960, "position classique relue")
+  return helpers.assertEqual(Fen.exporter(r), Fen.exporter(m), "FEN identique apres aller-retour")
+end))
+push(helpers.runTest("FEN : une position classique chargee reste classique", function()
+  local r = moteur()
+  local ok, err = Fen.charger(r, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+  helpers.assertTrue(ok, "chargement : " .. tostring(err))
+  helpers.assertFalse(r.chess960, "disposition classique ecrite KQkq -> classique")
+  helpers.assertEqual(r.droits_roque, nil, "aucun droit 960")
+  helpers.assertEqual(Fen.exporter(r), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "reecriture classique inchangee")
+  ok, err = Fen.charger(r, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1")
+  helpers.assertTrue(ok, "chargement : " .. tostring(err))
+  helpers.assertFalse(r.chess960, "position non 960 -> partie classique")
+  helpers.assertEqual(r.droits_roque, nil, "aucun droit 960")
+  return helpers.assertEqual(Fen.exporter(r), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1", "reecriture classique inchangee")
 end))
 if not helpers.report(results) then
   os.exit(1)
