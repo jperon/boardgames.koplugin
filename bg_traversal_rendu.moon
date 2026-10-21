@@ -257,9 +257,9 @@ Rendu.fond = (bb, u, ctx, jeu, opts) ->
           fonce = p <= 2
           fonce = not fonce if nuit
           g = Rendu.glyphe u, h, v, fonce, nuit
-          -- Décalé de 5 px : au-delà des courbes (4 px au plus), que le fond
-          -- du glyphe recouvrirait sinon (encoche visible).
-          fond\blitFrom g, (ex - 1) * u + 5, (ey - 1) * u + 5
+          -- Décalé de 7 px : au-delà des courbes (4 px au plus) et du cadre de
+          -- sélection (encre + liseré), qui le masqueraient sinon.
+          fond\blitFrom g, (ex - 1) * u + 7, (ey - 1) * u + 7
   if seul
     -- Grille fine de 1 px (spec §6.4).
     for i = 0, TAILLE
@@ -316,6 +316,25 @@ Rendu.dessiner = (bb, u, ctx, jeu, opts) ->
   hmax = hmax_de jeu
   centre_x = (ex) -> floor((ex - 1) * u + u / 2)
   centre_y = (ey) -> floor((ey - 1) * u + u / 2)
+  -- Selection : cadre epais (spec §7), dessine AVANT les pieces pour que son
+  -- lisere ne morde pas sur la piece selectionnee.
+  if opts.selection
+    sx, sy = vers_ecran entree_x(opts.selection), entree_y(opts.selection), orient
+    -- Cadre d'encre au bord de la case, doublé d'un liseré papier à
+    -- l'intérieur : le liseré le distingue des courbes de niveau, et le
+    -- chiffre d'altitude (décalé de 7 px) reste dégagé.
+    e = max 3, floor(u / 16)
+    m = 0
+    cadre = (r, ep, coul) ->
+      px = (sx - 1) * u + r
+      py = (sy - 1) * u + r
+      l = u - 2 * r
+      bb\paintRect px, py, l, ep, coul
+      bb\paintRect px, py + l - ep, l, ep, coul
+      bb\paintRect px, py, ep, l, coul
+      bb\paintRect px + l - ep, py, ep, l, coul
+    cadre m, e, trait
+    cadre m + e, 2, clair
   -- Pieces.
   for y = 1, TAILLE
     for x = 1, TAILLE
@@ -330,23 +349,6 @@ Rendu.dessiner = (bb, u, ctx, jeu, opts) ->
           forme bb, cx, cy, r, p.type, clair
         else
           forme bb, cx, cy, r, p.type, trait
-  -- Selection : cadre epais (spec §7).
-  if opts.selection
-    sx, sy = vers_ecran entree_x(opts.selection), entree_y(opts.selection), orient
-    -- Cadre EN RETRAIT, encre doublée d'un liseré papier à l'intérieur :
-    -- un cadre au bord de la case se confondrait avec les courbes de niveau.
-    e = max 3, floor(u / 16)
-    m = max 4, floor(u / 12)
-    cadre = (r, ep, coul) ->
-      px = (sx - 1) * u + r
-      py = (sy - 1) * u + r
-      l = u - 2 * r
-      bb\paintRect px, py, l, ep, coul
-      bb\paintRect px, py + l - ep, l, ep, coul
-      bb\paintRect px, py, ep, l, coul
-      bb\paintRect px + l - ep, py, ep, l, coul
-    cadre m, e, trait
-    cadre m + e, 2, clair
   -- Dernier coup : cadre gris sur les deux cases (spec §7).
   if opts.dernier
     gris = Blitbuffer.COLOR_GRAY or Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_GRAY_8 or 0x888888

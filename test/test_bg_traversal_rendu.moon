@@ -291,7 +291,7 @@ push helpers.runTest "aide : selection, dernier coup et sorties", ->
   -- Cadre epais EN RETRAIT dans (5,5) : barre haute d'encre a (160+m,160+m),
   -- longueur U-2m, epaisseur e ; puis lisere papier juste a l'interieur.
   e = max 3, floor(U / 16)
-  m = max 4, floor(U / 12)
+  m = 0
   helpers.assertTrue (trouver bb.rects, (r) -> r.x == 160 + m and r.y == 160 + m and r.w == U - 2 * m and r.h == e and r.couleur == BB.COLOR_BLACK), "cadre de selection"
   helpers.assertTrue (trouver bb.rects, (r) -> r.x == 160 + m + e and r.y == 160 + m + e and r.h == 2 and r.couleur == BB.COLOR_WHITE), "lisere clair de la selection"
   -- Cadre gris autour de (1,1).

@@ -503,7 +503,7 @@ push(helpers.runTest("aide : selection, dernier coup et sorties", function()
     camp_sortie = 1
   })
   local e = max(3, floor(U / 16))
-  local m = max(4, floor(U / 12))
+  local m = 0
   helpers.assertTrue((trouver(bb.rects, function(r)
     return r.x == 160 + m and r.y == 160 + m and r.w == U - 2 * m and r.h == e and r.couleur == BB.COLOR_BLACK
   end)), "cadre de selection")

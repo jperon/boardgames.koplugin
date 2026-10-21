@@ -243,7 +243,7 @@ Rendu.fond = function(bb, u, ctx, jeu, opts)
             fonce = not fonce
           end
           local g = Rendu.glyphe(u, h, v, fonce, nuit)
-          fond:blitFrom(g, (ex - 1) * u + 5, (ey - 1) * u + 5)
+          fond:blitFrom(g, (ex - 1) * u + 7, (ey - 1) * u + 7)
         end
       end
     end
@@ -313,6 +313,23 @@ Rendu.dessiner = function(bb, u, ctx, jeu, opts)
   centre_y = function(ey)
     return floor((ey - 1) * u + u / 2)
   end
+  if opts.selection then
+    local sx, sy = vers_ecran(entree_x(opts.selection), entree_y(opts.selection), orient)
+    local e = max(3, floor(u / 16))
+    local m = 0
+    local cadre
+    cadre = function(r, ep, coul)
+      local px = (sx - 1) * u + r
+      local py = (sy - 1) * u + r
+      local l = u - 2 * r
+      bb:paintRect(px, py, l, ep, coul)
+      bb:paintRect(px, py + l - ep, l, ep, coul)
+      bb:paintRect(px, py, ep, l, coul)
+      return bb:paintRect(px + l - ep, py, ep, l, coul)
+    end
+    cadre(m, e, trait)
+    cadre(m + e, 2, clair)
+  end
   for y = 1, TAILLE do
     for x = 1, TAILLE do
       local p = jeu:piece(x, y)
@@ -329,23 +346,6 @@ Rendu.dessiner = function(bb, u, ctx, jeu, opts)
         end
       end
     end
-  end
-  if opts.selection then
-    local sx, sy = vers_ecran(entree_x(opts.selection), entree_y(opts.selection), orient)
-    local e = max(3, floor(u / 16))
-    local m = max(4, floor(u / 12))
-    local cadre
-    cadre = function(r, ep, coul)
-      local px = (sx - 1) * u + r
-      local py = (sy - 1) * u + r
-      local l = u - 2 * r
-      bb:paintRect(px, py, l, ep, coul)
-      bb:paintRect(px, py + l - ep, l, ep, coul)
-      bb:paintRect(px, py, ep, l, coul)
-      return bb:paintRect(px + l - ep, py, ep, l, coul)
-    end
-    cadre(m, e, trait)
-    cadre(m + e, 2, clair)
   end
   if opts.dernier then
     local gris = Blitbuffer.COLOR_GRAY or Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_GRAY_8 or 0x888888
