@@ -104,7 +104,7 @@ local INDICE_TYPE = {
 }
 local ZPIECE = Zobrist.table(100, 6)
 local ZTRAIT = Zobrist.table(2, 1)
-local ZSORTIE = Zobrist.table(2, 6)
+local ZSORTIE = Zobrist.table(6, 2)
 local dans
 dans = function(x, y)
   return x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
@@ -911,22 +911,14 @@ Traversal.hachage = function(self)
   local k = ZTRAIT[self.trait][1]
   h1 = bxor(h1, k[1])
   h2 = bxor(h2, k[2])
-  local _list_0 = {
-    1,
-    2
-  }
+  local vus = { }
+  local _list_0 = self.liste_sorties
   for _index_0 = 1, #_list_0 do
-    local camp = _list_0[_index_0]
-    local n = 0
-    local _list_1 = self.liste_sorties
-    for _index_1 = 1, #_list_1 do
-      local st = _list_1[_index_1]
-      if st.camp == camp then
-        n = n + 1
-      end
-    end
-    if n > 0 and n <= 6 then
-      k = ZSORTIE[camp][n]
+    local st = _list_0[_index_0]
+    local i = (st.camp - 1) * 3 + INDICE_TYPE[st.type]
+    vus[i] = (vus[i] or 0) + 1
+    if vus[i] <= 2 then
+      k = ZSORTIE[i][vus[i]]
       h1 = bxor(h1, k[1])
       h2 = bxor(h2, k[2])
     end

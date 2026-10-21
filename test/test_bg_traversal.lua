@@ -1246,6 +1246,54 @@ push(helpers.runTest("traversal : Recherche.meilleur_coup profondeur 2", functio
   helpers.assertEqual(h2b, h2a, "h2 stable")
   return helpers.assertEqual(#jeu:coups_joues(), 0, "aucun jeton ajoute par la recherche")
 end))
+push(helpers.runTest("traversal : le hachage distingue le type de la piece sortie", function()
+  local hs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for y = 1, 10 do
+      do
+        local _accum_1 = { }
+        local _len_1 = 1
+        for x = 1, 10 do
+          _accum_1[_len_1] = 0
+          _len_1 = _len_1 + 1
+        end
+        _accum_0[_len_0] = _accum_1
+      end
+      _len_0 = _len_0 + 1
+    end
+    hs = _accum_0
+  end
+  local a = Traversal.vide(hs, 1)
+  a:poser(5, 1, "explorateur", 1)
+  a:poser(9, 9, "sentinelle", 1)
+  a:poser(1, 1, "sentinelle", 2)
+  local b = Traversal.vide(hs, 1)
+  b:poser(5, 1, "avant_garde", 1)
+  b:poser(9, 9, "sentinelle", 1)
+  b:poser(1, 1, "sentinelle", 2)
+  local _list_0 = {
+    a,
+    b
+  }
+  for _index_0 = 1, #_list_0 do
+    local jeu = _list_0[_index_0]
+    local _list_1 = jeu:coups()
+    for _index_1 = 1, #_list_1 do
+      local c = _list_1[_index_1]
+      if c.genre == "sortie" and c.x1 == 5 then
+        jeu:jouer(c)
+        break
+      end
+    end
+  end
+  helpers.assertFalse(a:fin(), "partie en cours (a)")
+  helpers.assertFalse(b:fin(), "partie en cours (b)")
+  local a1, a2 = a:hachage()
+  local b1, b2 = b:hachage()
+  return helpers.assertTrue((a1 ~= b1 or a2 ~= b2), "hachages differents")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

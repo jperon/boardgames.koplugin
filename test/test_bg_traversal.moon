@@ -1090,5 +1090,28 @@ push helpers.runTest "traversal : Recherche.meilleur_coup profondeur 2", ->
   helpers.assertEqual h2b, h2a, "h2 stable"
   helpers.assertEqual #jeu\coups_joues!, 0, "aucun jeton ajoute par la recherche"
 
+-- Hachage : une pièce sortie de type différent (score différent) donne un
+-- hachage différent, partie toujours en cours.
+push helpers.runTest "traversal : le hachage distingue le type de la piece sortie", ->
+  hs = [[0 for x = 1, 10] for y = 1, 10]
+  a = Traversal.vide hs, 1
+  a\poser 5, 1, "explorateur", 1
+  a\poser 9, 9, "sentinelle", 1
+  a\poser 1, 1, "sentinelle", 2
+  b = Traversal.vide hs, 1
+  b\poser 5, 1, "avant_garde", 1
+  b\poser 9, 9, "sentinelle", 1
+  b\poser 1, 1, "sentinelle", 2
+  for jeu in *{a, b}
+    for c in *jeu\coups!
+      if c.genre == "sortie" and c.x1 == 5
+        jeu\jouer c
+        break
+  helpers.assertFalse a\fin!, "partie en cours (a)"
+  helpers.assertFalse b\fin!, "partie en cours (b)"
+  a1, a2 = a\hachage!
+  b1, b2 = b\hachage!
+  helpers.assertTrue (a1 != b1 or a2 != b2), "hachages differents"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

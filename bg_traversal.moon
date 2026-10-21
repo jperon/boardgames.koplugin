@@ -49,12 +49,12 @@ INF = 1e9
 -- Valeur de mat : la constante de `bg_search` (spec §3, contrat de recherche).
 MAT = Recherche.MAT
 -- Clés Zobrist (spec §3) : par case et état de pièce (camp × type), par camp
--- au trait, par nombre de sorties d'un camp. Les hauteurs ne changent pas
+-- au trait, par pièce sortie (camp, type, rang). Les hauteurs ne changent pas
 -- pendant une partie : aucune clé de relief n'est nécessaire.
 INDICE_TYPE = {explorateur: 1, avant_garde: 2, sentinelle: 3}
 ZPIECE = Zobrist.table 100, 6
 ZTRAIT = Zobrist.table 2, 1
-ZSORTIE = Zobrist.table 2, 6
+ZSORTIE = Zobrist.table 6, 2
 
 dans = (x, y) -> x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
 
@@ -644,12 +644,14 @@ Traversal.hachage = =>
   k = ZTRAIT[@trait][1]
   h1 = bxor h1, k[1]
   h2 = bxor h2, k[2]
-  for camp in *{1, 2}
-    n = 0
-    for st in *@liste_sorties
-      n += 1 if st.camp == camp
-    if n > 0 and n <= 6
-      k = ZSORTIE[camp][n]
+  -- Pièces sorties par (camp, type) et rang : le TYPE compte (le score en
+  -- dépend : une pièce sortie de force 1 ou 2, partie toujours en cours).
+  vus = {}
+  for st in *@liste_sorties
+    i = (st.camp - 1) * 3 + INDICE_TYPE[st.type]
+    vus[i] = (vus[i] or 0) + 1
+    if vus[i] <= 2
+      k = ZSORTIE[i][vus[i]]
       h1 = bxor h1, k[1]
       h2 = bxor h2, k[2]
   h1, h2
