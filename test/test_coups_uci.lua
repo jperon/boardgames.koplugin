@@ -310,6 +310,65 @@ push(helpers.runTest("UCI_Chess960 : setoption envoyée seulement au changement"
   u:chess960(false)
   return helpers.assertEqual(#m.envoyees, n, "false n'est pas réémis")
 end))
+push(helpers.runTest("UCI_Chess960 : option avant la position, activée en 960 seulement", function()
+  local AdversaireUci = require("adversaire_uci")
+  local FauxMoteur = require("test.faux_moteur")
+  local FauxUIManager = require("test.faux_uimanager")
+  local sh = "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1"
+  local m = FauxMoteur.nouveau()
+  local adv = AdversaireUci.nouveau({
+    niveau = 5,
+    uimanager = FauxUIManager.nouveau(),
+    transport = m
+  })
+  local ok, err = adv:demarrer()
+  helpers.assertTrue(ok, "le faux moteur démarre : " .. tostring(err))
+  adv:reflechir({
+    coups_uci = {
+      "b1a1"
+    },
+    fen = sh,
+    chess960 = true
+  }, function() end)
+  local i_option, i_position = nil, nil
+  for i = 1, #m.envoyees do
+    local l = m.envoyees[i]
+    if l == "setoption name UCI_Chess960 value true" then
+      i_option = i
+    end
+    if l == "position fen " .. tostring(sh) .. " moves b1a1" then
+      i_position = i
+    end
+  end
+  helpers.assertTrue(i_option ~= nil, "option 960 envoyée")
+  helpers.assertTrue(i_position ~= nil, "position fen 960 envoyée")
+  helpers.assertTrue(i_option < i_position, "setoption avant position")
+  adv:fermer()
+  local m2 = FauxMoteur.nouveau()
+  local adv2 = AdversaireUci.nouveau({
+    niveau = 5,
+    uimanager = FauxUIManager.nouveau(),
+    transport = m2
+  })
+  ok, err = adv2:demarrer()
+  helpers.assertTrue(ok, "le faux moteur démarre : " .. tostring(err))
+  adv2:reflechir({
+    coups_uci = {
+      "e2e4"
+    }
+  }, function() end)
+  local classique = false
+  local _list_0 = m2.envoyees
+  for _index_0 = 1, #_list_0 do
+    local l = _list_0[_index_0]
+    helpers.assertTrue(l ~= "setoption name UCI_Chess960 value true", "aucune activation 960 en classique")
+    if l == "position startpos moves e2e4" then
+      classique = true
+    end
+  end
+  helpers.assertTrue(classique, "position startpos en classique")
+  return adv2:fermer()
+end))
 push(helpers.runTest("application : prise en passant", function()
   local lignes = rois()
   lignes[5] = replace_col(lignes[5], 5, "♙")

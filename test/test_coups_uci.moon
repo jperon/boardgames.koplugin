@@ -222,6 +222,51 @@ push helpers.runTest "UCI_Chess960 : setoption envoyée seulement au changement"
   u\chess960(false)
   helpers.assertEqual #m.envoyees, n, "false n'est pas réémis"
 
+-- Lien réel avec le contrôleur (faux transport, aucun Stockfish) : l'option
+-- part AVANT `position`, avec la FEN de départ 960, et jamais `true` en
+-- classique.
+push helpers.runTest "UCI_Chess960 : option avant la position, activée en 960 seulement", ->
+  AdversaireUci = require "adversaire_uci"
+  FauxMoteur = require "test.faux_moteur"
+  FauxUIManager = require "test.faux_uimanager"
+  sh = "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1"
+
+  m = FauxMoteur.nouveau!
+  adv = AdversaireUci.nouveau {
+    niveau: 5
+    uimanager: FauxUIManager.nouveau!
+    transport: m
+  }
+  ok, err = adv\demarrer!
+  helpers.assertTrue ok, "le faux moteur démarre : #{err}"
+  adv\reflechir {coups_uci: {"b1a1"}, fen: sh, chess960: true}, ->
+  i_option, i_position = nil, nil
+  for i = 1, #m.envoyees
+    l = m.envoyees[i]
+    i_option = i if l == "setoption name UCI_Chess960 value true"
+    i_position = i if l == "position fen #{sh} moves b1a1"
+  helpers.assertTrue i_option != nil, "option 960 envoyée"
+  helpers.assertTrue i_position != nil, "position fen 960 envoyée"
+  helpers.assertTrue i_option < i_position, "setoption avant position"
+  adv\fermer!
+
+  m2 = FauxMoteur.nouveau!
+  adv2 = AdversaireUci.nouveau {
+    niveau: 5
+    uimanager: FauxUIManager.nouveau!
+    transport: m2
+  }
+  ok, err = adv2\demarrer!
+  helpers.assertTrue ok, "le faux moteur démarre : #{err}"
+  adv2\reflechir {coups_uci: {"e2e4"}}, ->
+  classique = false
+  for l in *m2.envoyees
+    helpers.assertTrue l != "setoption name UCI_Chess960 value true",
+      "aucune activation 960 en classique"
+    classique = true if l == "position startpos moves e2e4"
+  helpers.assertTrue classique, "position startpos en classique"
+  adv2\fermer!
+
 push helpers.runTest "application : prise en passant", ->
   lignes = rois!
   lignes[5] = replace_col lignes[5], 5, "♙"  -- blanc e5
