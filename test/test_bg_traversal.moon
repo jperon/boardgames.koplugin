@@ -697,6 +697,24 @@ push helpers.runTest "traversal : repetition = nulle au 12e coup, pas avant", ->
   helpers.assertEqual jeu\resultat!, "1/2-1/2", "resultat 1/2-1/2"
   helpers.assertEqual #jeu.historique, 13, "position initiale + 12 cles"
 
+-- (34 bis) Répétition d'un cycle qui REPASSE par la position initiale : comme
+-- le moteur de référence (historique des positions d'après-coup seulement),
+-- la nulle tombe au 12e coup et non au 11e.
+push helpers.runTest "traversal : repetition passant par la position initiale = nulle au 12e coup", ->
+  jeu = Traversal.vide plat!, 1
+  jeu\poser 4, 5, "explorateur", 1
+  jeu\poser 7, 7, "explorateur", 2
+  cycle = {{4, 5, 5, 5}, {7, 7, 7, 6}, {5, 5, 4, 5}, {7, 6, 7, 7}}
+  for i = 1, 12
+    m = cycle[(i - 1) % 4 + 1]
+    c = trouver jeu\coups!, m[1], m[2], m[3], m[4], "pas"
+    helpers.assertTrue c != nil, "pas propose (coup #{i})"
+    jeu\jouer c
+    if i < 12
+      helpers.assertFalse jeu\fin!, "pas de fin avant le 12e coup (coup #{i})"
+  helpers.assertTrue jeu\fin!, "nulle au 12e coup"
+  helpers.assertEqual jeu\fini!.raison, "repetition", "raison repetition"
+
 -- (35) Blocage : le camp sans aucun coup perd.
 -- La sentinelle du camp 2 en (5,5) (hauteur 0) est cerclée par quatre
 -- sentinelles du camp 1 (hauteur 2) : attaquer vers le haut coûte 3 et

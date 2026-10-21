@@ -668,7 +668,7 @@ Traversal.verifier_fin = function(self, coup, p)
   self.historique[#self.historique + 1] = self:cle_position()
   local n = #self.historique
   local f = 2
-  while 3 * f <= n do
+  while 3 * f <= n - 1 do
     local egales = true
     for i = 1, f do
       if self.historique[n - f + i] ~= self.historique[n - 2 * f + i] or self.historique[n - f + i] ~= self.historique[n - 3 * f + i] then

@@ -423,9 +423,11 @@ Traversal.verifier_fin = (coup, p) =>
   -- f pair de 2 à plancher(n/3), si les trois derniers blocs de f clés sont
   -- identiques élément par élément → nulle.
   @historique[#@historique + 1] = @\cle_position!
+  -- Le moteur de référence ne compte que les positions qui SUIVENT un coup :
+  -- la position initiale (historique[1]) n'entre jamais dans un bloc.
   n = #@historique
   f = 2
-  while 3 * f <= n
+  while 3 * f <= n - 1
     egales = true
     for i = 1, f
       if @historique[n - f + i] != @historique[n - 2 * f + i] or @historique[n - f + i] != @historique[n - 3 * f + i]

@@ -813,6 +813,48 @@ push(helpers.runTest("traversal : repetition = nulle au 12e coup, pas avant", fu
   helpers.assertEqual(jeu:resultat(), "1/2-1/2", "resultat 1/2-1/2")
   return helpers.assertEqual(#jeu.historique, 13, "position initiale + 12 cles")
 end))
+push(helpers.runTest("traversal : repetition passant par la position initiale = nulle au 12e coup", function()
+  local jeu = Traversal.vide(plat(), 1)
+  jeu:poser(4, 5, "explorateur", 1)
+  jeu:poser(7, 7, "explorateur", 2)
+  local cycle = {
+    {
+      4,
+      5,
+      5,
+      5
+    },
+    {
+      7,
+      7,
+      7,
+      6
+    },
+    {
+      5,
+      5,
+      4,
+      5
+    },
+    {
+      7,
+      6,
+      7,
+      7
+    }
+  }
+  for i = 1, 12 do
+    local m = cycle[(i - 1) % 4 + 1]
+    local c = trouver(jeu:coups(), m[1], m[2], m[3], m[4], "pas")
+    helpers.assertTrue(c ~= nil, "pas propose (coup " .. tostring(i) .. ")")
+    jeu:jouer(c)
+    if i < 12 then
+      helpers.assertFalse(jeu:fin(), "pas de fin avant le 12e coup (coup " .. tostring(i) .. ")")
+    end
+  end
+  helpers.assertTrue(jeu:fin(), "nulle au 12e coup")
+  return helpers.assertEqual(jeu:fini().raison, "repetition", "raison repetition")
+end))
 local blocage_H
 blocage_H = function()
   local H = plat()
