@@ -368,6 +368,96 @@ push(helpers.runTest("FEN : une position classique chargee reste classique", fun
   helpers.assertEqual(r.droits_roque, nil, "aucun droit 960")
   return helpers.assertEqual(Fen.exporter(r), "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1", "reecriture classique inchangee")
 end))
+local COUPS_960 = {
+  "e1d3",
+  "d8c6",
+  "f1e1",
+  "e8d6",
+  "g1h1"
+}
+local rejouer_sur
+rejouer_sur = function(m, coups)
+  for _index_0 = 1, #coups do
+    local uci = coups[_index_0]
+    local ok, err = Pgn.appliquer(m, uci)
+    helpers.assertTrue(ok, "coup " .. tostring(uci) .. " joue (" .. tostring(err) .. ")")
+  end
+end
+push(helpers.runTest("PGN 960 : en-tetes Variant/SetUp/FEN et roque O-O", function()
+  local texte, err = Pgn.exporter(COUPS_960, {
+    Result = "*"
+  }, {
+    chaine = "BBQNNRKR"
+  })
+  helpers.assertTrue(texte, "export : " .. tostring(err))
+  local _list_0 = {
+    "[Variant \"Chess960\"]",
+    "[SetUp \"1\"]",
+    "[FEN \"bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1\"]"
+  }
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    helpers.assertTrue(texte:find(ligne, 1, true), "en-tete " .. tostring(ligne))
+  end
+  helpers.assertTrue(texte:find("3. O-O", 1, true), "roque note O-O (" .. tostring(texte) .. ")")
+  return helpers.assertFalse(texte:find("xh1", 1, true), "le roi qui rejoint sa tour n'est pas une prise")
+end))
+push(helpers.runTest("PGN 960 : relecture d'une partie venue de son en-tete FEN", function()
+  local texte, err = Pgn.exporter(COUPS_960, {
+    Result = "*"
+  }, {
+    chaine = "BBQNNRKR"
+  })
+  helpers.assertTrue(texte, "export : " .. tostring(err))
+  local r
+  r, err = Pgn.importer(texte)
+  helpers.assertTrue(r, "import : " .. tostring(err))
+  helpers.assertEqual(table.concat(r.coups, " "), table.concat(COUPS_960, " "), "les memes coups sont relus")
+  helpers.assertTrue(r.chess960, "partie relue en 960")
+  helpers.assertEqual(r.chaine_960, "BBQNNRKR", "chaine de depart relue")
+  helpers.assertEqual(r.entetes.Variant, "Chess960", "en-tete Variant relu")
+  helpers.assertEqual(r.entetes.SetUp, "1", "en-tete SetUp relu")
+  local m = moteur()
+  m:commencer("BBQNNRKR")
+  rejouer_sur(m, COUPS_960)
+  local r2 = moteur()
+  local ok
+  ok, err = Fen.charger(r2, r.fen_depart, {
+    chess960 = true
+  })
+  helpers.assertTrue(ok, "FEN de depart relue (" .. tostring(err) .. ")")
+  rejouer_sur(r2, r.coups)
+  helpers.assertEqual(r2:afficher(), m:afficher(), "meme position finale")
+  return helpers.assertEqual(colonnes_droits(r2, 1), "", "droits blancs consommes par le roque")
+end))
+push(helpers.runTest("PGN 960 : roque d'une colonne et grand roque (FEN de depart)", function()
+  local texte, err = Pgn.exporter({
+    "f1g1"
+  }, {
+    Result = "*"
+  }, {
+    fen = "r5kr/pppppppp/8/8/8/8/PPPPPPPP/5K1R w Hh - 0 1"
+  })
+  helpers.assertTrue(texte, "export : " .. tostring(err))
+  helpers.assertTrue(texte:find("[FEN \"r5kr/pppppppp/8/8/8/8/PPPPPPPP/5K1R w Hh - 0 1\"]", 1, true), "FEN de depart recopiee")
+  helpers.assertTrue(texte:find("1. O-O", 1, true), "petit roque note O-O (" .. tostring(texte) .. ")")
+  local r
+  r, err = Pgn.importer(texte)
+  helpers.assertTrue(r, "import : " .. tostring(err))
+  helpers.assertEqual(table.concat(r.coups, " "), "f1g1", "coup de roque relu")
+  texte, err = Pgn.exporter({
+    "c1b1"
+  }, {
+    Result = "*"
+  }, {
+    fen = "r6k/pppppppp/8/8/8/8/PPPPPPPP/1RK5 w B - 0 1"
+  })
+  helpers.assertTrue(texte, "export : " .. tostring(err))
+  helpers.assertTrue(texte:find("1. O-O-O", 1, true), "grand roque note O-O-O (" .. tostring(texte) .. ")")
+  r, err = Pgn.importer(texte)
+  helpers.assertTrue(r, "import : " .. tostring(err))
+  return helpers.assertEqual(table.concat(r.coups, " "), "c1b1", "grand roque relu")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

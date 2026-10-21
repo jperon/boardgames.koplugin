@@ -391,5 +391,74 @@ push helpers.runTest "FEN : une position classique chargee reste classique", ->
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR w KQkq - 0 1",
     "reecriture classique inchangee"
 
+-- --------------------------------------------------------------------------
+-- PGN : en-tetes Variant/SetUp/FEN et roques du Chess960
+-- --------------------------------------------------------------------------
+
+-- Disposition « BBQNNRKR » : le roi est en g1 et la tour du cote h en h1. Le
+-- petit roque n'y deplace donc QUE la tour (g1 -> f1 apres que la tour f1 a
+-- libere la case), geometrie impossible en partie classique.
+COUPS_960 = {"e1d3", "d8c6", "f1e1", "e8d6", "g1h1"}
+
+rejouer_sur = (m, coups) ->
+  for uci in *coups
+    ok, err = Pgn.appliquer m, uci
+    helpers.assertTrue ok, "coup #{uci} joue (#{err})"
+
+push helpers.runTest "PGN 960 : en-tetes Variant/SetUp/FEN et roque O-O", ->
+  texte, err = Pgn.exporter COUPS_960, {Result: "*"}, {chaine: "BBQNNRKR"}
+  helpers.assertTrue texte, "export : #{err}"
+  for ligne in *{
+    "[Variant \"Chess960\"]"
+    "[SetUp \"1\"]"
+    "[FEN \"bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1\"]"
+  }
+    helpers.assertTrue texte\find(ligne, 1, true), "en-tete #{ligne}"
+  helpers.assertTrue texte\find("3. O-O", 1, true), "roque note O-O (#{texte})"
+  helpers.assertFalse texte\find("xh1", 1, true),
+    "le roi qui rejoint sa tour n'est pas une prise"
+
+push helpers.runTest "PGN 960 : relecture d'une partie venue de son en-tete FEN", ->
+  texte, err = Pgn.exporter COUPS_960, {Result: "*"}, {chaine: "BBQNNRKR"}
+  helpers.assertTrue texte, "export : #{err}"
+  r, err = Pgn.importer texte
+  helpers.assertTrue r, "import : #{err}"
+  helpers.assertEqual table.concat(r.coups, " "), table.concat(COUPS_960, " "),
+    "les memes coups sont relus"
+  helpers.assertTrue r.chess960, "partie relue en 960"
+  helpers.assertEqual r.chaine_960, "BBQNNRKR", "chaine de depart relue"
+  helpers.assertEqual r.entetes.Variant, "Chess960", "en-tete Variant relu"
+  helpers.assertEqual r.entetes.SetUp, "1", "en-tete SetUp relu"
+  -- La partie relue redonne la position finale de l'originale.
+  m = moteur!
+  m\commencer "BBQNNRKR"
+  rejouer_sur m, COUPS_960
+  r2 = moteur!
+  ok, err = Fen.charger r2, r.fen_depart, {chess960: true}
+  helpers.assertTrue ok, "FEN de depart relue (#{err})"
+  rejouer_sur r2, r.coups
+  helpers.assertEqual r2\afficher!, m\afficher!, "meme position finale"
+  helpers.assertEqual colonnes_droits(r2, 1), "", "droits blancs consommes par le roque"
+
+push helpers.runTest "PGN 960 : roque d'une colonne et grand roque (FEN de depart)", ->
+  -- Roi f1, tour h1 : le petit roque amene le roi en g1 (une seule colonne).
+  texte, err = Pgn.exporter {"f1g1"}, {Result: "*"},
+    {fen: "r5kr/pppppppp/8/8/8/8/PPPPPPPP/5K1R w Hh - 0 1"}
+  helpers.assertTrue texte, "export : #{err}"
+  helpers.assertTrue texte\find("[FEN \"r5kr/pppppppp/8/8/8/8/PPPPPPPP/5K1R w Hh - 0 1\"]", 1, true),
+    "FEN de depart recopiee"
+  helpers.assertTrue texte\find("1. O-O", 1, true), "petit roque note O-O (#{texte})"
+  r, err = Pgn.importer texte
+  helpers.assertTrue r, "import : #{err}"
+  helpers.assertEqual table.concat(r.coups, " "), "f1g1", "coup de roque relu"
+  -- Roi c1, tour b1 : le grand roque ne deplace que la tour (b1 -> d1).
+  texte, err = Pgn.exporter {"c1b1"}, {Result: "*"},
+    {fen: "r6k/pppppppp/8/8/8/8/PPPPPPPP/1RK5 w B - 0 1"}
+  helpers.assertTrue texte, "export : #{err}"
+  helpers.assertTrue texte\find("1. O-O-O", 1, true), "grand roque note O-O-O (#{texte})"
+  r, err = Pgn.importer texte
+  helpers.assertTrue r, "import : #{err}"
+  helpers.assertEqual table.concat(r.coups, " "), "c1b1", "grand roque relu"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

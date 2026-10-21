@@ -20,10 +20,20 @@
 -- La prise en passant est une prise. L'import ignore commentaires `{...}`,
 -- commentaires de ligne `;...`, variantes `(...)`, NAG `$n`, numeros de coup
 -- et annotations `!`/`?`, et reconnait le resultat final.
-import abs, floor from math
+--
+-- CHESS960 — `Pgn.exporter coups, entetes, {chaine: "BBQNNRKR"}` (ou
+-- `{fen: …}`) exporte une partie dont la position de depart n'est pas la
+-- classique : les en-tetes [Variant "Chess960"], [SetUp "1"] et
+-- [FEN "<position initiale>"] sont ajoutes, et les roques restent notes
+-- O-O / O-O-O quelle que soit leur geometrie (le roi peut ne pas bouger ou
+-- rejoindre sa propre tour). `Pgn.importer` rejoue une telle partie DEPUIS
+-- la position du [FEN] et rend sa `chaine_960`. Une partie classique produit
+-- et relit exactement le meme texte qu'avant.
+import floor from math
 import char from string
 import concat, insert, sort from table
 CoupsUci = require "coups_uci"
+Fen = require "bg_fen"
 bg_echecs = require "bg_echecs"
 
 Pgn = {}
@@ -35,7 +45,9 @@ blanc = 1
 lettres = {C: "N", T: "R", F: "B", D: "Q", R: "K", P: ""}
 lettres_inverses = {N: "C", R: "T", B: "F", Q: "D", K: "R"}
 promotions = {q: "Q", r: "R", b: "B", n: "N"}
-ordre_entetes = {"Event", "Site", "Date", "Round", "White", "Black", "Result"}
+-- Variant/SetUp/FEN sont les en-tetes d'une partie dont la position de
+-- depart n'est pas la classique (Chess960, cf. `Pgn.exporter`).
+ordre_entetes = {"Event", "Site", "Date", "Round", "Variant", "SetUp", "FEN", "White", "Black", "Result"}
 largeur = 80
 
 -- --------------------------------------------------------------------------
@@ -200,6 +212,17 @@ suffixe_echec = (m) ->
 -- Export
 -- --------------------------------------------------------------------------
 
+-- Cote d'un roque joue par `piece` vers `arrivee` : "h" (petit roque) ou
+-- "a" (grand roque), nil si ce n'est pas un roque. En partie classique le
+-- roi avance de deux colonnes ; en Chess960 il peut aussi rester sur place
+-- (roi deja en g ou en c) ou rejoindre sa propre tour, si bien que la regle
+-- est demandee au moteur (`verifier_coup` rend la tour visee pour un roque).
+cote_roque = (m, piece, arrivee) ->
+  return nil unless piece and piece.roi and piece.position
+  ok, prise, roque = m\verifier_coup arrivee, piece, true, false, m.sans_verification
+  return nil unless ok and type(roque) == "table" and roque._let == "T"
+  arrivee[1] > piece.position[1] and "h" or "a"
+
 -- Decrit un coup UCI en SAN sur le moteur de travail et l'APPLIQUE.
 -- Renvoie le SAN, ou nil et un message « coup illegal n°N : … ».
 decrire = (m, uci, numero) ->
@@ -213,8 +236,11 @@ decrire = (m, uci, numero) ->
   piece = m.plateau and m.plateau[depart[2]] and m.plateau[depart[2]][depart[1]]
   return nil, "aucune pièce en #{depart_nom} n°#{numero} : #{uci}" unless piece
   nom = nil
-  if piece.roi and depart[2] == arrivee[2] and abs(depart[1] - arrivee[1]) == 2
-    nom = arrivee[1] > depart[1] and "O-O" or "O-O-O"
+  cote = cote_roque m, piece, arrivee
+  if cote
+    -- Chess960 compris : le roque reste note O-O / O-O-O, quelle que soit la
+    -- geometrie du deplacement (roi qui ne bouge pas, qui rejoint sa tour…).
+    nom = cote == "h" and "O-O" or "O-O-O"
   else
     milieu = ""
     lettre = lettres[piece._let]
@@ -284,19 +310,41 @@ corps = (sans, resultat) ->
 
 -- Liste de coups UCI -> texte PGN. `entetes` : {Event, Site, Date, White,
 -- Black, Result, …} ; Result vaut « * » par defaut.
-Pgn.exporter = (coups, entetes={}) ->
+--
+-- `opts` (facultatif) decrit une partie dont la position de depart n'est pas
+-- la classique : `opts.chaine` est la chaine Chess960 de depart (« BBQNNRKR »)
+-- et `opts.fen` une position de depart quelconque (relue par `bg_fen`, avec
+-- `opts.chess960` / `opts.chaine` au besoin). Les en-tetes [Variant
+-- "Chess960"], [SetUp "1"] et [FEN "<position initiale>"] sont alors ajoutes
+-- d'eux-memes, et les roques sont notes O-O / O-O-O (`Pgn.importer` sait les
+-- relire). Une partie classique produit exactement le meme texte qu'avant.
+Pgn.exporter = (coups, entetes={}, opts) ->
   return nil, "liste de coups invalide" unless type coups == "table"
+  opts or= {}
   m = Pgn.nouveau_moteur!
-  m\commencer!
+  if opts.fen
+    ok, err = Fen.charger m, opts.fen, opts
+    return nil, err unless ok
+  elseif opts.chaine
+    ok, err = m\commencer opts.chaine
+    return nil, err unless ok
+  else
+    m\commencer!
+  valeurs = {}
+  source = entetes or {}
+  for cle, valeur in pairs source
+    valeurs[cle] = tostring valeur
+  -- Position de depart non classique : [Variant]/[SetUp]/[FEN] la rendent
+  -- relisible telle quelle. La FEN est celle d'AVANT le premier coup.
+  if m.chess960
+    valeurs.Variant = valeurs.Variant or "Chess960"
+    valeurs.SetUp = valeurs.SetUp or "1"
+    valeurs.FEN = valeurs.FEN or Fen.exporter m
   sans = {}
   for uci in *coups
     texte, err = decrire m, uci, #sans + 1
     return nil, err unless texte
     insert sans, texte
-  valeurs = {}
-  source = entetes or {}
-  for cle, valeur in pairs source
-    valeurs[cle] = tostring valeur
   ordre = {}
   for cle in *ordre_entetes
     insert ordre, cle if valeurs[cle] ~= nil
@@ -376,27 +424,42 @@ analyser = (san) ->
     echec: echec
   }
 
+-- Resout un roque (« O-O » : `sens` = 1, « O-O-O » : `sens` = -1). Le roi
+-- du camp au trait est cherche sur sa rangee, et la case d'arrivee est
+-- trouvee en demandant au moteur : en partie classique c'est g ou c, en
+-- Chess960 le roi peut aussi ne pas bouger ou rejoindre sa tour. Renvoie
+-- l'UCI du coup, ou nil et un message.
+roque_uci = (m, sens, numero) ->
+  roi = m.roi and m.roi[m.joueur]
+  return nil, "coup illegal n°#{numero} : roque sans roi" unless roi and roi.position
+  {kx, ky} = roi.position
+  sans = m.sans_verification
+  for ax = 1, 8
+    continue if ax == kx
+    -- Cote demande : h (petit roque) = a droite du roi, a (grand roque) = a
+    -- gauche, comme en notation classique.
+    continue unless (ax > kx) == (sens > 0)
+    ok, prise, roque = m\verifier_coup {ax, ky}, roi, true, false, sans
+    if ok and type(roque) == "table" and roque._let == "T" and roque.couleur == roi.couleur
+      return "#{CoupsUci.uci_depuis_case roi.position}#{CoupsUci.uci_depuis_case {ax, ky}}"
+  nil, "coup illegal n°#{numero} : roque impossible"
+
 -- Resout un SAN contre les coups du moteur de travail. Renvoie l'UCI du coup,
 -- ou nil et un message « coup illegal n°N : … ».
 resoudre = (m, san, numero) ->
   d, err = analyser san
   return nil, err if err
+  return roque_uci m, d.roque, numero if d.roque
   trouves = {}
   for c in *coups_pseudo m
     depart_nom = c.uci\sub(1, 2)
     p = m.plateau[c.y][c.x]
     continue unless p
-    if d.roque
-      -- « O-O » / « O-O-O » : le roi doit rejoindre g ou c sur SA rangee.
-      continue unless p.roi
-      x_arrivee = d.roque > 0 and 7 or 3
-      continue unless c.x2 == x_arrivee and c.y2 == p.position[2]
+    continue unless c.uci\sub(3, 4) == d.arrivee
+    if d.piece
+      continue unless lettres[p._let] == d.piece
     else
-      continue unless c.uci\sub(3, 4) == d.arrivee
-      if d.piece
-        continue unless lettres[p._let] == d.piece
-      else
-        continue unless p._let == "P"
+      continue unless p._let == "P"
     if d.fichier
       continue unless depart_nom\sub(1, 1) == d.fichier
     if d.rangee
@@ -444,8 +507,12 @@ resultat_fini = (jeton) ->
   return true if motif
   return (jeton\match "^%d+/%d+%-%d+/%d+$") ~= nil
 
--- Texte PGN -> {entetes = {...}, coups = {coups UCI}} ; nil et un message
--- lisible si le texte est vide, illisible ou contient un coup illegal.
+-- Texte PGN -> {entetes, coups, fen_depart, chaine_960, chess960} ; nil et
+-- un message lisible si le texte est vide, illisible ou contient un coup
+-- illegal. Une partie dont les en-tetes portent une position de depart
+-- ([FEN], avec ou sans [SetUp "1"], et [Variant "Chess960"]) est rejouee
+-- DEPUIS cette position : `chaine_960` porte alors la chaine de depart
+-- (nil si la position initiale n'est pas une disposition de Chess960).
 Pgn.importer = (texte) ->
   return nil, "texte PGN vide" unless type texte == "string"
   return nil, "texte PGN vide" unless texte\match "%S"
@@ -462,7 +529,17 @@ Pgn.importer = (texte) ->
     insert retenus, j unless est_resultat
   jetons = retenus
   m = Pgn.nouveau_moteur!
-  m\commencer!
+  fen = entetes.FEN
+  -- « Chess960 » (ou son ancien nom « Fischer Random ») leve l'ambiguite
+  -- quand la position initiale est la disposition classique.
+  variante = entetes.Variant and entetes.Variant\lower! or ""
+  chess960 = nil
+  chess960 = true if variante\match "960" or variante\match "fischer"
+  if type(fen) == "string" and fen\match "%S"
+    ok, err = Fen.charger m, fen, {chess960: chess960}
+    return nil, "position de départ illisible : #{err}" unless ok
+  else
+    m\commencer!
   coups = {}
   for san in *jetons
     uci, err = resoudre m, san, #coups + 1
@@ -470,6 +547,12 @@ Pgn.importer = (texte) ->
     unless Pgn.appliquer m, uci
       return nil, "coup illégal n°#{#coups + 1} : #{san}"
     coups[#coups + 1] = uci
-  {entetes: entetes, coups: coups}
+  {
+    entetes: entetes
+    coups: coups
+    fen_depart: (if type(fen) == "string" and fen\match "%S" then fen else nil)
+    chaine_960: m.chaine_960
+    chess960: m.chess960 and true or false
+  }
 
 Pgn
