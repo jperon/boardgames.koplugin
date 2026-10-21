@@ -122,20 +122,12 @@ victoires_memorisees = function()
   end
   return V.defaut()
 end
-local construire_sprite
-construire_sprite = function(piece, u, font)
-  local r = floor(u * 0.4)
-  local size = floor(2 * r) + 4
-  local bb = Blitbuffer.new(size, size)
-  local cx = floor(size / 2)
-  local cy = floor(size / 2)
-  local bg = piece.couleur == NOIR and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
-  bb:fill(bg)
-  local c = piece.couleur == NOIR and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
-  local _exp_0 = piece.forme
+local peindre_forme
+peindre_forme = function(bb, forme, cx, cy, r, c)
+  local _exp_0 = forme
   if "rond" == _exp_0 then
     bb:paintCircle(cx, cy, r, c)
-    bb:paintCircle(cx, cy, r, c, 1)
+    return bb:paintCircle(cx, cy, r, c, 1)
   elseif "triangle" == _exp_0 then
     for y = cy - r, cy + r do
       local progress = (y - (cy - r)) / (2 * r)
@@ -143,26 +135,46 @@ construire_sprite = function(piece, u, font)
       bb:paintRect(cx - span, y, 2 * span, 1, c)
     end
   elseif "carre" == _exp_0 then
-    bb:paintRect(cx - r, cy - r, 2 * r, 2 * r, c)
-    bb:paintRect(cx - r, cy - r, 2 * r, 1, c)
-    bb:paintRect(cx - r, cy + r, 2 * r + 1, 1, c)
-    bb:paintRect(cx - r, cy - r, 1, 2 * r, c)
-    bb:paintRect(cx + r, cy - r, 1, 2 * r + 1, c)
+    return bb:paintRect(cx - r, cy - r, 2 * r, 2 * r, c)
   elseif "pyramide" == _exp_0 then
     for y = cy - r, cy do
       local progress = (y - (cy - r)) / r
       local span = floor(r * progress)
       bb:paintRect(cx - span, y, 2 * span, 1, c)
     end
-    bb:paintRect(cx - r, cy, r * 2, r, c)
+    return bb:paintRect(cx - r, cy, r * 2, r, c)
   end
+end
+local construire_sprite
+construire_sprite = function(piece, u, font, sombre)
+  if sombre == nil then
+    sombre = false
+  end
+  local r = floor(u * 0.4)
+  local size = floor(2 * r) + 4
+  local bb = Blitbuffer.new(size, size)
+  local cx = floor(size / 2)
+  local cy = floor(size / 2)
+  local noir = piece.couleur == NOIR
+  local fond
+  if sombre then
+    fond = Blitbuffer.COLOR_GRAY_E
+  else
+    fond = Blitbuffer.COLOR_WHITE
+  end
+  bb:fill(fond)
+  local c = noir and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+  if not (noir) then
+    peindre_forme(bb, piece.forme, cx, cy, r + 2, Blitbuffer.COLOR_BLACK)
+  end
+  peindre_forme(bb, piece.forme, cx, cy, r, c)
   local v = valeur_de(piece)
   if v and v > 0 then
     local text = tostring(v)
     local fw = floor(u * 0.2)
     local dx = floor((fw * 0.9 * #text) / 2)
     local dy = -floor(fw * 1)
-    local tc = piece.couleur == NOIR and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    local tc = noir and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     RenderText:renderUtf8Text(bb, cx - dx, cy - dy, font, text, true, true, tc)
   end
   return {
@@ -205,6 +217,21 @@ local S = {
   suite_ouverture = nil
 }
 S.vsel = V.selection_depuis_config(S.victoires)
+local sprite_pour
+sprite_pour = function(piece, u, sombre)
+  local cache = S.sprites[piece]
+  if not (cache) then
+    cache = { }
+    S.sprites[piece] = cache
+  end
+  local par = sombre and 1 or 2
+  local sp = cache[par]
+  if not (sp) then
+    sp = construire_sprite(piece, u, S.font, sombre)
+    cache[par] = sp
+  end
+  return sp
+end
 local sans_verification = false
 local REGLE_SANS_VERIFICATION = "rithmomachia_sans_verification"
 local lire_reglage_sans_verification
@@ -1252,22 +1279,14 @@ def = {
       for x = 1, COLS do
         local p = S.jeu:piece(x, y)
         if p and not (fantome and p == fantome) then
-          local sp = S.sprites[p]
-          if not (sp) then
-            sp = construire_sprite(p, u, S.font)
-            S.sprites[p] = sp
-          end
+          local sp = sprite_pour(p, u, (x + y) % 2 == 0)
           local px, py = vers_ecran(x, y)
           sp.draw(bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2))
         end
       end
     end
     if fantome then
-      local sp = S.sprites[fantome]
-      if not (sp) then
-        sp = construire_sprite(fantome, u, S.font)
-        S.sprites[fantome] = sp
-      end
+      local sp = sprite_pour(fantome, u, (montree.vers[1] + montree.vers[2]) % 2 == 0)
       local px, py = vers_ecran(montree.vers[1], montree.vers[2])
       sp.draw(bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2))
     end
@@ -1425,6 +1444,7 @@ local UI = {
   ouvrir_choix_pyramide = ouvrir_choix_pyramide,
   mode_reintroduction = mode_reintroduction,
   show_rules = show_rules,
+  construire_sprite = construire_sprite,
   codage_coup = codage_coup,
   case_nom = case_nom,
   selectionner = selectionner,

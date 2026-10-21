@@ -843,6 +843,344 @@ push(helpers.runTest("interaction : capture avant -> victimes cernees, marque di
     return _accum_0
   end)()), 0, "victime cochée : plus de cercle")
 end))
+local NOIR_BB = BB.COLOR_BLACK
+local BLANC_BB = BB.COLOR_WHITE
+local GRIS_BB = BB.COLOR_GRAY_E
+local RAYON_U40 = floor(40 * 0.4)
+local avec_tampons
+avec_tampons = function(fn)
+  local ancien_new = BB.new
+  local ancien_texte = package.loaded["ui/rendertext"].renderUtf8Text
+  local tampons = { }
+  BB.new = function(largeur, hauteur)
+    local rec = {
+      largeur = largeur,
+      hauteur = hauteur,
+      fond = nil,
+      rects = { },
+      cercles = { },
+      texte = nil
+    }
+    tampons[#tampons + 1] = rec
+    local buf = {
+      rec = rec,
+      fill = function(_, c)
+        rec.fond = c
+      end,
+      getWidth = function()
+        return largeur
+      end,
+      getHeight = function()
+        return hauteur
+      end,
+      paintCircle = function(_, x, y, r, c)
+        rec.cercles[#rec.cercles + 1] = {
+          r = r,
+          couleur = c
+        }
+      end,
+      paintRect = function(_, x, y, w, h, c)
+        rec.rects[#rec.rects + 1] = {
+          w = w,
+          h = h,
+          couleur = c
+        }
+      end,
+      blitFrom = (function() end),
+      setRotation = (function() end),
+      free = (function() end)
+    }
+    return buf
+  end
+  package.loaded["ui/rendertext"].renderUtf8Text = function(_, bb, x, y, face, texte, gras, alt, couleur)
+    if bb and bb.rec then
+      bb.rec.texte = {
+        texte = texte,
+        couleur = couleur
+      }
+    end
+  end
+  local ok, res = pcall(fn, tampons, ancien_new)
+  BB.new = ancien_new
+  package.loaded["ui/rendertext"].renderUtf8Text = ancien_texte
+  if not (ok) then
+    error(res)
+  end
+  return tampons
+end
+local piece
+piece = function(couleur, forme, valeur)
+  return {
+    couleur = couleur,
+    forme = forme,
+    valeur = valeur
+  }
+end
+push(helpers.runTest("sprites : pièce NOIRE -> forme noire, chiffre blanc", function()
+  local t = avec_tampons(function()
+    return Rith.UI.construire_sprite((piece(N, "rond", 25)), 40, { }, false)
+  end)
+  helpers.assertEqual(#t, 1, "un tampon")
+  local r = t[1]
+  helpers.assertEqual(r.fond, BLANC_BB, "fond = couleur de la case claire (aucun carré noir)")
+  helpers.assertNotEqual(r.fond, NOIR_BB, "le fond n'est plus la couleur de la pièce")
+  local clairs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = r.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == BLANC_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    clairs = _accum_0
+  end
+  helpers.assertEqual(#clairs, 0, "aucun trait blanc (ni forme ni contour)")
+  local noirs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = r.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == NOIR_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    noirs = _accum_0
+  end
+  helpers.assertTrue(#noirs > 0, "la forme est peinte en NOIR")
+  helpers.assertEqual(noirs[1].r, RAYON_U40, "forme pleine au rayon nominal")
+  helpers.assertTrue(r.texte ~= nil, "chiffre dessiné")
+  helpers.assertEqual(r.texte.couleur, BLANC_BB, "chiffre BLANC sur la forme noire")
+  return helpers.assertEqual(r.texte.texte, "25", "valeur de la pièce")
+end))
+push(helpers.runTest("sprites : pièce BLANCHE -> forme blanche, contour noir 2 px, chiffre noir", function()
+  local t = avec_tampons(function()
+    return Rith.UI.construire_sprite((piece(B, "rond", 25)), 40, { }, true)
+  end)
+  helpers.assertEqual(#t, 1, "un tampon")
+  local r = t[1]
+  helpers.assertEqual(r.fond, GRIS_BB, "fond = couleur de la case grise (aucun carré blanc)")
+  helpers.assertNotEqual(r.fond, BLANC_BB, "le fond n'est plus la couleur de la pièce")
+  local formes
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = r.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == BLANC_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    formes = _accum_0
+  end
+  local contour
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = r.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == NOIR_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    contour = _accum_0
+  end
+  helpers.assertTrue(#formes > 0, "la forme est peinte en BLANC")
+  helpers.assertEqual(formes[1].r, RAYON_U40, "forme pleine au rayon nominal")
+  helpers.assertTrue(#contour > 0, "contour NOIR présent")
+  helpers.assertEqual(contour[1].r, RAYON_U40 + 2, "contour de 2 px d'épaisseur")
+  helpers.assertTrue(r.texte ~= nil, "chiffre dessiné")
+  return helpers.assertEqual(r.texte.couleur, NOIR_BB, "chiffre NOIR sur la forme blanche")
+end))
+push(helpers.runTest("sprites : pyramide -> même règle que les autres formes", function()
+  local pyramide
+  pyramide = function(couleur)
+    return {
+      couleur = couleur,
+      forme = "pyramide",
+      etages = {
+        {
+          forme = "rond",
+          valeur = 16
+        },
+        {
+          forme = "carre",
+          valeur = 25
+        }
+      }
+    }
+  end
+  local t = avec_tampons(function()
+    Rith.UI.construire_sprite((pyramide(N)), 40, { }, false)
+    return Rith.UI.construire_sprite((pyramide(B)), 40, { }, true)
+  end)
+  local noire, blanche = t[1], t[2]
+  helpers.assertEqual(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = noire.rects
+    for _index_0 = 1, #_list_0 do
+      local x = _list_0[_index_0]
+      if x.couleur == BLANC_BB then
+        _accum_0[_len_0] = x
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()), 0, "pyramide noire : aucune bande claire")
+  helpers.assertTrue(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = noire.rects
+    for _index_0 = 1, #_list_0 do
+      local x = _list_0[_index_0]
+      if x.couleur == NOIR_BB then
+        _accum_0[_len_0] = x
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()) > 0, "pyramide noire : bandes noires")
+  helpers.assertTrue(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = blanche.rects
+    for _index_0 = 1, #_list_0 do
+      local x = _list_0[_index_0]
+      if x.couleur == BLANC_BB then
+        _accum_0[_len_0] = x
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()) > 0, "pyramide blanche : forme blanche")
+  helpers.assertTrue(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = blanche.rects
+    for _index_0 = 1, #_list_0 do
+      local x = _list_0[_index_0]
+      if x.couleur == NOIR_BB then
+        _accum_0[_len_0] = x
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()) > 0, "pyramide blanche : contour noir")
+  helpers.assertEqual(noire.texte.couleur, BLANC_BB, "chiffre blanc sur pyramide noire")
+  return helpers.assertEqual(blanche.texte.couleur, NOIR_BB, "chiffre noir sur pyramide blanche")
+end))
+push(helpers.runTest("sprites : cache par couleur de case (fond jamais contrastant)", function()
+  local ai = Moteur.vide()
+  ai:placer("rond", N, 25, 1, 1)
+  ai:placer("rond", B, 25, 2, 1)
+  ai.trait = B
+  preparer(ai)
+  RithS.sprites = { }
+  RithS.sprite_u = nil
+  local U_SPRITE = 20
+  local t = avec_tampons(function(tampons, creer_dest)
+    return Rith.def.dessiner((creer_dest(8 * U_SPRITE, 16 * U_SPRITE)), U_SPRITE, {
+      nuit = false,
+      orientation = false,
+      u = U_SPRITE
+    })
+  end)
+  helpers.assertEqual(#t, 2, "un tampon par couleur de case")
+  local fonds
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #t do
+      local r = t[_index_0]
+      _accum_0[_len_0] = r.fond
+      _len_0 = _len_0 + 1
+    end
+    fonds = _accum_0
+  end
+  helpers.assertEqual(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #fonds do
+      local f = fonds[_index_0]
+      if f == NOIR_BB then
+        _accum_0[_len_0] = f
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()), 0, "aucun fond noir")
+  local par_fond = { }
+  for _index_0 = 1, #t do
+    local r = t[_index_0]
+    par_fond[r.fond] = r
+  end
+  local noire, blanche = par_fond[GRIS_BB], par_fond[BLANC_BB]
+  helpers.assertTrue(noire ~= nil, "la pièce noire a un fond de case grise")
+  helpers.assertTrue(blanche ~= nil, "la pièce blanche a un fond de case claire")
+  helpers.assertEqual(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = noire.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == BLANC_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()), 0, "pièce noire : aucun trait clair")
+  helpers.assertTrue(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = noire.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == NOIR_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()) > 0, "pièce noire : forme noire")
+  helpers.assertTrue(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = blanche.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == BLANC_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()) > 0, "pièce blanche : forme blanche")
+  return helpers.assertTrue(#((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = blanche.cercles
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      if c.couleur == NOIR_BB then
+        _accum_0[_len_0] = c
+        _len_0 = _len_0 + 1
+      end
+    end
+    return _accum_0
+  end)()) > 0, "pièce blanche : contour noir")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

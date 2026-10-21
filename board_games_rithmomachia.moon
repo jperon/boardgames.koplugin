@@ -151,16 +151,11 @@ victoires_memorisees = ->
 -- ===========================================================================
 -- Sprites des pieces (tampon carre, construit pour la taille de case u)
 -- ===========================================================================
-construire_sprite = (piece, u, font) ->
-  r = floor u * 0.4
-  size = floor(2 * r) + 4
-  bb = Blitbuffer.new size, size
-  cx = floor size / 2
-  cy = floor size / 2
-  bg = piece.couleur == NOIR and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
-  bb\fill bg
-  c = piece.couleur == NOIR and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
-  switch piece.forme
+-- Forme PLEINE de rayon (ou demi-largeur) r dans la couleur c. Les quatre
+-- formes passent par ici : le CONTOUR d'une piece blanche se dessine avec le
+-- meme code et un rayon plus grand (r + 2), la forme par-dessus.
+peindre_forme = (bb, forme, cx, cy, r, c) ->
+  switch forme
     when "rond"
       bb\paintCircle cx, cy, r, c
       bb\paintCircle cx, cy, r, c, 1
@@ -171,23 +166,45 @@ construire_sprite = (piece, u, font) ->
         bb\paintRect cx - span, y, 2 * span, 1, c
     when "carre"
       bb\paintRect cx - r, cy - r, 2 * r, 2 * r, c
-      bb\paintRect cx - r, cy - r, 2 * r, 1, c
-      bb\paintRect cx - r, cy + r, 2 * r + 1, 1, c
-      bb\paintRect cx - r, cy - r, 1, 2 * r, c
-      bb\paintRect cx + r, cy - r, 1, 2 * r + 1, c
     when "pyramide"
       for y = cy - r, cy
         progress = (y - (cy - r)) / r
         span = floor r * progress
         bb\paintRect cx - span, y, 2 * span, 1, c
       bb\paintRect cx - r, cy, r * 2, r, c
+
+-- Tampon carre d'une piece, construit pour la taille de case u et pour la
+-- couleur de la CASE survolee (`sombre` : case grise du damier).
+--
+-- La FORME prend la couleur de la piece : piece NOIRE pleine et noire (chiffre
+-- BLANC), piece BLANCHE pleine et blanche avec un CONTOUR noir de 2 px
+-- (chiffre NOIR) pour rester lisible sur une case claire. Le fond du tampon
+-- prend la COULEUR DE LA CASE (jamais un carre contrastant autour de la
+-- forme), d'ou le cache par (piece, couleur de case) cote dessiner. Les
+-- pyramides suivent la meme regle.
+construire_sprite = (piece, u, font, sombre=false) ->
+  r = floor u * 0.4
+  size = floor(2 * r) + 4
+  bb = Blitbuffer.new size, size
+  cx = floor size / 2
+  cy = floor size / 2
+  noir = piece.couleur == NOIR
+  fond = if sombre then Blitbuffer.COLOR_GRAY_E else Blitbuffer.COLOR_WHITE
+  bb\fill fond
+  c = noir and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+  -- Piece blanche : le contour noir (rayon r + 2, donc 2 px d'epaisseur) est
+  -- dessine SOUS la forme blanche.
+  unless noir
+    peindre_forme bb, piece.forme, cx, cy, r + 2, Blitbuffer.COLOR_BLACK
+  peindre_forme bb, piece.forme, cx, cy, r, c
   v = valeur_de piece
   if v and v > 0
     text = "#{v}"
     fw = floor(u * 0.2)
     dx = floor((fw * 0.9 * #text) / 2)
     dy = -floor(fw * 1)
-    tc = piece.couleur == NOIR and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    -- Chiffre a la couleur OPPOSEE a la forme (contraste interne).
+    tc = noir and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     RenderText\renderUtf8Text bb, cx - dx, cy - dy, font, text, true, true, tc
   {
     r: r
@@ -245,6 +262,21 @@ S = {
   suite_ouverture: nil
 }
 S.vsel = V.selection_depuis_config S.victoires
+
+-- Sprite d'une piece pour la couleur de CASE sous elle : cache indexe par
+-- piece PUIS par couleur de case (1 = case grise, 2 = case claire). Les
+-- invalidations restent S.sprites / S.sprite_u (changement de taille de case).
+sprite_pour = (piece, u, sombre) ->
+  cache = S.sprites[piece]
+  unless cache
+    cache = {}
+    S.sprites[piece] = cache
+  par = sombre and 1 or 2
+  sp = cache[par]
+  unless sp
+    sp = construire_sprite piece, u, S.font, sombre
+    cache[par] = sp
+  sp
 
 -- Bascule « Sans verification » (mode « coups libres » du moteur, cf.
 -- ai_rithmomachia). MEME mecanisme que la Rithmomachie des echecs
@@ -1126,17 +1158,13 @@ def = {
       for x = 1, COLS
         p = S.jeu\piece x, y
         if p and not (fantome and p == fantome)
-          sp = S.sprites[p]
-          unless sp
-            sp = construire_sprite p, u, S.font
-            S.sprites[p] = sp
+          -- Meme parite que le damier ci-dessus (coordonnees MOTEUR) : le
+          -- fond du tampon est la couleur de la case, pas un carre noir/blanc.
+          sp = sprite_pour p, u, (x + y) % 2 == 0
           px, py = vers_ecran x, y
           sp.draw bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2)
     if fantome
-      sp = S.sprites[fantome]
-      unless sp
-        sp = construire_sprite fantome, u, S.font
-        S.sprites[fantome] = sp
+      sp = sprite_pour fantome, u, (montree.vers[1] + montree.vers[2]) % 2 == 0
       px, py = vers_ecran montree.vers[1], montree.vers[2]
       sp.draw bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2)
     -- Victimes POSSIBLES cernees, victimes RETENUES encadrees.
@@ -1283,6 +1311,7 @@ UI = {
   :ouvrir_choix_pyramide
   :mode_reintroduction
   :show_rules
+  :construire_sprite
   :codage_coup
   :case_nom
   :selectionner

@@ -700,5 +700,136 @@ push helpers.runTest "interaction : capture avant -> victimes cernees, marque di
   helpers.assertEqual #([c for c in *dessiner_cercles! when c.r == RAYON_AVANT]), 0,
     "victime cochée : plus de cercle"
 
+-- ===================== 6) couleurs des pièces (forme / contour / chiffre) =====
+--
+-- La FORME prend la couleur de la pièce : une pièce NOIRE est pleine et noire
+-- (chiffre BLANC), une pièce BLANCHE est pleine et blanche avec un CONTOUR
+-- NOIR de 2 px (chiffre NOIR). Le fond du tampon prend la couleur de la CASE
+-- (claire ou grise), jamais un carré contrastant autour de la forme.
+-- Le faux Blitbuffer ne peint rien : on enregistre les COULEURS passées aux
+-- primitives de dessin (fond, rects, cercles, texte).
+NOIR_BB = BB.COLOR_BLACK
+BLANC_BB = BB.COLOR_WHITE
+GRIS_BB = BB.COLOR_GRAY_E
+RAYON_U40 = floor 40 * 0.4        -- forme pleine ; + 2 = contour des blanches
+
+-- Exécute `fn tampons, creer_dest` avec un `Blitbuffer.new` enregistreur et
+-- rend la liste des tampons créés (`creer_dest` fabrique un tampon factice de
+-- destination avec le `new` d'origine). Restaure toujours les doubles.
+avec_tampons = (fn) ->
+  ancien_new = BB.new
+  ancien_texte = package.loaded["ui/rendertext"].renderUtf8Text
+  tampons = {}
+  BB.new = (largeur, hauteur) ->
+    rec = {largeur: largeur, hauteur: hauteur, fond: nil, rects: {}, cercles: {}, texte: nil}
+    tampons[#tampons + 1] = rec
+    -- `rec` est accroche au tampon : le texte est dessine par `RenderText` sur
+    -- le TAMPON, pas sur l'enregistrement, d'ou `buf.rec` relu ci-dessous.
+    buf = {
+      rec: rec
+      -- `fill` est appele en METHODE (`bb\fill c`) : le premier argument est
+      -- le tampon lui-meme, la couleur arrive en second.
+      fill: (_, c) -> rec.fond = c
+      getWidth: -> largeur
+      getHeight: -> hauteur
+      paintCircle: (_, x, y, r, c) -> rec.cercles[#rec.cercles + 1] = {r: r, couleur: c}
+      paintRect: (_, x, y, w, h, c) -> rec.rects[#rec.rects + 1] = {w: w, h: h, couleur: c}
+      blitFrom: (->)
+      setRotation: (->)
+      free: (->)
+    }
+    buf
+  package.loaded["ui/rendertext"].renderUtf8Text = (_, bb, x, y, face, texte, gras, alt, couleur) ->
+    bb.rec.texte = {texte: texte, couleur: couleur} if bb and bb.rec
+  ok, res = pcall fn, tampons, ancien_new
+  BB.new = ancien_new
+  package.loaded["ui/rendertext"].renderUtf8Text = ancien_texte
+  error res unless ok
+  tampons
+
+piece = (couleur, forme, valeur) -> {couleur: couleur, forme: forme, valeur: valeur}
+
+push helpers.runTest "sprites : pièce NOIRE -> forme noire, chiffre blanc", ->
+  t = avec_tampons -> Rith.UI.construire_sprite (piece N, "rond", 25), 40, {}, false
+  helpers.assertEqual #t, 1, "un tampon"
+  r = t[1]
+  helpers.assertEqual r.fond, BLANC_BB, "fond = couleur de la case claire (aucun carré noir)"
+  helpers.assertNotEqual r.fond, NOIR_BB, "le fond n'est plus la couleur de la pièce"
+  clairs = [c for c in *r.cercles when c.couleur == BLANC_BB]
+  helpers.assertEqual #clairs, 0, "aucun trait blanc (ni forme ni contour)"
+  noirs = [c for c in *r.cercles when c.couleur == NOIR_BB]
+  helpers.assertTrue #noirs > 0, "la forme est peinte en NOIR"
+  helpers.assertEqual noirs[1].r, RAYON_U40, "forme pleine au rayon nominal"
+  helpers.assertTrue r.texte != nil, "chiffre dessiné"
+  helpers.assertEqual r.texte.couleur, BLANC_BB, "chiffre BLANC sur la forme noire"
+  helpers.assertEqual r.texte.texte, "25", "valeur de la pièce"
+
+push helpers.runTest "sprites : pièce BLANCHE -> forme blanche, contour noir 2 px, chiffre noir", ->
+  t = avec_tampons -> Rith.UI.construire_sprite (piece B, "rond", 25), 40, {}, true
+  helpers.assertEqual #t, 1, "un tampon"
+  r = t[1]
+  helpers.assertEqual r.fond, GRIS_BB, "fond = couleur de la case grise (aucun carré blanc)"
+  helpers.assertNotEqual r.fond, BLANC_BB, "le fond n'est plus la couleur de la pièce"
+  formes = [c for c in *r.cercles when c.couleur == BLANC_BB]
+  contour = [c for c in *r.cercles when c.couleur == NOIR_BB]
+  helpers.assertTrue #formes > 0, "la forme est peinte en BLANC"
+  helpers.assertEqual formes[1].r, RAYON_U40, "forme pleine au rayon nominal"
+  helpers.assertTrue #contour > 0, "contour NOIR présent"
+  helpers.assertEqual contour[1].r, RAYON_U40 + 2, "contour de 2 px d'épaisseur"
+  helpers.assertTrue r.texte != nil, "chiffre dessiné"
+  helpers.assertEqual r.texte.couleur, NOIR_BB, "chiffre NOIR sur la forme blanche"
+
+push helpers.runTest "sprites : pyramide -> même règle que les autres formes", ->
+  pyramide = (couleur) -> {
+    couleur: couleur
+    forme: "pyramide"
+    etages: {{forme: "rond", valeur: 16}, {forme: "carre", valeur: 25}}
+  }
+  t = avec_tampons ->
+    Rith.UI.construire_sprite (pyramide N), 40, {}, false
+    Rith.UI.construire_sprite (pyramide B), 40, {}, true
+  noire, blanche = t[1], t[2]
+  helpers.assertEqual #([x for x in *noire.rects when x.couleur == BLANC_BB]), 0,
+    "pyramide noire : aucune bande claire"
+  helpers.assertTrue #([x for x in *noire.rects when x.couleur == NOIR_BB]) > 0,
+    "pyramide noire : bandes noires"
+  helpers.assertTrue #([x for x in *blanche.rects when x.couleur == BLANC_BB]) > 0,
+    "pyramide blanche : forme blanche"
+  helpers.assertTrue #([x for x in *blanche.rects when x.couleur == NOIR_BB]) > 0,
+    "pyramide blanche : contour noir"
+  helpers.assertEqual noire.texte.couleur, BLANC_BB, "chiffre blanc sur pyramide noire"
+  helpers.assertEqual blanche.texte.couleur, NOIR_BB, "chiffre noir sur pyramide blanche"
+
+-- Le fond du tampon est celui de la CASE : le cache doit donc distinguer la
+-- parité (sinon une pièce posée sur une case grise garderait un fond blanc).
+push helpers.runTest "sprites : cache par couleur de case (fond jamais contrastant)", ->
+  ai = Moteur.vide!
+  ai\placer "rond", N, 25, 1, 1     -- (1 + 1) pair : case GRISE
+  ai\placer "rond", B, 25, 2, 1     -- case claire
+  ai.trait = B
+  preparer ai
+  RithS.sprites = {}
+  RithS.sprite_u = nil
+  U_SPRITE = 20
+  t = avec_tampons (tampons, creer_dest) ->
+    Rith.def.dessiner (creer_dest 8 * U_SPRITE, 16 * U_SPRITE), U_SPRITE,
+      {nuit: false, orientation: false, u: U_SPRITE}
+  helpers.assertEqual #t, 2, "un tampon par couleur de case"
+  fonds = [r.fond for r in *t]
+  helpers.assertEqual #([f for f in *fonds when f == NOIR_BB]), 0, "aucun fond noir"
+  par_fond = {}
+  par_fond[r.fond] = r for r in *t
+  noire, blanche = par_fond[GRIS_BB], par_fond[BLANC_BB]
+  helpers.assertTrue noire != nil, "la pièce noire a un fond de case grise"
+  helpers.assertTrue blanche != nil, "la pièce blanche a un fond de case claire"
+  helpers.assertEqual #([c for c in *noire.cercles when c.couleur == BLANC_BB]), 0,
+    "pièce noire : aucun trait clair"
+  helpers.assertTrue #([c for c in *noire.cercles when c.couleur == NOIR_BB]) > 0,
+    "pièce noire : forme noire"
+  helpers.assertTrue #([c for c in *blanche.cercles when c.couleur == BLANC_BB]) > 0,
+    "pièce blanche : forme blanche"
+  helpers.assertTrue #([c for c in *blanche.cercles when c.couleur == NOIR_BB]) > 0,
+    "pièce blanche : contour noir"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
