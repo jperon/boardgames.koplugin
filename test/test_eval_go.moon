@@ -118,6 +118,7 @@ evaluateur = (uim, opts={}) ->
     budget_ms: opts.budget_ms or 40
     echelle: def.echelle_analyse
     coup_vers_brut: def.coup_vers_brut
+    horloge: opts.horloge
   }
 
 -- Évalue et vide le faux UIManager ; rend le résultat et le nombre d'appels.
@@ -140,7 +141,14 @@ est_nom_case = (c) ->
 
 push helpers.runTest "contrat : rappel unique, asynchrone, meilleur au format du journal", ->
   uim = FauxUIM.nouveau!
-  ev = evaluateur uim, {budget_ms: 60}
+  -- Horloge DÉTERMINISTE (1 ms par lecture) : en temps réel, sous charge,
+  -- une seule tranche pouvait dépasser le budget et le test échouait par
+  -- intermittence (« plusieurs tranches sont nécessaires (n=1) »).
+  t = 0
+  horloge = ->
+    t += 1
+    t
+  ev = evaluateur uim, {budget_ms: 60, :horloge}
   pos = position vide(9), 1, 9, {komi: 7.5}
   rendu = nil
   ev\evaluer {k: 0, position: pos}, (r) -> rendu = r

@@ -121,7 +121,8 @@ evaluateur = function(uim, opts)
     tranche = opts.tranche or 5,
     budget_ms = opts.budget_ms or 40,
     echelle = def.echelle_analyse,
-    coup_vers_brut = def.coup_vers_brut
+    coup_vers_brut = def.coup_vers_brut,
+    horloge = opts.horloge
   })
 end
 local evaluer_etendre
@@ -143,8 +144,15 @@ est_nom_case = function(c)
 end
 push(helpers.runTest("contrat : rappel unique, asynchrone, meilleur au format du journal", function()
   local uim = FauxUIM.nouveau()
+  local t = 0
+  local horloge
+  horloge = function()
+    t = t + 1
+    return t
+  end
   local ev = evaluateur(uim, {
-    budget_ms = 60
+    budget_ms = 60,
+    horloge = horloge
   })
   local pos = position(vide(9), 1, 9, {
     komi = 7.5
