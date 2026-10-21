@@ -10,6 +10,7 @@
 #            "wait S"     attend S secondes
 #            "shot NOM"   capture d'écran -> $OUT/NOM.png
 #            "key K"      envoie une touche (xdotool key)
+#            "hold X Y"   appui long (1,5 s) aux coordonnées
 #
 # Le script teste le code du worktree COURANT (celui qui contient ce script) : il redirige
 # temporairement le lien plugins/boardgames.koplugin de l'émulateur vers lui, lance
@@ -140,6 +141,7 @@ run_step() {
     wait)  sleep "$2" ;;
     shot)  import -window root "$OUT/$2.png" ;;
     key)   xdotool key "$2"; sleep 1 ;;
+    hold)  xdotool mousemove "$2" "$3" mousedown 1; sleep 1.5; xdotool mouseup 1; sleep 2 ;;
     *)     echo "étape inconnue : $*" >&2 ;;
   esac
 }
