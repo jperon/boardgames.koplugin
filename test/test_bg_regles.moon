@@ -1,10 +1,10 @@
 -- test/test_bg_regles.moon
--- Tests purs de bg_regles : presence des sept textes, bornes de taille,
+-- Tests purs de bg_regles : presence des huit textes, bornes de taille,
 -- lignes courtes, pas de markdown, titre non vide, cle inconnue -> nil.
 helpers = require "test.helpers"
 Regles = require "bg_regles"
 
-cles = { "othello", "checkers", "dames", "chess", "latrunculorum", "rithmomachia", "go" }
+cles = { "othello", "checkers", "dames", "chess", "latrunculorum", "rithmomachia", "go", "traversal" }
 
 results = {}
 push = (v) -> results[#results + 1] = v
@@ -53,6 +53,23 @@ push helpers.runTest "latrunculorum : plus de regles abrogees", ->
   interdits = {"Terminer", "enchaîn", "obligatoire"}
   for i = 1, #interdits
     helpers.assertEqual lat\find(interdits[i], 1, true), nil, "ne doit pas contenir #{interdits[i]}"
+
+-- Traversal : le texte doit decrire les vraies regles de la spec
+-- docs/superpowers/specs/2026-10-20-traversal-design.md §1 (source de
+-- verite, moteur de reference officiel) et de docs/regles/traversal-reference.md.
+trav = Regles.texte "traversal"
+
+push helpers.runTest "traversal : texte non vide et titre", ->
+  helpers.assertTrue type(trav) == "string", "texte est une chaine"
+  helpers.assertTrue #trav > 400, "texte > 400 caracteres (#{#trav})"
+  helpers.assertEqual Regles.titre("traversal"), "Traversal"
+
+push helpers.runTest "traversal : nomme les trois pieces", ->
+  for nom in *{"Sentinelle", "Explorateur", "Avant-garde"}
+    helpers.assertTrue trav\find(nom, 1, true) != nil, "mentionne #{nom}"
+
+push helpers.runTest "traversal : cite la limite de 200 coups", ->
+  helpers.assertTrue trav\find("200", 1, true) != nil, "mentionne la limite de 200"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

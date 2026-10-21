@@ -120,6 +120,24 @@ pass              (passage du camp au trait)
 j1                (colonne 9 : le « i » n'existe pas chez nous)
 ```
 
+### Traversal (`board_games_traversal.moon`)
+
+`départ` + `arrivée` (jetons du §8.1 de la spec
+`2026-10-20-traversal-design.md`), sans le camp : les actions alternent
+strictement, le camp se déduit de la **parité** du journal (comme la
+rithmomachie). Une attaque porte un `x` décoratif (une attaque perdante n'est
+jamais proposée) ; une sortie vise la **rangée virtuelle** hors plateau
+(`y = 0` pour le camp 1, `y = 11` pour le camp 2).
+
+```
+e2e4              (déplacement, case d'arrivée vide)
+e2xf4             (attaque, case d'arrivée ennemie)
+e10e11            (sortie tout droit, camp 1)
+e10f11            (sortie en diagonale d'Explorateur, camp 1)
+e9e11             (sortie par saut d'Explorateur, camp 1)
+e1e0              (sortie, camp 2)
+```
+
 ## 3. Où le journal est sérialisé
 
 Le journal fait partie de l'état : `def.exporter!` / `def.importer!` le
@@ -134,6 +152,7 @@ contient.
 | Checkers 8×8 | `<datadir>/checkers.sav` | idem Dames |
 | Latrunculorum | `<datadir>/latrunculorum_machine.sav` | dernière ligne, `\njournal=` + codages **avec le camp** : `d4:1|a2a3:2` (`board_games_latrunculorum.moon` `exporter` / `separer_instantane`) |
 | Rithmomachie | `<datadir>/rithmomachia_partie.sav` | dernière ligne, `\njournal=` + codages (le camp n'y est pas : il est déduit par parité) |
+| Traversal | `<datadir>/traversal.sav` | ligne 2, journal (jetons du §2) joint par `|` ; ligne 1 = en-tête « joueur mode graine », puis les **10 lignes de hauteurs** en base 17 (`0-9` puis `a-g`, rangée moteur `y = 1` en premier, sans séparateur) |
 
 `def.coups!` renvoie en revanche **les noms seuls**, sans le camp.
 
@@ -208,7 +227,11 @@ existent** et **ignorés à la lecture s'ils sont absents** : une archive sans
 eux est donc byte pour byte identique à ce qu'elle était avant. `[Relief]` est
 toujours relu comme une **chaîne** (ses 100 caractères en base 17 peuvent
 avoir l'apparence d'un nombre) ; `[Terrain]` et `[Graine]` sont relus comme des
-nombres quand ils le sont, comme des textes sinon.
+nombres quand ils le sont, comme des textes sinon. Seul le **Traversal** les
+publie aujourd'hui (`board_games_traversal.moon` `config_archive` renvoie
+`{terrain, graine, relief}`) ; au rejeu d'une partie archivée, `relief` est le
+champ **autoritaire** (la carte est recalée dessus), `terrain` et `graine` ne
+servant qu'à l'affichage et à la régénération quand `relief` manque.
 
 ```
 [Jeu "chess"]

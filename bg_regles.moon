@@ -7,7 +7,7 @@
 --   Regles.texte nom  -> chaine (paragraphes separes par "\n\n"), ou nil
 --   Regles.titre nom  -> chaine, ou nil
 -- Cles `nom` : "othello", "checkers", "dames", "chess", "latrunculorum",
--- "rithmomachia", "go".
+-- "rithmomachia", "go", "traversal".
 --
 -- Toute affirmation vient des sources citees en commentaire avant chaque
 -- texte. En cas de doute, le texte reste general.
@@ -284,6 +284,84 @@ texte_go = table.concat {
   "L'option « Afficher mes mouvements possibles » ajoute un petit point sur chaque croisement où tu peux poser, et un petit carré sur celui que le ko interdit."
 }, "\n"
 
+-- Source : spec docs/superpowers/specs/2026-10-20-traversal-design.md §1
+-- (plateau, pièces, déplacement, combat, sortie et score, fin de partie) et
+-- §11 (résolutions D1 à D15), adossés au moteur de référence officiel
+-- <https://www.traversalgame.com> (module localGameEngine, relevé le
+-- 2026-10-20) ; résumé dans docs/regles/traversal-reference.md. Chaque
+-- paragraphe ci-dessous reprend une affirmation de ce résumé :
+--   - plateau 10x10, hauteurs 0..16, |Δh| <= 2 entre cases orthogonales (§1
+--     « Plateau », D6) ;
+--   - pièces : mouvement + force = 6 ; Explorateur 5/1 avec pas diagonal ou
+--     saut orthogonal de 2 cases en ignorant la hauteur, saut par-dessus une
+--     case vide seulement (§1 tableau, D3, D4) ; Avant-garde 4/2, +1 si le
+--     coût MINIMAL jusqu'à la cible vaut exactement 4 (§1, D10) ;
+--     Sentinelle 3/3, victoire immédiate si elle est la première sortie (§1) ;
+--   - déplacement orthogonal, un pas coûte |Δh| + 1, aucune traversée de
+--     pièce, la case de départ n'est jamais une destination, pas de passe
+--     (§1 « Déplacement ») ;
+--   - attaque = entrée sur la case ennemie, sans adjacence exigée au départ
+--     (§1 « Combat », D2) ; modificateur de hauteur entre la case de DÉPART
+--     DU TOUR et la cible (D15), renforts des amis adjacents à la cible (D11),
+--     défense +1 par ami adjacent au défenseur, attaque légale si attaque >=
+--     défense (§1) ;
+--   - sortie depuis la rangée de sortie avec >= 1 point de mouvement restant,
+--     score = force de la pièce (§1 « Sortie et score », D1) ;
+--   - fin : Sentinelle sortie la première, deux pièces sorties, élimination
+--     (D14), limite de 200 plis avec départage (D8, D9), répétition (D13),
+--     camp bloqué perd (D5) ; ordre d'évaluation du §1.
+texte_traversal = table.concat {
+  "But du jeu"
+  ""
+  "Traversal est un jeu de stratégie à deux, sur un terrain en relief. Chaque camp a six pièces, deux de chaque type."
+  ""
+  "Le but est de sortir tes pièces : chacune rapporte des points égaux à sa force. Les blancs commencent."
+  ""
+  "Le plateau"
+  ""
+  "Le plateau fait dix cases sur dix. Chaque case a une hauteur de 0 à 16 ; deux cases voisines diffèrent d'au plus deux."
+  ""
+  "Les pièces"
+  ""
+  "L'Explorateur a un mouvement de 5 et une force de 1."
+  ""
+  "Au lieu du déplacement normal, l'Explorateur peut faire un pas en diagonale, ou sauter deux cases tout droit, sans tenir compte de la hauteur. Le saut ne passe jamais par-dessus une pièce."
+  ""
+  "L'Avant-garde a un mouvement de 4 et une force de 2. Elle gagne 1 point d'attaque si le plus court chemin jusqu'à la cible coûte exactement 4, entrée comprise : c'est le bonus de charge."
+  ""
+  "La Sentinelle a un mouvement de 3 et une force de 3. Si elle sort la première, son camp gagne tout de suite."
+  ""
+  "Se déplacer"
+  ""
+  "Une pièce se déplace tout droit, en haut, en bas, à gauche ou à droite, et peut changer de direction en chemin."
+  ""
+  "Un pas coûte la différence de hauteur plus 1 : à plat, 1 point ; monter ou descendre de 2 coûte 3."
+  ""
+  "On ne traverse jamais une pièce, amie ou ennemie, et on ne revient pas sur sa case de départ. Chaque tour, une seule pièce joue ; on ne passe pas."
+  ""
+  "Attaquer"
+  ""
+  "Pour attaquer, tu entres sur la case ennemie, si le chemin reste dans ton mouvement : rien ne doit être collé à toi au départ."
+  ""
+  "Ta force d'attaque est la force de ta pièce, plus 1 si tu pars d'une case plus haute que la cible, moins 1 si tu pars plus bas, plus la force des autres pièces amies collées à la cible."
+  ""
+  "La défense est la force de la cible, plus 1 par pièce amie collée à elle. Tu ne peux attaquer que si l'attaque gagne ou fait égalité : l'ennemi est pris et ta pièce prend sa place."
+  ""
+  "Sortir et marquer"
+  ""
+  "Depuis la dernière rangée, avec au moins 1 point de mouvement restant, une pièce peut sortir. On marque sa force."
+  ""
+  "Fin de la partie"
+  ""
+  "Si une Sentinelle sort la première, son camp gagne tout de suite. La partie s'arrête aussi après deux pièces sorties : le plus haut score gagne, une égalité est une nulle."
+  ""
+  "Un camp qui n'a plus de pièce sur le plateau perd : sa plus forte pièce restante donne ses derniers points."
+  ""
+  "Après 200 coups, on départage au score, puis par la pièce la plus proche de la sortie, la plus forte à distance égale."
+  ""
+  "Trois fois la même position donnent une nulle. Un camp sans aucun coup légal perd."
+}, "\n"
+
 textes = {
   othello: texte_othello
   checkers: texte_checkers
@@ -292,6 +370,7 @@ textes = {
   latrunculorum: texte_latrunculorum
   rithmomachia: texte_rithmomachia
   go: texte_go
+  traversal: texte_traversal
 }
 
 titres = {
@@ -302,6 +381,7 @@ titres = {
   latrunculorum: "Règles du Latrunculorum"
   rithmomachia: "Règles de la Rithmomachie"
   go: "Règles du Go"
+  traversal: "Traversal"
 }
 
 Regles = {

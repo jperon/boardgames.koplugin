@@ -7,7 +7,8 @@ local cles = {
   "chess",
   "latrunculorum",
   "rithmomachia",
-  "go"
+  "go",
+  "traversal"
 }
 local results = { }
 local push
@@ -60,6 +61,26 @@ push(helpers.runTest("latrunculorum : plus de regles abrogees", function()
   for i = 1, #interdits do
     helpers.assertEqual(lat:find(interdits[i], 1, true), nil, "ne doit pas contenir " .. tostring(interdits[i]))
   end
+end))
+local trav = Regles.texte("traversal")
+push(helpers.runTest("traversal : texte non vide et titre", function()
+  helpers.assertTrue(type(trav) == "string", "texte est une chaine")
+  helpers.assertTrue(#trav > 400, "texte > 400 caracteres (" .. tostring(#trav) .. ")")
+  return helpers.assertEqual(Regles.titre("traversal"), "Traversal")
+end))
+push(helpers.runTest("traversal : nomme les trois pieces", function()
+  local _list_0 = {
+    "Sentinelle",
+    "Explorateur",
+    "Avant-garde"
+  }
+  for _index_0 = 1, #_list_0 do
+    local nom = _list_0[_index_0]
+    helpers.assertTrue(trav:find(nom, 1, true) ~= nil, "mentionne " .. tostring(nom))
+  end
+end))
+push(helpers.runTest("traversal : cite la limite de 200 coups", function()
+  return helpers.assertTrue(trav:find("200", 1, true) ~= nil, "mentionne la limite de 200")
 end))
 if not helpers.report(results) then
   os.exit(1)
