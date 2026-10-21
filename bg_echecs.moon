@@ -644,21 +644,24 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
     true
 
   .generer_position_960 = (n) =>
-    pieces = {nil, nil, nil, nil, nil, nil, nil, nil}
+    -- `rangs` et non `pieces` : `pieces` est la table de fabrique des pièces
+    -- du module, qu'une affectation directe écraserait (toute création de
+    -- plateau échouait ensuite, y compris `disposer_960`).
+    rangs = {nil, nil, nil, nil, nil, nil, nil, nil}
     -- light-squared bishop first
     lb = n % 4
     n = math.floor(n / 4)
-    pieces[lb*2 + 2] = "B"
+    rangs[lb*2 + 2] = "B"
     db = n % 4
     n = math.floor(n / 4)
-    pieces[db*2 + 1] = "B"
+    rangs[db*2 + 1] = "B"
     -- queen
-    empties = [i for i=1,8 when pieces[i] == nil]
+    empties = [i for i=1,8 when rangs[i] == nil]
     q = n % 6
     n = math.floor(n / 6)
-    pieces[empties[q+1]] = "Q"
+    rangs[empties[q+1]] = "Q"
     -- knights
-    empties = [i for i=1,8 when pieces[i] == nil]
+    empties = [i for i=1,8 when rangs[i] == nil]
     combos = {}
     for a=1,#empties
       for b=a+1,#empties
@@ -666,14 +669,14 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
     k = n % 10
     n = math.floor(n / 10)
     a, b = combos[k+1][1], combos[k+1][2]
-    pieces[empties[a]] = "N"
-    pieces[empties[b]] = "N"
+    rangs[empties[a]] = "N"
+    rangs[empties[b]] = "N"
     -- rooks and king
-    empties = [i for i=1,8 when pieces[i] == nil]
-    pieces[empties[1]] = "R"
-    pieces[empties[2]] = "K"
-    pieces[empties[3]] = "R"
-    table.concat pieces
+    empties = [i for i=1,8 when rangs[i] == nil]
+    rangs[empties[1]] = "R"
+    rangs[empties[2]] = "K"
+    rangs[empties[3]] = "R"
+    concat rangs
 
   .tirer_position_960 = =>
     @generer_position_960 math.random(0, 959)

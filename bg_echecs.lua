@@ -1411,7 +1411,7 @@ do
     return true
   end
   _with_0.generer_position_960 = function(self, n)
-    pieces = {
+    local rangs = {
       nil,
       nil,
       nil,
@@ -1423,16 +1423,16 @@ do
     }
     local lb = n % 4
     n = math.floor(n / 4)
-    pieces[lb * 2 + 2] = "B"
+    rangs[lb * 2 + 2] = "B"
     local db = n % 4
     n = math.floor(n / 4)
-    pieces[db * 2 + 1] = "B"
+    rangs[db * 2 + 1] = "B"
     local empties
     do
       local _accum_0 = { }
       local _len_0 = 1
       for i = 1, 8 do
-        if pieces[i] == nil then
+        if rangs[i] == nil then
           _accum_0[_len_0] = i
           _len_0 = _len_0 + 1
         end
@@ -1441,12 +1441,12 @@ do
     end
     local q = n % 6
     n = math.floor(n / 6)
-    pieces[empties[q + 1]] = "Q"
+    rangs[empties[q + 1]] = "Q"
     do
       local _accum_0 = { }
       local _len_0 = 1
       for i = 1, 8 do
-        if pieces[i] == nil then
+        if rangs[i] == nil then
           _accum_0[_len_0] = i
           _len_0 = _len_0 + 1
         end
@@ -1465,23 +1465,23 @@ do
     local k = n % 10
     n = math.floor(n / 10)
     local a, b = combos[k + 1][1], combos[k + 1][2]
-    pieces[empties[a]] = "N"
-    pieces[empties[b]] = "N"
+    rangs[empties[a]] = "N"
+    rangs[empties[b]] = "N"
     do
       local _accum_0 = { }
       local _len_0 = 1
       for i = 1, 8 do
-        if pieces[i] == nil then
+        if rangs[i] == nil then
           _accum_0[_len_0] = i
           _len_0 = _len_0 + 1
         end
       end
       empties = _accum_0
     end
-    pieces[empties[1]] = "R"
-    pieces[empties[2]] = "K"
-    pieces[empties[3]] = "R"
-    return table.concat(pieces)
+    rangs[empties[1]] = "R"
+    rangs[empties[2]] = "K"
+    rangs[empties[3]] = "R"
+    return concat(rangs)
   end
   _with_0.tirer_position_960 = function(self)
     return self:generer_position_960(math.random(0, 959))
