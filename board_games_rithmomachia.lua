@@ -232,6 +232,306 @@ sprite_pour = function(piece, u, sombre)
   end
   return sp
 end
+local PYRAMIDES_REPLI = {
+  [BLANC] = {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "triangle",
+      valeur = 25
+    },
+    {
+      forme = "triangle",
+      valeur = 36
+    },
+    {
+      forme = "carre",
+      valeur = 49
+    },
+    {
+      forme = "carre",
+      valeur = 64
+    }
+  },
+  [NOIR] = {
+    {
+      forme = "rond",
+      valeur = 1
+    },
+    {
+      forme = "rond",
+      valeur = 4
+    },
+    {
+      forme = "triangle",
+      valeur = 9
+    },
+    {
+      forme = "triangle",
+      valeur = 16
+    },
+    {
+      forme = "carre",
+      valeur = 25
+    },
+    {
+      forme = "carre",
+      valeur = 36
+    }
+  }
+}
+local origine_pyramides = nil
+local pyramides_origine
+pyramides_origine = function()
+  if origine_pyramides then
+    return origine_pyramides
+  end
+  local lu = { }
+  local ok, neuf = pcall(Moteur.nouveau, { })
+  if ok and type(neuf) == "table" and neuf.piece then
+    local _list_0 = {
+      BLANC,
+      NOIR
+    }
+    for _index_0 = 1, #_list_0 do
+      local j = _list_0[_index_0]
+      for y = 1, ROWS do
+        for x = 1, COLS do
+          local _continue_0 = false
+          repeat
+            local p = neuf:piece(x, y)
+            if not (p and p.forme == "pyramide" and p.couleur == j) then
+              _continue_0 = true
+              break
+            end
+            do
+              local _accum_0 = { }
+              local _len_0 = 1
+              local _list_1 = p.etages
+              for _index_1 = 1, #_list_1 do
+                local e = _list_1[_index_1]
+                _accum_0[_len_0] = {
+                  forme = e.forme,
+                  valeur = e.valeur
+                }
+                _len_0 = _len_0 + 1
+              end
+              lu[j] = _accum_0
+            end
+            _continue_0 = true
+          until true
+          if not _continue_0 then
+            break
+          end
+        end
+      end
+    end
+  end
+  origine_pyramides = { }
+  local _list_0 = {
+    BLANC,
+    NOIR
+  }
+  for _index_0 = 1, #_list_0 do
+    local j = _list_0[_index_0]
+    local etages = lu[j]
+    if not etages or #etages == 0 then
+      etages = PYRAMIDES_REPLI[j]
+    end
+    origine_pyramides[j] = etages
+  end
+  return origine_pyramides
+end
+local cle_etage
+cle_etage = function(etage)
+  return tostring(etage.forme) .. "|" .. tostring(etage.valeur)
+end
+local etages_pyramides
+etages_pyramides = function(jeu)
+  if not (jeu) then
+    jeu = S.jeu
+  end
+  local restants = {
+    [BLANC] = { },
+    [NOIR] = { }
+  }
+  if jeu and jeu.piece then
+    for y = 1, ROWS do
+      for x = 1, COLS do
+        local _continue_0 = false
+        repeat
+          local p = jeu:piece(x, y)
+          if not (p and p.forme == "pyramide" and restants[p.couleur]) then
+            _continue_0 = true
+            break
+          end
+          local etages = p.etages or { }
+          for _index_0 = 1, #etages do
+            local e = etages[_index_0]
+            restants[p.couleur][cle_etage(e)] = true
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
+      end
+    end
+  end
+  local origines = pyramides_origine()
+  local lignes = { }
+  local _list_0 = {
+    BLANC,
+    NOIR
+  }
+  for _index_0 = 1, #_list_0 do
+    local j = _list_0[_index_0]
+    local etages = { }
+    local total = 0
+    local _list_1 = origines[j]
+    for _index_1 = 1, #_list_1 do
+      local o = _list_1[_index_1]
+      local present = restants[j][cle_etage(o)] == true
+      if present then
+        total = total + o.valeur
+      end
+      etages[#etages + 1] = {
+        forme = o.forme,
+        valeur = o.valeur,
+        present = present
+      }
+    end
+    lignes[#lignes + 1] = {
+      couleur = j,
+      etiquette = j == BLANC and "Blancs" or "Noirs",
+      etages = etages,
+      total = total
+    }
+  end
+  return lignes
+end
+local APERCU_COLONNES = 6
+local APERCU_PIECE_MAX = 48
+local APERCU_ECART = 3
+local APERCU_MARGE = 2
+local GEOMETRIE_NULLE = {
+  largeur = 0,
+  piece = 0,
+  etiquette = 0,
+  total = 0,
+  x_etages = 0,
+  x_total = 0,
+  pas = 0,
+  ligne_h = 0,
+  police = 0,
+  hauteur = 0
+}
+local geometrie_apercu
+geometrie_apercu = function(largeur, hauteur_dispo)
+  if hauteur_dispo == nil then
+    hauteur_dispo = nil
+  end
+  largeur = floor(max(0, type(largeur) == "number" and largeur or 0))
+  if largeur < 1 then
+    return GEOMETRIE_NULLE
+  end
+  local piece = floor((largeur - 2 * APERCU_MARGE - (APERCU_COLONNES + 1) * APERCU_ECART) / (APERCU_COLONNES + 3))
+  piece = min(APERCU_PIECE_MAX, piece)
+  piece = max(4, piece)
+  if hauteur_dispo then
+    piece = max(4, min(piece, floor(hauteur_dispo / 2) - APERCU_ECART))
+  end
+  local etiquette = floor(piece * 1.8)
+  local total = floor(piece * 1.0)
+  local x_etages = APERCU_MARGE + etiquette + APERCU_ECART
+  local x_total = largeur - APERCU_MARGE - total
+  local place = x_total - APERCU_ECART - x_etages - APERCU_COLONNES * piece
+  local pas = piece + APERCU_ECART
+  if APERCU_COLONNES > 1 and place > 0 then
+    pas = pas + floor(place / (APERCU_COLONNES - 1))
+  end
+  local ligne_h = piece + max(4, floor(piece * 0.3))
+  return {
+    largeur = largeur,
+    piece = piece,
+    etiquette = etiquette,
+    total = total,
+    x_etages = x_etages,
+    x_total = x_total,
+    pas = pas,
+    ligne_h = ligne_h,
+    police = max(8, floor(piece * 0.45)),
+    hauteur = 2 * ligne_h
+  }
+end
+local faces_apercu = { }
+local face_apercu
+face_apercu = function(px)
+  local taille = ui_common.taille_px_vers_police(max(8, floor(px)))
+  local face = faces_apercu[taille]
+  if not (face) then
+    face = Font:getFace("scfont", taille)
+    faces_apercu[taille] = face
+  end
+  return face
+end
+local texte_centre
+texte_centre = function(bb, cx, cy, r, face, texte, c)
+  local fw = max(1, floor(r * 0.5))
+  local dx = floor((fw * 0.9 * #texte) / 2)
+  RenderText:renderUtf8Text(bb, cx - dx, cy + fw, face, texte, true, true, c)
+  return true
+end
+local dessiner_etage
+dessiner_etage = function(bb, etage, couleur, piece, cx, cy, face)
+  local r = max(1, floor(piece * 0.4))
+  local noir = couleur == NOIR
+  if etage.present then
+    local c = noir and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    if not (noir) then
+      peindre_forme(bb, etage.forme, cx, cy, r + 2, Blitbuffer.COLOR_BLACK)
+    end
+    peindre_forme(bb, etage.forme, cx, cy, r, c)
+    local tc = noir and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    texte_centre(bb, cx, cy, r, face, tostring(etage.valeur), tc)
+  else
+    peindre_forme(bb, etage.forme, cx, cy, r, Blitbuffer.COLOR_GRAY)
+    texte_centre(bb, cx, cy, r, face, tostring(etage.valeur), Blitbuffer.COLOR_GRAY)
+    bb:paintRect(cx - r - 2, cy - 1, 2 * r + 4, 2, Blitbuffer.COLOR_BLACK)
+  end
+  return true
+end
+local dessiner_apercu
+dessiner_apercu = function(bb, rect)
+  if not (bb and rect) then
+    return nil
+  end
+  local largeur = rect.w or rect.width or 0
+  local hauteur = rect.h or rect.height or 0
+  local g = geometrie_apercu(largeur, hauteur)
+  if g.piece <= 0 or g.hauteur <= 0 then
+    return nil
+  end
+  bb:fill(Blitbuffer.COLOR_WHITE)
+  local face_libelle = face_apercu(g.police)
+  local face_chiffre = face_apercu(g.piece * 0.28)
+  local ligne_h = max(1, floor(hauteur / 2))
+  local lignes = etages_pyramides(S.jeu)
+  for i, ligne in ipairs(lignes) do
+    local cy = floor(ligne_h * (i - 0.5))
+    RenderText:renderUtf8Text(bb, APERCU_MARGE, cy + floor(g.police * 0.35), face_libelle, ligne.etiquette, true, true, Blitbuffer.COLOR_BLACK)
+    for k, etage in ipairs(ligne.etages) do
+      local cx = g.x_etages + floor((k - 1) * g.pas + g.piece / 2)
+      dessiner_etage(bb, etage, ligne.couleur, g.piece, cx, cy, face_chiffre)
+    end
+    local texte = tostring(ligne.total)
+    local chasse = floor(g.police * 0.6 * #texte)
+    RenderText:renderUtf8Text(bb, g.x_total + max(0, floor((g.total - chasse) / 2)), cy + floor(g.police * 0.35), face_libelle, texte, true, true, Blitbuffer.COLOR_BLACK)
+  end
+  return true
+end
 local sans_verification = false
 local REGLE_SANS_VERIFICATION = "rithmomachia_sans_verification"
 local lire_reglage_sans_verification
@@ -1012,6 +1312,14 @@ def = {
   texte_lignes = 8,
   texte_min_car = 40,
   machine_possible = true,
+  apercu = {
+    hauteur = function(largeur)
+      return geometrie_apercu(largeur).hauteur
+    end,
+    dessiner = function(bb, rect)
+      return dessiner_apercu(bb, rect)
+    end
+  },
   orientation = function(cfg)
     S.cfg_actuel = cfg
     return cfg.machine and cfg.joueur == BLANC or false
@@ -1445,6 +1753,9 @@ local UI = {
   mode_reintroduction = mode_reintroduction,
   show_rules = show_rules,
   construire_sprite = construire_sprite,
+  etages_pyramides = etages_pyramides,
+  geometrie_apercu = geometrie_apercu,
+  pyramides_origine = pyramides_origine,
   codage_coup = codage_coup,
   case_nom = case_nom,
   selectionner = selectionner,

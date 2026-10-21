@@ -278,6 +278,211 @@ sprite_pour = (piece, u, sombre) ->
     cache[par] = sp
   sp
 
+-- ===========================================================================
+-- Apercu de marge (def.apercu) : les etages des DEUX pyramides
+-- ===========================================================================
+-- Deux rangees (« Blancs », puis « Noirs »), chacune montrant les etages
+-- d'ORIGINE de la pyramide dans l'ordre du jeu, puis le TOTAL restant. Chaque
+-- etage est peint comme la piece du plateau (meme `peindre_forme`, memes
+-- couleurs : forme de la couleur de la piece, contour noir pour les blanches,
+-- chiffre contraste) ; un etage CAPTURE est estompe (gris) et BARRE. Une
+-- pyramide absente du plateau barre tous ses etages et met le total a 0.
+--
+-- Contrat de la base (bg_plateau) : `def.apercu = {hauteur: (largeur) -> px,
+-- dessiner: (bb, rect) -> nil}` ; `dessiner` peint dans un Blitbuffer de la
+-- taille EXACTE de `rect`, en coordonnees LOCALES 0..w-1 / 0..h-1.
+--
+-- Etages d'origine : ai_rithmomachia ne les exporte pas (PYRAMIDE_BLANCHE /
+-- PYRAMIDE_NOIRE y sont des locales, l. 202-203). On les relit donc dans une
+-- partie NEUVE du moteur — seule autorite, comme rithmomachia.csv pour la
+-- disposition — et PYRAMIDES_REPLI n'est qu'un repli (moteur impossible a
+-- instancier) recopie de ces deux lignes.
+PYRAMIDES_REPLI = {
+  [BLANC]: {
+    {forme: "rond", valeur: 16}
+    {forme: "triangle", valeur: 25}
+    {forme: "triangle", valeur: 36}
+    {forme: "carre", valeur: 49}
+    {forme: "carre", valeur: 64}
+  }
+  [NOIR]: {
+    {forme: "rond", valeur: 1}
+    {forme: "rond", valeur: 4}
+    {forme: "triangle", valeur: 9}
+    {forme: "triangle", valeur: 16}
+    {forme: "carre", valeur: 25}
+    {forme: "carre", valeur: 36}
+  }
+}
+
+origine_pyramides = nil
+
+-- Etages d'origine des deux pyramides, lus UNE seule fois dans une partie
+-- neuve du moteur (nil si le moteur ne s'instancie pas : repli plus bas).
+pyramides_origine = ->
+  return origine_pyramides if origine_pyramides
+  lu = {}
+  ok, neuf = pcall Moteur.nouveau, {}
+  if ok and type(neuf) == "table" and neuf.piece
+    for j in *{BLANC, NOIR}
+      for y = 1, ROWS
+        for x = 1, COLS
+          p = neuf\piece x, y
+          continue unless p and p.forme == "pyramide" and p.couleur == j
+          lu[j] = [{forme: e.forme, valeur: e.valeur} for e in *p.etages]
+  origine_pyramides = {}
+  for j in *{BLANC, NOIR}
+    etages = lu[j]
+    etages = PYRAMIDES_REPLI[j] if not etages or #etages == 0
+    origine_pyramides[j] = etages
+  origine_pyramides
+
+-- Cle d'un etage : la FORME compte autant que la VALEUR. Les deux pyramides
+-- partagent des valeurs (25, 36) sous des formes differentes : « present »
+-- ne se deduit JAMAIS de la seule valeur.
+cle_etage = (etage) -> "#{etage.forme}|#{etage.valeur}"
+
+-- Etat des etages des deux pyramides pour l'apercu. PUR : ne touche a aucun
+-- Blitbuffer ni a aucune police, lit seulement le plateau de `jeu` (defaut :
+-- la partie en cours). Rend une liste dans l'ordre d'affichage :
+--   { {couleur, etiquette, etages = {{forme, valeur, present}}, total}, ... }
+-- `present` = l'etage est encore sur une pyramide de cette couleur (union des
+-- pyramides de la couleur : une seule en pratique). `total` = somme des
+-- valeurs restantes (0 si la pyramide n'est plus sur le plateau).
+etages_pyramides = (jeu) ->
+  jeu = S.jeu unless jeu
+  restants = {[BLANC]: {}, [NOIR]: {}}
+  if jeu and jeu.piece
+    for y = 1, ROWS
+      for x = 1, COLS
+        p = jeu\piece x, y
+        continue unless p and p.forme == "pyramide" and restants[p.couleur]
+        etages = p.etages or {}
+        for e in *etages
+          restants[p.couleur][cle_etage e] = true
+  origines = pyramides_origine!
+  lignes = {}
+  for j in *{BLANC, NOIR}
+    etages = {}
+    total = 0
+    for o in *origines[j]
+      present = restants[j][cle_etage o] == true
+      total += o.valeur if present
+      etages[#etages + 1] = {forme: o.forme, valeur: o.valeur, present: present}
+    lignes[#lignes + 1] = {
+      couleur: j
+      etiquette: j == BLANC and "Blancs" or "Noirs"
+      :etages
+      :total
+    }
+  lignes
+
+-- Geometrie de l'apercu : tout se deduit de la LARGEUR disponible, de sorte
+-- qu'etiquette + six etages + total tiennent sur une rangee. La taille de
+-- piece s'adapte a la largeur et reste bornee par APERCU_PIECE_MAX ;
+-- `hauteur_dispo` (facultatif) la borne en plus a la bande reellement offerte
+-- par la base. Pure (ni police ni tampon).
+APERCU_COLONNES = 6     -- etages a loger sur une rangee (maximum du jeu)
+APERCU_PIECE_MAX = 48   -- diametre maximal d'un etage (px)
+APERCU_ECART = 3        -- ecart minimal entre etages / colonnes (px)
+APERCU_MARGE = 2        -- marge interieure de l'apercu (px)
+
+GEOMETRIE_NULLE = {
+  largeur: 0, piece: 0, etiquette: 0, total: 0, x_etages: 0, x_total: 0,
+  pas: 0, ligne_h: 0, police: 0, hauteur: 0
+}
+
+geometrie_apercu = (largeur, hauteur_dispo=nil) ->
+  largeur = floor(max(0, type(largeur) == "number" and largeur or 0))
+  return GEOMETRIE_NULLE if largeur < 1
+  piece = floor((largeur - 2 * APERCU_MARGE - (APERCU_COLONNES + 1) * APERCU_ECART) / (APERCU_COLONNES + 3))
+  piece = min(APERCU_PIECE_MAX, piece)
+  piece = max(4, piece)
+  if hauteur_dispo
+    piece = max(4, min(piece, floor(hauteur_dispo / 2) - APERCU_ECART))
+  etiquette = floor(piece * 1.8)  -- « Blancs » / « Noirs »
+  total = floor(piece * 1.0)      -- « 190 » / « 91 »
+  x_etages = APERCU_MARGE + etiquette + APERCU_ECART
+  x_total = largeur - APERCU_MARGE - total
+  place = x_total - APERCU_ECART - x_etages - APERCU_COLONNES * piece
+  pas = piece + APERCU_ECART
+  pas += floor(place / (APERCU_COLONNES - 1)) if APERCU_COLONNES > 1 and place > 0
+  ligne_h = piece + max(4, floor(piece * 0.3))
+  {
+    :largeur, :piece, :etiquette, :total, :x_etages, :x_total, :pas, :ligne_h
+    police: max(8, floor(piece * 0.45))
+    hauteur: 2 * ligne_h
+  }
+
+-- Polices de l'apercu, cachen par taille KOReader (la conversion px -> taille
+-- de police est celle du plateau : ui_common.taille_px_vers_police).
+faces_apercu = {}
+face_apercu = (px) ->
+  taille = ui_common.taille_px_vers_police(max(8, floor(px)))
+  face = faces_apercu[taille]
+  unless face
+    face = Font\getFace "scfont", taille
+    faces_apercu[taille] = face
+  face
+
+-- Chiffre centre dans la forme : MEME placement que `construire_sprite`
+-- (dx = demi-chasse estimee, baseline sous le centre).
+texte_centre = (bb, cx, cy, r, face, texte, c) ->
+  fw = max(1, floor(r * 0.5))
+  dx = floor((fw * 0.9 * #texte) / 2)
+  RenderText\renderUtf8Text bb, cx - dx, cy + fw, face, texte, true, true, c
+  true
+
+-- Peint un etage en coordonnees locales : forme PLEINE de la couleur de la
+-- piece, contour noir de 2 px pour les blanches, chiffre contraste — la regle
+-- exacte de `construire_sprite`. Etage absent : forme grise, chiffre gris et
+-- BARRE noire par-dessus (l'etage reste identifiable mais marque pris).
+dessiner_etage = (bb, etage, couleur, piece, cx, cy, face) ->
+  r = max(1, floor(piece * 0.4))
+  noir = couleur == NOIR
+  if etage.present
+    c = noir and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    peindre_forme bb, etage.forme, cx, cy, r + 2, Blitbuffer.COLOR_BLACK unless noir
+    peindre_forme bb, etage.forme, cx, cy, r, c
+    tc = noir and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    texte_centre bb, cx, cy, r, face, "#{etage.valeur}", tc
+  else
+    peindre_forme bb, etage.forme, cx, cy, r, Blitbuffer.COLOR_GRAY
+    texte_centre bb, cx, cy, r, face, "#{etage.valeur}", Blitbuffer.COLOR_GRAY
+    bb\paintRect cx - r - 2, cy - 1, 2 * r + 4, 2, Blitbuffer.COLOR_BLACK
+  true
+
+-- Remplit le tampon de l'apercu (coordonnees LOCALES). Ne leve jamais : une
+-- bande trop etroite ou trop basse ne peint simplement rien.
+dessiner_apercu = (bb, rect) ->
+  return nil unless bb and rect
+  largeur = rect.w or rect.width or 0
+  hauteur = rect.h or rect.height or 0
+  g = geometrie_apercu largeur, hauteur
+  return nil if g.piece <= 0 or g.hauteur <= 0
+  -- Fond clair, comme le plateau (le jeu se dessine toujours en clair, meme
+  -- en mode nuit : la base a rempli le tampon de la couleur opposee).
+  bb\fill Blitbuffer.COLOR_WHITE
+  face_libelle = face_apercu g.police
+  face_chiffre = face_apercu(g.piece * 0.28)
+  ligne_h = max(1, floor(hauteur / 2))
+  lignes = etages_pyramides S.jeu
+  for i, ligne in ipairs lignes
+    cy = floor(ligne_h * (i - 0.5))
+    -- Etiquette de la couleur, a gauche de la rangee.
+    RenderText\renderUtf8Text bb, APERCU_MARGE, cy + floor(g.police * 0.35),
+      face_libelle, ligne.etiquette, true, true, Blitbuffer.COLOR_BLACK
+    -- Etages, dans l'ordre d'origine.
+    for k, etage in ipairs ligne.etages
+      cx = g.x_etages + floor((k - 1) * g.pas + g.piece / 2)
+      dessiner_etage bb, etage, ligne.couleur, g.piece, cx, cy, face_chiffre
+    -- TOTAL restant, a droite de la rangee.
+    texte = "#{ligne.total}"
+    chasse = floor(g.police * 0.6 * #texte)
+    RenderText\renderUtf8Text bb, g.x_total + max(0, floor((g.total - chasse) / 2)),
+      cy + floor(g.police * 0.35), face_libelle, texte, true, true, Blitbuffer.COLOR_BLACK
+  true
+
 -- Bascule « Sans verification » (mode « coups libres » du moteur, cf.
 -- ai_rithmomachia). MEME mecanisme que la Rithmomachie des echecs
 -- (board_games_chess.moon) : la valeur par defaut est FAUSSE, c.-a-d.
@@ -946,6 +1151,13 @@ def = {
   texte_min_car: 40
   machine_possible: true
 
+  -- Apercu de marge (bg_plateau) : les etages des deux pyramides, avec le
+  -- total restant (voir « Apercu de marge » plus haut).
+  apercu: {
+    hauteur: (largeur) -> geometrie_apercu(largeur).hauteur
+    dessiner: (bb, rect) -> dessiner_apercu bb, rect
+  }
+
   -- Rithmomachie : le plateau n'est retourne que pour que l'humain VOIE SES
   -- PIECES EN BAS. Le plateau non retourne a les Noirs (y = 9..16) en bas
   -- (DISPOSITION, ai_rithmomachia) ; il faut donc le retourner (rotation de
@@ -1312,6 +1524,10 @@ UI = {
   :mode_reintroduction
   :show_rules
   :construire_sprite
+  -- Apercu de marge : logique pure et geometrie (testables sans tampon).
+  :etages_pyramides
+  :geometrie_apercu
+  :pyramides_origine
   :codage_coup
   :case_nom
   :selectionner

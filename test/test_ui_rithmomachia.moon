@@ -831,5 +831,127 @@ push helpers.runTest "sprites : cache par couleur de case (fond jamais contrasta
   helpers.assertTrue #([c for c in *blanche.cercles when c.couleur == NOIR_BB]) > 0,
     "pièce blanche : contour noir"
 
+-- ===================== 7) aperçu de marge (étages des deux pyramides) ======
+--
+-- `def.apercu` (contrat de bg_plateau) peint les étages d'ORIGINE des deux
+-- pyramides puis le TOTAL restant. La logique pure (`etages_pyramides`) et la
+-- géométrie (`geometrie_apercu`) se testent sans tampon ; le dessin se teste
+-- sur le faux Blitbuffer enregistreur de la section 6.
+
+-- Étages d'origine complets, dans l'ordre du jeu (mêmes listes que le moteur).
+ETAGES_BLANCS = {
+  {forme: "rond", valeur: 16}
+  {forme: "triangle", valeur: 25}
+  {forme: "triangle", valeur: 36}
+  {forme: "carre", valeur: 49}
+  {forme: "carre", valeur: 64}
+}
+ETAGES_NOIRS = {
+  {forme: "rond", valeur: 1}
+  {forme: "rond", valeur: 4}
+  {forme: "triangle", valeur: 9}
+  {forme: "triangle", valeur: 16}
+  {forme: "carre", valeur: 25}
+  {forme: "carre", valeur: 36}
+}
+
+-- Étages présents d'une ligne d'aperçu.
+presents = (ligne) -> [e for e in *ligne.etages when e.present]
+
+-- Étiqueté (forme, valeur) d'un étage, ou nil s'il n'est pas listé.
+etage_de = (ligne, forme, valeur) ->
+  for e in *ligne.etages
+    return e if e.forme == forme and e.valeur == valeur
+  nil
+
+push helpers.runTest "aperçu : position initiale -> 5 étages blancs (190), 6 noirs (91)", ->
+  lignes = Rith.UI.etages_pyramides Moteur.nouveau {}
+  helpers.assertEqual #lignes, 2, "deux rangées (Blancs puis Noirs)"
+  blanche, noire = lignes[1], lignes[2]
+  helpers.assertEqual blanche.couleur, B, "première rangée : les Blancs"
+  helpers.assertEqual noire.couleur, N, "seconde rangée : les Noirs"
+  helpers.assertEqual blanche.etiquette, "Blancs", "étiquette de la rangée blanche"
+  helpers.assertEqual noire.etiquette, "Noirs", "étiquette de la rangée noire"
+  helpers.assertEqual #blanche.etages, 5, "cinq étages blancs"
+  helpers.assertEqual #noire.etages, 6, "six étages noirs"
+  helpers.assertEqual #presents(blanche), 5, "tous les étages blancs sont présents"
+  helpers.assertEqual #presents(noire), 6, "tous les étages noirs sont présents"
+  helpers.assertEqual blanche.total, 190, "total blanc de la position initiale"
+  helpers.assertEqual noire.total, 91, "total noir de la position initiale"
+  -- Ordre d'affichage = ordre d'origine (du bas de la pyramide vers le haut).
+  for i, a in ipairs ETAGES_BLANCS
+    e = blanche.etages[i]
+    helpers.assertEqual e.forme, a.forme, "forme de l'étage blanc n°#{i}"
+    helpers.assertEqual e.valeur, a.valeur, "valeur de l'étage blanc n°#{i}"
+  for i, a in ipairs ETAGES_NOIRS
+    e = noire.etages[i]
+    helpers.assertEqual e.forme, a.forme, "forme de l'étage noir n°#{i}"
+    helpers.assertEqual e.valeur, a.valeur, "valeur de l'étage noir n°#{i}"
+
+push helpers.runTest "aperçu : étage blanc manquant -> present = false, total 154", ->
+  -- Pyramide blanche privée de son TRIANGLE 36 ; la pyramide NOIRE complète
+  -- est sur le plateau, donc son CARRÉ 36 y est : il ne doit PAS rendre
+  -- « présent » le triangle 36 blanc (la clé d'un étage est forme ET valeur).
+  sans_triangle = {
+    {forme: "rond", valeur: 16}
+    {forme: "triangle", valeur: 25}
+    {forme: "carre", valeur: 49}
+    {forme: "carre", valeur: 64}
+  }
+  ai = Moteur.vide!
+  ai\placer_pyramide B, 1, 4, sans_triangle
+  ai\placer_pyramide N, 1, 12, ETAGES_NOIRS
+  lignes = Rith.UI.etages_pyramides ai
+  blanche, noire = lignes[1], lignes[2]
+  perdu = etage_de blanche, "triangle", 36
+  helpers.assertTrue perdu != nil, "l'étage d'origine reste listé même absent"
+  helpers.assertFalse perdu.present, "triangle 36 blanc : étage capturé -> absent"
+  helpers.assertEqual blanche.total, 154, "total blanc : 190 - 36"
+  helpers.assertEqual #presents(blanche), 4, "les quatre autres étages blancs restent présents"
+  for a in *sans_triangle
+    e = etage_de blanche, a.forme, a.valeur
+    helpers.assertTrue e != nil and e.present, "étage blanc #{a.forme} #{a.valeur} présent"
+  -- Le carré 36 NOIR est présent : la comparaison distingue bien les formes.
+  noir36 = etage_de noire, "carre", 36
+  helpers.assertTrue noir36 != nil and noir36.present, "carré 36 noir présent"
+  helpers.assertEqual noire.total, 91, "total noir intact"
+
+push helpers.runTest "aperçu : pyramide noire absente du plateau -> 6 étages absents, total 0", ->
+  ai = Moteur.vide!
+  ai\placer_pyramide B, 1, 4, ETAGES_BLANCS
+  lignes = Rith.UI.etages_pyramides ai
+  blanche, noire = lignes[1], lignes[2]
+  helpers.assertEqual #noire.etages, 6, "les six étages d'origine restent listés"
+  helpers.assertEqual #presents(noire), 0, "aucun étage noir présent"
+  helpers.assertEqual noire.total, 0, "total noir nul (pyramide absente)"
+  helpers.assertEqual blanche.total, 190, "la rangée blanche n'est pas affectée"
+
+push helpers.runTest "aperçu : géométrie déduite de la largeur (344 px, 0 px)", ->
+  g = Rith.UI.geometrie_apercu 344, 120
+  helpers.assertTrue g.piece > 0, "taille de pièce strictement positive"
+  helpers.assertTrue g.piece <= 48, "taille de pièce bornée par le maximum (48 px)"
+  helpers.assertTrue g.hauteur > 0, "hauteur de bande strictement positive"
+  helpers.assertEqual g.largeur, 344, "largeur conservée"
+  -- La rangée complète (étiquette + six étages + total) tient dans la largeur.
+  helpers.assertTrue g.x_total + g.total <= g.largeur,
+    "x_total + total tient dans la largeur"
+  helpers.assertTrue g.x_etages + 6 * g.piece <= g.largeur,
+    "les six étages tiennent dans la largeur"
+  -- Le plafond de 48 px s'applique aussi sur une bande très large.
+  helpers.assertEqual Rith.UI.geometrie_apercu(2000).piece, 48, "plafond de 48 px sur large bande"
+  nulle = Rith.UI.geometrie_apercu 0, 120
+  helpers.assertEqual nulle.hauteur, 0, "largeur nulle : hauteur nulle"
+  helpers.assertEqual nulle.piece, 0, "largeur nulle : aucune pièce"
+
+push helpers.runTest "aperçu : def.apercu.dessiner sur un tampon 344×120 sans erreur", ->
+  preparer Moteur.nouveau {}
+  bb = BB.new 344, 120
+  ok, res = pcall Rith.def.apercu.dessiner, bb, {x: 0, y: 0, w: 344, h: 120}
+  helpers.assertTrue ok, "dessiner ne lève pas d'erreur : #{res}"
+  helpers.assertEqual res, true, "dessiner peint réellement la bande (pas de sortie muette)"
+  hauteur = Rith.def.apercu.hauteur 344
+  helpers.assertTrue hauteur > 0, "hauteur annoncée strictement positive"
+  helpers.assertTrue hauteur <= 120, "hauteur annoncée contenue dans la bande de test"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
