@@ -2754,6 +2754,8 @@ push(helpers.runTest("analyse-coup : la ligne arrive avec l'évaluation (retard)
   helpers.assertTrue((texte:find("meilleur : c1")), "et le meilleur coup du moteur")
   helpers.assertEqual(dessine_appels, dessins_avant, "seul le texte est rafraîchi")
   helpers.assertEqual(o._statut_affiche, texte, "le texte affiché porte la qualification")
+  local uim = package.loaded["ui/uimanager"]
+  helpers.assertTrue(uim.dirties[#uim.dirties] == o, "setDirty sur la fenêtre du plateau")
   return vider_options()
 end))
 push(helpers.runTest("analyse-coup : fenêtre fermée -> aucun rafraîchissement", function()

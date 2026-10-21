@@ -1457,7 +1457,9 @@ do
     end
     self._statut_affiche = t
     self.texte:setText(t)
-    UIManager:setDirty(self.texte)
+    UIManager:setDirty(self, function()
+      return "ui", (self.texte.dimen or (self[1] and self[1][1] and self[1][1].dimen))
+    end)
     return true
   end
   _with_0.redessiner = function(self)

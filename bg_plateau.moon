@@ -1415,7 +1415,12 @@ BasePlateau = with InputContainer\extend
     return false unless @texte and t != @_statut_affiche
     @_statut_affiche = t
     @texte\setText t
-    UIManager\setDirty @texte
+    -- `setDirty` vise une FENÊTRE : le texte d'état n'en est pas une (c'est un
+    -- enfant de l'OverlapGroup du plateau), si bien que `setDirty @texte` ne
+    -- repeignait rien — la ligne d'analyse n'apparaissait qu'au redessin
+    -- suivant (vu dans l'émulateur). On marque la fenêtre du plateau, limitée
+    -- au cadre du texte quand il est connu.
+    UIManager\setDirty @, -> "ui", (@texte.dimen or (@[1] and @[1][1] and @[1][1].dimen))
     true
 
   .redessiner = =>

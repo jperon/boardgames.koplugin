@@ -657,7 +657,13 @@ Elles sont additives et sans effet sur les autres jeux.
    Il est désormais rendu tel quel ; `test_eval_search` attendait la valeur
    fausse et a été corrigé.
 
-Aucune autre modification de la base n'est prévue. Si une cinquième devenait
+5. **`bg_plateau.moon`** (correctif, 2026-10-21, vu dans l'émulateur) :
+   `apres_eval_fond` marquait `@texte` par `setDirty`, or le texte d'état n'est
+   pas une fenêtre KOReader : la ligne « Évaluer chaque coup » n'apparaissait
+   qu'au redessin suivant, pour tous les jeux. La fenêtre du plateau est
+   désormais marquée, limitée au cadre du texte.
+
+Aucune autre modification de la base n'est prévue. Si une sixième devenait
 nécessaire, la documenter ici **avant** de la coder.
 
 ## 11. Résolution des doutes

@@ -1894,6 +1894,10 @@ push helpers.runTest "analyse-coup : la ligne arrive avec l'évaluation (retard)
   -- Le texte AFFICHÉ a bien été mis à jour par le rappel `apres_eval` (et non
   -- par un redessin du plateau) : il vaut le statut courant.
   helpers.assertEqual o._statut_affiche, texte, "le texte affiché porte la qualification"
+  -- Le rafraîchissement vise la FENÊTRE du plateau (setDirty sur le widget de
+  -- texte, qui n'est pas une fenêtre, ne repeignait rien dans KOReader).
+  uim = package.loaded["ui/uimanager"]
+  helpers.assertTrue uim.dirties[#uim.dirties] == o, "setDirty sur la fenêtre du plateau"
   vider_options!
 
 push helpers.runTest "analyse-coup : fenêtre fermée -> aucun rafraîchissement", ->
