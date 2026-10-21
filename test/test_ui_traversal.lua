@@ -260,7 +260,7 @@ push(helpers.runTest("attaque : dialogue modal de calcul, « Attaquer » joue la
   helpers.assertEqual(#UI.affichages, 1, "un seul dialogue")
   local d = affiche()
   helpers.assertTrue(d.modal, "dialogue modal (plateau modal)")
-  helpers.assertEqual(d.title, "Votre Avant-garde : force 2 contre Explorateur : force 1 → prise", "le calcul est le titre du dialogue")
+  helpers.assertEqual(d.title, "Votre Avant-garde : 2 = 2 — Explorateur : 1 = 1 → Explorateur prise.", "le calcul est le titre du dialogue")
   helpers.assertEqual(def.coups_joues(), 0, "rien n'est joué avant le choix")
   helpers.assertEqual(base_factice.appels, 0, "la base n'est pas encore sollicitée")
   local attaquer = bouton_de(d, "Attaquer")
@@ -1003,6 +1003,46 @@ push(helpers.runTest("analyse : bg_eval_search sur une position de Traversal", f
   local r2 = evaluer(fin)
   helpers.assertTrue(r2.terminale, "fin de partie terminale")
   return helpers.assertEqual(r2.wp, 0, "le camp au trait (noirs) a perdu")
+end))
+push(helpers.runTest("attaque : le dialogue detaille le calcul de combat", function()
+  local M = require("board_games_traversal")
+  local hs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for y = 1, 10 do
+      do
+        local _accum_1 = { }
+        local _len_1 = 1
+        for x = 1, 10 do
+          _accum_1[_len_1] = 0
+          _len_1 = _len_1 + 1
+        end
+        _accum_0[_len_0] = _accum_1
+      end
+      _len_0 = _len_0 + 1
+    end
+    hs = _accum_0
+  end
+  hs[10][1] = 1
+  local jeu = Traversal.vide(hs, 1)
+  jeu:poser(1, 10, "avant_garde", 1)
+  jeu:poser(2, 7, "explorateur", 1)
+  jeu:poser(1, 7, "sentinelle", 2)
+  jeu:poser(1, 6, "explorateur", 2)
+  M.S.jeu = jeu
+  local coup = nil
+  local _list_0 = jeu:coups()
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    if c.genre == "attaque" and c.x1 == 1 and c.y1 == 10 and c.x2 == 1 and c.y2 == 7 then
+      coup = c
+    end
+  end
+  helpers.assertTrue(coup ~= nil, "attaque a1xa4 proposee")
+  helpers.assertEqual(coup.force_att, 5, "2 + 1 hauteur + 1 allie + 1 charge")
+  helpers.assertEqual(coup.force_def, 4, "3 + 1 renfort")
+  return helpers.assertEqual(M.detail_combat(coup), "Votre Avant-garde : 2 +1 (hauteur) +1 (allié en b4) +1 (charge) = 5 — Sentinelle : 3 +1 (renfort en a5) = 4 → Sentinelle prise.", "texte du calcul")
 end))
 if not helpers.report(results) then
   os.exit(1)

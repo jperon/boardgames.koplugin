@@ -221,7 +221,7 @@ push helpers.runTest "attaque : dialogue modal de calcul, « Attaquer » joue la
   d = affiche!
   helpers.assertTrue d.modal, "dialogue modal (plateau modal)"
   helpers.assertEqual d.title,
-    "Votre Avant-garde : force 2 contre Explorateur : force 1 → prise",
+    "Votre Avant-garde : 2 = 2 — Explorateur : 1 = 1 → Explorateur prise.",
     "le calcul est le titre du dialogue"
   helpers.assertEqual def.coups_joues!, 0, "rien n'est joué avant le choix"
   helpers.assertEqual base_factice.appels, 0, "la base n'est pas encore sollicitée"
@@ -870,6 +870,27 @@ push helpers.runTest "analyse : bg_eval_search sur une position de Traversal", -
   r2 = evaluer fin
   helpers.assertTrue r2.terminale, "fin de partie terminale"
   helpers.assertEqual r2.wp, 0, "le camp au trait (noirs) a perdu"
+
+-- Detail du calcul de combat (spec §5.1) : chaque terme de la regle (force,
+-- hauteur de la case de depart, allie voisin de la cible, charge de
+-- l'Avant-garde ; renfort du defenseur), dont la somme vaut le total du moteur.
+push helpers.runTest "attaque : le dialogue detaille le calcul de combat", ->
+  M = require "board_games_traversal"
+  hs = [[0 for x = 1, 10] for y = 1, 10]
+  hs[10][1] = 1
+  jeu = Traversal.vide hs, 1
+  jeu\poser 1, 10, "avant_garde", 1
+  jeu\poser 2, 7, "explorateur", 1
+  jeu\poser 1, 7, "sentinelle", 2
+  jeu\poser 1, 6, "explorateur", 2
+  M.S.jeu = jeu
+  coup = nil
+  for c in *jeu\coups!
+    coup = c if c.genre == "attaque" and c.x1 == 1 and c.y1 == 10 and c.x2 == 1 and c.y2 == 7
+  helpers.assertTrue coup != nil, "attaque a1xa4 proposee"
+  helpers.assertEqual coup.force_att, 5, "2 + 1 hauteur + 1 allie + 1 charge"
+  helpers.assertEqual coup.force_def, 4, "3 + 1 renfort"
+  helpers.assertEqual M.detail_combat(coup), "Votre Avant-garde : 2 +1 (hauteur) +1 (allié en b4) +1 (charge) = 5 — Sentinelle : 3 +1 (renfort en a5) = 4 → Sentinelle prise.", "texte du calcul"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -247,11 +247,72 @@ actions_sur = function(x, y)
   end
   return actions
 end
+local VOISINS4 = {
+  {
+    1,
+    0
+  },
+  {
+    -1,
+    0
+  },
+  {
+    0,
+    1
+  },
+  {
+    0,
+    -1
+  }
+}
+local detail_combat
+detail_combat = function(coup)
+  local jeu = S.jeu
+  local p = jeu:piece(coup.x1, coup.y1)
+  local d = jeu:piece(coup.x2, coup.y2)
+  local termes = {
+    tostring(FORCE[p.type])
+  }
+  local somme = FORCE[p.type]
+  local ha = jeu:hauteur(coup.x1, coup.y1)
+  local hc = jeu:hauteur(coup.x2, coup.y2)
+  if ha > hc then
+    termes[#termes + 1] = "+1 (hauteur)"
+    somme = somme + 1
+  elseif ha < hc then
+    termes[#termes + 1] = "−1 (hauteur)"
+    somme = somme - 1
+  end
+  local renforts = { }
+  for _index_0 = 1, #VOISINS4 do
+    local v = VOISINS4[_index_0]
+    local vx, vy = coup.x2 + v[1], coup.y2 + v[2]
+    if vx >= 1 and vx <= TAILLE and vy >= 1 and vy <= TAILLE then
+      local q = jeu:piece(vx, vy)
+      if q and q.camp == p.camp and not (vx == coup.x1 and vy == coup.y1) then
+        termes[#termes + 1] = "+" .. tostring(FORCE[q.type]) .. " (allié en " .. tostring(case_nom(vx, vy)) .. ")"
+        somme = somme + FORCE[q.type]
+      elseif q and q.camp == d.camp then
+        renforts[#renforts + 1] = "+1 (renfort en " .. tostring(case_nom(vx, vy)) .. ")"
+      end
+    end
+  end
+  local charge = (coup.force_att or somme) - somme
+  if charge > 0 then
+    termes[#termes + 1] = "+" .. tostring(charge) .. " (charge)"
+  end
+  local defense = {
+    tostring(FORCE[d.type])
+  }
+  for _index_0 = 1, #renforts do
+    local r = renforts[_index_0]
+    defense[#defense + 1] = r
+  end
+  return "Votre " .. tostring(ETIQUETTE[p.type]) .. " : " .. tostring(concat(termes, ' ')) .. " = " .. tostring(coup.force_att) .. " — " .. tostring(ETIQUETTE[d.type]) .. " : " .. tostring(concat(defense, ' ')) .. " = " .. tostring(coup.force_def) .. " → " .. tostring(ETIQUETTE[d.type]) .. " prise."
+end
 local ouvrir_combat
 ouvrir_combat = function(coup)
-  local p = S.jeu:piece(coup.x1, coup.y1)
-  local d = coup.prise
-  local titre = "Votre " .. tostring(ETIQUETTE[p.type]) .. " : force " .. tostring(coup.force_att) .. " contre " .. tostring(ETIQUETTE[d.type]) .. " : force " .. tostring(coup.force_def) .. " → prise"
+  local titre = detail_combat(coup)
   fermer_dialogue()
   S.dialogue = ButtonDialog:new({
     title = titre,
@@ -955,5 +1016,6 @@ local Plateau = BasePlateau.etendre(def)
 return {
   Plateau = Plateau,
   def = def,
-  S = S
+  S = S,
+  detail_combat = detail_combat
 }

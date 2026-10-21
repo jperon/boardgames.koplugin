@@ -208,10 +208,45 @@ actions_sur = (x, y) ->
 -- Dialogue de calcul du combat (spec §5.1.3) : le calcul detaille EST le
 -- titre, puis « Attaquer » / « Annuler ». Modal : un plateau est un
 -- InputContainer modal (AGENTS.md « Dialogues sur un plateau modal »).
+-- Detail du calcul de combat (spec §5.1, exemple : « Votre Avant-garde : 2 +1
+-- (hauteur) +2 (allie en e5) = 5 — Sentinelle : 3 +1 (renfort en d4) = 4 → la
+-- Sentinelle est prise. »). Les termes sont ceux de la regle (spec §1,
+-- Combat) ; la charge de l'Avant-garde est ce qui reste entre le total du
+-- moteur et les autres termes (0 ou 1), si bien que le detail additionne
+-- toujours exactement au total du moteur.
+VOISINS4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+detail_combat = (coup) ->
+  jeu = S.jeu
+  p = jeu\piece coup.x1, coup.y1
+  d = jeu\piece coup.x2, coup.y2
+  termes = {"#{FORCE[p.type]}"}
+  somme = FORCE[p.type]
+  ha = jeu\hauteur coup.x1, coup.y1
+  hc = jeu\hauteur coup.x2, coup.y2
+  if ha > hc
+    termes[#termes + 1] = "+1 (hauteur)"
+    somme += 1
+  elseif ha < hc
+    termes[#termes + 1] = "−1 (hauteur)"
+    somme -= 1
+  renforts = {}
+  for v in *VOISINS4
+    vx, vy = coup.x2 + v[1], coup.y2 + v[2]
+    if vx >= 1 and vx <= TAILLE and vy >= 1 and vy <= TAILLE
+      q = jeu\piece vx, vy
+      if q and q.camp == p.camp and not (vx == coup.x1 and vy == coup.y1)
+        termes[#termes + 1] = "+#{FORCE[q.type]} (allié en #{case_nom vx, vy})"
+        somme += FORCE[q.type]
+      elseif q and q.camp == d.camp
+        renforts[#renforts + 1] = "+1 (renfort en #{case_nom vx, vy})"
+  charge = (coup.force_att or somme) - somme
+  termes[#termes + 1] = "+#{charge} (charge)" if charge > 0
+  defense = {"#{FORCE[d.type]}"}
+  defense[#defense + 1] = r for r in *renforts
+  "Votre #{ETIQUETTE[p.type]} : #{concat termes, ' '} = #{coup.force_att} — #{ETIQUETTE[d.type]} : #{concat defense, ' '} = #{coup.force_def} → #{ETIQUETTE[d.type]} prise."
+
 ouvrir_combat = (coup) ->
-  p = S.jeu\piece coup.x1, coup.y1
-  d = coup.prise
-  titre = "Votre #{ETIQUETTE[p.type]} : force #{coup.force_att} contre #{ETIQUETTE[d.type]} : force #{coup.force_def} → prise"
+  titre = detail_combat coup
   fermer_dialogue!
   S.dialogue = ButtonDialog\new {
     title: titre
@@ -745,4 +780,5 @@ Plateau = BasePlateau.etendre def
   :Plateau
   :def
   :S
+  :detail_combat
 }
