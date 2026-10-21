@@ -454,7 +454,11 @@ Session.etape = =>
     @abandonner "Analyse interrompue : rejeu coup par coup indisponible pour ce jeu"
     return false
   prefixe = [c for i, c in ipairs @coups when i <= @k]
-  ok, rejoue = pcall (-> @def.rejouer prefixe)
+  -- La config de la partie ARCHIVÉE est transmise (signature `def.rejouer
+  -- liste, config` de bg_plateau, comme la visionneuse) : un jeu dont la
+  -- position initiale en dépend (taille du Go, carte de Traversal) rejouerait
+  -- sinon sur la position courante, et l'analyse abandonnerait en silence.
+  ok, rejoue = pcall (-> @def.rejouer prefixe, @partie.config)
   unless ok
     @abandonner "Analyse interrompue : rejeu impossible (#{tostring rejoue})"
     return false

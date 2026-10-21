@@ -545,6 +545,22 @@ push helpers.runTest "analyser la partie en cours : pas de chemin transmis", ->
   helpers.assertEqual #recu[2].coups, 1, "le journal de la partie en cours transmis"
   package.loaded["bg_analyse_ui"] = nil
 
+push helpers.runTest "analyser : un abandon en cours de session est affiché", ->
+  nettoyer_archives!
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  horloge 1
+  archiver_faux {"c1", "c2"}, "1-0"
+  -- Session factice qui abandonne aussitôt (comme un coup illégal au rejeu)
+  -- puis une autre qui est annulée (nil, nil) : seule la première s'affiche.
+  package.loaded["bg_analyse_ui"] = {lancer: (base, partie, opts) ->
+    opts.fin nil, "Analyse interrompue : coup n°1 illégal (c1)"
+    {}}
+  a = ouvrir_actions o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups"
+  cliquer a, "Analyser"
+  m = message_recent "interrompue"
+  helpers.assertTrue m != nil and m.text != nil, "l'abandon est affiché"
+  package.loaded["bg_analyse_ui"] = nil
+
 push helpers.runTest "analyser : module absent -> « Analyse indisponible »", ->
   nettoyer_archives!
   o = construire {machine: false, joueur: 1, niveau: 5}

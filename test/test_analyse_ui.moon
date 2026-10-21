@@ -180,8 +180,9 @@ def = {
 
   -- Contrat du journal (Lot 1).
   coups: -> [c for c in *journal]
-  rejouer: (liste) ->
+  rejouer: (liste, config) ->
     releve.rejouer += 1
+    releve.config = config
     avant = {grille: [v for v in *grille], journal: [c for c in *journal], trait: trait}
     remise!
     for c in *liste
@@ -1205,5 +1206,21 @@ push helpers.runTest "déport : la session évalue dans un PROCESSUS FILS", ->
   helpers.assertEqual visionneuse.appels, 1, "visionneuse ouverte avec les annotations"
 
 os.execute "rm -rf #{BASE}"
+-- Le rejeu de l'analyse transmet la config de la partie ARCHIVÉE (carte de
+-- Traversal, taille du Go) : sans elle, le rejeu se faisait sur la position
+-- courante (coups illégaux, abandon silencieux, vu dans l'émulateur).
+push helpers.runTest "rejeu : la config de la partie archivée est transmise à rejouer", ->
+  raz!
+  base = construire!
+  ev = FauxEval.nouveau RESULTATS
+  uim = nouvel_uim!
+  ev.uim = uim
+  partie = {k, v for k, v in pairs PARTIE}
+  partie.config = {relief: "carte-de-l-archive"}
+  releve.config = nil
+  lancer_et_vider base, partie, {evaluateur: ev, uimanager: uim, forcer: true}
+  helpers.assertTrue releve.rejouer > 0, "la session a rejoué"
+  helpers.assertTrue releve.config != nil and releve.config.relief == "carte-de-l-archive", "config transmise"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -215,7 +215,12 @@ Parties.ouvrir = (base) ->
     fermer!
     ok, AnalyseUi = pcall require, "bg_analyse_ui"
     if ok and AnalyseUi and AnalyseUi.lancer
-      session, err = AnalyseUi.lancer base, partie
+      -- Un abandon EN COURS de session (coup illégal au rejeu, évaluateur
+      -- muet) n'était signalé à personne : on l'affiche aussi. Une
+      -- annulation par l'utilisateur rend (nil, nil) : rien à dire.
+      session, err = AnalyseUi.lancer base, partie, {
+        fin: (resultat, erreur) -> message erreur if erreur
+      }
       -- Un refus IMMÉDIAT (évaluateur indisponible, UIManager absent,
       -- Stockfish introuvable) était totalement SILENCIEUX : l'utilisateur
       -- croyait que le bouton ne répondait pas. On le dit.

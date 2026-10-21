@@ -233,8 +233,9 @@ local def = {
     end
     return _accum_0
   end,
-  rejouer = function(liste)
+  rejouer = function(liste, config)
     releve.rejouer = releve.rejouer + 1
+    releve.config = config
     local avant = {
       grille = (function()
         local _accum_0 = { }
@@ -1616,6 +1617,32 @@ push(helpers.runTest("déport : la session évalue dans un PROCESSUS FILS", func
   return helpers.assertEqual(visionneuse.appels, 1, "visionneuse ouverte avec les annotations")
 end))
 os.execute("rm -rf " .. tostring(BASE))
+push(helpers.runTest("rejeu : la config de la partie archivée est transmise à rejouer", function()
+  raz()
+  local base = construire()
+  local ev = FauxEval.nouveau(RESULTATS)
+  local uim = nouvel_uim()
+  ev.uim = uim
+  local partie
+  do
+    local _tbl_0 = { }
+    for k, v in pairs(PARTIE) do
+      _tbl_0[k] = v
+    end
+    partie = _tbl_0
+  end
+  partie.config = {
+    relief = "carte-de-l-archive"
+  }
+  releve.config = nil
+  lancer_et_vider(base, partie, {
+    evaluateur = ev,
+    uimanager = uim,
+    forcer = true
+  })
+  helpers.assertTrue(releve.rejouer > 0, "la session a rejoué")
+  return helpers.assertTrue(releve.config ~= nil and releve.config.relief == "carte-de-l-archive", "config transmise")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

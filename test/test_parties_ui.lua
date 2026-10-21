@@ -830,6 +830,30 @@ push(helpers.runTest("analyser la partie en cours : pas de chemin transmis", fun
   helpers.assertEqual(#recu[2].coups, 1, "le journal de la partie en cours transmis")
   package.loaded["bg_analyse_ui"] = nil
 end))
+push(helpers.runTest("analyser : un abandon en cours de session est affiché", function()
+  nettoyer_archives()
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  horloge(1)
+  archiver_faux({
+    "c1",
+    "c2"
+  }, "1-0")
+  package.loaded["bg_analyse_ui"] = {
+    lancer = function(base, partie, opts)
+      opts.fin(nil, "Analyse interrompue : coup n°1 illégal (c1)")
+      return { }
+    end
+  }
+  local a = ouvrir_actions(o, "2026-10-13 14:25 · Humain · 1-0 · 2 coups")
+  cliquer(a, "Analyser")
+  local m = message_recent("interrompue")
+  helpers.assertTrue(m ~= nil and m.text ~= nil, "l'abandon est affiché")
+  package.loaded["bg_analyse_ui"] = nil
+end))
 push(helpers.runTest("analyser : module absent -> « Analyse indisponible »", function()
   nettoyer_archives()
   local o = construire({

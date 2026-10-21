@@ -443,7 +443,7 @@ Session.etape = function(self)
     prefixe = _accum_0
   end
   local ok, rejoue = pcall((function()
-    return self.def.rejouer(prefixe)
+    return self.def.rejouer(prefixe, self.partie.config)
   end))
   if not (ok) then
     self:abandonner("Analyse interrompue : rejeu impossible (" .. tostring(tostring(rejoue)) .. ")")

@@ -663,7 +663,15 @@ Elles sont additives et sans effet sur les autres jeux.
    qu'au redessin suivant, pour tous les jeux. La fenêtre du plateau est
    désormais marquée, limitée au cadre du texte.
 
-Aucune autre modification de la base n'est prévue. Si une sixième devenait
+6. **`bg_analyse_ui.moon` / `bg_parties_ui.moon`** (correctifs, 2026-10-21,
+   vus dans l'émulateur) : l'analyse d'une partie archivée rejouait le
+   préfixe par `def.rejouer prefixe` SANS la config de l'archive (même défaut
+   que la visionneuse au point 2) : une partie de Traversal était rejouée sur
+   la carte courante, le premier coup devenait illégal, et l'abandon n'était
+   signalé à personne. `rejouer` reçoit désormais `partie.config`, et l'écran
+   des parties affiche l'erreur d'une session abandonnée.
+
+Aucune autre modification de la base n'est prévue. Si une septième devenait
 nécessaire, la documenter ici **avant** de la coder.
 
 ## 11. Résolution des doutes
