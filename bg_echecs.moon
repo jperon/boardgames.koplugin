@@ -417,3 +417,38 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
           return true, "#{menacee} #{menacee.position} menacée par #{piece} #{piece.position}"
         else
           return true, "case #{case} menacée par #{piece} #{piece.position}"
+
+  .generer_position_960 = (n) =>
+    pieces = {nil, nil, nil, nil, nil, nil, nil, nil}
+    -- light-squared bishop first
+    lb = n % 4
+    n = math.floor(n / 4)
+    pieces[lb*2 + 2] = "B"
+    db = n % 4
+    n = math.floor(n / 4)
+    pieces[db*2 + 1] = "B"
+    -- queen
+    empties = [i for i=1,8 when pieces[i] == nil]
+    q = n % 6
+    n = math.floor(n / 6)
+    pieces[empties[q+1]] = "Q"
+    -- knights
+    empties = [i for i=1,8 when pieces[i] == nil]
+    combos = {}
+    for a=1,#empties
+      for b=a+1,#empties
+        combos[#combos+1] = {a, b}
+    k = n % 10
+    n = math.floor(n / 10)
+    a, b = combos[k+1][1], combos[k+1][2]
+    pieces[empties[a]] = "N"
+    pieces[empties[b]] = "N"
+    -- rooks and king
+    empties = [i for i=1,8 when pieces[i] == nil]
+    pieces[empties[1]] = "R"
+    pieces[empties[2]] = "K"
+    pieces[empties[3]] = "R"
+    table.concat pieces
+
+  .tirer_position_960 = =>
+    @generer_position_960 math.random(0, 959)
