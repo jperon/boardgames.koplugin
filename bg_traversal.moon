@@ -11,13 +11,20 @@
 -- sentinelle sortie en premier, deux pièces sorties, élimination, limite de
 -- 200 coups, répétition, blocage.
 --
--- HORS PÉRIMÈTRE (prévu aux lots suivants) : journal, export / import,
--- générateur de terrain, hachage et évaluation.
+-- Sous-lot 1c (spec §3, §8.1, §8.2) : journal de coups bruts, export /
+-- import `.sav`, hachage Zobrist et évaluation, plus le constructeur
+-- `Traversal.commencer` adossé au générateur de terrain.
 --
 -- Représentation (spec §2) : `x` de 1 à 10 de gauche à droite, `y` de 1 à 10
 -- de haut en bas ; `hauteurs[y][x]` (entier) ; `plateau[y][x]` = nil |
 -- {type: "explorateur"|"avant_garde"|"sentinelle", camp: 1|2, id: n}.
 import abs from math
+import concat from table
+import bxor from require "bit"
+Recherche = require "bg_search"
+Notation = require "bg_notation"
+Terrain = require "bg_traversal_terrain"
+Zobrist = require "zobrist"
 
 Traversal = {}
 Traversal.__index = Traversal
@@ -39,6 +46,15 @@ DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 DIAGONALES = {{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}
 SAUTS = {{2, 0}, {-2, 0}, {0, 2}, {0, -2}}
 INF = 1e9
+-- Valeur de mat : la constante de `bg_search` (spec §3, contrat de recherche).
+MAT = Recherche.MAT
+-- Clés Zobrist (spec §3) : par case et état de pièce (camp × type), par camp
+-- au trait, par nombre de sorties d'un camp. Les hauteurs ne changent pas
+-- pendant une partie : aucune clé de relief n'est nécessaire.
+INDICE_TYPE = {explorateur: 1, avant_garde: 2, sentinelle: 3}
+ZPIECE = Zobrist.table 100, 6
+ZTRAIT = Zobrist.table 2, 1
+ZSORTIE = Zobrist.table 2, 6
 
 dans = (x, y) -> x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
 
@@ -60,6 +76,12 @@ nouveau = (hauteurs, joueur) ->
     nb_coups: 0
     pile: {}
     compteur: 0
+    -- Journal des coups bruts (spec §8.1) : jetons joués, dans l'ordre.
+    journal: {}
+    -- Camp au trait à la construction, mode de terrain et graine (spec §8.2).
+    joueur_initial: joueur or 1
+    mode: nil
+    graine: nil
     -- Historique des clés de position (spec §1, point 5) : une entrée par
     -- position, position initiale comprise ; `jouer` empile la clé
     -- d'après-coup, `annuler!` tronque à `historique_n`.
@@ -87,6 +109,20 @@ Traversal.depuis_hauteurs = (hauteurs, joueur=1) ->
 -- Plateau vide (tests) : les pièces se posent ensuite avec `poser`.
 Traversal.vide = (hauteurs, joueur=1) ->
   nouveau hauteurs, joueur
+
+-- Nouvelle partie (spec §3) : `opts` = {mode, graine, joueur}. Le terrain vient
+-- du générateur (`Terrain.generer`, mode « aleatoire » par défaut, graine
+-- `os.time` par défaut) ; le mode RÉSOLU et la graine sont mémorisés pour
+-- l'export `.sav` (spec §8.2).
+Traversal.commencer = (opts) ->
+  opts or= {}
+  mode = opts.mode or "aleatoire"
+  graine = opts.graine or os.time!
+  hauteurs, mode_resolu = Terrain.generer mode, graine
+  jeu = Traversal.depuis_hauteurs hauteurs, opts.joueur or 1
+  jeu.mode = mode_resolu
+  jeu.graine = graine
+  jeu
 
 -- Pose d'une pièce (spec §2) : `type` et `camp` explicites. Tant qu'aucun
 -- coup n'est joué, recalcule la dernière clé d'historique pour que les
@@ -151,6 +187,86 @@ Traversal.piece = (x, y) => @plateau[y][x]
 Traversal.joueur = => @trait
 Traversal.score = (camp) => @scores[camp]
 Traversal.sorties = => @liste_sorties
+
+-- Nom de case du journal (spec §8.1) : celui du camp 1, rangée 1 en bas
+-- (y moteur 10 → rangée 1). Les rangées virtuelles de sortie tombent hors
+-- plateau (y virtuel 0 → rangée 11, y virtuel 11 → rangée 0) : `Notation.nom`
+-- ne borne pas la rangée, il les nomme donc directement.
+nom_case = (x, y) -> Notation.nom x, y, TAILLE, false
+
+-- Jeton d'un coup (spec §8.1) : origine + destination, un `x` décoratif entre
+-- les deux pour une attaque. Ex. `e1e2`, `e1xe2`, `e10e11`, `e1e0`.
+Traversal.jeton = (coup) =>
+  depart = nom_case coup.x1, coup.y1
+  arrivee = nom_case coup.x2, coup.y2
+  if coup.genre == "attaque"
+    depart .. "x" .. arrivee
+  else
+    depart .. arrivee
+
+-- Coup de `coups!` correspondant à un jeton du journal, nil si le jeton n'est
+-- pas un coup légal de la position courante (jeton inconnu ou illégal).
+Traversal.coup_depuis_jeton = (s) =>
+  return nil unless s and s != ""
+  for coup in *@\coups!
+    return coup if @\jeton(coup) == s
+  nil
+
+-- Copie du journal des coups joués (jetons §8.1, dans l'ordre).
+Traversal.coups_joues = =>
+  copie = {}
+  for jeton in *@journal
+    copie[#copie + 1] = jeton
+  copie
+
+-- Export `.sav` (spec §8.2) : en-tête « joueur initial mode graine », journal
+-- joint par `|` (ligne vide si aucun coup), puis les 10 lignes de hauteurs.
+Traversal.exporter = =>
+  mode = @mode or "plat"
+  graine = @graine or 0
+  entete = "#{@joueur_initial} #{mode} #{graine}"
+  journal = concat @journal, "|"
+  "#{entete}\n#{journal}\n#{Terrain.vers_texte @hauteurs}"
+
+-- Rejeu d'un journal depuis la position de départ (spec §8.2) : source unique
+-- de vérité, l'état et l'historique de répétition se reconstruisent en
+-- rejouant. Renvoie le jeu, ou nil et un message d'erreur (jeton illégal).
+Traversal.rejouer = (hauteurs, joueur, jetons) ->
+  jeu = Traversal.depuis_hauteurs hauteurs, joueur
+  jetons or= {}
+  for i, jeton in ipairs jetons
+    coup = jeu\coup_depuis_jeton jeton
+    unless coup
+      return nil, "jeton illegal en position #{i} : « #{jeton} »"
+    jeu\jouer coup
+  jeu
+
+-- Import `.sav` (spec §8.2) : relit l'en-tête, les hauteurs, puis rejoue le
+-- journal. Renvoie le jeu, ou nil et un message d'erreur (texte mal formé,
+-- hauteurs invalides, jeton illégal).
+Traversal.importer = (texte) ->
+  return nil, "texte vide" unless texte and texte != ""
+  propre = texte\gsub "\r", ""
+  lignes = {}
+  for l in (propre .. "\n")\gmatch "(.-)\n"
+    lignes[#lignes + 1] = l
+  -- un unique saut de ligne final éventuel ne compte pas comme une ligne
+  if #lignes > 0 and lignes[#lignes] == ""
+    lignes[#lignes] = nil
+  if #lignes != TAILLE + 2
+    return nil, "nombre de lignes invalide : #{#lignes} (attendu #{TAILLE + 2})"
+  joueur, mode, graine = lignes[1]\match "^([12])%s+(%S+)%s+(%-?%d+)$"
+  return nil, "en-tete invalide : « #{lignes[1]} »" unless joueur
+  relief = {}
+  for i = 3, TAILLE + 2
+    relief[#relief + 1] = lignes[i]
+  hauteurs, err = Terrain.depuis_texte concat relief, "\n"
+  return nil, err unless hauteurs
+  jeu, err = Traversal.rejouer hauteurs, tonumber(joueur), Notation.separer lignes[2]
+  return nil, err unless jeu
+  jeu.mode = mode
+  jeu.graine = tonumber graine
+  jeu
 
 -- Parcours par coût croissant depuis la case de départ (spec §1) : pas
 -- orthogonaux de coût |Δh|+1, budget = mouvement de la pièce. Les cases
@@ -367,6 +483,7 @@ Traversal.jouer = (coup) =>
     trait_avant: @trait
     fini_avant: @fin_partie
     historique_n: #@historique
+    journal_avant: #@journal
   }
   if coup.genre == "sortie"
     @plateau[y1][x1] = nil
@@ -382,6 +499,7 @@ Traversal.jouer = (coup) =>
   @nb_coups += 1
   @trait = 3 - @trait
   @\verifier_fin coup, p
+  @journal[#@journal + 1] = @\jeton coup
   @pile[#@pile + 1] = enregistrement
   nil
 
@@ -504,6 +622,64 @@ Traversal.annuler = =>
   @fin_partie = e.fini_avant
   while #@historique > e.historique_n
     @historique[#@historique] = nil
+  while #@journal > e.journal_avant
+    @journal[#@journal] = nil
   nil
+
+-- Hachage Zobrist (spec §3, contrat bg_search) : deux entiers 32 bits
+-- (`h1, h2 = jeu\hachage!`, comme les autres jeux du dépôt). Clés des pièces
+-- (camp, type, case), du camp au trait et du nombre de sorties de chaque camp.
+-- Recalculé à chaque appel : deux positions identiques atteintes par des
+-- chemins différents ont le même hachage, et `annuler!` le restaure par
+-- construction.
+Traversal.hachage = =>
+  h1, h2 = 0, 0
+  for y = 1, TAILLE
+    for x = 1, TAILLE
+      p = @plateau[y][x]
+      if p
+        k = ZPIECE[(y - 1) * TAILLE + x][(p.camp - 1) * 3 + INDICE_TYPE[p.type]]
+        h1 = bxor h1, k[1]
+        h2 = bxor h2, k[2]
+  k = ZTRAIT[@trait][1]
+  h1 = bxor h1, k[1]
+  h2 = bxor h2, k[2]
+  for camp in *{1, 2}
+    n = 0
+    for st in *@liste_sorties
+      n += 1 if st.camp == camp
+    if n > 0 and n <= 6
+      k = ZSORTIE[camp][n]
+      h1 = bxor h1, k[1]
+      h2 = bxor h2, k[2]
+  h1, h2
+
+-- Évaluation (spec §3, §9), du point de vue du camp au trait :
+--   120 · (écart de score)
+-- +  40 · (Σ force · (9 − rangées restantes) / 9, mien − sien)
+-- +  15 · (Σ des forces sur le plateau, mien − sien)
+-- Rangées restantes : y − 1 pour le camp 1, 10 − y pour le camp 2. Le tout est
+-- accumulé en neuvièmes entiers, pour une division finale unique (et une
+-- antisymétrie exacte entre positions miroir). Partie finie : ±MAT, ou 0 pour
+-- une nulle, toujours du point de vue du camp au trait.
+Traversal.evaluer = =>
+  if @fin_partie
+    return 0 if @fin_partie.vainqueur == "nulle"
+    return MAT if @fin_partie.vainqueur == @trait
+    return -MAT
+  neuf = 1080 * (@scores[@trait] - @scores[3 - @trait])
+  for y = 1, TAILLE
+    for x = 1, TAILLE
+      p = @plateau[y][x]
+      if p
+        f = FORCE[p.type]
+        reste = y - 1
+        reste = TAILLE - y if p.camp == 2
+        v = (40 * (9 - reste) + 135) * f
+        if p.camp == @trait
+          neuf += v
+        else
+          neuf -= v
+  neuf / 9
 
 Traversal

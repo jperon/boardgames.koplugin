@@ -1,10 +1,11 @@
 -- test_bg_traversal.moon
--- Tests des sous-lots 1a–1b : le cœur des règles et la fin de partie complète
--- dans `bg_traversal.moon`
--- (spec docs/superpowers/specs/2026-10-20-traversal-design.md §1–§3).
--- Hors périmètre : journal/export/import, générateur, hachage, évaluation.
+-- Tests des sous-lots 1a–1c : le cœur des règles, la fin de partie complète
+-- (sous-lots 1a–1b), puis le journal, l'export / import, le hachage et
+-- l'évaluation (sous-lot 1c) dans `bg_traversal.moon`
+-- (spec docs/superpowers/specs/2026-10-20-traversal-design.md §1–§3, §8.1–§8.2).
 helpers = require "test.helpers"
 Traversal = require "bg_traversal"
+Recherche = require "bg_search"
 import concat from table
 
 results = {}
@@ -50,6 +51,13 @@ serialiser = (jeu) ->
   for s in *jeu\sorties!
     parts[#parts + 1] = "sortie:#{s.camp}/#{s.type}"
   concat parts, ";"
+
+-- Découpe un texte en lignes, lignes vides conservées.
+decouper = (texte) ->
+  lignes = {}
+  for l in (texte .. "\n")\gmatch "(.-)\n"
+    lignes[#lignes + 1] = l
+  lignes
 
 -- RNG déterministe (LCG) pour le test jouer/annuler.
 graine_rng = 20261020
@@ -804,6 +812,283 @@ push helpers.runTest "traversal : annuler! restaure fin et historique apres limi
   helpers.assertTrue bl\fini! == nil, "fini! nil (blocage)"
   helpers.assertEqual #bl.historique, h_bl, "historique restaure (blocage)"
   helpers.assertEqual bl\joueur!, 1, "trait restaure (blocage)"
+
+-- ===========================================================================
+-- Sous-lot 1c : journal (spec §8.1), export / import (spec §8.2), hachage,
+-- évaluation et constructeur `commencer`.
+-- ===========================================================================
+
+-- (37) Jetons du journal : pas, attaque, sortie des deux camps.
+push helpers.runTest "traversal : jetons du journal (pas, attaque, sorties)", ->
+  pas = Traversal.vide plat!, 1
+  pas\poser 5, 10, "explorateur", 1
+  c = trouver pas\coups!, 5, 10, 5, 9, "pas"
+  helpers.assertTrue c != nil, "pas propose"
+  helpers.assertEqual pas\jeton(c), "e1e2", "jeton d'un pas (y moteur 10 = rangee 1)"
+  att = Traversal.vide plat!, 1
+  att\poser 5, 10, "sentinelle", 1
+  att\poser 5, 9, "explorateur", 2
+  a = trouver att\coups!, 5, 10, 5, 9, "attaque"
+  helpers.assertTrue a != nil, "attaque proposee"
+  helpers.assertEqual att\jeton(a), "e1xe2", "jeton d'une attaque (le x est decoratif)"
+  s1 = Traversal.vide plat!, 1
+  s1\poser 5, 1, "explorateur", 1
+  o1 = trouver s1\coups!, 5, 1, 5, 0, "sortie"
+  helpers.assertTrue o1 != nil, "sortie du camp 1 proposee"
+  helpers.assertEqual s1\jeton(o1), "e10e11", "sortie du camp 1 : rangee virtuelle 11"
+  s2 = Traversal.vide plat!, 2
+  s2\poser 5, 10, "explorateur", 2
+  o2 = trouver s2\coups!, 5, 10, 5, 11, "sortie"
+  helpers.assertTrue o2 != nil, "sortie du camp 2 proposee"
+  helpers.assertEqual s2\jeton(o2), "e1e0", "sortie du camp 2 : rangee virtuelle 0"
+
+-- (38) coup_depuis_jeton : aller-retour sur TOUS les coups de la position de
+-- départ, jetons deux à deux distincts.
+push helpers.runTest "traversal : coup_depuis_jeton aller-retour sur la position de depart", ->
+  jeu = Traversal.depuis_hauteurs plat!
+  coups = jeu\coups!
+  helpers.assertTrue #coups > 0, "des coups au depart"
+  vus = {}
+  for c in *coups
+    jeton = jeu\jeton c
+    helpers.assertFalse vus[jeton], "jeton unique : #{jeton}"
+    vus[jeton] = true
+    r = jeu\coup_depuis_jeton jeton
+    helpers.assertTrue r != nil, "jeton relu : #{jeton}"
+    helpers.assertEqual "#{r.x1},#{r.y1},#{r.x2},#{r.y2},#{r.genre}",
+      "#{c.x1},#{c.y1},#{c.x2},#{c.y2},#{c.genre}", "meme coup pour #{jeton}"
+  helpers.assertTrue jeu\coup_depuis_jeton("zz9") == nil, "jeton inconnu : nil"
+  helpers.assertTrue jeu\coup_depuis_jeton("") == nil, "jeton vide : nil"
+
+-- (39) exporter! puis importer : même exporter!, même hachage, même journal.
+push helpers.runTest "traversal : exporter!/importer aller-retour", ->
+  neuf = Traversal.commencer {mode: "plaines", graine: 20261020}
+  texte_vide = neuf\exporter!
+  vide, e0 = Traversal.importer texte_vide
+  helpers.assertTrue vide != nil, "import d'une partie sans coup : #{e0}"
+  helpers.assertEqual vide\exporter!, texte_vide, "export identique, journal vide"
+  jeu = Traversal.commencer {mode: "montagnes", graine: 20261020}
+  helpers.assertEqual jeu.mode, "montagnes", "mode memorise"
+  helpers.assertEqual jeu.graine, 20261020, "graine memorisee"
+  rejoues = 0
+  for i = 1, 6
+    coups = jeu\coups!
+    break if #coups == 0
+    jeu\jouer coups[aleatoire #coups]
+    rejoues += 1
+  helpers.assertTrue rejoues > 0, "des coups ont ete joues"
+  helpers.assertEqual #jeu\coups_joues!, rejoues, "un jeton par coup joue"
+  texte = jeu\exporter!
+  importe, err = Traversal.importer texte
+  helpers.assertTrue importe != nil, "import reussi : #{err}"
+  helpers.assertEqual importe\exporter!, texte, "meme export apres import"
+  h1a, h2a = jeu\hachage!
+  h1b, h2b = importe\hachage!
+  helpers.assertEqual h1b, h1a, "h1 identique apres import"
+  helpers.assertEqual h2b, h2a, "h2 identique apres import"
+  helpers.assertEqual #importe\coups_joues!, rejoues, "meme journal"
+  helpers.assertEqual concat(importe\coups_joues!, "|"), concat(jeu\coups_joues!, "|"), "memes jetons"
+  helpers.assertEqual importe\joueur!, jeu\joueur!, "meme camp au trait"
+  helpers.assertEqual importe\score(1), jeu\score(1), "meme score camp 1"
+  helpers.assertEqual importe\score(2), jeu\score(2), "meme score camp 2"
+  helpers.assertEqual importe.mode, jeu.mode, "meme mode"
+  helpers.assertEqual importe.graine, jeu.graine, "meme graine"
+  -- annuler! depile le journal d'un import comme celui d'une partie neuve
+  importe\annuler!
+  helpers.assertEqual #importe\coups_joues!, rejoues - 1, "journal depile par annuler!"
+  texte_court = importe\exporter!
+  relu, err2 = Traversal.importer texte_court
+  helpers.assertTrue relu != nil, "reimport apres annuler! : #{err2}"
+  helpers.assertEqual relu\exporter!, texte_court, "toujours reimportable"
+
+-- (40) importer refuse un jeton illégal et un texte mal formé.
+push helpers.runTest "traversal : importer refuse un jeton illegal et un texte mal forme", ->
+  base = Traversal.commencer {mode: "plaines", graine: 20261020}
+  texte = base\exporter!
+  mauvais, err = Traversal.importer "n'importe quoi"
+  helpers.assertTrue mauvais == nil, "texte mal forme refuse"
+  helpers.assertTrue err != nil, "message d'erreur pour le texte mal forme"
+  rien, err_vide = Traversal.importer ""
+  helpers.assertTrue rien == nil, "texte vide refuse"
+  entete = decouper texte
+  entete[1] = "un montagnes"
+  r1, e1 = Traversal.importer concat entete, "\n"
+  helpers.assertTrue r1 == nil, "en-tete invalide refuse"
+  helpers.assertTrue e1 != nil, "message d'erreur pour l'en-tete"
+  court = decouper texte
+  court[12] = nil
+  r2, e2 = Traversal.importer concat court, "\n"
+  helpers.assertTrue r2 == nil, "nombre de lignes invalide refuse"
+  helpers.assertTrue e2 != nil, "message d'erreur pour le nombre de lignes"
+  relief = decouper texte
+  relief[5] = "abc"
+  r3, e3 = Traversal.importer concat relief, "\n"
+  helpers.assertTrue r3 == nil, "hauteurs invalides refusees"
+  helpers.assertTrue e3 != nil, "message d'erreur pour les hauteurs"
+  illegal = decouper texte
+  illegal[2] = "a1a2"
+  r4, e4 = Traversal.importer concat illegal, "\n"
+  helpers.assertTrue r4 == nil, "jeton illegal refuse"
+  helpers.assertTrue (e4 or "")\find("jeton") != nil, "message d'erreur du jeton illegal : #{e4}"
+  r5, e5 = Traversal.rejouer plat!, 1, {"a1a2"}
+  helpers.assertTrue r5 == nil, "rejouer refuse un jeton illegal"
+  helpers.assertTrue e5 != nil, "message d'erreur de rejouer"
+  r6 = Traversal.rejouer plat!, 1, {}
+  helpers.assertTrue r6 != nil, "rejouer sans jeton : position de depart"
+  helpers.assertEqual r6\exporter!, (Traversal.depuis_hauteurs plat!)\exporter!, "position de depart reconstruite"
+
+-- (41) commencer est déterministe pour une graine.
+push helpers.runTest "traversal : commencer deterministe pour une graine", ->
+  a = Traversal.commencer {mode: "aleatoire", graine: 12345}
+  b = Traversal.commencer {mode: "aleatoire", graine: 12345}
+  c = Traversal.commencer {mode: "aleatoire", graine: 54321}
+  helpers.assertTrue a.mode != "aleatoire", "le mode aleatoire est resolu"
+  helpers.assertEqual b.mode, a.mode, "meme mode resolu pour la meme graine"
+  helpers.assertEqual a.graine, 12345, "graine memorisee"
+  helpers.assertEqual b\exporter!, a\exporter!, "meme partie pour la meme graine"
+  h1a, h2a = a\hachage!
+  h1b, h2b = b\hachage!
+  helpers.assertEqual h1b, h1a, "meme h1 pour la meme graine"
+  helpers.assertEqual h2b, h2a, "meme h2 pour la meme graine"
+  helpers.assertTrue c\exporter! != a\exporter!, "graine differente : carte differente"
+  plat1 = Traversal.commencer {mode: "plat", graine: 1}
+  plat2 = Traversal.commencer {mode: "plat", graine: 2}
+  helpers.assertEqual plat1.mode, "plat", "mode concret conserve"
+  helpers.assertEqual serialiser(plat2), serialiser(plat1), "le mode plat ignore la graine"
+
+-- (42) Hachage : même valeur par deux chemins (transposition).
+-- Deux pièces par camp, deux ordres de coups indépendants : la position
+-- finale est la même, les journaux diffèrent.
+push helpers.runTest "traversal : hachage egal par deux chemins (transposition)", ->
+  construire = ->
+    j = Traversal.vide plat!, 1
+    j\poser 4, 5, "explorateur", 1
+    j\poser 3, 5, "explorateur", 1
+    j\poser 7, 7, "explorateur", 2
+    j\poser 8, 7, "explorateur", 2
+    j
+  jouer_par = (j, x1, y1, x2, y2) ->
+    c = trouver j\coups!, x1, y1, x2, y2, "pas"
+    helpers.assertTrue c != nil, "pas #{x1},#{y1} -> #{x2},#{y2} propose"
+    j\jouer c
+  a = construire!
+  jouer_par a, 4, 5, 4, 4
+  jouer_par a, 7, 7, 7, 6
+  jouer_par a, 3, 5, 3, 4
+  jouer_par a, 8, 7, 8, 6
+  b = construire!
+  jouer_par b, 3, 5, 3, 4
+  jouer_par b, 8, 7, 8, 6
+  jouer_par b, 4, 5, 4, 4
+  jouer_par b, 7, 7, 7, 6
+  helpers.assertEqual serialiser(b), serialiser(a), "memes pieces par les deux chemins"
+  h1a, h2a = a\hachage!
+  h1b, h2b = b\hachage!
+  helpers.assertEqual h1b, h1a, "meme h1 par transposition"
+  helpers.assertEqual h2b, h2a, "meme h2 par transposition"
+  helpers.assertEqual #a\coups_joues!, #b\coups_joues!, "meme nombre de coups"
+  helpers.assertTrue concat(a\coups_joues!, "|") != concat(b\coups_joues!, "|"),
+    "les journaux different, les positions non"
+  -- un coup de plus : le hachage change bien
+  a3 = a\coups![1]
+  a\jouer a3
+  h1c, h2c = a\hachage!
+  helpers.assertTrue h1c != h1a or h2c != h2a, "le hachage change apres un coup"
+
+-- (43) Hachage restauré par annuler! sur 100 coups pseudo-aléatoires.
+push helpers.runTest "traversal : hachage restaure par annuler! sur 100 coups", ->
+  jeu = Traversal.depuis_hauteurs plat!
+  for i = 1, 100
+    coups = jeu\coups!
+    if #coups == 0
+      jeu = Traversal.depuis_hauteurs plat!
+      coups = jeu\coups!
+    helpers.assertTrue #coups > 0, "toujours au moins un coup"
+    c = coups[aleatoire #coups]
+    h1, h2 = jeu\hachage!
+    jeu\jouer c
+    h1p, h2p = jeu\hachage!
+    helpers.assertTrue h1p != h1 or h2p != h2, "le hachage change apres le coup #{i}"
+    jeu\annuler!
+    r1, r2 = jeu\hachage!
+    helpers.assertEqual r1, h1, "h1 restaure par annuler (coup #{i})"
+    helpers.assertEqual r2, h2, "h2 restaure par annuler (coup #{i})"
+    if i % 5 == 0
+      jeu\jouer coups[aleatoire #coups]
+  true
+
+-- (44) Évaluation : nulle sur position symétrique, antisymétrique, ±MAT.
+push helpers.runTest "traversal : evaluer! antisymetrique et nul sur position symetrique", ->
+  sym = Traversal.depuis_hauteurs plat!
+  helpers.assertEqual sym\evaluer!, 0, "position de depart symetrique : evaluation nulle"
+  a = Traversal.vide plat!, 1
+  a\poser 5, 5, "explorateur", 1
+  a\poser 8, 8, "avant_garde", 2
+  b = Traversal.vide plat!, 2
+  b\poser 6, 6, "explorateur", 2
+  b\poser 3, 3, "avant_garde", 1
+  helpers.assertEqual b\evaluer!, a\evaluer!, "position miroir : meme valeur"
+  c = Traversal.vide plat!, 1
+  c\poser 6, 6, "explorateur", 2
+  c\poser 3, 3, "avant_garde", 1
+  helpers.assertEqual a\evaluer! + c\evaluer!, 0, "antisymetrie exacte"
+  -- progression : la meme piece plus avancee vaut plus cher
+  proche = Traversal.vide plat!, 1
+  proche\poser 5, 2, "explorateur", 1
+  loin = Traversal.vide plat!, 1
+  loin\poser 5, 10, "explorateur", 1
+  helpers.assertTrue proche\evaluer! > loin\evaluer!, "une piece avancee vaut plus"
+  -- matiere : plus de materiel adverse = evaluation plus basse
+  seul = Traversal.vide plat!, 1
+  seul\poser 5, 10, "explorateur", 1
+  garni = Traversal.vide plat!, 1
+  garni\poser 5, 10, "explorateur", 1
+  garni\poser 5, 1, "sentinelle", 2
+  helpers.assertTrue seul\evaluer! > garni\evaluer!, "le materiel adverse compte"
+  -- fin de partie : ±MAT du point de vue du camp au trait
+  gagne = Traversal.vide plat!, 1
+  gagne\poser 5, 2, "sentinelle", 1
+  gagne\poser 1, 1, "explorateur", 2
+  sortie = trouver gagne\coups!, 5, 2, 5, 0, "sortie"
+  helpers.assertTrue sortie != nil, "sortie de la sentinelle proposee"
+  avant_sortie = gagne\evaluer!
+  gagne\jouer sortie
+  helpers.assertTrue gagne\fin!, "partie finie"
+  helpers.assertEqual gagne\joueur!, 2, "le camp 2 est au trait"
+  helpers.assertEqual gagne\evaluer!, -Recherche.MAT, "MAT negatif pour le camp au trait perdant"
+  gagne\annuler!
+  helpers.assertEqual gagne\evaluer!, avant_sortie, "evaluation restauree par annuler!"
+  helpers.assertTrue avant_sortie > 0, "le camp 1 est mieux avant la sortie (materiel)"
+  nulle = Traversal.vide plat!, 1
+  nulle\poser 5, 2, "explorateur", 1
+  nulle\poser 1, 10, "sentinelle", 1
+  nulle\poser 5, 9, "explorateur", 2
+  nulle\poser 1, 1, "sentinelle", 2
+  n1 = trouver nulle\coups!, 5, 2, 5, 0, "sortie"
+  nulle\jouer n1
+  n2 = trouver nulle\coups!, 5, 9, 5, 11, "sortie"
+  nulle\jouer n2
+  helpers.assertTrue nulle\fin!, "partie finie (deux pieces)"
+  helpers.assertEqual nulle\fini!.vainqueur, "nulle", "nulle"
+  helpers.assertEqual nulle\evaluer!, 0, "evaluation nulle pour une partie nulle"
+
+-- (45) Contrat bg_search : meilleur_coup profondeur 2 renvoie un coup légal et
+-- laisse la position intacte.
+push helpers.runTest "traversal : Recherche.meilleur_coup profondeur 2", ->
+  jeu = Traversal.commencer {mode: "plaines", graine: 20261020}
+  avant = jeu\exporter!
+  coups = jeu\coups!
+  helpers.assertTrue #coups > 0, "des coups disponibles"
+  coup = Recherche.meilleur_coup jeu, {profondeur: 2}
+  helpers.assertTrue coup != nil, "un coup est trouve"
+  helpers.assertTrue trouver(coups, coup.x1, coup.y1, coup.x2, coup.y2, coup.genre) != nil,
+    "le coup rendu est un coup legal de la position"
+  helpers.assertEqual jeu\exporter!, avant, "position inchangee apres la recherche"
+  h1a, h2a = jeu\hachage!
+  h1b, h2b = jeu\hachage!
+  helpers.assertEqual h1b, h1a, "h1 stable"
+  helpers.assertEqual h2b, h2a, "h2 stable"
+  helpers.assertEqual #jeu\coups_joues!, 0, "aucun jeton ajoute par la recherche"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

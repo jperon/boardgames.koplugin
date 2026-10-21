@@ -1,5 +1,6 @@
 local helpers = require("test.helpers")
 local Traversal = require("bg_traversal")
+local Recherche = require("bg_search")
 local concat
 concat = table.concat
 local results = { }
@@ -83,6 +84,14 @@ serialiser = function(jeu)
     parts[#parts + 1] = "sortie:" .. tostring(s.camp) .. "/" .. tostring(s.type)
   end
   return concat(parts, ";")
+end
+local decouper
+decouper = function(texte)
+  local lignes = { }
+  for l in (texte .. "\n"):gmatch("(.-)\n") do
+    lignes[#lignes + 1] = l
+  end
+  return lignes
 end
 local graine_rng = 20261020
 local aleatoire
@@ -942,6 +951,300 @@ push(helpers.runTest("traversal : annuler! restaure fin et historique apres limi
   helpers.assertTrue(bl:fini() == nil, "fini! nil (blocage)")
   helpers.assertEqual(#bl.historique, h_bl, "historique restaure (blocage)")
   return helpers.assertEqual(bl:joueur(), 1, "trait restaure (blocage)")
+end))
+push(helpers.runTest("traversal : jetons du journal (pas, attaque, sorties)", function()
+  local pas = Traversal.vide(plat(), 1)
+  pas:poser(5, 10, "explorateur", 1)
+  local c = trouver(pas:coups(), 5, 10, 5, 9, "pas")
+  helpers.assertTrue(c ~= nil, "pas propose")
+  helpers.assertEqual(pas:jeton(c), "e1e2", "jeton d'un pas (y moteur 10 = rangee 1)")
+  local att = Traversal.vide(plat(), 1)
+  att:poser(5, 10, "sentinelle", 1)
+  att:poser(5, 9, "explorateur", 2)
+  local a = trouver(att:coups(), 5, 10, 5, 9, "attaque")
+  helpers.assertTrue(a ~= nil, "attaque proposee")
+  helpers.assertEqual(att:jeton(a), "e1xe2", "jeton d'une attaque (le x est decoratif)")
+  local s1 = Traversal.vide(plat(), 1)
+  s1:poser(5, 1, "explorateur", 1)
+  local o1 = trouver(s1:coups(), 5, 1, 5, 0, "sortie")
+  helpers.assertTrue(o1 ~= nil, "sortie du camp 1 proposee")
+  helpers.assertEqual(s1:jeton(o1), "e10e11", "sortie du camp 1 : rangee virtuelle 11")
+  local s2 = Traversal.vide(plat(), 2)
+  s2:poser(5, 10, "explorateur", 2)
+  local o2 = trouver(s2:coups(), 5, 10, 5, 11, "sortie")
+  helpers.assertTrue(o2 ~= nil, "sortie du camp 2 proposee")
+  return helpers.assertEqual(s2:jeton(o2), "e1e0", "sortie du camp 2 : rangee virtuelle 0")
+end))
+push(helpers.runTest("traversal : coup_depuis_jeton aller-retour sur la position de depart", function()
+  local jeu = Traversal.depuis_hauteurs(plat())
+  local coups = jeu:coups()
+  helpers.assertTrue(#coups > 0, "des coups au depart")
+  local vus = { }
+  for _index_0 = 1, #coups do
+    local c = coups[_index_0]
+    local jeton = jeu:jeton(c)
+    helpers.assertFalse(vus[jeton], "jeton unique : " .. tostring(jeton))
+    vus[jeton] = true
+    local r = jeu:coup_depuis_jeton(jeton)
+    helpers.assertTrue(r ~= nil, "jeton relu : " .. tostring(jeton))
+    helpers.assertEqual(tostring(r.x1) .. "," .. tostring(r.y1) .. "," .. tostring(r.x2) .. "," .. tostring(r.y2) .. "," .. tostring(r.genre), tostring(c.x1) .. "," .. tostring(c.y1) .. "," .. tostring(c.x2) .. "," .. tostring(c.y2) .. "," .. tostring(c.genre), "meme coup pour " .. tostring(jeton))
+  end
+  helpers.assertTrue(jeu:coup_depuis_jeton("zz9") == nil, "jeton inconnu : nil")
+  return helpers.assertTrue(jeu:coup_depuis_jeton("") == nil, "jeton vide : nil")
+end))
+push(helpers.runTest("traversal : exporter!/importer aller-retour", function()
+  local neuf = Traversal.commencer({
+    mode = "plaines",
+    graine = 20261020
+  })
+  local texte_vide = neuf:exporter()
+  local vide, e0 = Traversal.importer(texte_vide)
+  helpers.assertTrue(vide ~= nil, "import d'une partie sans coup : " .. tostring(e0))
+  helpers.assertEqual(vide:exporter(), texte_vide, "export identique, journal vide")
+  local jeu = Traversal.commencer({
+    mode = "montagnes",
+    graine = 20261020
+  })
+  helpers.assertEqual(jeu.mode, "montagnes", "mode memorise")
+  helpers.assertEqual(jeu.graine, 20261020, "graine memorisee")
+  local rejoues = 0
+  for i = 1, 6 do
+    local coups = jeu:coups()
+    if #coups == 0 then
+      break
+    end
+    jeu:jouer(coups[aleatoire(#coups)])
+    rejoues = rejoues + 1
+  end
+  helpers.assertTrue(rejoues > 0, "des coups ont ete joues")
+  helpers.assertEqual(#jeu:coups_joues(), rejoues, "un jeton par coup joue")
+  local texte = jeu:exporter()
+  local importe, err = Traversal.importer(texte)
+  helpers.assertTrue(importe ~= nil, "import reussi : " .. tostring(err))
+  helpers.assertEqual(importe:exporter(), texte, "meme export apres import")
+  local h1a, h2a = jeu:hachage()
+  local h1b, h2b = importe:hachage()
+  helpers.assertEqual(h1b, h1a, "h1 identique apres import")
+  helpers.assertEqual(h2b, h2a, "h2 identique apres import")
+  helpers.assertEqual(#importe:coups_joues(), rejoues, "meme journal")
+  helpers.assertEqual(concat(importe:coups_joues(), "|"), concat(jeu:coups_joues(), "|"), "memes jetons")
+  helpers.assertEqual(importe:joueur(), jeu:joueur(), "meme camp au trait")
+  helpers.assertEqual(importe:score(1), jeu:score(1), "meme score camp 1")
+  helpers.assertEqual(importe:score(2), jeu:score(2), "meme score camp 2")
+  helpers.assertEqual(importe.mode, jeu.mode, "meme mode")
+  helpers.assertEqual(importe.graine, jeu.graine, "meme graine")
+  importe:annuler()
+  helpers.assertEqual(#importe:coups_joues(), rejoues - 1, "journal depile par annuler!")
+  local texte_court = importe:exporter()
+  local relu, err2 = Traversal.importer(texte_court)
+  helpers.assertTrue(relu ~= nil, "reimport apres annuler! : " .. tostring(err2))
+  return helpers.assertEqual(relu:exporter(), texte_court, "toujours reimportable")
+end))
+push(helpers.runTest("traversal : importer refuse un jeton illegal et un texte mal forme", function()
+  local base = Traversal.commencer({
+    mode = "plaines",
+    graine = 20261020
+  })
+  local texte = base:exporter()
+  local mauvais, err = Traversal.importer("n'importe quoi")
+  helpers.assertTrue(mauvais == nil, "texte mal forme refuse")
+  helpers.assertTrue(err ~= nil, "message d'erreur pour le texte mal forme")
+  local rien, err_vide = Traversal.importer("")
+  helpers.assertTrue(rien == nil, "texte vide refuse")
+  local entete = decouper(texte)
+  entete[1] = "un montagnes"
+  local r1, e1 = Traversal.importer(concat(entete, "\n"))
+  helpers.assertTrue(r1 == nil, "en-tete invalide refuse")
+  helpers.assertTrue(e1 ~= nil, "message d'erreur pour l'en-tete")
+  local court = decouper(texte)
+  court[12] = nil
+  local r2, e2 = Traversal.importer(concat(court, "\n"))
+  helpers.assertTrue(r2 == nil, "nombre de lignes invalide refuse")
+  helpers.assertTrue(e2 ~= nil, "message d'erreur pour le nombre de lignes")
+  local relief = decouper(texte)
+  relief[5] = "abc"
+  local r3, e3 = Traversal.importer(concat(relief, "\n"))
+  helpers.assertTrue(r3 == nil, "hauteurs invalides refusees")
+  helpers.assertTrue(e3 ~= nil, "message d'erreur pour les hauteurs")
+  local illegal = decouper(texte)
+  illegal[2] = "a1a2"
+  local r4, e4 = Traversal.importer(concat(illegal, "\n"))
+  helpers.assertTrue(r4 == nil, "jeton illegal refuse")
+  helpers.assertTrue((e4 or ""):find("jeton") ~= nil, "message d'erreur du jeton illegal : " .. tostring(e4))
+  local r5, e5 = Traversal.rejouer(plat(), 1, {
+    "a1a2"
+  })
+  helpers.assertTrue(r5 == nil, "rejouer refuse un jeton illegal")
+  helpers.assertTrue(e5 ~= nil, "message d'erreur de rejouer")
+  local r6 = Traversal.rejouer(plat(), 1, { })
+  helpers.assertTrue(r6 ~= nil, "rejouer sans jeton : position de depart")
+  return helpers.assertEqual(r6:exporter(), (Traversal.depuis_hauteurs(plat())):exporter(), "position de depart reconstruite")
+end))
+push(helpers.runTest("traversal : commencer deterministe pour une graine", function()
+  local a = Traversal.commencer({
+    mode = "aleatoire",
+    graine = 12345
+  })
+  local b = Traversal.commencer({
+    mode = "aleatoire",
+    graine = 12345
+  })
+  local c = Traversal.commencer({
+    mode = "aleatoire",
+    graine = 54321
+  })
+  helpers.assertTrue(a.mode ~= "aleatoire", "le mode aleatoire est resolu")
+  helpers.assertEqual(b.mode, a.mode, "meme mode resolu pour la meme graine")
+  helpers.assertEqual(a.graine, 12345, "graine memorisee")
+  helpers.assertEqual(b:exporter(), a:exporter(), "meme partie pour la meme graine")
+  local h1a, h2a = a:hachage()
+  local h1b, h2b = b:hachage()
+  helpers.assertEqual(h1b, h1a, "meme h1 pour la meme graine")
+  helpers.assertEqual(h2b, h2a, "meme h2 pour la meme graine")
+  helpers.assertTrue(c:exporter() ~= a:exporter(), "graine differente : carte differente")
+  local plat1 = Traversal.commencer({
+    mode = "plat",
+    graine = 1
+  })
+  local plat2 = Traversal.commencer({
+    mode = "plat",
+    graine = 2
+  })
+  helpers.assertEqual(plat1.mode, "plat", "mode concret conserve")
+  return helpers.assertEqual(serialiser(plat2), serialiser(plat1), "le mode plat ignore la graine")
+end))
+push(helpers.runTest("traversal : hachage egal par deux chemins (transposition)", function()
+  local construire
+  construire = function()
+    local j = Traversal.vide(plat(), 1)
+    j:poser(4, 5, "explorateur", 1)
+    j:poser(3, 5, "explorateur", 1)
+    j:poser(7, 7, "explorateur", 2)
+    j:poser(8, 7, "explorateur", 2)
+    return j
+  end
+  local jouer_par
+  jouer_par = function(j, x1, y1, x2, y2)
+    local c = trouver(j:coups(), x1, y1, x2, y2, "pas")
+    helpers.assertTrue(c ~= nil, "pas " .. tostring(x1) .. "," .. tostring(y1) .. " -> " .. tostring(x2) .. "," .. tostring(y2) .. " propose")
+    return j:jouer(c)
+  end
+  local a = construire()
+  jouer_par(a, 4, 5, 4, 4)
+  jouer_par(a, 7, 7, 7, 6)
+  jouer_par(a, 3, 5, 3, 4)
+  jouer_par(a, 8, 7, 8, 6)
+  local b = construire()
+  jouer_par(b, 3, 5, 3, 4)
+  jouer_par(b, 8, 7, 8, 6)
+  jouer_par(b, 4, 5, 4, 4)
+  jouer_par(b, 7, 7, 7, 6)
+  helpers.assertEqual(serialiser(b), serialiser(a), "memes pieces par les deux chemins")
+  local h1a, h2a = a:hachage()
+  local h1b, h2b = b:hachage()
+  helpers.assertEqual(h1b, h1a, "meme h1 par transposition")
+  helpers.assertEqual(h2b, h2a, "meme h2 par transposition")
+  helpers.assertEqual(#a:coups_joues(), #b:coups_joues(), "meme nombre de coups")
+  helpers.assertTrue(concat(a:coups_joues(), "|") ~= concat(b:coups_joues(), "|"), "les journaux different, les positions non")
+  local a3 = a:coups()[1]
+  a:jouer(a3)
+  local h1c, h2c = a:hachage()
+  return helpers.assertTrue(h1c ~= h1a or h2c ~= h2a, "le hachage change apres un coup")
+end))
+push(helpers.runTest("traversal : hachage restaure par annuler! sur 100 coups", function()
+  local jeu = Traversal.depuis_hauteurs(plat())
+  for i = 1, 100 do
+    local coups = jeu:coups()
+    if #coups == 0 then
+      jeu = Traversal.depuis_hauteurs(plat())
+      coups = jeu:coups()
+    end
+    helpers.assertTrue(#coups > 0, "toujours au moins un coup")
+    local c = coups[aleatoire(#coups)]
+    local h1, h2 = jeu:hachage()
+    jeu:jouer(c)
+    local h1p, h2p = jeu:hachage()
+    helpers.assertTrue(h1p ~= h1 or h2p ~= h2, "le hachage change apres le coup " .. tostring(i))
+    jeu:annuler()
+    local r1, r2 = jeu:hachage()
+    helpers.assertEqual(r1, h1, "h1 restaure par annuler (coup " .. tostring(i) .. ")")
+    helpers.assertEqual(r2, h2, "h2 restaure par annuler (coup " .. tostring(i) .. ")")
+    if i % 5 == 0 then
+      jeu:jouer(coups[aleatoire(#coups)])
+    end
+  end
+  return true
+end))
+push(helpers.runTest("traversal : evaluer! antisymetrique et nul sur position symetrique", function()
+  local sym = Traversal.depuis_hauteurs(plat())
+  helpers.assertEqual(sym:evaluer(), 0, "position de depart symetrique : evaluation nulle")
+  local a = Traversal.vide(plat(), 1)
+  a:poser(5, 5, "explorateur", 1)
+  a:poser(8, 8, "avant_garde", 2)
+  local b = Traversal.vide(plat(), 2)
+  b:poser(6, 6, "explorateur", 2)
+  b:poser(3, 3, "avant_garde", 1)
+  helpers.assertEqual(b:evaluer(), a:evaluer(), "position miroir : meme valeur")
+  local c = Traversal.vide(plat(), 1)
+  c:poser(6, 6, "explorateur", 2)
+  c:poser(3, 3, "avant_garde", 1)
+  helpers.assertEqual(a:evaluer() + c:evaluer(), 0, "antisymetrie exacte")
+  local proche = Traversal.vide(plat(), 1)
+  proche:poser(5, 2, "explorateur", 1)
+  local loin = Traversal.vide(plat(), 1)
+  loin:poser(5, 10, "explorateur", 1)
+  helpers.assertTrue(proche:evaluer() > loin:evaluer(), "une piece avancee vaut plus")
+  local seul = Traversal.vide(plat(), 1)
+  seul:poser(5, 10, "explorateur", 1)
+  local garni = Traversal.vide(plat(), 1)
+  garni:poser(5, 10, "explorateur", 1)
+  garni:poser(5, 1, "sentinelle", 2)
+  helpers.assertTrue(seul:evaluer() > garni:evaluer(), "le materiel adverse compte")
+  local gagne = Traversal.vide(plat(), 1)
+  gagne:poser(5, 2, "sentinelle", 1)
+  gagne:poser(1, 1, "explorateur", 2)
+  local sortie = trouver(gagne:coups(), 5, 2, 5, 0, "sortie")
+  helpers.assertTrue(sortie ~= nil, "sortie de la sentinelle proposee")
+  local avant_sortie = gagne:evaluer()
+  gagne:jouer(sortie)
+  helpers.assertTrue(gagne:fin(), "partie finie")
+  helpers.assertEqual(gagne:joueur(), 2, "le camp 2 est au trait")
+  helpers.assertEqual(gagne:evaluer(), -Recherche.MAT, "MAT negatif pour le camp au trait perdant")
+  gagne:annuler()
+  helpers.assertEqual(gagne:evaluer(), avant_sortie, "evaluation restauree par annuler!")
+  helpers.assertTrue(avant_sortie > 0, "le camp 1 est mieux avant la sortie (materiel)")
+  local nulle = Traversal.vide(plat(), 1)
+  nulle:poser(5, 2, "explorateur", 1)
+  nulle:poser(1, 10, "sentinelle", 1)
+  nulle:poser(5, 9, "explorateur", 2)
+  nulle:poser(1, 1, "sentinelle", 2)
+  local n1 = trouver(nulle:coups(), 5, 2, 5, 0, "sortie")
+  nulle:jouer(n1)
+  local n2 = trouver(nulle:coups(), 5, 9, 5, 11, "sortie")
+  nulle:jouer(n2)
+  helpers.assertTrue(nulle:fin(), "partie finie (deux pieces)")
+  helpers.assertEqual(nulle:fini().vainqueur, "nulle", "nulle")
+  return helpers.assertEqual(nulle:evaluer(), 0, "evaluation nulle pour une partie nulle")
+end))
+push(helpers.runTest("traversal : Recherche.meilleur_coup profondeur 2", function()
+  local jeu = Traversal.commencer({
+    mode = "plaines",
+    graine = 20261020
+  })
+  local avant = jeu:exporter()
+  local coups = jeu:coups()
+  helpers.assertTrue(#coups > 0, "des coups disponibles")
+  local coup = Recherche.meilleur_coup(jeu, {
+    profondeur = 2
+  })
+  helpers.assertTrue(coup ~= nil, "un coup est trouve")
+  helpers.assertTrue(trouver(coups, coup.x1, coup.y1, coup.x2, coup.y2, coup.genre) ~= nil, "le coup rendu est un coup legal de la position")
+  helpers.assertEqual(jeu:exporter(), avant, "position inchangee apres la recherche")
+  local h1a, h2a = jeu:hachage()
+  local h1b, h2b = jeu:hachage()
+  helpers.assertEqual(h1b, h1a, "h1 stable")
+  helpers.assertEqual(h2b, h2a, "h2 stable")
+  return helpers.assertEqual(#jeu:coups_joues(), 0, "aucun jeton ajoute par la recherche")
 end))
 if not helpers.report(results) then
   os.exit(1)

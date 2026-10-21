@@ -1,5 +1,13 @@
 local abs
 abs = math.abs
+local concat
+concat = table.concat
+local bxor
+bxor = require("bit").bxor
+local Recherche = require("bg_search")
+local Notation = require("bg_notation")
+local Terrain = require("bg_traversal_terrain")
+local Zobrist = require("zobrist")
 local Traversal = { }
 Traversal.__index = Traversal
 local TAILLE = 10
@@ -88,6 +96,15 @@ local SAUTS = {
   }
 }
 local INF = 1e9
+local MAT = Recherche.MAT
+local INDICE_TYPE = {
+  explorateur = 1,
+  avant_garde = 2,
+  sentinelle = 3
+}
+local ZPIECE = Zobrist.table(100, 6)
+local ZTRAIT = Zobrist.table(2, 1)
+local ZSORTIE = Zobrist.table(2, 6)
 local dans
 dans = function(x, y)
   return x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
@@ -111,6 +128,10 @@ nouveau = function(hauteurs, joueur)
     nb_coups = 0,
     pile = { },
     compteur = 0,
+    journal = { },
+    joueur_initial = joueur or 1,
+    mode = nil,
+    graine = nil,
     historique = { }
   }
   for y = 1, TAILLE do
@@ -154,6 +175,16 @@ Traversal.vide = function(hauteurs, joueur)
     joueur = 1
   end
   return nouveau(hauteurs, joueur)
+end
+Traversal.commencer = function(opts)
+  opts = opts or { }
+  local mode = opts.mode or "aleatoire"
+  local graine = opts.graine or os.time()
+  local hauteurs, mode_resolu = Terrain.generer(mode, graine)
+  local jeu = Traversal.depuis_hauteurs(hauteurs, opts.joueur or 1)
+  jeu.mode = mode_resolu
+  jeu.graine = graine
+  return jeu
 end
 Traversal.poser = function(self, x, y, type, camp)
   self.compteur = self.compteur + 1
@@ -241,6 +272,96 @@ Traversal.score = function(self, camp)
 end
 Traversal.sorties = function(self)
   return self.liste_sorties
+end
+local nom_case
+nom_case = function(x, y)
+  return Notation.nom(x, y, TAILLE, false)
+end
+Traversal.jeton = function(self, coup)
+  local depart = nom_case(coup.x1, coup.y1)
+  local arrivee = nom_case(coup.x2, coup.y2)
+  if coup.genre == "attaque" then
+    return depart .. "x" .. arrivee
+  else
+    return depart .. arrivee
+  end
+end
+Traversal.coup_depuis_jeton = function(self, s)
+  if not (s and s ~= "") then
+    return nil
+  end
+  local _list_0 = self:coups()
+  for _index_0 = 1, #_list_0 do
+    local coup = _list_0[_index_0]
+    if self:jeton(coup) == s then
+      return coup
+    end
+  end
+  return nil
+end
+Traversal.coups_joues = function(self)
+  local copie = { }
+  local _list_0 = self.journal
+  for _index_0 = 1, #_list_0 do
+    local jeton = _list_0[_index_0]
+    copie[#copie + 1] = jeton
+  end
+  return copie
+end
+Traversal.exporter = function(self)
+  local mode = self.mode or "plat"
+  local graine = self.graine or 0
+  local entete = tostring(self.joueur_initial) .. " " .. tostring(mode) .. " " .. tostring(graine)
+  local journal = concat(self.journal, "|")
+  return tostring(entete) .. "\n" .. tostring(journal) .. "\n" .. tostring(Terrain.vers_texte(self.hauteurs))
+end
+Traversal.rejouer = function(hauteurs, joueur, jetons)
+  local jeu = Traversal.depuis_hauteurs(hauteurs, joueur)
+  jetons = jetons or { }
+  for i, jeton in ipairs(jetons) do
+    local coup = jeu:coup_depuis_jeton(jeton)
+    if not (coup) then
+      return nil, "jeton illegal en position " .. tostring(i) .. " : « " .. tostring(jeton) .. " »"
+    end
+    jeu:jouer(coup)
+  end
+  return jeu
+end
+Traversal.importer = function(texte)
+  if not (texte and texte ~= "") then
+    return nil, "texte vide"
+  end
+  local propre = texte:gsub("\r", "")
+  local lignes = { }
+  for l in (propre .. "\n"):gmatch("(.-)\n") do
+    lignes[#lignes + 1] = l
+  end
+  if #lignes > 0 and lignes[#lignes] == "" then
+    lignes[#lignes] = nil
+  end
+  if #lignes ~= TAILLE + 2 then
+    return nil, "nombre de lignes invalide : " .. tostring(#lignes) .. " (attendu " .. tostring(TAILLE + 2) .. ")"
+  end
+  local joueur, mode, graine = lignes[1]:match("^([12])%s+(%S+)%s+(%-?%d+)$")
+  if not (joueur) then
+    return nil, "en-tete invalide : « " .. tostring(lignes[1]) .. " »"
+  end
+  local relief = { }
+  for i = 3, TAILLE + 2 do
+    relief[#relief + 1] = lignes[i]
+  end
+  local hauteurs, err = Terrain.depuis_texte(concat(relief, "\n"))
+  if not (hauteurs) then
+    return nil, err
+  end
+  local jeu
+  jeu, err = Traversal.rejouer(hauteurs, tonumber(joueur), Notation.separer(lignes[2]))
+  if not (jeu) then
+    return nil, err
+  end
+  jeu.mode = mode
+  jeu.graine = tonumber(graine)
+  return jeu
 end
 Traversal.parcours = function(self, x, y, budget, camp)
   local dist = { }
@@ -579,7 +700,8 @@ Traversal.jouer = function(self, coup)
     nb_coups_avant = self.nb_coups,
     trait_avant = self.trait,
     fini_avant = self.fin_partie,
-    historique_n = #self.historique
+    historique_n = #self.historique,
+    journal_avant = #self.journal
   }
   if coup.genre == "sortie" then
     self.plateau[y1][x1] = nil
@@ -601,6 +723,7 @@ Traversal.jouer = function(self, coup)
   self.nb_coups = self.nb_coups + 1
   self.trait = 3 - self.trait
   self:verifier_fin(coup, p)
+  self.journal[#self.journal + 1] = self:jeton(coup)
   self.pile[#self.pile + 1] = enregistrement
   return nil
 end
@@ -768,6 +891,77 @@ Traversal.annuler = function(self)
   while #self.historique > e.historique_n do
     self.historique[#self.historique] = nil
   end
+  while #self.journal > e.journal_avant do
+    self.journal[#self.journal] = nil
+  end
   return nil
+end
+Traversal.hachage = function(self)
+  local h1, h2 = 0, 0
+  for y = 1, TAILLE do
+    for x = 1, TAILLE do
+      local p = self.plateau[y][x]
+      if p then
+        local k = ZPIECE[(y - 1) * TAILLE + x][(p.camp - 1) * 3 + INDICE_TYPE[p.type]]
+        h1 = bxor(h1, k[1])
+        h2 = bxor(h2, k[2])
+      end
+    end
+  end
+  local k = ZTRAIT[self.trait][1]
+  h1 = bxor(h1, k[1])
+  h2 = bxor(h2, k[2])
+  local _list_0 = {
+    1,
+    2
+  }
+  for _index_0 = 1, #_list_0 do
+    local camp = _list_0[_index_0]
+    local n = 0
+    local _list_1 = self.liste_sorties
+    for _index_1 = 1, #_list_1 do
+      local st = _list_1[_index_1]
+      if st.camp == camp then
+        n = n + 1
+      end
+    end
+    if n > 0 and n <= 6 then
+      k = ZSORTIE[camp][n]
+      h1 = bxor(h1, k[1])
+      h2 = bxor(h2, k[2])
+    end
+  end
+  return h1, h2
+end
+Traversal.evaluer = function(self)
+  if self.fin_partie then
+    if self.fin_partie.vainqueur == "nulle" then
+      return 0
+    end
+    if self.fin_partie.vainqueur == self.trait then
+      return MAT
+    end
+    return -MAT
+  end
+  local neuf = 1080 * (self.scores[self.trait] - self.scores[3 - self.trait])
+  for y = 1, TAILLE do
+    for x = 1, TAILLE do
+      local p = self.plateau[y][x]
+      if p then
+        local f = FORCE[p.type]
+        local reste = y - 1
+        if p.camp == 2 then
+          reste = TAILLE - y
+        end
+        local v = (40 * (9 - reste) + 135) * f
+        if p.camp == self.trait then
+          neuf = neuf + v
+        else
+          neuf = neuf - v
+        end
+      end
+    end
+  end
+  return neuf / 9
 end
 return Traversal
