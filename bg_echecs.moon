@@ -104,6 +104,92 @@ class Pion extends Piece
     {x, y} = @position
     @plateau[y][x] = p x, y, @plateau, @couleur
 
+-- Chess960, lot B (roque) : les Blancs occupent la rangée 8 du repère
+-- interne (y=8), les Noirs la rangée 1 (y=1). Le roque 960 amène le roi en g
+-- (côté h) ou en c (côté a), et la tour en f ou en d. Les droits sont
+-- mémorisés par colonne d'origine de chaque tour (@droits_roque) : tout est
+-- inactif en partie classique (@chess960 faux), dont le comportement est
+-- inchangé.
+ROI_FINAL_960 = {h: 7, a: 3}
+TOUR_FINALE_960 = {h: 6, a: 4}
+GLYPHE_960_BLANC = {K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘"}
+GLYPHE_960_NOIR = {K: "♚", Q: "♛", R: "♜", B: "♝", N: "♞"}
+
+-- Chaîne 960 valide : 8 lettres anglaises (K = roi, Q = dame, R = tour,
+-- B = fou, N = cavalier), avec exactement 1 roi, 1 dame, 2 tours, 2 fous
+-- et 2 cavaliers.
+chaine_960_valide = (chaine) ->
+  return false unless type(chaine) == "string" and #chaine == 8
+  comptes = {}
+  for i = 1, 8
+    c = chaine\sub i, i
+    return false unless GLYPHE_960_BLANC[c]
+    comptes[c] = (comptes[c] or 0) + 1
+  comptes.K == 1 and comptes.Q == 1 and comptes.R == 2 and comptes.B == 2 and comptes.N == 2
+
+-- Huit lignes d'échiquier (format de `creer_plateau` : lignes[1] = dos
+-- blanc) pour une chaîne 960 ; les Noirs sont symétriques des Blancs.
+lignes_960 = (chaine) ->
+  dos_blanc = [GLYPHE_960_BLANC[chaine\sub i, i] for i = 1, 8]
+  dos_noir = [GLYPHE_960_NOIR[chaine\sub i, i] for i = 1, 8]
+  {
+    concat dos_blanc
+    "♙♙♙♙♙♙♙♙"
+    "□□□□□□□□"
+    "□□□□□□□□"
+    "□□□□□□□□"
+    "□□□□□□□□"
+    "♟♟♟♟♟♟♟♟"
+    concat dos_noir
+  }
+
+-- Entiers de a à b inclus, dans l'ordre de parcours.
+entre_960 = (a, b) ->
+  pas = a <= b and 1 or -1
+  r = {}
+  x = a
+  while true
+    r[#r + 1] = x
+    break if x == b
+    x += pas
+  r
+
+-- Pose un roque 960 : libere d'abord les cases de depart du roi et de la
+-- tour, puis les pose sur leurs cases finales (roi d'abord). Indispensable
+-- quand les deux pieces se croisent ou s'echangent (roi en f, tour en g) :
+-- enchainer deux `deplacer` effacerait l'une des deux, la case de depart de
+-- la seconde etant devenue celle de la premiere.
+placer_roque_960 = (plateau, roi, tour, pos_roi, pos_tour) ->
+  {kx, ky} = roi.position
+  {tx, ty} = tour.position
+  plateau[ky][kx] = false
+  plateau[ty][tx] = false
+  roi.position = Position pos_roi
+  plateau[pos_roi[2]][pos_roi[1]] = roi
+  tour.position = Position pos_tour
+  plateau[pos_tour[2]][pos_tour[1]] = tour
+  true
+
+-- Intention de roque 960 : le roi vise sa propre tour (même rangée,
+-- notation 960 usuelle) ou sa case de destination (g/c) quand une tour du
+-- même camp attend du côté correspondant. Renvoie la tour visée, ou nil.
+-- La validation complète (droits, dégagement, échecs) a lieu dans
+-- `verifier_coup`, qui dispose du contexte de la partie.
+viser_tour_960 = (roi, arrivee) ->
+  {x, y} = roi.position
+  {ax, ay} = arrivee
+  return nil unless ay == y
+  echiquier = roi.plateau
+  cible = echiquier[ay] and echiquier[ay][ax]
+  if cible and cible._let == "T" and cible.couleur == roi.couleur
+    return cible
+  if ax == 7 or ax == 3
+    for tx = 1, 8
+      t = echiquier[y][tx]
+      if t and t._let == "T" and t.couleur == roi.couleur and (tx > x) == (ax == 7)
+        return t
+  nil
+
 class Roi extends Piece
   _sym: "♔"
   _let: "R"
@@ -111,6 +197,13 @@ class Roi extends Piece
   roi: true
   autorise: (arrivee) =>
     {x, y} = @position
+    if @plateau.chess960
+      if tour = viser_tour_960 @, arrivee
+        return tour
+      mv = @mouvement @position, arrivee
+      if select(2, mv\abs!) == 1
+        return true
+      return false
     mv = @mouvement @position, arrivee
     if select(2, mv\abs!) == 1
       return true
@@ -224,6 +317,12 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
   -- « coups= » absente, historique illisible, plateau incomplet) vaut
   -- « nouvelle partie » : jamais d'exception.
   .charger = =>
+    -- Le format de sauvegarde ne connait pas le Chess960 : une partie
+    -- reprise est toujours classique (droits de roque 960 desarmes).
+    @chess960 = false
+    @chaine_960 = nil
+    @droits_roque = nil
+    @origines_tours = nil
     @plateau = nil
     if f = open SAV
       valide = pcall lire_charge, @, f
@@ -246,12 +345,19 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
     @plateau[y] = [pieces[sub(l, x, x)](x, y, @plateau) for x = 1, len l] for y, l in rpairs lignes
     @plateau.pieces = pieces
     @plateau.historique = @historique
+    @plateau.chess960 = @chess960
     @roi = {}
     for p in *@pieces!
       if p.roi
         @roi[p.couleur] = p
 
-  .commencer = =>
+  .commencer = (chaine) =>
+    if chaine != nil
+      return @disposer_960 chaine
+    @chess960 = false
+    @chaine_960 = nil
+    @origines_tours = nil
+    @droits_roque = nil
     @joueur = blanc
     @historique = {}
     @coups_uci = {}
@@ -316,19 +422,42 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
       return nil
     if valide
       {x, y} = pos
-      @piece\deplacer pos
-      if roque
-        roque.position_initiale = roque.position
-        roque\deplacer Position{(x + @depart[1])/2, y}
+      roi_avant = nil
+      tour_avant = nil
+      -- Case notée dans l'historique. En roque 960, la notation usuelle est
+      -- « roi prend sa tour » (même convention qu'UCI_Chess960) : la case
+      -- d'arrivée du roi (g/c) ne permet pas de retrouver la tour d'origine.
+      cible_notation = pos
+      if @chess960 and roque
+        roi_avant = @piece.position
+        tour_avant = roque.position
+        cote = tour_avant[1] > roi_avant[1] and "h" or "a"
+        -- Notation 960 (roi vers sa tour) : le roi rejoint sa case finale
+        -- (g/c), la tour la sienne (f/d) ; chacun reste sur place s'il y est
+        -- deja (roi en g/c, tour en f/d).
+        cible_roi = Position{ROI_FINAL_960[cote], y}
+        cible_tour = Position{TOUR_FINALE_960[cote], y}
+        cible_notation = tour_avant
+        placer_roque_960 @plateau, @piece, roque, cible_roi, cible_tour
+      else
+        @piece\deplacer pos
+        if roque
+          roque.position_initiale = roque.position
+          roque\deplacer Position{(x + @depart[1])/2, y}
       roi_menace, cause = @case_menacee @roi[@joueur].position
       if roi_menace and not @sans_verification
         @message = "Il faut sortir de l'échec : " .. cause
-        @piece\deplacer @depart
-        @plateau[y][x] = prise or false
+        if @chess960 and roque
+          -- Roque 960 : aucune prise possible, et les deux pieces peuvent
+          -- s'etre croisees ; on les replace d'un seul geste.
+          placer_roque_960 @plateau, @piece, roque, roi_avant, tour_avant
+        else
+          @piece\deplacer @depart
+          @plateau[y][x] = prise or false
+          if roque
+            roque\deplacer roque.position_initiale
         @piece = nil
         @clics_piece = 0
-        if roque
-          roque\deplacer roque.position_initiale
         return
       if prise and @prise_en_passant and
          passage_valide(@prise_en_passant, @piece, @depart, pos)
@@ -341,7 +470,8 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
           @a_promouvoir = @piece
         if @piece.vulnerable_en_passant
           @prise_en_passant = @piece
-      coup = "#{@piece._let}#{@depart}#{prise and 'x' or '-'}#{pos}"
+      @maj_droits_960 prise if @chess960
+      coup = "#{@piece._let}#{@depart}#{prise and 'x' or '-'}#{cible_notation}"
       prochain_joueur = (@joueur == blanc) and "noirs" or "blancs"
       @message = "#{coup} — Au tour des #{prochain_joueur}"
       @clics_piece = 0
@@ -386,8 +516,23 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
       passage_valide(@prise_en_passant, piece, piece.position, arrivee) and
       @prise_en_passant
     )
+    if @chess960 and piece and piece.roi and prise and prise._let == "T" and
+       prise.couleur == piece.couleur and y2 == piece.position[2]
+      -- Notation 960 : le roi rejoint sa propre tour ; ce n'est pas une prise.
+      prise = false
     return nil, "Couleur identique : #{piece.couleur}, #{prise.couleur}" if prise and prise.couleur == piece.couleur
     legal = piece\autorise(arrivee, prise or check_attack)
+    if @chess960 and roque and piece and piece.roi and type(legal) == "table" and legal._let == "T"
+      if @roque_960_valide piece, legal, arrivee
+        return true, false, legal
+      -- Repli : un pas ordinaire du roi (ex. f→g) reste autorisé ; rejoindre
+      -- sa tour sans droit de roque n'est jamais un coup normal.
+      {tx, ty} = legal.position
+      unless x2 == tx and y2 == ty
+        mv = Mouvement piece.position, arrivee
+        if select(2, mv\abs!) == 1 and @chemin_libre(piece.position, arrivee)
+          return true, prise, false
+      return false
     if roque and type(legal) == "table" and legal._let == "T"
       -- Do not allow castling if the king is already in check
       if @case_menacee(piece.position)
@@ -417,3 +562,129 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
           return true, "#{menacee} #{menacee.position} menacée par #{piece} #{piece.position}"
         else
           return true, "case #{case} menacée par #{piece} #{piece.position}"
+
+  -- Mise en place d'une position Chess960 depuis sa chaîne (ex. "RNBQKBNR",
+  -- lettres anglaises ; les Noirs sont symétriques). Réinitialise la partie
+  -- (trait aux Blancs, journaux vides) et arme les droits de roque : une
+  -- entrée par colonne d'origine de chaque tour. Renvoie vrai, ou nil et un
+  -- message si la chaîne est invalide (la partie en cours est inchangée).
+  .disposer_960 = (chaine) =>
+    unless chaine_960_valide chaine
+      return nil, "chaîne 960 invalide : #{tostring chaine}"
+    @chess960 = true
+    @chaine_960 = chaine
+    @joueur = blanc
+    @historique = {}
+    @coups_uci = {}
+    @piece = nil
+    @depart = nil
+    @message = ""
+    @clics_piece = 0
+    @prise_en_passant = nil
+    @a_promouvoir = nil
+    @origines_tours = {[blanc]: {}, [noir]: {}}
+    @droits_roque = {[blanc]: {}, [noir]: {}}
+    @creer_plateau lignes_960 chaine
+    for couleur in *{blanc, noir}
+      dos = couleur == blanc and 8 or 1
+      for x = 1, 8
+        p = @plateau[dos][x]
+        if p and p._let == "T"
+          @origines_tours[couleur][#@origines_tours[couleur] + 1] = x
+          @droits_roque[couleur][x] = true
+    true
+
+  -- Droits de roque 960 du camp demandé (le trait par défaut) : copie de la
+  -- table {[colonne_d_origine]: true}. En partie classique, table vide.
+  .droits_960 = (couleur) =>
+    couleur or= @joueur
+    droits = @droits_roque and @droits_roque[couleur]
+    {col, true for col, _ in pairs droits or {}}
+
+  -- Mise à jour des droits après le coup qui vient d'être joué (positions
+  -- déjà à jour) : le roi fait perdre les deux côtés ; une tour qui quitte
+  -- sa rangée d'origine, ou une tour prise sur sa case d'origine, fait
+  -- perdre son côté. Ne fait rien en partie classique.
+  .maj_droits_960 = (prise) =>
+    return unless @chess960 and @droits_roque
+    if @piece and @piece.roi
+      @droits_roque[@piece.couleur] = {}
+    elseif @piece and @piece._let == "T" and @depart
+      dos = @piece.couleur == blanc and 8 or 1
+      if @depart[2] == dos
+        @droits_roque[@piece.couleur][@depart[1]] = nil
+    if prise and prise._let == "T" and prise.position
+      dos = prise.couleur == blanc and 8 or 1
+      if prise.position[2] == dos
+        dr = @droits_roque[prise.couleur]
+        dr[prise.position[1]] = nil if dr
+    true
+
+  -- Roque 960 complet : le roi `roi` roque avec la tour `tour`, l'arrivée
+  -- jouée désignant la tour elle-même ou la case de destination du roi.
+  -- Le roi finit en g (côté h) ou en c (côté a), la tour en f ou en d ;
+  -- tout le parcours du roi ET de la tour doit être libre (sauf eux deux) ;
+  -- le roi ne doit ni être en échec, ni traverser une case attaquée, ni
+  -- arriver en échec. Les droits (colonne d'origine) doivent être intacts.
+  .roque_960_valide = (roi, tour, arrivee) =>
+    return false unless roi and tour and arrivee
+    return false unless tour._let == "T" and tour.couleur == roi.couleur
+    {kx, ky} = roi.position
+    {tx, ty} = tour.position
+    {ax, ay} = arrivee
+    dos = roi.couleur == blanc and 8 or 1
+    return false unless ky == dos and ty == dos and ay == dos
+    cote = tx > kx and "h" or (tx < kx and "a" or nil)
+    return false unless cote
+    dest_roi = ROI_FINAL_960[cote]
+    dest_tour = TOUR_FINALE_960[cote]
+    return false unless (ax == tx and ay == ty) or (ax == dest_roi and ay == dos)
+    droits = @droits_roque and @droits_roque[roi.couleur]
+    return false unless droits and droits[tx]
+    for x in *entre_960 kx, dest_roi
+      p = @plateau[dos][x]
+      return false if p and p ~= roi and p ~= tour
+    for x in *entre_960 tx, dest_tour
+      p = @plateau[dos][x]
+      return false if p and p ~= roi and p ~= tour
+    for x in *entre_960 kx, dest_roi
+      return false if @case_menacee Position{x, dos}
+    true
+
+  .generer_position_960 = (n) =>
+    -- `rangs` et non `pieces` : `pieces` est la table de fabrique des pièces
+    -- du module, qu'une affectation directe écraserait (toute création de
+    -- plateau échouait ensuite, y compris `disposer_960`).
+    rangs = {nil, nil, nil, nil, nil, nil, nil, nil}
+    -- light-squared bishop first
+    lb = n % 4
+    n = math.floor(n / 4)
+    rangs[lb*2 + 2] = "B"
+    db = n % 4
+    n = math.floor(n / 4)
+    rangs[db*2 + 1] = "B"
+    -- queen
+    empties = [i for i=1,8 when rangs[i] == nil]
+    q = n % 6
+    n = math.floor(n / 6)
+    rangs[empties[q+1]] = "Q"
+    -- knights
+    empties = [i for i=1,8 when rangs[i] == nil]
+    combos = {}
+    for a=1,#empties
+      for b=a+1,#empties
+        combos[#combos+1] = {a, b}
+    k = n % 10
+    n = math.floor(n / 10)
+    a, b = combos[k+1][1], combos[k+1][2]
+    rangs[empties[a]] = "N"
+    rangs[empties[b]] = "N"
+    -- rooks and king
+    empties = [i for i=1,8 when rangs[i] == nil]
+    rangs[empties[1]] = "R"
+    rangs[empties[2]] = "K"
+    rangs[empties[3]] = "R"
+    concat rangs
+
+  .tirer_position_960 = =>
+    @generer_position_960 math.random(0, 959)

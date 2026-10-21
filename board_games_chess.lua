@@ -30,6 +30,7 @@ local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Pgn = require("bg_pgn")
+local Fen = require("bg_fen")
 local Historique
 Historique = require("bg_nulles_historique").Historique
 local ui_common = require("ui_common")
@@ -86,6 +87,47 @@ piece_origine = function(rect, l, t, w, h)
 end
 local trace = ui_common.traceur("chess")
 local CHEMIN_CONFIG = tostring(DataStorage:getDataDir()) .. "/chess_machine.sav"
+local NOM_PARTIE_960 = "chess960.sav"
+local NOM_CONFIG_960 = "chess960_machine.sav"
+local PREFIXE_CHRONO_960 = "960_"
+local chess960_actif = false
+local numero_960 = nil
+local chemin_fichier
+chemin_fichier = function(nom)
+  return tostring(DataStorage:getDataDir()) .. "/" .. tostring(nom)
+end
+local chemin_config
+chemin_config = function(mode_960)
+  if mode_960 == nil then
+    mode_960 = chess960_actif
+  end
+  if mode_960 then
+    return chemin_fichier(NOM_CONFIG_960)
+  else
+    return CHEMIN_CONFIG
+  end
+end
+local numeros_960 = nil
+local numero_de_chaine
+numero_de_chaine = function(chaine)
+  if not (chaine) then
+    return nil
+  end
+  if not (numeros_960) then
+    numeros_960 = { }
+    for n = 0, 959 do
+      numeros_960[jeu:generer_position_960(n)] = n
+    end
+  end
+  return numeros_960[chaine]
+end
+local tirer_960
+tirer_960 = function()
+  local chaine = jeu:tirer_position_960()
+  numero_960 = numero_de_chaine(chaine)
+  jeu:commencer(chaine)
+  return numero_960, chaine
+end
 local sum
 sum = function(self)
   local res = self[1]
@@ -262,9 +304,10 @@ maj_chrono_texte = function()
 end
 local init_chrono
 init_chrono = function(reset, joueur)
+  local prefixe = chess960_actif and PREFIXE_CHRONO_960 or ""
   chrono = {
-    Chrono("1"),
-    Chrono("2")
+    Chrono(tostring(prefixe) .. "1"),
+    Chrono(tostring(prefixe) .. "2")
   }
   for i, c in ipairs(chrono) do
     c:init(i == joueur)
@@ -494,10 +537,103 @@ figer_chronos = function()
   end
   return true
 end
+local sauver_960
+sauver_960 = function()
+  if not (jeu.chess960 and jeu.chaine_960) then
+    return false
+  end
+  local f = open(chemin_fichier(NOM_PARTIE_960), "w")
+  if not (f) then
+    return false
+  end
+  f:write("v960 " .. tostring(numero_960 or -1) .. " " .. tostring(jeu.chaine_960) .. "\n")
+  f:write(tostring(jeu.joueur or blancs) .. "\n")
+  f:write("coups=" .. tostring(concat(coups_uci, ' ')) .. "\n")
+  f:write(jeu:afficher())
+  f:close()
+  return true
+end
+local charger_960
+charger_960 = function()
+  local f = open(chemin_fichier(NOM_PARTIE_960))
+  if not (f) then
+    return false
+  end
+  local entete = f:read()
+  f:read()
+  local coups_ligne = f:read()
+  f:close()
+  local numero, chaine = (entete or ""):match("^v960%s+(%-?%d+)%s+(%S+)%s*$")
+  if not (chaine) then
+    return false
+  end
+  if not (jeu:commencer(chaine)) then
+    return false
+  end
+  numero = tonumber(numero)
+  numero_960 = (numero and numero >= 0) and numero or numero_de_chaine(jeu.chaine_960)
+  local coups_texte = (coups_ligne or ""):match("^coups=(.*)$")
+  if not (coups_texte) then
+    return false
+  end
+  coups_uci = { }
+  promotion_en_attente = nil
+  for c in coups_texte:gmatch("%S+") do
+    if not (CoupsUci.appliquer(jeu, c)) then
+      trace("reprise 960 : coup refuse", c)
+      coups_uci = { }
+      return false
+    end
+    coups_uci[#coups_uci + 1] = c
+  end
+  return true
+end
+local nouvelle_960
+nouvelle_960 = function()
+  numero_960 = nil
+  tirer_960()
+  return true
+end
+local decouper
+decouper = function(s)
+  local res = { }
+  local i = 1
+  while true do
+    local j = s:find("|", i, true)
+    if not (j) then
+      res[#res + 1] = s:sub(i)
+      break
+    end
+    res[#res + 1] = s:sub(i, j - 1)
+    i = j + 1
+  end
+  return res
+end
+local droits_texte
+droits_texte = function(couleur)
+  local droits = jeu:droits_960(couleur)
+  local cols
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for x = 1, 8 do
+      if droits[x] then
+        _accum_0[_len_0] = x
+        _len_0 = _len_0 + 1
+      end
+    end
+    cols = _accum_0
+  end
+  return concat(cols, ",")
+end
 local sauver_partie
 sauver_partie = function()
-  jeu.coups_uci = coups_uci
-  jeu:sauver()
+  if jeu.chess960 then
+    sauver_960()
+  else
+    jeu.coups_uci = coups_uci
+    jeu:sauver()
+  end
   return true
 end
 local promouvoir
@@ -572,6 +708,13 @@ ouvrir_promotion = function()
   UIManager:show(dialogue_promotion)
   return true
 end
+local fen_depart_960
+fen_depart_960 = function()
+  if not (jeu.chess960 and jeu.chaine_960) then
+    return nil
+  end
+  return Fen.exporter_depart_960(jeu.chaine_960)
+end
 local dessiner_coordonnees
 dessiner_coordonnees = function(bb, u)
   local face = Font:getFace("scfont", ui_common.taille_px_vers_police(max(6, floor(u * .14))))
@@ -606,6 +749,14 @@ local def = {
     return Uci.localiser_binaire() ~= nil
   end,
   charger_sauvegarde = function()
+    if chess960_actif then
+      if not (charger_960()) then
+        nouvelle_960()
+        trace("reprise 960 : nouvelle position", numero_960)
+      end
+      promotion_en_attente = nil
+      return true
+    end
     jeu:charger()
     do
       local _accum_0 = { }
@@ -625,7 +776,13 @@ local def = {
     return sauver_partie()
   end,
   nouvelle_partie_humaine = function(cfg)
-    jeu:commencer()
+    if chess960_actif then
+      nouvelle_960()
+      trace("nouvelle partie 960", numero_960, jeu.chaine_960)
+    else
+      numero_960 = nil
+      jeu:commencer()
+    end
     coups_uci = { }
     promotion_en_attente = nil
     machine_bloquee = false
@@ -642,7 +799,7 @@ local def = {
       niveau = echelle.defaut,
       delai = 0.3
     }
-    local f = open(CHEMIN_CONFIG)
+    local f = open(chemin_config())
     if f then
       local txt = f:read("*a")
       f:close()
@@ -661,7 +818,7 @@ local def = {
     return true
   end,
   config_ecrire = function(p)
-    local f = open(CHEMIN_CONFIG, "w")
+    local f = open(chemin_config(), "w")
     if f then
       f:write(dump({
         machine = p.config.machine,
@@ -675,8 +832,12 @@ local def = {
   exporter = function()
     local hist = jeu.historique or { }
     local pep = jeu.prise_en_passant and tostring(jeu.prise_en_passant.position[1]) .. "," .. tostring(jeu.prise_en_passant.position[2]) or "-"
+    local entete = "v1"
+    if jeu.chess960 and jeu.chaine_960 then
+      entete = "v960|" .. tostring(jeu.chaine_960) .. "|" .. tostring(numero_960 or -1) .. "|" .. tostring(droits_texte(blancs)) .. "|" .. tostring(droits_texte(noirs))
+    end
     local lignes = {
-      "v1",
+      entete,
       tostring(jeu.joueur or blancs),
       retourne and "1" or "0",
       concat(coups_uci, " "),
@@ -704,6 +865,31 @@ local def = {
     end
     if #lignes < 16 then
       return false
+    end
+    local entete = decouper(lignes[1])
+    if entete[1] == "v960" then
+      local chaine = entete[2] ~= "" and entete[2] or nil
+      jeu.chess960 = chaine and true or false
+      jeu.chaine_960 = chaine
+      local n = tonumber(entete[3])
+      numero_960 = (n and n >= 0) and n or nil
+      jeu.droits_roque = {
+        [blancs] = { },
+        [noirs] = { }
+      }
+      for couleur, colonnes in pairs({
+        [blancs] = entete[4],
+        [noirs] = entete[5]
+      }) do
+        for c in (colonnes or ""):gmatch("%d+") do
+          jeu.droits_roque[couleur][tonumber(c)] = true
+        end
+      end
+    else
+      jeu.chess960 = false
+      jeu.chaine_960 = nil
+      jeu.droits_roque = nil
+      numero_960 = nil
     end
     local idx = 2
     local joueur = tonumber(lignes[idx] or blancs)
@@ -808,11 +994,22 @@ local def = {
     end
     return Notation.ligne_dernier_coup(tostring(n % 2 == 1 and 'blancs' or 'noirs') .. " " .. tostring(coups_uci[n]))
   end,
-  rejouer = function(liste)
+  rejouer = function(liste, config)
     if not (type(liste) == "table") then
       return false
     end
-    jeu:commencer()
+    local cfg = type(config) == "table" and config or { }
+    local chaine = cfg.chess960 and type(cfg.chaine) == "string" and cfg.chaine or nil
+    if chaine then
+      if not (jeu:commencer(chaine)) then
+        trace("rejeu 960 refuse", chaine)
+        return false
+      end
+      numero_960 = tonumber(cfg.numero) or numero_de_chaine(chaine)
+    else
+      jeu:commencer()
+      numero_960 = nil
+    end
     coups_uci = { }
     promotion_en_attente = nil
     machine_bloquee = false
@@ -895,10 +1092,15 @@ local def = {
       px, py = _obj_0[1], _obj_0[2]
     end
     local joueur_avant = jeu.joueur
-    local depart_avant = jeu.piece and {
-      jeu.piece.position[1],
-      jeu.piece.position[2]
+    local piece_avant = jeu.piece
+    local depart_avant = piece_avant and {
+      piece_avant.position[1],
+      piece_avant.position[2]
     }
+    local uci_roque = piece_avant and CoupsUci.vers_uci_roque_960(jeu, piece_avant, {
+      px,
+      py
+    })
     jeu:toucher({
       px,
       py
@@ -915,7 +1117,7 @@ local def = {
         }
         ouvrir_promotion()
       else
-        coups_uci[#coups_uci + 1] = CoupsUci.vers_uci(depart_avant, {
+        coups_uci[#coups_uci + 1] = uci_roque or CoupsUci.vers_uci(depart_avant, {
           px,
           py
         })
@@ -931,6 +1133,13 @@ local def = {
   end,
   texte_statut = function()
     local lignes = { }
+    if jeu.chess960 then
+      if numero_960 then
+        lignes[#lignes + 1] = "Chess 960 — n° " .. tostring(numero_960) .. " (" .. tostring(jeu.chaine_960 or '?') .. ")"
+      else
+        lignes[#lignes + 1] = "Chess 960 (" .. tostring(jeu.chaine_960 or '?') .. ")"
+      end
+    end
     local etat = fin_de_partie_protegee()
     if etat == "mat" then
       local gagnant
@@ -977,7 +1186,8 @@ local def = {
   position_ia = function()
     return {
       coups_uci = coups_uci,
-      fen = nil
+      fen = fen_depart_960(),
+      chess960 = jeu.chess960 and true or false
     }
   end,
   materiel = function(k, joueur)
@@ -1005,6 +1215,16 @@ local def = {
       trace("machine muette")
       return false
     end
+    local coup_journal = coup
+    if jeu.chess960 and type(coup) == "string" then
+      local depart = CoupsUci.case_depuis_uci(coup:sub(1, 2))
+      local arrivee = CoupsUci.case_depuis_uci(coup:sub(3, 4))
+      local piece = depart and jeu.plateau[depart[2]] and jeu.plateau[depart[2]][depart[1]]
+      local canonique = piece and arrivee and CoupsUci.vers_uci_roque_960(jeu, piece, arrivee)
+      if canonique then
+        coup_journal = canonique
+      end
+    end
     local ok, err = CoupsUci.appliquer(jeu, coup)
     if not (ok) then
       jeu.message = "Coup machine refusé (" .. tostring(coup) .. ") : " .. tostring(err or '')
@@ -1012,7 +1232,7 @@ local def = {
       trace("coup machine refusé", coup, err)
       return false
     end
-    coups_uci[#coups_uci + 1] = coup
+    coups_uci[#coups_uci + 1] = coup_journal
     basculer_chronos()
     maj_chrono_texte()
     figer_chronos()
@@ -1057,6 +1277,11 @@ local def = {
     if not (type(p) == "table") then
       return nil, "partie inexportable"
     end
+    local cfg = type(p.config) == "table" and p.config or { }
+    local chaine = (cfg.chess960 and type(cfg.chaine) == "string" and cfg.chaine) or (jeu.chess960 and jeu.chaine_960) or nil
+    local opts = chaine and {
+      chaine = chaine
+    } or nil
     return Pgn.exporter(p.coups or { }, {
       Event = "Partie",
       Site = "KOReader",
@@ -1070,7 +1295,7 @@ local def = {
       White = p.blancs or "?",
       Black = p.noirs or "?",
       Result = p.resultat or "*"
-    })
+    }, opts)
   end,
   convertir_import = function(format, texte)
     if not (format == "pgn") then
@@ -1093,8 +1318,30 @@ local def = {
       blancs = r.entetes.White or "",
       noirs = r.entetes.Black or "",
       resultat = r.entetes.Result or "*",
-      config = { }
+      config = ((function()
+        if r.chess960 and r.chaine_960 then
+          return {
+            chess960 = true,
+            chaine = r.chaine_960
+          }
+        else
+          return { }
+        end
+      end)())
     }
+  end,
+  config_archive = function()
+    if not (jeu.chess960 and jeu.chaine_960) then
+      return { }
+    end
+    local cfg = {
+      chess960 = true,
+      chaine = jeu.chaine_960
+    }
+    if numero_960 then
+      cfg.numero = numero_960
+    end
+    return cfg
   end,
   boutons_extra = function(p)
     return {
@@ -1149,6 +1396,27 @@ local def = {
   end
 }
 local Plateau = BasePlateau.etendre(def)
+local def_pour
+def_pour = function(mode_960)
+  local d = { }
+  for k, v in pairs(def) do
+    d[k] = v
+  end
+  if mode_960 then
+    d.fichier_partie = NOM_PARTIE_960
+    d.fichier_config = NOM_CONFIG_960
+    d.titre = "Échecs 960"
+    d.regles_nom = "chess960"
+  end
+  return d
+end
+local init_plateau = Plateau.init
+Plateau.init = function(self, ...)
+  chess960_actif = self.chess960 and true or false
+  numero_960 = nil
+  self.def = def_pour(chess960_actif)
+  return init_plateau(self, ...)
+end
 return {
   Plateau = Plateau,
   def = def,

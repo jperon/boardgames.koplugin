@@ -7,6 +7,7 @@ This document guides AI agents working on the boardgames.koplugin repository by 
 This is a KOReader plugin that implements board games for e-reader devices. The plugin provides a collection of classic board games:
 
 - Chess
+- Chess 960
 - Checkers
 - Othello
 - Rithmomachia
@@ -22,6 +23,14 @@ The plugin integrates with KOReader's UI system and provides touch-based gamepla
 - `main.moon` - Plugin entry point that registers the "Board Games" menu in KOReader and handles game launching
 - Uses KOReader's Dispatcher to register actions for each game
 - Extends `WidgetContainer` to integrate with KOReader's plugin system
+- **Chess 960** n'est pas un jeu séparé : même module
+  (`board_games_chess.moon`) ouvert avec l'option de widget
+  `Plateau\new chess960: true` (entrées de menu « Chess 960 », action
+  Dispatcher `chess960_show`). Le mode a ses **propres fichiers**
+  (`chess960.sav`, `chess960_machine.sav`, `chess_chrono960_1.sav` /
+  `chess_chrono960_2.sav`) et son **propre texte de règles** (`bg_regles`
+  « chess960 », choisi par `def.regles_nom` du plateau) ; sans l'option, le
+  mode classique est strictement inchangé.
 
 ### Game Modules
 

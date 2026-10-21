@@ -5,6 +5,7 @@ local cles = {
   "checkers",
   "dames",
   "chess",
+  "chess960",
   "latrunculorum",
   "rithmomachia",
   "go",
@@ -61,6 +62,36 @@ push(helpers.runTest("latrunculorum : plus de regles abrogees", function()
   for i = 1, #interdits do
     helpers.assertEqual(lat:find(interdits[i], 1, true), nil, "ne doit pas contenir " .. tostring(interdits[i]))
   end
+end))
+local texte960 = Regles.texte("chess960")
+push(helpers.runTest("chess960 : titre et contenu propres a la variante", function()
+  helpers.assertEqual(Regles.titre("chess960"), "Règles du Chess 960")
+  local _list_0 = {
+    "960",
+    "tirées au sort",
+    "couleurs opposées",
+    "entre les deux tours",
+    "miroir",
+    "numéro"
+  }
+  for _index_0 = 1, #_list_0 do
+    local mot = _list_0[_index_0]
+    helpers.assertTrue(texte960:find(mot, 1, true) ~= nil, "mentionne " .. tostring(mot))
+  end
+  local _list_1 = {
+    "en g",
+    "en c",
+    "en f ou en d",
+    "libres",
+    "échec",
+    "attaquée"
+  }
+  for _index_0 = 1, #_list_1 do
+    local mot = _list_1[_index_0]
+    helpers.assertTrue(texte960:find(mot, 1, true) ~= nil, "regle du roque : " .. tostring(mot))
+  end
+  helpers.assertTrue(texte960:find("ta propre tour", 1, true) ~= nil, "saisie du roque (roi puis tour)")
+  return helpers.assertTrue(texte960:find("règles sont celles des échecs", 1, true) ~= nil, "renvoie aux regles des echecs pour le reste")
 end))
 local trav = Regles.texte("traversal")
 push(helpers.runTest("traversal : texte non vide et titre", function()

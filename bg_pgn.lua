@@ -1,8 +1,5 @@
-local abs, floor
-do
-  local _obj_0 = math
-  abs, floor = _obj_0.abs, _obj_0.floor
-end
+local floor
+floor = math.floor
 local char
 char = string.char
 local concat, insert, sort
@@ -11,6 +8,7 @@ do
   concat, insert, sort = _obj_0.concat, _obj_0.insert, _obj_0.sort
 end
 local CoupsUci = require("coups_uci")
+local Fen = require("bg_fen")
 local bg_echecs = require("bg_echecs")
 local Pgn = { }
 local blanc = 1
@@ -40,6 +38,9 @@ local ordre_entetes = {
   "Site",
   "Date",
   "Round",
+  "Variant",
+  "SetUp",
+  "FEN",
   "White",
   "Black",
   "Result"
@@ -346,6 +347,17 @@ suffixe_echec = function(m)
   end
   return "#"
 end
+local cote_roque
+cote_roque = function(m, piece, arrivee)
+  if not (piece and piece.roi and piece.position) then
+    return nil
+  end
+  local ok, prise, roque = m:verifier_coup(arrivee, piece, true, false, m.sans_verification)
+  if not (ok and type(roque) == "table" and roque._let == "T") then
+    return nil
+  end
+  return arrivee[1] > piece.position[1] and "h" or "a"
+end
 local decrire
 decrire = function(m, uci, numero)
   if not (type(uci == "string" and #uci >= 4)) then
@@ -363,8 +375,9 @@ decrire = function(m, uci, numero)
     return nil, "aucune pièce en " .. tostring(depart_nom) .. " n°" .. tostring(numero) .. " : " .. tostring(uci)
   end
   local nom = nil
-  if piece.roi and depart[2] == arrivee[2] and abs(depart[1] - arrivee[1]) == 2 then
-    nom = arrivee[1] > depart[1] and "O-O" or "O-O-O"
+  local cote = cote_roque(m, piece, arrivee)
+  if cote then
+    nom = cote == "h" and "O-O" or "O-O-O"
   else
     local milieu = ""
     local lettre = lettres[piece._let]
@@ -474,15 +487,38 @@ corps = function(sans, resultat)
   insert(lignes, courante)
   return lignes
 end
-Pgn.exporter = function(coups, entetes)
+Pgn.exporter = function(coups, entetes, opts)
   if entetes == nil then
     entetes = { }
   end
   if not (type(coups == "table")) then
     return nil, "liste de coups invalide"
   end
+  opts = opts or { }
   local m = Pgn.nouveau_moteur()
-  m:commencer()
+  if opts.fen then
+    local ok, err = Fen.charger(m, opts.fen, opts)
+    if not (ok) then
+      return nil, err
+    end
+  elseif opts.chaine then
+    local ok, err = m:commencer(opts.chaine)
+    if not (ok) then
+      return nil, err
+    end
+  else
+    m:commencer()
+  end
+  local valeurs = { }
+  local source = entetes or { }
+  for cle, valeur in pairs(source) do
+    valeurs[cle] = tostring(valeur)
+  end
+  if m.chess960 then
+    valeurs.Variant = valeurs.Variant or "Chess960"
+    valeurs.SetUp = valeurs.SetUp or "1"
+    valeurs.FEN = valeurs.FEN or Fen.exporter(m)
+  end
   local sans = { }
   for _index_0 = 1, #coups do
     local uci = coups[_index_0]
@@ -491,11 +527,6 @@ Pgn.exporter = function(coups, entetes)
       return nil, err
     end
     insert(sans, texte)
-  end
-  local valeurs = { }
-  local source = entetes or { }
-  for cle, valeur in pairs(source) do
-    valeurs[cle] = tostring(valeur)
   end
   local ordre = { }
   for _index_0 = 1, #ordre_entetes do
@@ -623,11 +654,55 @@ analyser = function(san)
     echec = echec
   }
 end
+local roque_uci
+roque_uci = function(m, sens, numero)
+  local roi = m.roi and m.roi[m.joueur]
+  if not (roi and roi.position) then
+    return nil, "coup illegal n°" .. tostring(numero) .. " : roque sans roi"
+  end
+  local kx, ky
+  do
+    local _obj_0 = roi.position
+    kx, ky = _obj_0[1], _obj_0[2]
+  end
+  local sans = m.sans_verification
+  for ax = 1, 8 do
+    local _continue_0 = false
+    repeat
+      if ax == kx then
+        _continue_0 = true
+        break
+      end
+      if not ((ax > kx) == (sens > 0)) then
+        _continue_0 = true
+        break
+      end
+      local ok, prise, roque = m:verifier_coup({
+        ax,
+        ky
+      }, roi, true, false, sans)
+      if ok and type(roque) == "table" and roque._let == "T" and roque.couleur == roi.couleur then
+        return tostring(CoupsUci.uci_depuis_case(roi.position)) .. tostring(CoupsUci.uci_depuis_case({
+          ax,
+          ky
+        }))
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return nil, "coup illegal n°" .. tostring(numero) .. " : roque impossible"
+end
 local resoudre
 resoudre = function(m, san, numero)
   local d, err = analyser(san)
   if err then
     return nil, err
+  end
+  if d.roque then
+    return roque_uci(m, d.roque, numero)
   end
   local trouves = { }
   local _list_0 = coups_pseudo(m)
@@ -641,31 +716,19 @@ resoudre = function(m, san, numero)
         _continue_0 = true
         break
       end
-      if d.roque then
-        if not (p.roi) then
-          _continue_0 = true
-          break
-        end
-        local x_arrivee = d.roque > 0 and 7 or 3
-        if not (c.x2 == x_arrivee and c.y2 == p.position[2]) then
+      if not (c.uci:sub(3, 4) == d.arrivee) then
+        _continue_0 = true
+        break
+      end
+      if d.piece then
+        if not (lettres[p._let] == d.piece) then
           _continue_0 = true
           break
         end
       else
-        if not (c.uci:sub(3, 4) == d.arrivee) then
+        if not (p._let == "P") then
           _continue_0 = true
           break
-        end
-        if d.piece then
-          if not (lettres[p._let] == d.piece) then
-            _continue_0 = true
-            break
-          end
-        else
-          if not (p._let == "P") then
-            _continue_0 = true
-            break
-          end
         end
       end
       if d.fichier then
@@ -805,7 +868,22 @@ Pgn.importer = function(texte)
   end
   jetons = retenus
   local m = Pgn.nouveau_moteur()
-  m:commencer()
+  local fen = entetes.FEN
+  local variante = entetes.Variant and entetes.Variant:lower() or ""
+  local chess960 = nil
+  if variante:match("960" or variante:match("fischer")) then
+    chess960 = true
+  end
+  if type(fen) == "string" and fen:match("%S") then
+    local ok, err = Fen.charger(m, fen, {
+      chess960 = chess960
+    })
+    if not (ok) then
+      return nil, "position de départ illisible : " .. tostring(err)
+    end
+  else
+    m:commencer()
+  end
   local coups = { }
   for _index_0 = 1, #jetons do
     local san = jetons[_index_0]
@@ -820,7 +898,16 @@ Pgn.importer = function(texte)
   end
   return {
     entetes = entetes,
-    coups = coups
+    coups = coups,
+    fen_depart = ((function()
+      if type(fen) == "string" and fen:match("%S") then
+        return fen
+      else
+        return nil
+      end
+    end)()),
+    chaine_960 = m.chaine_960,
+    chess960 = m.chess960 and true or false
   }
 end
 return Pgn

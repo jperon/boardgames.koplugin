@@ -12,6 +12,13 @@
 -- Notation UCI : "e2e4", capture "e4d5" (la case de départ suit), roque
 -- "e1g1" (petit) / "e1c1" (grand), prise en passant comme un coup normal
 -- (case de destination vide), promotion suffixée "e7e8q/r/b/n".
+--
+-- Chess960 : l'option UCI_Chess960 du moteur impose le roque écrit « le roi
+-- prend sa tour » (roi b1 + tour a1 -> "b1a1"), y compris quand le roi est
+-- déjà sur sa case finale (roi g1 + tour h1 -> "g1h1"). `vers_uci_roque_960`
+-- fait cette conversion sur l'état d'AVANT le coup ; les coups du moteur au
+-- même format sont appliqués par `appliquer` (la case d'arrivée est alors une
+-- tour du même camp, ce que `bg_echecs` reconnaît comme un roque).
 
 import char from string
 import insert from table
@@ -57,9 +64,23 @@ CoupsUci.vers_uci = (depart, arrivee, promotion) ->
       suffixe = CoupsUci.lettre_promotion[promotion._let] or "q"
   "#{d}#{a}#{suffixe}"
 
+-- UCI d'un roque Chess960 (« roi prend sa tour ») si le coup de `piece` vers
+-- `arrivee` est un roque, sinon nil. À appeler AVANT de jouer le coup : le
+-- roi et la tour doivent encore être sur leurs cases de départ. La validité
+-- est demandée aux règles du jeu (`verifier_coup` avec le drapeau roque), si
+-- bien qu'un simple pas du roi vers g/c n'est jamais confondu avec un roque.
+CoupsUci.vers_uci_roque_960 = (jeu, piece, arrivee) ->
+  return nil unless jeu and jeu.chess960 and piece and piece.roi and piece.position
+  ok, prise, roque = jeu\verifier_coup arrivee, piece, true, false, jeu.sans_verification
+  return nil unless ok and type(roque) == "table" and roque._let == "T" and
+    roque.couleur == piece.couleur and roque.position
+  CoupsUci.vers_uci piece.position, roque.position
+
 -- Un coup de l'historique de bg_echecs.moon ("Pe2-e4", "Pe4xd5", "Re1-g1",
 -- "Pe7-e8") -> UCI. La pièce promue n'est pas inscrite dans l'historique :
--- une promotion est donc rendue avec la dame ("q") par défaut.
+-- une promotion est donc rendue avec la dame ("q") par défaut. En Chess960,
+-- l'historique d'un roque note déjà « roi prend sa tour » (cf. `.deplacer`
+-- dans bg_echecs), donc la conversion est la même qu'en classique.
 CoupsUci.coup_historique_vers_uci = (coup) ->
   return nil unless type(coup) == "string"
   let, depart, arrivee = coup\match "^(%a)(%a%d)[%-x](%a%d)$"

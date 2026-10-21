@@ -13,6 +13,13 @@
 -- sous le trait ; aucun ancien format n'est lu), chess_machine.sav (config
 -- adversaire/couleur/niveau, format dump) ; les chronometres restent dans
 -- chess_chrono1.sav / chess_chrono2.sav.
+--
+-- CHESS 960 (lot D1) : l'option de widget `chess960: true` (`Plateau\new
+-- chess960: true`) ouvre une partie en position 960 TIREE AU HASARD, avec ses
+-- PROPRES fichiers — chess960.sav, chess960_machine.sav et
+-- chess_chrono960_1.sav / chess_chrono960_2.sav — pour ne jamais ecraser une
+-- partie classique en cours. Sans l'option, tout le comportement classique
+-- est strictement inchange.
 
 Blitbuffer = require"ffi/blitbuffer"
 DataStorage = require"datastorage"
@@ -34,6 +41,7 @@ CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
 BasePlateau = require("bg_plateau").BasePlateau
 Pgn = require"bg_pgn"
+Fen = require"bg_fen"
 {:Historique} = require"bg_nulles_historique"
 ui_common = require"ui_common"
 bg_ouverture = require"bg_ouverture"
@@ -108,6 +116,55 @@ trace = ui_common.traceur "chess"
 -- Second fichier : config de la partie contre la machine (adversaire, couleur
 -- de l'humain, niveau). Format dump inchange (chess_machine.sav).
 CHEMIN_CONFIG = "#{DataStorage\getDataDir!}/chess_machine.sav"
+
+-- ==========================================================================
+-- Chess 960 (lot D1) : option de widget, numero de position, fichiers SEPARES
+-- ==========================================================================
+-- Noms des fichiers du mode 960 : une partie 960 ne doit JAMAIS ecraser la
+-- partie classique en cours, donc rien n'est partage avec chess.sav /
+-- chess_machine.sav / chess_chronoN.sav. Les REGLAGES communs (niveau,
+-- couleur, aide, analyse), eux, restent ceux de la cle "chess" (`def.nom` ne
+-- change pas) : passer d'un mode a l'autre ne perd aucune preference.
+NOM_PARTIE_960 = "chess960.sav"
+NOM_CONFIG_960 = "chess960_machine.sav"
+PREFIXE_CHRONO_960 = "960_"
+
+-- Mode du plateau COURANT (option de widget), et numero de la position 960
+-- jouee (0..959, nil en classique). Les fonctions du `def` sont appelees en
+-- FONCTION SIMPLE (sans self) : elles lisent ces variables de module. La
+-- verite du JEU reste `jeu.chess960` / `jeu.chaine_960` (bg_echecs).
+chess960_actif = false
+numero_960 = nil
+
+-- Chemin d'un fichier du repertoire de donnees (meme base que CHEMIN_CONFIG).
+chemin_fichier = (nom) -> "#{DataStorage\getDataDir!}/#{nom}"
+
+-- Fichier de config de la machine : propre au mode 960 (le mode classique
+-- garde exactement chess_machine.sav).
+chemin_config = (mode_960=chess960_actif) ->
+  if mode_960 then chemin_fichier NOM_CONFIG_960 else CHEMIN_CONFIG
+
+-- Disposition de depart associee a un numero (0..959), et table INVERSE
+-- construite une seule fois (les 960 chaines sont pures et deterministes) :
+-- c'est ce qui permet de memoriser le NUMERO d'une position tiree au hasard,
+-- `tirer_position_960` ne rendant que la chaine.
+numeros_960 = nil
+numero_de_chaine = (chaine) ->
+  return nil unless chaine
+  unless numeros_960
+    numeros_960 = {}
+    for n = 0, 959
+      numeros_960[jeu\generer_position_960 n] = n
+  numeros_960[chaine]
+
+-- Nouvelle position 960 TIREE AU HASARD : la chaine vient de
+-- `bg_echecs.tirer_position_960`, le numero de la table inverse. La partie est
+-- remise a neuf (trait aux Blancs, journaux vides, droits de roque armes).
+tirer_960 = ->
+  chaine = jeu\tirer_position_960!
+  numero_960 = numero_de_chaine chaine
+  jeu\commencer chaine
+  numero_960, chaine
 
 -- ==========================================================================
 -- Chronometres (propres aux echecs) : deux compteurs, sauvegardes dans
@@ -212,7 +269,10 @@ maj_chrono_texte = ->
     chrono_texte[2] = chrono[2]\temps!
 
 init_chrono = (reset, joueur) ->
-  chrono = {Chrono("1"), Chrono("2")}
+  -- Chronometres du mode 960 dans leurs propres fichiers (chess_chrono960_N.sav) :
+  -- une partie 960 ne doit pas heriter du temps de la partie classique.
+  prefixe = chess960_actif and PREFIXE_CHRONO_960 or ""
+  chrono = {Chrono("#{prefixe}1"), Chrono("#{prefixe}2")}
   c\init(i == joueur) for i, c in ipairs chrono
   if reset
     c\reset(i == joueur) for i, c in ipairs chrono
@@ -421,10 +481,100 @@ figer_chronos = ->
     maj_chrono_texte!
   true
 
+-- ==========================================================================
+-- Sauvegarde / reprise d'une partie Chess 960
+-- ==========================================================================
+-- Le format de chess.sav ne connait pas le 960 (`bg_echecs.charger` desarme
+-- expres le drapeau) : une partie 960 a donc son PROPRE fichier, a son propre
+-- format. Trois lignes de tete, puis le plateau (informatif, il se lit a
+-- l'oeil comme un chess.sav) :
+--   v960 <numero> <chaine>      numero 0..959 (-1 si inconnu), chaine de depart
+--   <joueur au trait>
+--   coups=<journal UCI>
+--   <plateau, 8 lignes>
+-- La reprise ne relit PAS le plateau : elle remet la position de depart de la
+-- chaine, puis rejoue le journal UCI. Les droits de roque 960 (mémorisés par
+-- colonne d'origine de la tour) se reconstruisent ainsi exactement, ce qu'un
+-- plateau relu tel quel ne permettrait pas.
+
+-- Ecriture de chess960.sav. Faux (aucun fichier touche) si la partie courante
+-- n'est pas une partie 960.
+sauver_960 = ->
+  return false unless jeu.chess960 and jeu.chaine_960
+  f = open chemin_fichier(NOM_PARTIE_960), "w"
+  return false unless f
+  f\write "v960 #{numero_960 or -1} #{jeu.chaine_960}\n"
+  f\write "#{jeu.joueur or blancs}\n"
+  f\write "coups=#{concat coups_uci, ' '}\n"
+  f\write jeu\afficher!
+  f\close!
+  true
+
+-- Reprise de chess960.sav : position de depart de la chaine, puis journal.
+-- Faux (sans rien toucher d'autre) si le fichier manque ou si un coup est
+-- refuse ; l'appelant demarre alors une NOUVELLE position 960 (jamais une
+-- partie classique).
+charger_960 = ->
+  f = open chemin_fichier(NOM_PARTIE_960)
+  return false unless f
+  entete = f\read!
+  f\read!                                -- joueur au trait : deduit du rejeu
+  coups_ligne = f\read!
+  f\close!
+  numero, chaine = (entete or "")\match "^v960%s+(%-?%d+)%s+(%S+)%s*$"
+  return false unless chaine
+  return false unless jeu\commencer chaine
+  numero = tonumber numero
+  numero_960 = (numero and numero >= 0) and numero or numero_de_chaine(jeu.chaine_960)
+  coups_texte = (coups_ligne or "")\match "^coups=(.*)$"
+  return false unless coups_texte
+  coups_uci = {}
+  promotion_en_attente = nil
+  for c in coups_texte\gmatch "%S+"
+    unless CoupsUci.appliquer jeu, c
+      trace "reprise 960 : coup refuse", c
+      coups_uci = {}
+      return false
+    coups_uci[#coups_uci+1] = c
+  true
+
+-- Nouvelle partie 960 : position tiree au hasard.
+nouvelle_960 = ->
+  numero_960 = nil
+  tirer_960!
+  true
+
+-- Decoupe une ligne d'en-tete sur le separateur « | » (tous les champs sont
+-- rendus, y compris les vides finaux).
+decouper = (s) ->
+  res = {}
+  i = 1
+  while true
+    j = s\find "|", i, true
+    unless j
+      res[#res + 1] = s\sub i
+      break
+    res[#res + 1] = s\sub i, j - 1
+    i = j + 1
+  res
+
+-- Colonnes d'origine des tours qui ont encore le droit de roquer, sous la
+-- forme « 1,6 » (vide s'il n'y en a aucune). Les droits 960 ne se deduisent
+-- pas du plateau : l'instantane d'annulation doit les photographier.
+droits_texte = (couleur) ->
+  droits = jeu\droits_960 couleur
+  cols = [x for x = 1, 8 when droits[x]]
+  concat cols, ","
+
 -- Ecriture de chess.sav : le journal UCI du module accompagne la partie.
+-- La partie est ecrite dans LE FICHIER DE SON MODE : une partie 960 dans
+-- chess960.sav, une partie classique dans chess.sav (comportement historique).
 sauver_partie = ->
-  jeu.coups_uci = coups_uci
-  jeu\sauver!
+  if jeu.chess960
+    sauver_960!
+  else
+    jeu.coups_uci = coups_uci
+    jeu\sauver!
   true
 
 promouvoir = (classe) ->
@@ -460,6 +610,14 @@ ouvrir_promotion = ->
   }
   UIManager\show dialogue_promotion
   true
+
+-- FEN de la position de départ d'une partie Chess960, pour le moteur UCI :
+-- « position fen <Shredder-FEN> moves … ». La chaîne de départ est portée par
+-- le jeu (`disposer_960` / `Fen.charger`) ; sans elle on renvoie nil (le
+-- moteur retomberait sur startpos, qui n'est pas la bonne position).
+fen_depart_960 = ->
+  return nil unless jeu.chess960 and jeu.chaine_960
+  Fen.exporter_depart_960 jeu.chaine_960
 
 -- ==========================================================================
 -- `def` fourni a la base.
@@ -501,8 +659,16 @@ def = {
   machine_possible: -> Uci.localiser_binaire! != nil
 
   -- Reprise de chess.sav : le journal UCI est relu avec la partie (aucun
-  -- ancien format n'est lu).
+  -- ancien format n'est lu). En mode 960, c'est chess960.sav qui est relu
+  -- (chaine de depart + journal rejoue) ; fichier absent ou illisible = NOUVELLE
+  -- position 960, jamais une partie classique.
   charger_sauvegarde: ->
+    if chess960_actif
+      unless charger_960!
+        nouvelle_960!
+        trace "reprise 960 : nouvelle position", numero_960
+      promotion_en_attente = nil
+      return true
     jeu\charger!
     coups_uci = [c for c in *jeu.coups_uci or {}]
     promotion_en_attente = nil
@@ -515,7 +681,14 @@ def = {
   -- verifications ACTIVES (les coups illegaux sont refuses) ; la bascule
   -- « Sans verification » est remise a sa valeur par defaut (desactivee).
   nouvelle_partie_humaine: (cfg) ->
-    jeu\commencer!
+    if chess960_actif
+      -- Chess 960 : une position TIREE AU HASARD a chaque nouvelle partie (le
+      -- bouton « Nouvelle partie » en demande donc une autre, sans dialogue).
+      nouvelle_960!
+      trace "nouvelle partie 960", numero_960, jeu.chaine_960
+    else
+      numero_960 = nil
+      jeu\commencer!
     coups_uci = {}
     promotion_en_attente = nil
     machine_bloquee = false
@@ -527,7 +700,7 @@ def = {
 
   config_lire: (p) ->
     cfg = {machine: false, joueur: blancs, niveau: echelle.defaut, delai: 0.3}
-    f = open CHEMIN_CONFIG
+    f = open chemin_config!
     if f
       txt = f\read"*a"
       f\close!
@@ -545,7 +718,7 @@ def = {
     true
 
   config_ecrire: (p) ->
-    f = open CHEMIN_CONFIG, "w"
+    f = open chemin_config!, "w"
     if f
       f\write dump {machine: p.config.machine, joueur: p.config.joueur, niveau: p.config.niveau}
       f\close!
@@ -553,10 +726,17 @@ def = {
 
   -- Instantane complet (pour l'annulation) : tour, orientation, coups UCI,
   -- prise en passant, chronometres, historique (roque inclus) et plateau.
+  -- En Chess 960, la PREMIERE ligne porte en plus la chaine de depart, le
+  -- numero et les droits de roque (colonnes d'origine des tours) : la classe
+  -- « v1 » du mode classique n'est pas touchee, et l'annulation d'un roque 960
+  -- rend bien ses droits.
   exporter: ->
     hist = jeu.historique or {}
     pep = jeu.prise_en_passant and "#{jeu.prise_en_passant.position[1]},#{jeu.prise_en_passant.position[2]}" or "-"
-    lignes = {"v1", tostring(jeu.joueur or blancs), retourne and "1" or "0", concat(coups_uci, " "), pep}
+    entete = "v1"
+    if jeu.chess960 and jeu.chaine_960
+      entete = "v960|#{jeu.chaine_960}|#{numero_960 or -1}|#{droits_texte blancs}|#{droits_texte noirs}"
+    lignes = {entete, tostring(jeu.joueur or blancs), retourne and "1" or "0", concat(coups_uci, " "), pep}
     lignes[#lignes+1] = chrono and chrono[1]\etat! or "|0||"
     lignes[#lignes+1] = chrono and chrono[2]\etat! or "|0||"
     lignes[#lignes+1] = tostring #hist
@@ -572,6 +752,26 @@ def = {
     for l in (s .. "\n")\gmatch "([^\n]*)\n"
       lignes[#lignes+1] = l
     return false if #lignes < 16
+    -- En-tete : « v1 » (classique) ou « v960|chaine|numero|droits blancs|droits
+    -- noirs » (Chess 960, cf. exporter). Restaure le MODE de la position
+    -- photographiee : la visionneuse peut rejouer une archive 960 puis rendre
+    -- la partie classique en cours sans laisser le moteur en 960.
+    entete = decouper lignes[1]
+    if entete[1] == "v960"
+      chaine = entete[2] != "" and entete[2] or nil
+      jeu.chess960 = chaine and true or false
+      jeu.chaine_960 = chaine
+      n = tonumber entete[3]
+      numero_960 = (n and n >= 0) and n or nil
+      jeu.droits_roque = {[blancs]: {}, [noirs]: {}}
+      for couleur, colonnes in pairs {[blancs]: entete[4], [noirs]: entete[5]}
+        for c in (colonnes or "")\gmatch "%d+"
+          jeu.droits_roque[couleur][tonumber c] = true
+    else
+      jeu.chess960 = false
+      jeu.chaine_960 = nil
+      jeu.droits_roque = nil
+      numero_960 = nil
     idx = 2
     joueur = tonumber lignes[idx] or blancs
     retourne = lignes[idx + 1] == "1"
@@ -635,9 +835,22 @@ def = {
   -- Rejoue une liste de coups UCI depuis la position de depart. Remet la
   -- partie a neuf comme `nouvelle_partie_humaine` (coups, promotion en
   -- attente, machine, verifications, chronometres) ; faux au premier refus.
-  rejouer: (liste) ->
+  -- `config` (contrat de bg_plateau / visionneuse) porte le mode de la partie
+  -- archivee : en Chess 960, `config.chaine` est la position de depart (et
+  -- `config.numero` son numero), sans quoi l'archive serait rejouee depuis la
+  -- position classique.
+  rejouer: (liste, config) ->
     return false unless type(liste) == "table"
-    jeu\commencer!
+    cfg = type(config) == "table" and config or {}
+    chaine = cfg.chess960 and type(cfg.chaine) == "string" and cfg.chaine or nil
+    if chaine
+      unless jeu\commencer chaine
+        trace "rejeu 960 refuse", chaine
+        return false
+      numero_960 = tonumber(cfg.numero) or numero_de_chaine chaine
+    else
+      jeu\commencer!
+      numero_960 = nil
     coups_uci = {}
     promotion_en_attente = nil
     machine_bloquee = false
@@ -706,7 +919,12 @@ def = {
   tap: (x, y) ->
     {px, py} = CoupsUci.ecran_vers_jeu x, y, retourne
     joueur_avant = jeu.joueur
-    depart_avant = jeu.piece and {jeu.piece.position[1], jeu.piece.position[2]}
+    piece_avant = jeu.piece
+    depart_avant = piece_avant and {piece_avant.position[1], piece_avant.position[2]}
+    -- Chess960 : le roque s'écrit « roi prend sa tour » pour le moteur. La
+    -- conversion est faite AVANT le coup, quand le roi et la tour sont encore
+    -- sur leurs cases d'origine (nil si ce n'est pas un roque).
+    uci_roque = piece_avant and CoupsUci.vers_uci_roque_960(jeu, piece_avant, {px, py})
     jeu\toucher {px, py}
     change = jeu.joueur != joueur_avant
     if change
@@ -714,7 +932,7 @@ def = {
         promotion_en_attente = {depart_avant, {px, py}}
         ouvrir_promotion!
       else
-        coups_uci[#coups_uci+1] = CoupsUci.vers_uci(depart_avant, {px, py})
+        coups_uci[#coups_uci+1] = uci_roque or CoupsUci.vers_uci(depart_avant, {px, py})
       basculer_chronos!
       maj_chrono_texte!
       figer_chronos!
@@ -729,6 +947,13 @@ def = {
   -- « désactivées » ; le defaut d'une nouvelle partie est actives.
   texte_statut: ->
     lignes = {}
+    -- Chess 960 : la position de la partie (numero et chaine de depart) est la
+    -- premiere information, juste avant l'annonce de fin de partie.
+    if jeu.chess960
+      if numero_960
+        lignes[#lignes+1] = "Chess 960 — n° #{numero_960} (#{jeu.chaine_960 or '?'})"
+      else
+        lignes[#lignes+1] = "Chess 960 (#{jeu.chaine_960 or '?'})"
     -- L'annonce de fin de partie passe AVANT le message du moteur : c'est
     -- l'information la plus importante de la position. Le joueur au trait est
     -- mat -> c'est l' AUTRE camp qui gagne. Détection protégée : un statut ne
@@ -768,8 +993,14 @@ def = {
       not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur) and
       not nulle_automatique!
 
-    -- Position pour le moteur UCI.
-  position_ia: -> {coups_uci: coups_uci, fen: nil}
+  -- Position pour le moteur UCI. En Chess960, la position de depart est
+  -- transmise en Shredder-FEN (le moteur ne connait pas `startpos` 960) et
+  -- le drapeau demande UCI_Chess960 au controleur.
+  position_ia: -> {
+    coups_uci: coups_uci
+    fen: fen_depart_960!
+    chess960: jeu.chess960 and true or false
+  }
 
   -- Materiel total d'un camp (analyse de parties, Lot 3). Valeurs usuelles :
   -- P1 C3 F3 T5 D9, roi 0 (la promotion change la nature de la piece, donc sa
@@ -794,13 +1025,22 @@ def = {
       machine_bloquee = true
       trace "machine muette"
       return false
+    -- En Chess960, le journal garde TOUJOURS la forme « roi prend sa tour »
+    -- (UCI_Chess960), même si le moteur a rendu la case finale du roi.
+    coup_journal = coup
+    if jeu.chess960 and type(coup) == "string"
+      depart = CoupsUci.case_depuis_uci coup\sub 1, 2
+      arrivee = CoupsUci.case_depuis_uci coup\sub 3, 4
+      piece = depart and jeu.plateau[depart[2]] and jeu.plateau[depart[2]][depart[1]]
+      canonique = piece and arrivee and CoupsUci.vers_uci_roque_960(jeu, piece, arrivee)
+      coup_journal = canonique if canonique
     ok, err = CoupsUci.appliquer jeu, coup
     unless ok
       jeu.message = "Coup machine refusé (#{coup}) : #{err or ''}"
       machine_bloquee = true
       trace "coup machine refusé", coup, err
       return false
-    coups_uci[#coups_uci+1] = coup
+    coups_uci[#coups_uci+1] = coup_journal
     basculer_chronos!
     maj_chrono_texte!
     figer_chronos!
@@ -832,6 +1072,13 @@ def = {
     return nil, "format d'échange inconnu : #{tostring format}" unless format == "pgn"
     unless type(p) == "table"
       return nil, "partie inexportable"
+    -- Chess 960 : le PGN doit partir de la POSITION DE DEPART de la partie
+    -- (`bg_pgn` ajoute alors [Variant "Chess960"], [SetUp "1"] et [FEN]),
+    -- sinon les coups seraient decrits depuis la position classique.
+    cfg = type(p.config) == "table" and p.config or {}
+    chaine = (cfg.chess960 and type(cfg.chaine) == "string" and cfg.chaine) or
+      (jeu.chess960 and jeu.chaine_960) or nil
+    opts = chaine and {chaine: chaine} or nil
     Pgn.exporter p.coups or {}, {
       Event: "Partie"
       Site: "KOReader"
@@ -839,7 +1086,7 @@ def = {
       White: p.blancs or "?"
       Black: p.noirs or "?"
       Result: p.resultat or "*"
-    }
+    }, opts
 
   convertir_import: (format, texte) ->
     return nil, "format d'échange inconnu : #{tostring format}" unless format == "pgn"
@@ -852,8 +1099,19 @@ def = {
       blancs: r.entetes.White or ""
       noirs: r.entetes.Black or ""
       resultat: r.entetes.Result or "*"
-      config: {}
+      -- Un PGN 960 porte sa position de depart : la config la transmet au
+      -- rejeu (`def.rejouer liste, config`), la partie reste donc rejouable.
+      config: (if r.chess960 and r.chaine_960 then {chess960: true, chaine: r.chaine_960} else {})
     }
+
+  -- Config propre aux echecs 960 : la CHAINE de depart (et son numero) suivent
+  -- la partie archivee, sinon `def.rejouer` la rejouerait depuis la position
+  -- classique. Aucune entree en partie classique (config inchangee).
+  config_archive: ->
+    return {} unless jeu.chess960 and jeu.chaine_960
+    cfg = {chess960: true, chaine: jeu.chaine_960}
+    cfg.numero = numero_960 if numero_960
+    cfg
 
   -- Bouton a bascule « Sans vérification » (extras de la barre).
   boutons_extra: (p) ->
@@ -904,6 +1162,35 @@ def = {
 }
 
 Plateau = BasePlateau.etendre def
+
+-- `def` d'une INSTANCE : copie superficielle du `def` commun, surchargee pour
+-- le mode Chess 960 (fichiers de sauvegarde et de config PROPRES, titre des
+-- dialogues). La copie evite aussi que le champ `_base` pose par la base sur
+-- le `def` passe d'une instance a l'autre.
+def_pour = (mode_960) ->
+  d = {}
+  for k, v in pairs def
+    d[k] = v
+  if mode_960
+    d.fichier_partie = NOM_PARTIE_960
+    d.fichier_config = NOM_CONFIG_960
+    d.titre = "Échecs 960"
+    -- Regles propres a la variante : le bouton « Règles » ouvre alors le
+    -- texte bg_regles « chess960 » (roque 960, tirage de la position), et non
+    -- les regles classiques. Uniquement en 960 : le `def` commun les garde.
+    d.regles_nom = "chess960"
+  d
+
+-- `Plateau\new chess960: true` : le mode est lu AVANT l'init de la base, qui
+-- choisit des `_etats_initial` le fichier de sauvegarde puis lance la reprise
+-- (`demarrer_ouverture`) — d'ou l'installation du `def` d'instance ici.
+-- Sans l'option, `chess960` est nil : mode classique, strictement inchange.
+init_plateau = Plateau.init
+Plateau.init = (...) =>
+  chess960_actif = @chess960 and true or false
+  numero_960 = nil
+  @def = def_pour chess960_actif
+  init_plateau @, ...
 
 -- Export Plateau class (Board Games plugin) + geometrie pure (tests).
 {

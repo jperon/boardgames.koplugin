@@ -108,7 +108,8 @@ Uci.nouveau = function(transport)
     nb_multipv = 1,
     infos_courant = { },
     fin_recherche = nil,
-    score_terminal = nil
+    score_terminal = nil,
+    option_960 = nil
   }
   setmetatable(u, {
     __index = Uci.methodes
@@ -263,6 +264,15 @@ Uci.methodes = {
       self.transport:ecrire("setoption name Skill Level value " .. tostring(skill))
       return skill
     end
+  end,
+  chess960 = function(self, actif)
+    actif = actif and true or false
+    if self.option_960 == actif then
+      return self.option_960
+    end
+    self.option_960 = actif
+    self.transport:ecrire("setoption name UCI_Chess960 value " .. tostring(actif and 'true' or 'false'))
+    return actif
   end,
   position = function(self, coups_uci, fen)
     local commande = "position"

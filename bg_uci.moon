@@ -125,6 +125,8 @@ Uci.nouveau = (transport) ->
     -- Nature de la DERNIÈRE ligne `info` de profondeur 0 (mate ou pat) : sert
     -- à distinguer un mat d'un pat, tous deux rendus par `bestmove (none)`.
     score_terminal: nil
+    -- Dernière valeur de l'option UCI_Chess960 envoyée (nil : jamais envoyée).
+    option_960: nil
   }
   setmetatable u, __index: Uci.methodes
   u
@@ -271,6 +273,18 @@ Uci.methodes = {
       @transport\ecrire "setoption name UCI_LimitStrength value false"
       @transport\ecrire "setoption name Skill Level value #{skill}"
       skill
+
+  -- Option UCI_Chess960 de Stockfish 11, envoyée UNIQUEMENT quand sa valeur
+  -- change (nil au départ : la première demande l'envoie). En Chess960 le
+  -- moteur attend les roques « roi prend sa tour » et interprète la position
+  -- de départ comme une position 960 ; en classique `false` rétablit le
+  -- comportement normal. À appeler AVANT `position`.
+  chess960: (actif) =>
+    actif = actif and true or false
+    return @option_960 if @option_960 == actif
+    @option_960 = actif
+    @transport\ecrire "setoption name UCI_Chess960 value #{actif and 'true' or 'false'}"
+    actif
 
   -- coups_uci : liste de coups UCI ({e2e4, e7e5}) ou chaîne déjà écrite ;
   -- fen : position de départ optionnelle (nil, "" ou "startpos" = position initiale).

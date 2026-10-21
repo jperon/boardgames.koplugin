@@ -19,6 +19,12 @@ do
       title = _("Show Chess"),
       general = true
     })
+    Dispatcher:registerAction("chess960_show", {
+      category = "none",
+      event = "Chess960Show",
+      title = _("Show Chess 960"),
+      general = true
+    })
     Dispatcher:registerAction("checkers_show", {
       category = "none",
       event = "CheckersShow",
@@ -74,6 +80,12 @@ do
           end
         },
         {
+          text = _("Chess 960"),
+          callback = function()
+            return self:playChess960()
+          end
+        },
+        {
           text = _("Checkers"),
           callback = function()
             return self:playCheckers()
@@ -125,6 +137,14 @@ do
     })
     return UIManager:show(chess_widget)
   end
+  _with_0.playChess960 = function(self)
+    local ChessModule = require("board_games_chess")
+    local chess960_widget = ChessModule.Plateau:new({
+      parent = self,
+      chess960 = true
+    })
+    return UIManager:show(chess960_widget)
+  end
   _with_0.playCheckers = function(self)
     local CheckersModule = require("board_games_checkers")
     local checkers_widget = CheckersModule.PlateauCheckers:new({
@@ -175,6 +195,9 @@ do
   end
   _with_0.onChessShow = function(self)
     return self:playChess()
+  end
+  _with_0.onChess960Show = function(self)
+    return self:playChess960()
   end
   _with_0.onCheckersShow = function(self)
     return self:playCheckers()

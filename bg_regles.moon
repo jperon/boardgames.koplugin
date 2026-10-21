@@ -6,8 +6,9 @@
 --   Regles = require "bg_regles"
 --   Regles.texte nom  -> chaine (paragraphes separes par "\n\n"), ou nil
 --   Regles.titre nom  -> chaine, ou nil
--- Cles `nom` : "othello", "checkers", "dames", "chess", "latrunculorum",
--- "rithmomachia", "go", "traversal".
+-- Cles `nom` : "othello", "checkers", "dames", "chess", "chess960",
+-- "latrunculorum", "rithmomachia", "go", "traversal". "chess960" est la
+-- variante 960 des echecs (def.regles_nom du plateau, cf. bg_plateau).
 --
 -- Toute affirmation vient des sources citees en commentaire avant chaque
 -- texte. En cas de doute, le texte reste general.
@@ -362,11 +363,50 @@ texte_traversal = table.concat {
   "Si la même suite de positions revient trois fois de suite, c'est une nulle. Un camp qui n'a aucun coup possible perd."
 }, "\n"
 
+-- Source : bg_echecs.moon (chaine_960_valide, lignes_960, generer_position_960 :
+-- fous de couleurs opposees, roi entre les deux tours, noirs en miroir ;
+-- ROI_FINAL_960 / TOUR_FINALE_960, roque_960_valide : roi en g/c et tour en
+-- f ou d, cases de parcours libres, roi pas en echec et ne traversant aucune
+-- case menacee ; viser_tour_960 / toucher : le roi vise sa tour ou sa case
+-- d'arrivee) et board_games_chess.moon (def_pour mode_960 : regles_nom =
+-- "chess960" ; texte_statut « Chess 960 — n° N »). Le reste des regles est
+-- celui des echecs : le texte le renvoie a `texte_chess` sans le recopier.
+texte_chess960 = table.concat {
+  "But du jeu"
+  ""
+  "Le Chess 960, aussi appelé échecs aléatoires Fischer, se joue comme les échecs, sur un échiquier de huit cases sur huit. Le but est le même : faire échec et mat."
+  ""
+  "La position de départ"
+  ""
+  "Au lieu de la position classique, les pièces de la dernière rangée sont tirées au sort parmi 960 positions."
+  ""
+  "Les deux fous sont toujours sur des couleurs opposées, le roi est toujours entre les deux tours, et les noirs ont la même position que les blancs, en miroir."
+  ""
+  "Le numéro de la position tirée est affiché sous le plateau. Le bouton Nouvelle partie en tire une autre."
+  ""
+  "Pour tout le reste, les règles sont celles des échecs : les mêmes pièces, les mêmes déplacements, la prise en passant et la promotion."
+  ""
+  "Le roque"
+  ""
+  "Après le roque, le roi arrive en g pour le petit roque et en c pour le grand roque. La tour arrive en f ou en d."
+  ""
+  "Les cases entre le roi, la tour et leurs cases d'arrivée doivent être libres."
+  ""
+  "Le roi ne doit pas être en échec, et il ne traverse aucune case attaquée."
+  ""
+  "Comment on joue"
+  ""
+  "Touche ton roi, puis touche la case d'arrivée : g pour le petit roque, c pour le grand roque. Tu peux aussi toucher ta propre tour."
+  ""
+  "Touche une de tes pièces pour la sélectionner, puis touche la case d'arrivée."
+}, "\n"
+
 textes = {
   othello: texte_othello
   checkers: texte_checkers
   dames: texte_dames
   chess: texte_chess
+  chess960: texte_chess960
   latrunculorum: texte_latrunculorum
   rithmomachia: texte_rithmomachia
   go: texte_go
@@ -378,6 +418,7 @@ titres = {
   checkers: "Règles du Checkers"
   dames: "Règles des Dames"
   chess: "Règles des Échecs"
+  chess960: "Règles du Chess 960"
   latrunculorum: "Règles du Latrunculorum"
   rithmomachia: "Règles de la Rithmomachie"
   go: "Règles du Go"

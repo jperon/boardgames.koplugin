@@ -156,6 +156,29 @@ contient.
 
 `def.coups!` renvoie en revanche **les noms seuls**, sans le camp.
 
+### Chess 960 — fichiers et formats propres
+
+Le Chess 960 (`Plateau\new chess960: true`) n'utilise **aucun** fichier des
+échecs classiques : une partie 960 ne doit jamais écraser une partie classique
+en cours (`board_games_chess.moon`, `def_pour` / `def.fichier_partie`).
+
+| Fichier | Contenu |
+| --- | --- |
+| `<datadir>/chess960.sav` | 3 lignes de tête puis le plateau (informatif, 8 lignes) : `v960 <numéro> <chaîne>` (numéro 0..959, `-1` si inconnu ; chaîne = rangée 1, p. ex. `RKBBNNQR`), le camp au trait, `coups=<journal UCI>`. La **reprise** ne relit pas le plateau : elle remet la position de départ de la chaîne puis rejoue le journal UCI, ce qui reconstruit exactement les droits de roque 960 (mémorisés par colonne d'origine de la tour). Fichier absent ou coup refusé = nouvelle position 960, jamais une partie classique |
+| `<datadir>/chess960_machine.sav` | config de l'adversaire, format `dump` identique à `chess_machine.sav` |
+| `<datadir>/chess_chrono960_1.sav`, `chess_chrono960_2.sav` | chronomètres (format inchangé, préfixe `960_` du nom de `Chrono`) |
+
+L'instantané d'annulation (`def.exporter`) garde sa classe `v1` en partie
+classique ; en 960, sa **première** ligne devient
+`v960|<chaîne>|<numéro>|<droits blancs>|<droits noirs>` où les droits sont les
+colonnes d'origine des tours (p. ex. `1,8`, vide s'il n'y en a aucune) — sans
+quoi un roque annulé ne rendrait pas ses droits. `def.config_archive!`
+transporte `{chess960: true, chaine: <chaîne>, numero: <n>}` : c'est ce que
+`def.rejouer liste, config` utilise pour repartir de la bonne position, et ce
+que `def.convertir_export "pgn"` passe à `bg_pgn` (en-têtes `[Variant
+"Chess960"]`, `[SetUp "1"]`, `[FEN]`). Les réglages, eux, restent ceux de la
+clé `chess` : passer d'un mode à l'autre ne perd aucune préférence.
+
 ## 4. Contrat `def` du journal
 
 Voir l'en-tête de `bg_plateau.moon`. Les trois entrées ajoutées par le

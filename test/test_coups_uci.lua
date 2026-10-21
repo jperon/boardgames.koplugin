@@ -216,6 +216,159 @@ push(helpers.runTest("application : grand roque noir e8c8", function()
   helpers.assertEqual(piece_en("d8"), "T")
   return helpers.assertEqual(piece_en("e8"), nil)
 end))
+local piece_a
+piece_a = function(notation)
+  local x, y
+  do
+    local _obj_0 = pos(notation)
+    x, y = _obj_0[1], _obj_0[2]
+  end
+  return jeu.plateau[y] and jeu.plateau[y][x]
+end
+local vider
+vider = function(notation)
+  local x, y
+  do
+    local _obj_0 = pos(notation)
+    x, y = _obj_0[1], _obj_0[2]
+  end
+  jeu.plateau[y][x] = false
+end
+push(helpers.runTest("roque 960 : conversion UCI « roi prend sa tour »", function()
+  jeu:disposer_960("RKBBNNQR")
+  vider("c1")
+  vider("d1")
+  helpers.assertEqual(CoupsUci.vers_uci_roque_960(jeu, piece_a("b1"), pos("a1")), "b1a1")
+  jeu:disposer_960("NNBBQKRR")
+  helpers.assertEqual(CoupsUci.vers_uci_roque_960(jeu, piece_a("f1"), pos("g1")), "f1g1")
+  jeu:disposer_960("RNBBNQKR")
+  vider("f1")
+  helpers.assertEqual(CoupsUci.vers_uci_roque_960(jeu, piece_a("g1"), pos("h1")), "g1h1")
+  jeu:disposer_960("RNBBNQKR")
+  vider("f1")
+  helpers.assertEqual(CoupsUci.vers_uci_roque_960(jeu, piece_a("g1"), pos("f1")), nil, "un pas ordinaire du roi n'est pas un roque")
+  jeu:commencer()
+  return helpers.assertEqual(CoupsUci.vers_uci_roque_960(jeu, piece_a("e1"), pos("g1")), nil, "en classique, aucun roque n'est converti")
+end))
+push(helpers.runTest("roque 960 : application d'un coup UCI « roi prend sa tour »", function()
+  jeu:disposer_960("RKBBNNQR")
+  vider("c1")
+  vider("d1")
+  local ok, err = CoupsUci.appliquer(jeu, "b1a1")
+  helpers.assertTrue(ok, "b1a1 doit réussir : " .. tostring(err))
+  helpers.assertEqual(piece_en("c1"), "R", "roi final en c1")
+  helpers.assertEqual(piece_en("d1"), "T", "tour finale en d1")
+  helpers.assertEqual(piece_en("b1"), nil, "b1 libéré")
+  helpers.assertEqual(piece_en("a1"), nil, "a1 libéré")
+  helpers.assertEqual(jeu.historique[1][1], "Rb1-a1", "historique en notation 960")
+  jeu:disposer_960("RNBBNQKR")
+  vider("f1")
+  ok, err = CoupsUci.appliquer(jeu, "g1h1")
+  helpers.assertTrue(ok, "g1h1 doit réussir : " .. tostring(err))
+  helpers.assertEqual(piece_en("g1"), "R", "le roi reste en g1")
+  helpers.assertEqual(piece_en("f1"), "T", "la tour va en f1")
+  helpers.assertEqual(piece_en("h1"), nil, "h1 libéré")
+  helpers.assertEqual(jeu.historique[1][1], "Rg1-h1", "historique roi -> tour")
+  jeu:disposer_960("NNBBQKRR")
+  ok, err = CoupsUci.appliquer(jeu, "f1g1")
+  helpers.assertTrue(ok, "f1g1 doit réussir : " .. tostring(err))
+  helpers.assertEqual(piece_en("g1"), "R")
+  return helpers.assertEqual(piece_en("f1"), "T")
+end))
+push(helpers.runTest("historique_vers_uci : partie 960, roque roi -> tour", function()
+  jeu:disposer_960("RKBBNNQR")
+  vider("c1")
+  vider("d1")
+  local ok, err = CoupsUci.appliquer(jeu, "b1a1")
+  helpers.assertTrue(ok, "b1a1 joué (" .. tostring(err) .. ")")
+  ok, err = CoupsUci.appliquer(jeu, "a7a6")
+  helpers.assertTrue(ok, "a7a6 joué (" .. tostring(err) .. ")")
+  helpers.assertEqual(table.concat(CoupsUci.historique_vers_uci(jeu.historique), " "), "b1a1 a7a6", "le roque 960 garde la forme roi -> tour")
+  jeu:disposer_960("RKBBNNQR")
+  vider("c1")
+  vider("d1")
+  jeu:toucher(pos("b1"))
+  jeu:toucher(pos("c1"))
+  helpers.assertEqual(jeu.historique[1][1], "Rb1-a1", "historique normalisé")
+  return helpers.assertEqual(table.concat(CoupsUci.historique_vers_uci(jeu.historique), " "), "b1a1", "même UCI après un clic sur la case finale du roi")
+end))
+push(helpers.runTest("UCI_Chess960 : setoption envoyée seulement au changement", function()
+  local Uci = require("bg_uci")
+  local FauxMoteur = require("test.faux_moteur")
+  local m = FauxMoteur.nouveau()
+  local u = Uci.nouveau(m)
+  u:demarrer()
+  local avant = #m.envoyees
+  helpers.assertEqual(u:chess960(true), true)
+  helpers.assertEqual(#m.envoyees, avant + 1, "une commande pour activer")
+  helpers.assertEqual(m.envoyees[#m.envoyees], "setoption name UCI_Chess960 value true")
+  helpers.assertEqual(u:chess960(true), true)
+  helpers.assertEqual(#m.envoyees, avant + 1, "aucune commande répétée")
+  helpers.assertEqual(u:chess960(false), false)
+  helpers.assertEqual(m.envoyees[#m.envoyees], "setoption name UCI_Chess960 value false")
+  local n = #m.envoyees
+  u:chess960(false)
+  return helpers.assertEqual(#m.envoyees, n, "false n'est pas réémis")
+end))
+push(helpers.runTest("UCI_Chess960 : option avant la position, activée en 960 seulement", function()
+  local AdversaireUci = require("adversaire_uci")
+  local FauxMoteur = require("test.faux_moteur")
+  local FauxUIManager = require("test.faux_uimanager")
+  local sh = "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1"
+  local m = FauxMoteur.nouveau()
+  local adv = AdversaireUci.nouveau({
+    niveau = 5,
+    uimanager = FauxUIManager.nouveau(),
+    transport = m
+  })
+  local ok, err = adv:demarrer()
+  helpers.assertTrue(ok, "le faux moteur démarre : " .. tostring(err))
+  adv:reflechir({
+    coups_uci = {
+      "b1a1"
+    },
+    fen = sh,
+    chess960 = true
+  }, function() end)
+  local i_option, i_position = nil, nil
+  for i = 1, #m.envoyees do
+    local l = m.envoyees[i]
+    if l == "setoption name UCI_Chess960 value true" then
+      i_option = i
+    end
+    if l == "position fen " .. tostring(sh) .. " moves b1a1" then
+      i_position = i
+    end
+  end
+  helpers.assertTrue(i_option ~= nil, "option 960 envoyée")
+  helpers.assertTrue(i_position ~= nil, "position fen 960 envoyée")
+  helpers.assertTrue(i_option < i_position, "setoption avant position")
+  adv:fermer()
+  local m2 = FauxMoteur.nouveau()
+  local adv2 = AdversaireUci.nouveau({
+    niveau = 5,
+    uimanager = FauxUIManager.nouveau(),
+    transport = m2
+  })
+  ok, err = adv2:demarrer()
+  helpers.assertTrue(ok, "le faux moteur démarre : " .. tostring(err))
+  adv2:reflechir({
+    coups_uci = {
+      "e2e4"
+    }
+  }, function() end)
+  local classique = false
+  local _list_0 = m2.envoyees
+  for _index_0 = 1, #_list_0 do
+    local l = _list_0[_index_0]
+    helpers.assertTrue(l ~= "setoption name UCI_Chess960 value true", "aucune activation 960 en classique")
+    if l == "position startpos moves e2e4" then
+      classique = true
+    end
+  end
+  helpers.assertTrue(classique, "position startpos en classique")
+  return adv2:fermer()
+end))
 push(helpers.runTest("application : prise en passant", function()
   local lignes = rois()
   lignes[5] = replace_col(lignes[5], 5, "♙")
