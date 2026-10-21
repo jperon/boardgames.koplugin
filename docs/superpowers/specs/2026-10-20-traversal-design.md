@@ -628,7 +628,7 @@ Nouveau document : il reprend le §1 et le §11 de ce spec, en citant le moteur
 de référence officiel, plus les décisions prises sur les doutes. C'est le
 contrat de vérité du moteur ; les tests s'y réfèrent.
 
-### 10.3 Deux modifications partagées (additives) — adoptées
+### 10.3 Modifications partagées (additives) — adoptées
 
 Toutes deux sont nécessaires : sans elles, une partie archivée perd sa carte.
 Elles sont additives et sans effet sur les autres jeux.
@@ -644,7 +644,13 @@ Elles sont additives et sans effet sur les autres jeux.
    l'en-tête de `bg_plateau.moon`). Sans cela, la visionneuse rejoue une partie
    de Traversal sur la carte courante : coups illégaux.
 
-Aucune autre modification de la base n'est prévue. Si une troisième devenait
+3. **`bg_plateau.moon`** (ajoutée le 2026-10-21, pour l'inspecteur du §6.5) :
+   la base ne route l'appui long que vers les boutons de la barre. Ajouter une
+   zone `hold` couvrant le plateau et, si le jeu fournit `def.appui_long c, r`
+   (case MOTEUR, comme `def.tap`), l'appeler ; sans ce crochet, comportement
+   inchangé. Additive : aucun autre jeu ne le définit.
+
+Aucune autre modification de la base n'est prévue. Si une quatrième devenait
 nécessaire, la documenter ici **avant** de la coder.
 
 ## 11. Résolution des doutes
