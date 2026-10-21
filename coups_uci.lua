@@ -49,6 +49,16 @@ CoupsUci.vers_uci = function(depart, arrivee, promotion)
   end
   return tostring(d) .. tostring(a) .. tostring(suffixe)
 end
+CoupsUci.vers_uci_roque_960 = function(jeu, piece, arrivee)
+  if not (jeu and jeu.chess960 and piece and piece.roi and piece.position) then
+    return nil
+  end
+  local ok, prise, roque = jeu:verifier_coup(arrivee, piece, true, false, jeu.sans_verification)
+  if not (ok and type(roque) == "table" and roque._let == "T" and roque.couleur == piece.couleur and roque.position) then
+    return nil
+  end
+  return CoupsUci.vers_uci(piece.position, roque.position)
+end
 CoupsUci.coup_historique_vers_uci = function(coup)
   if not (type(coup) == "string") then
     return nil

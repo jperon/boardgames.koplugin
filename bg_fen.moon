@@ -5,6 +5,7 @@
 -- `droits_roque`, `chaine_960`) et lui rend la main par `creer_plateau`.
 --
 --   Fen.exporter jeu [, opts]         -> texte FEN
+--   Fen.exporter_depart_960 chaine    -> FEN de depart Shredder (moteur UCI)
 --   Fen.analyser texte                -> description | nil, erreur
 --   Fen.charger jeu, texte [, opts]   -> vrai | nil, erreur (pose la position)
 --   Fen.chaine_960 analyse            -> chaine 960 de la position, ou nil
@@ -144,6 +145,24 @@ Fen.exporter = (jeu, opts) ->
   demi = tonumber(opts.demi_coups) or 0
   numero = tonumber(opts.numero) or 1
   "#{concat rangs, '/'} #{trait} #{Fen.champ_droits jeu} #{case_ep jeu} #{demi} #{numero}"
+
+-- FEN de la position de DÉPART d'une partie Chess960, à partir de sa chaîne
+-- (« BBQNNRKR »). Les droits sont écrits en Shredder-FEN (colonnes d'origine
+-- des tours), c'est la forme attendue par un moteur UCI_Chess960 pour
+-- « position fen … moves … ». nil si la chaîne n'a pas huit lettres de pièces.
+Fen.exporter_depart_960 = (chaine) ->
+  return nil unless type(chaine) == "string" and #chaine == 8
+  blancs, noirs = "", ""
+  for i = 1, 8
+    c = chaine\sub i, i
+    return nil unless glyphes_blancs[c]
+    blancs ..= c
+    noirs ..= c\lower!
+  colonnes = ""
+  for i = 8, 1, -1
+    colonnes ..= char i + 96 if chaine\sub(i, i) == "R"
+  droits = if colonnes == "" then "-" else "#{colonnes\upper!}#{colonnes}"
+  "#{noirs}/pppppppp/8/8/8/8/PPPPPPPP/#{blancs} w #{droits} - 0 1"
 
 -- --------------------------------------------------------------------------
 -- Lecture

@@ -34,6 +34,7 @@ CoupsUci = require"coups_uci"
 Uci = require"bg_uci"
 BasePlateau = require("bg_plateau").BasePlateau
 Pgn = require"bg_pgn"
+Fen = require"bg_fen"
 {:Historique} = require"bg_nulles_historique"
 ui_common = require"ui_common"
 bg_ouverture = require"bg_ouverture"
@@ -461,6 +462,14 @@ ouvrir_promotion = ->
   UIManager\show dialogue_promotion
   true
 
+-- FEN de la position de départ d'une partie Chess960, pour le moteur UCI :
+-- « position fen <Shredder-FEN> moves … ». La chaîne de départ est portée par
+-- le jeu (`disposer_960` / `Fen.charger`) ; sans elle on renvoie nil (le
+-- moteur retomberait sur startpos, qui n'est pas la bonne position).
+fen_depart_960 = ->
+  return nil unless jeu.chess960 and jeu.chaine_960
+  Fen.exporter_depart_960 jeu.chaine_960
+
 -- ==========================================================================
 -- `def` fourni a la base.
 -- ==========================================================================
@@ -706,7 +715,12 @@ def = {
   tap: (x, y) ->
     {px, py} = CoupsUci.ecran_vers_jeu x, y, retourne
     joueur_avant = jeu.joueur
-    depart_avant = jeu.piece and {jeu.piece.position[1], jeu.piece.position[2]}
+    piece_avant = jeu.piece
+    depart_avant = piece_avant and {piece_avant.position[1], piece_avant.position[2]}
+    -- Chess960 : le roque s'écrit « roi prend sa tour » pour le moteur. La
+    -- conversion est faite AVANT le coup, quand le roi et la tour sont encore
+    -- sur leurs cases d'origine (nil si ce n'est pas un roque).
+    uci_roque = piece_avant and CoupsUci.vers_uci_roque_960(jeu, piece_avant, {px, py})
     jeu\toucher {px, py}
     change = jeu.joueur != joueur_avant
     if change
@@ -714,7 +728,7 @@ def = {
         promotion_en_attente = {depart_avant, {px, py}}
         ouvrir_promotion!
       else
-        coups_uci[#coups_uci+1] = CoupsUci.vers_uci(depart_avant, {px, py})
+        coups_uci[#coups_uci+1] = uci_roque or CoupsUci.vers_uci(depart_avant, {px, py})
       basculer_chronos!
       maj_chrono_texte!
       figer_chronos!
@@ -768,8 +782,14 @@ def = {
       not promotion_en_attente and not machine_bloquee and a_un_coup_legal_protege(jeu.joueur) and
       not nulle_automatique!
 
-    -- Position pour le moteur UCI.
-  position_ia: -> {coups_uci: coups_uci, fen: nil}
+  -- Position pour le moteur UCI. En Chess960, la position de depart est
+  -- transmise en Shredder-FEN (le moteur ne connait pas `startpos` 960) et
+  -- le drapeau demande UCI_Chess960 au controleur.
+  position_ia: -> {
+    coups_uci: coups_uci
+    fen: fen_depart_960!
+    chess960: jeu.chess960 and true or false
+  }
 
   -- Materiel total d'un camp (analyse de parties, Lot 3). Valeurs usuelles :
   -- P1 C3 F3 T5 D9, roi 0 (la promotion change la nature de la piece, donc sa
@@ -794,13 +814,22 @@ def = {
       machine_bloquee = true
       trace "machine muette"
       return false
+    -- En Chess960, le journal garde TOUJOURS la forme « roi prend sa tour »
+    -- (UCI_Chess960), même si le moteur a rendu la case finale du roi.
+    coup_journal = coup
+    if jeu.chess960 and type(coup) == "string"
+      depart = CoupsUci.case_depuis_uci coup\sub 1, 2
+      arrivee = CoupsUci.case_depuis_uci coup\sub 3, 4
+      piece = depart and jeu.plateau[depart[2]] and jeu.plateau[depart[2]][depart[1]]
+      canonique = piece and arrivee and CoupsUci.vers_uci_roque_960(jeu, piece, arrivee)
+      coup_journal = canonique if canonique
     ok, err = CoupsUci.appliquer jeu, coup
     unless ok
       jeu.message = "Coup machine refusé (#{coup}) : #{err or ''}"
       machine_bloquee = true
       trace "coup machine refusé", coup, err
       return false
-    coups_uci[#coups_uci+1] = coup
+    coups_uci[#coups_uci+1] = coup_journal
     basculer_chronos!
     maj_chrono_texte!
     figer_chronos!

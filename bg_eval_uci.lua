@@ -87,7 +87,16 @@ EvalUci.methodes = {
     self.rappel = rappel
     self.sondages = 0
     local coups = (demande and demande.coups_uci) or { }
+    local position = demande and demande.position
     local fen = demande and demande.fen
+    if fen == nil and type(position) == "table" then
+      fen = position.fen
+    end
+    local chess960 = demande and demande.chess960
+    if chess960 == nil and type(position) == "table" then
+      chess960 = position.chess960
+    end
+    self.uci:chess960(chess960 and true or false)
     self.uci:multipv(self.multipv)
     self.uci:position(coups, fen)
     if self.temps then

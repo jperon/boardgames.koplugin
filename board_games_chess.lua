@@ -30,6 +30,7 @@ local CoupsUci = require("coups_uci")
 local Uci = require("bg_uci")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Pgn = require("bg_pgn")
+local Fen = require("bg_fen")
 local Historique
 Historique = require("bg_nulles_historique").Historique
 local ui_common = require("ui_common")
@@ -572,6 +573,13 @@ ouvrir_promotion = function()
   UIManager:show(dialogue_promotion)
   return true
 end
+local fen_depart_960
+fen_depart_960 = function()
+  if not (jeu.chess960 and jeu.chaine_960) then
+    return nil
+  end
+  return Fen.exporter_depart_960(jeu.chaine_960)
+end
 local dessiner_coordonnees
 dessiner_coordonnees = function(bb, u)
   local face = Font:getFace("scfont", ui_common.taille_px_vers_police(max(6, floor(u * .14))))
@@ -895,10 +903,15 @@ local def = {
       px, py = _obj_0[1], _obj_0[2]
     end
     local joueur_avant = jeu.joueur
-    local depart_avant = jeu.piece and {
-      jeu.piece.position[1],
-      jeu.piece.position[2]
+    local piece_avant = jeu.piece
+    local depart_avant = piece_avant and {
+      piece_avant.position[1],
+      piece_avant.position[2]
     }
+    local uci_roque = piece_avant and CoupsUci.vers_uci_roque_960(jeu, piece_avant, {
+      px,
+      py
+    })
     jeu:toucher({
       px,
       py
@@ -915,7 +928,7 @@ local def = {
         }
         ouvrir_promotion()
       else
-        coups_uci[#coups_uci + 1] = CoupsUci.vers_uci(depart_avant, {
+        coups_uci[#coups_uci + 1] = uci_roque or CoupsUci.vers_uci(depart_avant, {
           px,
           py
         })
@@ -977,7 +990,8 @@ local def = {
   position_ia = function()
     return {
       coups_uci = coups_uci,
-      fen = nil
+      fen = fen_depart_960(),
+      chess960 = jeu.chess960 and true or false
     }
   end,
   materiel = function(k, joueur)
@@ -1005,6 +1019,16 @@ local def = {
       trace("machine muette")
       return false
     end
+    local coup_journal = coup
+    if jeu.chess960 and type(coup) == "string" then
+      local depart = CoupsUci.case_depuis_uci(coup:sub(1, 2))
+      local arrivee = CoupsUci.case_depuis_uci(coup:sub(3, 4))
+      local piece = depart and jeu.plateau[depart[2]] and jeu.plateau[depart[2]][depart[1]]
+      local canonique = piece and arrivee and CoupsUci.vers_uci_roque_960(jeu, piece, arrivee)
+      if canonique then
+        coup_journal = canonique
+      end
+    end
     local ok, err = CoupsUci.appliquer(jeu, coup)
     if not (ok) then
       jeu.message = "Coup machine refusé (" .. tostring(coup) .. ") : " .. tostring(err or '')
@@ -1012,7 +1036,7 @@ local def = {
       trace("coup machine refusé", coup, err)
       return false
     end
-    coups_uci[#coups_uci + 1] = coup
+    coups_uci[#coups_uci + 1] = coup_journal
     basculer_chronos()
     maj_chrono_texte()
     figer_chronos()

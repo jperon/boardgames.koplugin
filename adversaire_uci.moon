@@ -94,6 +94,9 @@ AdversaireUci.methodes = {
     @debut = (@_horloge!)!
     coups = (position and position.coups_uci) or {}
     fen = position and position.fen
+    -- Chess960 : option du moteur avant `position` (les roques seront écrits
+    -- « roi prend sa tour » et la position de départ en Shredder-FEN).
+    @uci\chess960 (position and position.chess960) and true or false
     @uci\position coups, fen
     @uci\chercher!
     @planifier!

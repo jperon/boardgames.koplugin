@@ -110,7 +110,17 @@ EvalUci.methodes = {
     @rappel = rappel
     @sondages = 0
     coups = (demande and demande.coups_uci) or {}
+    -- La session d'analyse et le Fond transmettent la position dans
+    -- `demande.position` (le `def.position_ia` du jeu) : elle porte la FEN de
+    -- départ et le mode Chess960 aux échecs.
+    position = demande and demande.position
     fen = demande and demande.fen
+    if fen == nil and type(position) == "table" then
+      fen = position.fen
+    chess960 = demande and demande.chess960
+    if chess960 == nil and type(position) == "table"
+      chess960 = position.chess960
+    @uci\chess960 chess960 and true or false
     @uci\multipv @multipv
     @uci\position coups, fen
     if @temps

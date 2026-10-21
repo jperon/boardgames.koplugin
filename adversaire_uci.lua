@@ -95,6 +95,7 @@ AdversaireUci.methodes = {
     self.debut = (self:_horloge())()
     local coups = (position and position.coups_uci) or { }
     local fen = position and position.fen
+    self.uci:chess960((position and position.chess960) and true or false)
     self.uci:position(coups, fen)
     self.uci:chercher()
     self:planifier()

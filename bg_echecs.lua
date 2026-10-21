@@ -886,6 +886,7 @@ do
   end
   _with_0.charger = function(self)
     self.chess960 = false
+    self.chaine_960 = nil
     self.droits_roque = nil
     self.origines_tours = nil
     self.plateau = nil
@@ -971,6 +972,7 @@ do
       return self:disposer_960(chaine)
     end
     self.chess960 = false
+    self.chaine_960 = nil
     self.origines_tours = nil
     self.droits_roque = nil
     self.joueur = blanc
@@ -1066,6 +1068,7 @@ do
       x, y = pos[1], pos[2]
       local roi_avant = nil
       local tour_avant = nil
+      local cible_notation = pos
       if self.chess960 and roque then
         roi_avant = self.piece.position
         tour_avant = roque.position
@@ -1078,6 +1081,7 @@ do
           TOUR_FINALE_960[cote],
           y
         })
+        cible_notation = tour_avant
         placer_roque_960(self.plateau, self.piece, roque, cible_roi, cible_tour)
       else
         self.piece:deplacer(pos)
@@ -1126,7 +1130,7 @@ do
       if self.chess960 then
         self:maj_droits_960(prise)
       end
-      local coup = tostring(self.piece._let) .. tostring(self.depart) .. tostring(prise and 'x' or '-') .. tostring(pos)
+      local coup = tostring(self.piece._let) .. tostring(self.depart) .. tostring(prise and 'x' or '-') .. tostring(cible_notation)
       local prochain_joueur = (self.joueur == blanc) and "noirs" or "blancs"
       self.message = tostring(coup) .. " — Au tour des " .. tostring(prochain_joueur)
       self.clics_piece = 0
@@ -1279,6 +1283,7 @@ do
       return nil, "chaîne 960 invalide : " .. tostring(tostring(chaine))
     end
     self.chess960 = true
+    self.chaine_960 = chaine
     self.joueur = blanc
     self.historique = { }
     self.coups_uci = { }

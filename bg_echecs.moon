@@ -320,6 +320,7 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
     -- Le format de sauvegarde ne connait pas le Chess960 : une partie
     -- reprise est toujours classique (droits de roque 960 desarmes).
     @chess960 = false
+    @chaine_960 = nil
     @droits_roque = nil
     @origines_tours = nil
     @plateau = nil
@@ -354,6 +355,7 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
     if chaine != nil
       return @disposer_960 chaine
     @chess960 = false
+    @chaine_960 = nil
     @origines_tours = nil
     @droits_roque = nil
     @joueur = blanc
@@ -422,6 +424,10 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
       {x, y} = pos
       roi_avant = nil
       tour_avant = nil
+      -- Case notée dans l'historique. En roque 960, la notation usuelle est
+      -- « roi prend sa tour » (même convention qu'UCI_Chess960) : la case
+      -- d'arrivée du roi (g/c) ne permet pas de retrouver la tour d'origine.
+      cible_notation = pos
       if @chess960 and roque
         roi_avant = @piece.position
         tour_avant = roque.position
@@ -431,6 +437,7 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
         -- deja (roi en g/c, tour en f/d).
         cible_roi = Position{ROI_FINAL_960[cote], y}
         cible_tour = Position{TOUR_FINALE_960[cote], y}
+        cible_notation = tour_avant
         placer_roque_960 @plateau, @piece, roque, cible_roi, cible_tour
       else
         @piece\deplacer pos
@@ -464,7 +471,7 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
         if @piece.vulnerable_en_passant
           @prise_en_passant = @piece
       @maj_droits_960 prise if @chess960
-      coup = "#{@piece._let}#{@depart}#{prise and 'x' or '-'}#{pos}"
+      coup = "#{@piece._let}#{@depart}#{prise and 'x' or '-'}#{cible_notation}"
       prochain_joueur = (@joueur == blanc) and "noirs" or "blancs"
       @message = "#{coup} — Au tour des #{prochain_joueur}"
       @clics_piece = 0
@@ -565,6 +572,7 @@ with :pieces, :Roi, :Dame, :Tour, :Fou, :Cavalier, :Pion
     unless chaine_960_valide chaine
       return nil, "chaîne 960 invalide : #{tostring chaine}"
     @chess960 = true
+    @chaine_960 = chaine
     @joueur = blanc
     @historique = {}
     @coups_uci = {}

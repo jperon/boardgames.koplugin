@@ -262,6 +262,25 @@ colonnes_droits = (m, couleur) ->
   table.sort cols
   table.concat cols, ","
 
+push helpers.runTest "FEN 960 : FEN de depart Shredder pour le moteur UCI", ->
+  helpers.assertEqual Fen.exporter_depart_960("BBQNNRKR"),
+    "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1",
+    "position de depart en Shredder-FEN"
+  helpers.assertEqual Fen.exporter_depart_960("RNBQKBNR"),
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1",
+    "une partie 960 a la disposition classique s'ecrit en 960"
+  helpers.assertEqual Fen.exporter_depart_960("pas960!!"), nil,
+    "chaine invalide : nil"
+
+push helpers.runTest "FEN : disposer_960 retient la chaine de depart", ->
+  m = moteur!
+  m\commencer "BBQNNRKR"
+  helpers.assertEqual m.chaine_960, "BBQNNRKR", "chaine portee par le jeu"
+  helpers.assertEqual Fen.exporter_depart_960(m.chaine_960),
+    "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1"
+  m\commencer!
+  helpers.assertEqual m.chaine_960, nil, "partie classique : aucune chaine 960"
+
 push helpers.runTest "FEN : position de depart classique inchangee (KQkq)", ->
   m = moteur!
   m\commencer!

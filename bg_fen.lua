@@ -227,6 +227,33 @@ Fen.exporter = function(jeu, opts)
   local numero = tonumber(opts.numero) or 1
   return tostring(concat(rangs, '/')) .. " " .. tostring(trait) .. " " .. tostring(Fen.champ_droits(jeu)) .. " " .. tostring(case_ep(jeu)) .. " " .. tostring(demi) .. " " .. tostring(numero)
 end
+Fen.exporter_depart_960 = function(chaine)
+  if not (type(chaine) == "string" and #chaine == 8) then
+    return nil
+  end
+  local blancs, noirs = "", ""
+  for i = 1, 8 do
+    local c = chaine:sub(i, i)
+    if not (glyphes_blancs[c]) then
+      return nil
+    end
+    blancs = blancs .. c
+    noirs = noirs .. c:lower()
+  end
+  local colonnes = ""
+  for i = 8, 1, -1 do
+    if chaine:sub(i, i) == "R" then
+      colonnes = colonnes .. char(i + 96)
+    end
+  end
+  local droits
+  if colonnes == "" then
+    droits = "-"
+  else
+    droits = tostring(colonnes:upper()) .. tostring(colonnes)
+  end
+  return tostring(noirs) .. "/pppppppp/8/8/8/8/PPPPPPPP/" .. tostring(blancs) .. " w " .. tostring(droits) .. " - 0 1"
+end
 local cases_plateau
 cases_plateau = function(plateau)
   local cases = { }
