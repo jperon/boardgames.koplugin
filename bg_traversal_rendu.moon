@@ -108,7 +108,10 @@ Rendu.texte = (bb, x, y, taille, texte, couleur) ->
   ok_r, RenderText = pcall require, "ui/rendertext"
   return nil unless ok_r
   face = Font\getFace "scfont", taille_police
-  RenderText\renderUtf8Text bb, x, y, face, texte, true, true, couleur
+  -- (x, y) est le coin HAUT-GAUCHE du texte ; renderUtf8Text attend la LIGNE
+  -- DE BASE : on descend de la hauteur des chiffres (sans jambage), sinon le
+  -- texte est dessiné au-dessus de sa zone (invisible dans un petit tampon).
+  RenderText\renderUtf8Text bb, x, y + floor(taille * 0.85), face, texte, true, true, couleur
   true
 
 -- Cache des chiffres (spec §6.3) : un petit Blitbuffer par (u, n, couleur),
@@ -204,56 +207,59 @@ Rendu.fond = (bb, u, ctx, jeu, opts) ->
   nuit_eff = nuit and not seul
   if seul
     fond\fill Blitbuffer.COLOR_WHITE
-  for y = 1, TAILLE
-    for x = 1, TAILLE
-      h = jeu\hauteur x, y
-      p = Rendu.palier h, hmax
-      ex, ey = vers_ecran x, y, orient
+  -- Hauteur de la case MOTEUR affichée en case ÉCRAN (ex, ey) : la rotation
+  -- est une involution, donc vers_ecran sert aussi d'inverse.
+  h_ecran = (ex, ey) ->
+    x, y = vers_ecran ex, ey, orient
+    jeu\hauteur x, y
+  -- Passe 1 : trame (ou chiffres seuls en mode « chiffres », spec §6.4).
+  for ey = 1, TAILLE
+    for ex = 1, TAILLE
+      h = h_ecran ex, ey
       px = (ex - 1) * u
       py = (ey - 1) * u
       if seul
-        -- Chiffres seuls, noir sur blanc (spec §6.4) ; la grille fine suit.
         g = Rendu.glyphe u, h, 0xFF, true, false
         fond\blitFrom g, px + 1, py + 1
       else
-        fond\paintRect px, py, u, u, couleur_trame(p, nuit)
-        -- Courbes de niveau (spec §6.3) : aretes haute et gauche de chaque
-        -- case (calculees en coordonnees moteur, donc la rotation est
-        -- automatique), plus bas et droite au bord du plateau ; les
-        -- bordures sont incluses (bande > 0 = littoral).
-        b = Rendu.bande h
-        if y == 1
-          if b > 0
-            e = epaisseur_courbe b
-            fond\paintRect px, py, u, e, trait
-        else
-          bh = Rendu.bande jeu\hauteur x, y - 1
-          if bh != b
-            e = epaisseur_courbe max(b, bh)
-            fond\paintRect px, py, u, e, trait
-        if x == 1
-          if b > 0
-            e = epaisseur_courbe b
-            fond\paintRect px, py, e, u, trait
-        else
-          bg = Rendu.bande jeu\hauteur x - 1, y
-          if bg != b
-            e = epaisseur_courbe max(b, bg)
-            fond\paintRect px, py, e, u, trait
-        if y == TAILLE and b > 0
+        fond\paintRect px, py, u, u, couleur_trame(Rendu.palier(h, hmax), nuit)
+  unless seul
+    -- Passe 2 : courbes de niveau (spec §6.3), calculées sur les voisins À
+    -- L'ÉCRAN (haut et gauche de chaque case, plus bas et droite au bord du
+    -- plateau) : la rotation à 180° est ainsi correcte sans cas particulier.
+    -- Bordures incluses (bande > 0 = littoral).
+    for ey = 1, TAILLE
+      for ex = 1, TAILLE
+        b = Rendu.bande h_ecran(ex, ey)
+        px = (ex - 1) * u
+        py = (ey - 1) * u
+        bh = if ey == 1 then 0 else Rendu.bande h_ecran(ex, ey - 1)
+        if bh != b
+          fond\paintRect px, py, u, epaisseur_courbe(max b, bh), trait
+        bg = if ex == 1 then 0 else Rendu.bande h_ecran(ex - 1, ey)
+        if bg != b
+          fond\paintRect px, py, epaisseur_courbe(max b, bg), u, trait
+        if ey == TAILLE and b > 0
           e = epaisseur_courbe b
           fond\paintRect px, py + u - e, u, e, trait
-        if x == TAILLE and b > 0
+        if ex == TAILLE and b > 0
           e = epaisseur_courbe b
           fond\paintRect px + u - e, py, e, u, trait
-        -- Chiffre d'altitude en haut a gauche (spec §6.3).
-        v = Rendu.GRIS[p + 1]
-        v = 0xFF - v if nuit
-        fonce = p <= 2
-        if nuit
-          fonce = not fonce
-        g = Rendu.glyphe u, h, v, fonce, nuit
-        fond\blitFrom g, px + 1, py + 1
+    -- Passe 3 : chiffre d'altitude en haut à gauche (spec §6.3), sauf en
+    -- mode « relief » (spec §6.5 : relief seul, chiffre à l'appui long).
+    if mode == "chiffres_relief"
+      for ey = 1, TAILLE
+        for ex = 1, TAILLE
+          h = h_ecran ex, ey
+          p = Rendu.palier h, hmax
+          v = Rendu.GRIS[p + 1]
+          v = 0xFF - v if nuit
+          fonce = p <= 2
+          fonce = not fonce if nuit
+          g = Rendu.glyphe u, h, v, fonce, nuit
+          -- Décalé de 5 px : au-delà des courbes (4 px au plus), que le fond
+          -- du glyphe recouvrirait sinon (encoche visible).
+          fond\blitFrom g, (ex - 1) * u + 5, (ey - 1) * u + 5
   if seul
     -- Grille fine de 1 px (spec §6.4).
     for i = 0, TAILLE
@@ -327,13 +333,20 @@ Rendu.dessiner = (bb, u, ctx, jeu, opts) ->
   -- Selection : cadre epais (spec §7).
   if opts.selection
     sx, sy = vers_ecran entree_x(opts.selection), entree_y(opts.selection), orient
-    e = max 2, floor(u / 20)
-    px = (sx - 1) * u
-    py = (sy - 1) * u
-    bb\paintRect px, py, u, e, trait
-    bb\paintRect px, py + u - e, u, e, trait
-    bb\paintRect px, py, e, u, trait
-    bb\paintRect px + u - e, py, e, u, trait
+    -- Cadre EN RETRAIT, encre doublée d'un liseré papier à l'intérieur :
+    -- un cadre au bord de la case se confondrait avec les courbes de niveau.
+    e = max 3, floor(u / 16)
+    m = max 4, floor(u / 12)
+    cadre = (r, ep, coul) ->
+      px = (sx - 1) * u + r
+      py = (sy - 1) * u + r
+      l = u - 2 * r
+      bb\paintRect px, py, l, ep, coul
+      bb\paintRect px, py + l - ep, l, ep, coul
+      bb\paintRect px, py, ep, l, coul
+      bb\paintRect px + l - ep, py, ep, l, coul
+    cadre m, e, trait
+    cadre m + e, 2, clair
   -- Dernier coup : cadre gris sur les deux cases (spec §7).
   if opts.dernier
     gris = Blitbuffer.COLOR_GRAY or Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_GRAY_8 or 0x888888

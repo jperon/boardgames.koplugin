@@ -288,9 +288,12 @@ push helpers.runTest "aide : selection, dernier coup et sorties", ->
     sorties: {4}
     camp_sortie: 1
   }
-  -- Cadre epais autour de (5,5) : barre haute (160,160,40,e).
-  e = max 2, floor(U / 20)
-  helpers.assertTrue (trouver bb.rects, (r) -> r.x == 160 and r.y == 160 and r.w == U and r.h == e), "cadre de selection"
+  -- Cadre epais EN RETRAIT dans (5,5) : barre haute d'encre a (160+m,160+m),
+  -- longueur U-2m, epaisseur e ; puis lisere papier juste a l'interieur.
+  e = max 3, floor(U / 16)
+  m = max 4, floor(U / 12)
+  helpers.assertTrue (trouver bb.rects, (r) -> r.x == 160 + m and r.y == 160 + m and r.w == U - 2 * m and r.h == e and r.couleur == BB.COLOR_BLACK), "cadre de selection"
+  helpers.assertTrue (trouver bb.rects, (r) -> r.x == 160 + m + e and r.y == 160 + m + e and r.h == 2 and r.couleur == BB.COLOR_WHITE), "lisere clair de la selection"
   -- Cadre gris autour de (1,1).
   helpers.assertTrue (trouver bb.rects, (r) -> r.x == 0 and r.y == 0 and r.w == U and r.h == 2 and r.couleur == BB.COLOR_GRAY), "cadre gris du dernier coup"
   -- Chevron dans la case (4,1) : petits rects a l'interieur.
@@ -318,6 +321,22 @@ push helpers.runTest "pieces : camp 1 clair cerne, camp 2 en trait", ->
   helpers.assertTrue #noirs > 0, "piece noire en (6,6)"
   clairs = [r for r in *bb.rects when r.couleur == BB.COLOR_WHITE and dans r, 200, 200, 240, 240]
   helpers.assertEqual #clairs, 0, "aucun blanc dans la piece noire"
+
+-- Rotation : une case haute en (1,1) (bande 1) sur un plateau plat. En vue
+-- retournee, elle s'affiche en (10,10) et ses courbes doivent entourer la
+-- case ECRAN (10,10) : bord gauche (x = 9U) et bord haut (y = 9U) dessines
+-- dans la case elle-meme, et rien sur les bords bas/droite de la case ecran
+-- (1,1) (cas qui trahissait des courbes calculees sur les voisins moteur).
+push helpers.runTest "rotation : les courbes suivent la case a l'ecran", ->
+  propre!
+  jeu = fabriquer_jeu 0, {{1, 1, 2}}
+  bb = BB.new 400, 400
+  Rendu.dessiner bb, U, ctx(false, true), jeu, {}
+  noirs = [r for r in *fond_rects! when r.couleur == BB.COLOR_BLACK and not r.fill]
+  helpers.assertTrue (trouver noirs, (r) -> r.x == 9 * U and r.y == 9 * U and r.h == U and r.w <= 4), "courbe a gauche de la case ecran (10,10)"
+  helpers.assertTrue (trouver noirs, (r) -> r.x == 9 * U and r.y == 9 * U and r.w == U and r.h <= 4), "courbe en haut de la case ecran (10,10)"
+  helpers.assertTrue (trouver noirs, (r) -> r.x == 9 * U and r.y == 10 * U - 2 and r.w == U), "littoral en bas de la case ecran (10,10)"
+  helpers.assertFalse (trouver noirs, (r) -> dans(r, 0, 0, 2 * U, 2 * U)), "rien autour de la case ecran (1,1)"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"

@@ -502,10 +502,14 @@ push(helpers.runTest("aide : selection, dernier coup et sorties", function()
     },
     camp_sortie = 1
   })
-  local e = max(2, floor(U / 20))
+  local e = max(3, floor(U / 16))
+  local m = max(4, floor(U / 12))
   helpers.assertTrue((trouver(bb.rects, function(r)
-    return r.x == 160 and r.y == 160 and r.w == U and r.h == e
+    return r.x == 160 + m and r.y == 160 + m and r.w == U - 2 * m and r.h == e and r.couleur == BB.COLOR_BLACK
   end)), "cadre de selection")
+  helpers.assertTrue((trouver(bb.rects, function(r)
+    return r.x == 160 + m + e and r.y == 160 + m + e and r.h == 2 and r.couleur == BB.COLOR_WHITE
+  end)), "lisere clair de la selection")
   helpers.assertTrue((trouver(bb.rects, function(r)
     return r.x == 0 and r.y == 0 and r.w == U and r.h == 2 and r.couleur == BB.COLOR_GRAY
   end)), "cadre gris du dernier coup")
@@ -616,6 +620,44 @@ push(helpers.runTest("pieces : camp 1 clair cerne, camp 2 en trait", function()
     clairs = _accum_0
   end
   return helpers.assertEqual(#clairs, 0, "aucun blanc dans la piece noire")
+end))
+push(helpers.runTest("rotation : les courbes suivent la case a l'ecran", function()
+  propre()
+  local jeu = fabriquer_jeu(0, {
+    {
+      1,
+      1,
+      2
+    }
+  })
+  local bb = BB.new(400, 400)
+  Rendu.dessiner(bb, U, ctx(false, true), jeu, { })
+  local noirs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = fond_rects()
+    for _index_0 = 1, #_list_0 do
+      local r = _list_0[_index_0]
+      if r.couleur == BB.COLOR_BLACK and not r.fill then
+        _accum_0[_len_0] = r
+        _len_0 = _len_0 + 1
+      end
+    end
+    noirs = _accum_0
+  end
+  helpers.assertTrue((trouver(noirs, function(r)
+    return r.x == 9 * U and r.y == 9 * U and r.h == U and r.w <= 4
+  end)), "courbe a gauche de la case ecran (10,10)")
+  helpers.assertTrue((trouver(noirs, function(r)
+    return r.x == 9 * U and r.y == 9 * U and r.w == U and r.h <= 4
+  end)), "courbe en haut de la case ecran (10,10)")
+  helpers.assertTrue((trouver(noirs, function(r)
+    return r.x == 9 * U and r.y == 10 * U - 2 and r.w == U
+  end)), "littoral en bas de la case ecran (10,10)")
+  return helpers.assertFalse((trouver(noirs, function(r)
+    return dans(r, 0, 0, 2 * U, 2 * U)
+  end)), "rien autour de la case ecran (1,1)")
 end))
 if not helpers.report(results) then
   os.exit(1)

@@ -75,7 +75,7 @@ Rendu.texte = function(bb, x, y, taille, texte, couleur)
     return nil
   end
   local face = Font:getFace("scfont", taille_police)
-  RenderText:renderUtf8Text(bb, x, y, face, texte, true, true, couleur)
+  RenderText:renderUtf8Text(bb, x, y + floor(taille * 0.85), face, texte, true, true, couleur)
   return true
 end
 Rendu._glyphes = { }
@@ -177,61 +177,74 @@ Rendu.fond = function(bb, u, ctx, jeu, opts)
   if seul then
     fond:fill(Blitbuffer.COLOR_WHITE)
   end
-  for y = 1, TAILLE do
-    for x = 1, TAILLE do
-      local h = jeu:hauteur(x, y)
-      local p = Rendu.palier(h, hmax)
-      local ex, ey = vers_ecran(x, y, orient)
+  local h_ecran
+  h_ecran = function(ex, ey)
+    local x, y = vers_ecran(ex, ey, orient)
+    return jeu:hauteur(x, y)
+  end
+  for ey = 1, TAILLE do
+    for ex = 1, TAILLE do
+      local h = h_ecran(ex, ey)
       local px = (ex - 1) * u
       local py = (ey - 1) * u
       if seul then
         local g = Rendu.glyphe(u, h, 0xFF, true, false)
         fond:blitFrom(g, px + 1, py + 1)
       else
-        fond:paintRect(px, py, u, u, couleur_trame(p, nuit))
-        local b = Rendu.bande(h)
-        if y == 1 then
-          if b > 0 then
-            local e = epaisseur_courbe(b)
-            fond:paintRect(px, py, u, e, trait)
-          end
+        fond:paintRect(px, py, u, u, couleur_trame(Rendu.palier(h, hmax), nuit))
+      end
+    end
+  end
+  if not (seul) then
+    for ey = 1, TAILLE do
+      for ex = 1, TAILLE do
+        local b = Rendu.bande(h_ecran(ex, ey))
+        local px = (ex - 1) * u
+        local py = (ey - 1) * u
+        local bh
+        if ey == 1 then
+          bh = 0
         else
-          local bh = Rendu.bande(jeu:hauteur(x, y - 1))
-          if bh ~= b then
-            local e = epaisseur_courbe(max(b, bh))
-            fond:paintRect(px, py, u, e, trait)
-          end
+          bh = Rendu.bande(h_ecran(ex, ey - 1))
         end
-        if x == 1 then
-          if b > 0 then
-            local e = epaisseur_courbe(b)
-            fond:paintRect(px, py, e, u, trait)
-          end
+        if bh ~= b then
+          fond:paintRect(px, py, u, epaisseur_courbe(max(b, bh)), trait)
+        end
+        local bg
+        if ex == 1 then
+          bg = 0
         else
-          local bg = Rendu.bande(jeu:hauteur(x - 1, y))
-          if bg ~= b then
-            local e = epaisseur_courbe(max(b, bg))
-            fond:paintRect(px, py, e, u, trait)
-          end
+          bg = Rendu.bande(h_ecran(ex - 1, ey))
         end
-        if y == TAILLE and b > 0 then
+        if bg ~= b then
+          fond:paintRect(px, py, epaisseur_courbe(max(b, bg)), u, trait)
+        end
+        if ey == TAILLE and b > 0 then
           local e = epaisseur_courbe(b)
           fond:paintRect(px, py + u - e, u, e, trait)
         end
-        if x == TAILLE and b > 0 then
+        if ex == TAILLE and b > 0 then
           local e = epaisseur_courbe(b)
           fond:paintRect(px + u - e, py, e, u, trait)
         end
-        local v = Rendu.GRIS[p + 1]
-        if nuit then
-          v = 0xFF - v
+      end
+    end
+    if mode == "chiffres_relief" then
+      for ey = 1, TAILLE do
+        for ex = 1, TAILLE do
+          local h = h_ecran(ex, ey)
+          local p = Rendu.palier(h, hmax)
+          local v = Rendu.GRIS[p + 1]
+          if nuit then
+            v = 0xFF - v
+          end
+          local fonce = p <= 2
+          if nuit then
+            fonce = not fonce
+          end
+          local g = Rendu.glyphe(u, h, v, fonce, nuit)
+          fond:blitFrom(g, (ex - 1) * u + 5, (ey - 1) * u + 5)
         end
-        local fonce = p <= 2
-        if nuit then
-          fonce = not fonce
-        end
-        local g = Rendu.glyphe(u, h, v, fonce, nuit)
-        fond:blitFrom(g, px + 1, py + 1)
       end
     end
   end
@@ -319,13 +332,20 @@ Rendu.dessiner = function(bb, u, ctx, jeu, opts)
   end
   if opts.selection then
     local sx, sy = vers_ecran(entree_x(opts.selection), entree_y(opts.selection), orient)
-    local e = max(2, floor(u / 20))
-    local px = (sx - 1) * u
-    local py = (sy - 1) * u
-    bb:paintRect(px, py, u, e, trait)
-    bb:paintRect(px, py + u - e, u, e, trait)
-    bb:paintRect(px, py, e, u, trait)
-    bb:paintRect(px + u - e, py, e, u, trait)
+    local e = max(3, floor(u / 16))
+    local m = max(4, floor(u / 12))
+    local cadre
+    cadre = function(r, ep, coul)
+      local px = (sx - 1) * u + r
+      local py = (sy - 1) * u + r
+      local l = u - 2 * r
+      bb:paintRect(px, py, l, ep, coul)
+      bb:paintRect(px, py + l - ep, l, ep, coul)
+      bb:paintRect(px, py, ep, l, coul)
+      return bb:paintRect(px + l - ep, py, ep, l, coul)
+    end
+    cadre(m, e, trait)
+    cadre(m + e, 2, clair)
   end
   if opts.dernier then
     local gris = Blitbuffer.COLOR_GRAY or Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_GRAY_8 or 0x888888
