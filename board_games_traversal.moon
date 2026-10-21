@@ -58,6 +58,10 @@ S = {
   mode: nil         -- mode de terrain des PROCHAINES parties (nil = aleatoire)
   dialogue: nil     -- ButtonDialog ouvert, ferme avant d'en ouvrir un autre
 }
+-- Partie par defaut des le chargement (comme Othello et Go) : la base dessine
+-- et interroge le def (joueur_au_trait, texte_statut…) dans son `init`, AVANT
+-- de charger la sauvegarde ou de lancer une nouvelle partie.
+S.jeu = Traversal.commencer {}
 
 -- Declaration AVANT USAGE : `def` est construit plus bas, mais les fermetures
 -- des dialogues le lisent a l'EXECUTION (`def._base`, pose par la base a
@@ -449,27 +453,28 @@ def = {
       opts.camp_sortie = a.camp_sortie
     Rendu.dessiner bb, u, ctx, S.jeu, opts
 
-  -- Interaction humaine, cases MOTEUR (spec §5.1) : vrai si l'etat a change
-  -- (un coup joue ou une selection), faux quand un dialogue s'ouvre ou quand
-  -- le tap ne change rien.
+  -- Interaction humaine, cases MOTEUR (spec §5.1) : vrai SEULEMENT si un coup
+  -- a ete joue. La base redessine apres chaque tap ; un vrai lui fait empiler
+  -- un instantane d'annulation : une simple (de)selection renvoie donc faux,
+  -- sinon « Annuler » devrait etre presse plusieurs fois pour un seul coup.
   tap: (x, y) ->
     return false unless S.jeu
     return false unless x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
     return false if S.jeu\fin!
     actions = actions_sur x, y
     if #actions == 0
-      -- Tap ailleurs : deselection. Sans selection, rien n'a change (la base
-      -- n'empile alors pas d'instantane inutile).
-      avait = S.selection != nil
+      -- Tap ailleurs : deselection (aucun coup joue).
       vider_selection!
-      return avait
+      return false
     if #actions > 1
       return ouvrir_choix actions, x, y
     a = actions[1]
     switch a.genre
       when "pas" then return jouer_coup a.coup
       when "attaque" then return ouvrir_combat a.coup
-      when "selection" then return selectionner x, y
+      when "selection"
+        selectionner x, y
+        return false
       when "sortie" then return ouvrir_sortie a.coup, x, y
     false
 

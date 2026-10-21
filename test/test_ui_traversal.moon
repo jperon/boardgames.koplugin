@@ -145,18 +145,18 @@ push helpers.runTest "nouvelle partie : 12 pièces et statut initial", ->
 -- ===========================================================================
 push helpers.runTest "tap sur une pièce blanche : sélection et texte de contexte", ->
   def.nouvelle_partie_humaine {machine: false, joueur: 1}
-  helpers.assertEqual def.tap(5, 10), true, "la sélection change l'état"
+  helpers.assertEqual def.tap(5, 10), false, "une sélection n'est pas un coup (pas d'instantané d'annulation)"
   helpers.assertEqual S.selection.x, 5, "colonne de la sélection"
   helpers.assertEqual S.selection.y, 10, "rangée de la sélection"
   helpers.assertTrue #S.coups_sel > 0, "les coups de la pièce sont calculés"
   helpers.assertEqual (def.texte_statut!)[2],
     "Explorateur (force 1, mouvement 5) en e1", "texte de sélection (§5.1)"
   -- Une autre pièce amie : la sélection suit.
-  helpers.assertEqual def.tap(3, 10), true, "changement de sélection"
+  helpers.assertEqual def.tap(3, 10), false, "changement de sélection"
   helpers.assertEqual (def.texte_statut!)[2],
     "Sentinelle (force 3, mouvement 3) en c1", "texte de la Sentinelle"
   -- Tap ailleurs : désélection.
-  helpers.assertEqual def.tap(1, 5), true, "la désélection change l'état"
+  helpers.assertEqual def.tap(1, 5), false, "la désélection n'est pas un coup"
   helpers.assertEqual S.selection, nil, "plus de sélection"
   helpers.assertEqual (def.texte_statut!)[2], "Touchez une de vos pièces.", "invite revenue"
 
@@ -194,7 +194,7 @@ push helpers.runTest "attaque : dialogue modal de calcul, « Attaquer » joue la
   jeu\poser 5, 5, "avant_garde", 1
   jeu\poser 5, 6, "explorateur", 2
   preparer jeu
-  helpers.assertEqual def.tap(5, 5), true, "sélection de l'Avant-garde"
+  helpers.assertEqual def.tap(5, 5), false, "sélection de l'Avant-garde"
   reinit_affichages!
   base_factice.appels = 0
   helpers.assertEqual def.tap(5, 6), false, "une attaque ouvre un dialogue, elle ne joue pas"
@@ -246,7 +246,7 @@ push helpers.runTest "sortie seule : ConfirmBox modale, puis la pièce sort", ->
   jeu = vide!
   jeu\poser 5, 1, "explorateur", 1     -- déjà sur la rangée de sortie
   preparer jeu
-  helpers.assertEqual def.tap(5, 1), true, "premier tap : sélection"
+  helpers.assertEqual def.tap(5, 1), false, "premier tap : sélection"
   reinit_affichages!
   base_factice.appels = 0
   helpers.assertEqual def.tap(5, 1), false, "second tap : sortie seule -> confirmation"
@@ -545,5 +545,14 @@ push helpers.runTest "dessiner : sélection seule sans aide, surcouche complète
 -- ===========================================================================
 -- Rapport
 -- ===========================================================================
+-- Ouverture sans partie sauvegardee : la base interroge le def avant toute
+-- nouvelle partie (bug trouve dans l'emulateur : S.jeu etait nil).
+push helpers.runTest "module charge : une partie existe avant toute nouvelle partie", ->
+  package.loaded["board_games_traversal"] = nil
+  M = require "board_games_traversal"
+  helpers.assertTrue M.S.jeu != nil, "S.jeu cree au chargement"
+  helpers.assertEqual M.def.joueur_au_trait!, 1, "joueur_au_trait sans nouvelle partie"
+  helpers.assertTrue #M.def.texte_statut! >= 1, "texte_statut sans nouvelle partie"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

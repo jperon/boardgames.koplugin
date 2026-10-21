@@ -49,10 +49,16 @@ do
       title = _("Show Latrunculorum"),
       general = true
     })
-    return Dispatcher:registerAction("go_show", {
+    Dispatcher:registerAction("go_show", {
       category = "none",
       event = "GoShow",
       title = _("Show Go"),
+      general = true
+    })
+    return Dispatcher:registerAction("traversal_show", {
+      category = "none",
+      event = "TraversalShow",
+      title = _("Show Traversal"),
       general = true
     })
   end
@@ -101,6 +107,12 @@ do
           text = _("Go"),
           callback = function()
             return self:playGo()
+          end
+        },
+        {
+          text = _("Traversal"),
+          callback = function()
+            return self:playTraversal()
           end
         }
       }
@@ -155,6 +167,12 @@ do
     })
     return UIManager:show(go_widget)
   end
+  _with_0.playTraversal = function(self)
+    local TraversalModule = require("board_games_traversal")
+    return UIManager:show(TraversalModule.Plateau:new({
+      parent = self
+    }))
+  end
   _with_0.onChessShow = function(self)
     return self:playChess()
   end
@@ -175,6 +193,9 @@ do
   end
   _with_0.onGoShow = function(self)
     return self:playGo()
+  end
+  _with_0.onTraversalShow = function(self)
+    return self:playTraversal()
   end
   BoardGames = _with_0
 end

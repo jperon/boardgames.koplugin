@@ -3,5 +3,5 @@ print("Board Games")
 return {
   name = "board_games",
   fullname = _("Board Games"),
-  description = _("A collection of board games: Chess, Checkers, Othello, Rithmomachia, Latrunculorum and Go")
+  description = _("A collection of board games: Chess, Checkers, Othello, Rithmomachia, Latrunculorum, Go and Traversal")
 }

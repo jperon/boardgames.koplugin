@@ -1,7 +1,7 @@
 --
 -- Board Games Consolidation Plugin
 -- This plugin consolidates multiple board games into a single "Board Games" menu.
--- Includes: Chess, Checkers, Othello, Rithmomachia, Latrunculorum and Go.
+-- Includes: Chess, Checkers, Othello, Rithmomachia, Latrunculorum, Go and Traversal.
 --
 -- @module koplugin.BoardGames
 --
@@ -63,6 +63,12 @@ BoardGames = with WidgetContainer\extend{
       title: _("Show Go"),
       general: true,
     })
+    Dispatcher\registerAction("traversal_show", {
+      category: "none",
+      event: "TraversalShow",
+      title: _("Show Traversal"),
+      general: true,
+    })
 
   .addToMainMenu = (menu_items) =>
     menu_items.board_games = {
@@ -96,6 +102,10 @@ BoardGames = with WidgetContainer\extend{
         {
           text: _("Go"),
           callback: -> @playGo!
+        },
+        {
+          text: _("Traversal"),
+          callback: -> @playTraversal!
         },
       }
     }
@@ -142,6 +152,10 @@ BoardGames = with WidgetContainer\extend{
     go_widget = GoModule.Plateau\new parent: @
     UIManager\show go_widget
 
+  .playTraversal = =>
+    TraversalModule = require"board_games_traversal"
+    UIManager\show TraversalModule.Plateau\new parent: @
+
   .onChessShow = => @playChess!
 
   .onCheckersShow = => @playCheckers!
@@ -155,5 +169,7 @@ BoardGames = with WidgetContainer\extend{
   .onLatrunculorumShow = => @playLatrunculorum!
 
   .onGoShow = => @playGo!
+
+  .onTraversalShow = => @playTraversal!
 
 BoardGames

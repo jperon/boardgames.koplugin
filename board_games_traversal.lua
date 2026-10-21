@@ -39,6 +39,7 @@ local S = {
   mode = nil,
   dialogue = nil
 }
+S.jeu = Traversal.commencer({ })
 local def
 local case_nom
 case_nom = function(x, y)
@@ -555,9 +556,8 @@ def = {
     end
     local actions = actions_sur(x, y)
     if #actions == 0 then
-      local avait = S.selection ~= nil
       vider_selection()
-      return avait
+      return false
     end
     if #actions > 1 then
       return ouvrir_choix(actions, x, y)
@@ -569,7 +569,8 @@ def = {
     elseif "attaque" == _exp_0 then
       return ouvrir_combat(a.coup)
     elseif "selection" == _exp_0 then
-      return selectionner(x, y)
+      selectionner(x, y)
+      return false
     elseif "sortie" == _exp_0 then
       return ouvrir_sortie(a.coup, x, y)
     end
