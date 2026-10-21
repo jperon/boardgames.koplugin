@@ -1115,7 +1115,17 @@ Traversal.plus_forte = function(self, camp)
   return m
 end
 Traversal.fin = function(self)
-  return self.fin_partie ~= nil
+  local f = self.fin_partie
+  if not (f) then
+    return nil
+  end
+  if f.vainqueur == "nulle" then
+    return 0
+  end
+  if f.vainqueur == self.trait then
+    return MAT
+  end
+  return -MAT
 end
 Traversal.fini = function(self)
   return self.fin_partie

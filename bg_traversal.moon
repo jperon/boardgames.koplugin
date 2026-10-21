@@ -862,7 +862,16 @@ Traversal.plus_forte = (camp) =>
 
 -- État de fin (spec §1, points 1–6) : `fin!` dit si la partie est terminée,
 -- `fini!` donne {vainqueur: 1|2|"nulle", raison: ...} ou nil.
-Traversal.fin = => @fin_partie != nil
+-- Contrat de `bg_search` (et de `bg_eval_search`) : nil tant que la partie
+-- continue ; sinon un SCORE du point de vue du camp au trait : MAT s'il a
+-- gagné, −MAT s'il a perdu, 0 pour une nulle (0 reste vrai en Lua : `fin!`
+-- s'emploie aussi comme simple test « partie finie ? »).
+Traversal.fin = =>
+  f = @fin_partie
+  return nil unless f
+  return 0 if f.vainqueur == "nulle"
+  return MAT if f.vainqueur == @trait
+  -MAT
 Traversal.fini = => @fin_partie
 
 -- Résultat au format PGN, nil si la partie est en cours.

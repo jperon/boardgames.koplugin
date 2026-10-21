@@ -1364,6 +1364,41 @@ push(helpers.runTest("traversal : parcours a seaux == parcours de reference (200
   end
   return helpers.assertTrue(n >= 100, "assez de positions comparees (" .. tostring(n) .. ")")
 end))
+push(helpers.runTest("traversal : fin! suit le contrat de bg_search", function()
+  local hs
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for y = 1, 10 do
+      do
+        local _accum_1 = { }
+        local _len_1 = 1
+        for x = 1, 10 do
+          _accum_1[_len_1] = 0
+          _len_1 = _len_1 + 1
+        end
+        _accum_0[_len_0] = _accum_1
+      end
+      _len_0 = _len_0 + 1
+    end
+    hs = _accum_0
+  end
+  local jeu = Traversal.vide(hs, 1)
+  jeu:poser(5, 1, "sentinelle", 1)
+  jeu:poser(9, 9, "explorateur", 1)
+  jeu:poser(1, 5, "explorateur", 2)
+  helpers.assertTrue(jeu:fin() == nil, "nil tant que la partie continue")
+  local s = trouver(jeu:coups(), 5, 1, 5, 0, "sortie")
+  jeu:jouer(s)
+  helpers.assertEqual(jeu:fin(), -Recherche.MAT, "le camp au trait (2) a perdu")
+  jeu:annuler()
+  local c = Recherche.meilleur_coup(jeu, {
+    niveau = 3
+  })
+  helpers.assertEqual(c.genre, "sortie", "la recherche joue une sortie gagnante")
+  jeu:jouer(c)
+  return helpers.assertEqual(jeu:fini().vainqueur, 1, "et gagne")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

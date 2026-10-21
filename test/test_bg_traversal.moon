@@ -1160,5 +1160,25 @@ push helpers.runTest "traversal : parcours a seaux == parcours de reference (200
       jeu\jouer cs[r #cs]
   helpers.assertTrue n >= 100, "assez de positions comparees (#{n})"
 
+-- Contrat bg_search : fin! = nil en cours, sinon un score du point de vue du
+-- camp au trait (bug trouve en scenario : `true > 0` plantait la recherche des
+-- qu'elle atteignait une fin de partie).
+push helpers.runTest "traversal : fin! suit le contrat de bg_search", ->
+  hs = [[0 for x = 1, 10] for y = 1, 10]
+  jeu = Traversal.vide hs, 1
+  jeu\poser 5, 1, "sentinelle", 1
+  jeu\poser 9, 9, "explorateur", 1
+  jeu\poser 1, 5, "explorateur", 2
+  helpers.assertTrue jeu\fin! == nil, "nil tant que la partie continue"
+  s = trouver jeu\coups!, 5, 1, 5, 0, "sortie"
+  jeu\jouer s
+  helpers.assertEqual jeu\fin!, -Recherche.MAT, "le camp au trait (2) a perdu"
+  jeu\annuler!
+  -- La recherche atteint cette fin de partie sans planter et la choisit.
+  c = Recherche.meilleur_coup jeu, {niveau: 3}
+  helpers.assertEqual c.genre, "sortie", "la recherche joue une sortie gagnante"
+  jeu\jouer c
+  helpers.assertEqual jeu\fini!.vainqueur, 1, "et gagne"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
