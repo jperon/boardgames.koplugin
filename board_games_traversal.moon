@@ -1,0 +1,506 @@
+-- board_games_traversal.moon
+-- Traversal, adopte de la base factorisee `bg_plateau` (API du `def` en tete
+-- de bg_plateau.moon). Ce lot branche le jeu a DEUX HUMAINS : la machine
+-- viendra dans un lot ulterieur (`machine_possible: false` pour l'instant).
+--
+-- Reference : docs/superpowers/specs/2026-10-20-traversal-design.md
+--   §5.1 interaction a deux taps (precedent de la rithmomachie),
+--   §5.4 textes d'etat, §7 surcouche d'aide (dessinee par
+--   `bg_traversal_rendu`), §8 journal des coups bruts, `.sav` et archive.
+--
+-- Ce module ne contient QUE ce qui est propre au jeu : l'interaction
+-- (selection puis destination, dialogues d'attaque et de sortie),
+-- l'export/import (instantanes d'annulation ET fichier `traversal.sav`) et le
+-- texte d'etat. Tout le cycle de vie commun (ouverture, disposition, barre
+-- d'icones, tour de machine, annulation, reglages, sauvegarde/reprise,
+-- archive, fermeture) vient de la base.
+--
+-- Contrat de la base : ses fonctions sont appelees en FONCTION SIMPLE, sans
+-- `self`. D'ou, ici, des fleches fines partout (`->`) et un etat de module
+-- partage dans `S` plutot que des champs d'instance. `S` est exporte : les
+-- tests y remplacent `S.jeu` par une position construite (`Traversal.vide` +
+-- `poser`).
+
+ButtonDialog = require "ui/widget/buttondialog"
+ConfirmBox = require "ui/widget/confirmbox"
+UIManager = require "ui/uimanager"
+import max from math
+Traversal = require "bg_traversal"
+Terrain = require "bg_traversal_terrain"
+Rendu = require "bg_traversal_rendu"
+Notation = require "bg_notation"
+BasePlateau = require("bg_plateau").BasePlateau
+ok_ds, DataStorage = pcall require, "datastorage"
+
+TAILLE = 10
+-- Noms des camps, dans l'ordre du moteur (1 = blancs, 2 = noirs).
+joueurs = {"blancs", "noirs"}
+-- Etiquettes des pieces (spec §1) pour les textes d'etat et les dialogues.
+ETIQUETTE = {
+  explorateur: "Explorateur"
+  avant_garde: "Avant-garde"
+  sentinelle: "Sentinelle"
+}
+-- Mouvement et force de base (spec §1 : mouvement + force = 6). `bg_traversal`
+-- ne les exporte pas : ils ne servent ici qu'a AFFICHER le texte de selection
+-- (§5.1) et a interpreter le budget de `parcours` pour le mouvement restant.
+MOUVEMENT = {explorateur: 5, avant_garde: 4, sentinelle: 3}
+FORCE = {explorateur: 1, avant_garde: 2, sentinelle: 3}
+
+-- Etat partage du module. Toujours MUTER ses champs, jamais remplacer `S`.
+S = {
+  jeu: nil          -- instance `bg_traversal` (moteur)
+  selection: nil    -- {x, y} de la piece selectionnee, en cases MOTEUR
+  coups_sel: nil    -- coups de la piece selectionnee (`coups_piece`)
+  dests: nil        -- aide : cases vides atteignables, {x, y, reste, special}
+  attaques: nil     -- aide : cibles d'attaque, {x, y, reste}
+  sorties: nil      -- aide : colonnes de sortie possibles (x)
+  mode: nil         -- mode de terrain des PROCHAINES parties (nil = aleatoire)
+  dialogue: nil     -- ButtonDialog ouvert, ferme avant d'en ouvrir un autre
+}
+
+-- Declaration AVANT USAGE : `def` est construit plus bas, mais les fermetures
+-- des dialogues le lisent a l'EXECUTION (`def._base`, pose par la base a
+-- l'ouverture). Sans cette declaration, `def` serait GLOBAL (nil) ici.
+local def
+
+-- Nom de case : notation du camp des blancs, rangee 1 EN BAS (spec §2), la
+-- meme que celle du journal du moteur.
+case_nom = (x, y) -> Notation.nom x, y, TAILLE, false
+
+-- Fichier de partie (le meme nom que celui que la base teste a l'ouverture :
+-- `<datadir>/traversal.sav`, cf. `bg_plateau`).
+chemin_partie = ->
+  return nil unless ok_ds and DataStorage
+  "#{DataStorage\getDataDir!}/traversal.sav"
+
+-- Rangee de sortie d'un camp, en cases MOTEUR (spec §1) : le camp 1 sort par
+-- le haut (y = 1), le camp 2 par le bas (y = 10). Les rangees VIRTUELLES du
+-- moteur (y2 = 0 ou 11) ne sont jamais tapees.
+rangee_sortie = (camp) -> camp == 2 and TAILLE or 1
+
+-- Selection videe, avec son cache d'aide.
+vider_selection = ->
+  S.selection, S.coups_sel = nil, nil
+  S.dests, S.attaques, S.sorties = nil, nil, nil
+  nil
+
+selectionner = (x, y) ->
+  S.selection = {x: x, y: y}
+  S.coups_sel = S.jeu\coups_piece x, y
+  true
+
+-- Coup JOUE : le moteur tient le journal, l'annulation et la fin de partie, la
+-- base empile l'instantane et sauve (`jouer_humain`).
+jouer_coup = (coup) ->
+  S.jeu\jouer coup
+  vider_selection!
+  true
+
+-- Joue un coup choisi dans un DIALOGUE, par le chemin commun de la base
+-- (`jouer_humain` : historique, sauvegarde, texte, redessin) : sans lui,
+-- l'annulation ne pourrait pas revenir sur un coup joue depuis un dialogue.
+-- `_base` est nil hors d'un plateau (tests du `def`) : on joue alors le coup
+-- directement, sans historique.
+jouer_via_base = (coup) ->
+  b = def._base
+  if b and b.jouer_humain
+    b\jouer_humain (-> jouer_coup coup)
+  else
+    jouer_coup coup
+  true
+
+fermer_dialogue = ->
+  if S.dialogue
+    UIManager\close S.dialogue
+    S.dialogue = nil
+  nil
+
+-- Dernier coup joue, pour le cadre gris (spec §7). Le moteur empile un
+-- enregistrement d'annulation a chaque `jouer` (origine + destination) et le
+-- reconstruit en rejouant : apres une reprise ou une annulation, le cadre
+-- reste donc juste sans etat a maintenir ici.
+dernier_coup = ->
+  pile = S.jeu and S.jeu.pile
+  return nil unless pile and #pile > 0
+  e = pile[#pile]
+  return nil unless e and e.de and e.vers
+  x2, y2 = e.vers[1], e.vers[2]
+  -- Une SORTIE a une arrivee sur une rangee VIRTUELLE (0 ou 11) : le cadre se
+  -- pose sur la derniere case du plateau, sinon il sortirait du tampon.
+  if e.genre == "sortie"
+    y2 = 1 if y2 < 1
+    y2 = TAILLE if y2 > TAILLE
+  {x1: e.de[1], y1: e.de[2], x2: x2, y2: y2}
+
+-- Aide de la selection (spec §7) : destinations et attaques avec le MOUVEMENT
+-- RESTANT (budget de la piece moins le cout du trajet), colonnes de sortie et
+-- camp de sortie. Recalculee a chaque dessin SOLLICITE par l'aide : elle suit
+-- donc toujours l'etat courant, sans cache a invalider.
+aides = ->
+  return {} unless S.selection and S.jeu
+  p = S.jeu\piece S.selection.x, S.selection.y
+  return {} unless p
+  budget = MOUVEMENT[p.type] or 0
+  dist, dist_ennemi = S.jeu\parcours S.selection.x, S.selection.y, budget, p.camp
+  dests, attaques, sorties = {}, {}, {}
+  for c in *(S.coups_sel or {})
+    switch c.genre
+      when "pas"
+        -- Un coup SPECIAL d'Explorateur (diagonale, saut) ignore la hauteur :
+        -- son cout est celui d'un pas (1). Dans les deux cas le reste ne peut
+        -- pas etre negatif.
+        reste = if c.special then budget - 1 else budget - (dist[c.y2][c.x2] or 0)
+        dests[#dests + 1] = {x: c.x2, y: c.y2, reste: max(0, reste), special: c.special}
+      when "attaque"
+        reste = if c.special then budget - 1 else budget - (dist_ennemi[c.y2][c.x2] or 0)
+        attaques[#attaques + 1] = {x: c.x2, y: c.y2, reste: max(0, reste)}
+      when "sortie"
+        sorties[#sorties + 1] = c.x2
+  {
+    dests: dests
+    attaques: attaques
+    sorties: sorties
+    camp_sortie: p.camp
+  }
+
+-- Actions que le tap sur la case (x, y) declenche, dans l'ORDRE FIXE du
+-- §5.1.4 : aller, attaquer, selectionner une piece amie, sortir. Une sortie
+-- se declenche sur la CASE DE LA RANGEE DE SORTIE de la colonne voulue (donc
+-- sur la piece elle-meme si elle s'y trouve deja), pas sur la rangee
+-- virtuelle du moteur.
+actions_sur = (x, y) ->
+  jeu = S.jeu
+  camp = jeu\joueur!
+  camp_sel = nil
+  if S.selection
+    p = jeu\piece S.selection.x, S.selection.y
+    camp_sel = p and p.camp
+  rangee = rangee_sortie camp_sel
+  aller, attaque, sortie = nil, nil, nil
+  for c in *(S.coups_sel or {})
+    continue unless c.x2 == x
+    switch c.genre
+      when "pas"
+        aller = c if c.y2 == y
+      when "attaque"
+        attaque = c if c.y2 == y
+      when "sortie"
+        sortie = c if y == rangee
+  actions = {}
+  actions[#actions + 1] = {genre: "pas", coup: aller} if aller
+  actions[#actions + 1] = {genre: "attaque", coup: attaque} if attaque
+  p = jeu\piece x, y
+  if p and p.camp == camp and not (S.selection and S.selection.x == x and S.selection.y == y)
+    actions[#actions + 1] = {genre: "selection"}
+  actions[#actions + 1] = {genre: "sortie", coup: sortie} if sortie
+  actions
+
+-- Dialogue de calcul du combat (spec §5.1.3) : le calcul detaille EST le
+-- titre, puis « Attaquer » / « Annuler ». Modal : un plateau est un
+-- InputContainer modal (AGENTS.md « Dialogues sur un plateau modal »).
+ouvrir_combat = (coup) ->
+  p = S.jeu\piece coup.x1, coup.y1
+  d = coup.prise
+  titre = "Votre #{ETIQUETTE[p.type]} : force #{coup.force_att} contre #{ETIQUETTE[d.type]} : force #{coup.force_def} → prise"
+  fermer_dialogue!
+  S.dialogue = ButtonDialog\new {
+    title: titre
+    modal: true
+    buttons: {
+      {
+        {
+          text: "Attaquer"
+          callback: ->
+            fermer_dialogue!
+            jouer_via_base coup
+        }
+        {
+          text: "Annuler"
+          callback: -> fermer_dialogue!
+        }
+      }
+    }
+  }
+  UIManager\show S.dialogue
+  false
+
+-- Sortie seule (spec §5.1.4) : confirmation, avec le texte special de la
+-- Sentinelle qui sortirait la premiere.
+ouvrir_sortie = (coup, x, y) ->
+  nom = case_nom x, y
+  p = S.jeu\piece coup.x1, coup.y1
+  texte = "Sortir par #{nom} ?"
+  if p and p.type == "sentinelle" and #(S.jeu\sorties!) == 0
+    texte = "Sortir la Sentinelle en premier gagne la partie. Sortir ?"
+  -- ConfirmBox se ferme lui-meme (contrairement a ButtonDialog) : rien a
+  -- fermer ici.
+  UIManager\show ConfirmBox\new {
+    text: texte
+    ok_text: "Sortir"
+    cancel_text: "Annuler"
+    modal: true
+    ok_callback: -> jouer_via_base coup
+  }
+  false
+
+-- Case portant PLUSIEURS actions (aller / attaquer / selectionner / sortir) :
+-- un ButtonDialog les liste dans l'ordre fixe, plus « Annuler ». L'attaque y
+-- garde son dialogue de calcul, ouvert APRES le choix.
+ouvrir_choix = (actions, x, y) ->
+  nom = case_nom x, y
+  fermer_dialogue!
+  lignes = {}
+  for a in *actions
+    lignes[#lignes + 1] = switch a.genre
+      when "pas"
+        {{
+          text: "Aller en #{nom}"
+          callback: ->
+            fermer_dialogue!
+            jouer_via_base a.coup
+        }}
+      when "attaque"
+        {{
+          text: "Attaquer en #{nom}"
+          callback: ->
+            fermer_dialogue!
+            ouvrir_combat a.coup
+        }}
+      when "selection"
+        {{
+          text: "Sélectionner la pièce en #{nom}"
+          callback: ->
+            fermer_dialogue!
+            selectionner x, y
+        }}
+      when "sortie"
+        {{
+          text: "Sortir par #{nom}"
+          callback: ->
+            fermer_dialogue!
+            ouvrir_sortie a.coup, x, y
+        }}
+  lignes[#lignes + 1] = {{text: "Annuler", callback: -> fermer_dialogue!}}
+  S.dialogue = ButtonDialog\new {
+    title: "Plusieurs actions possibles ici"
+    modal: true
+    buttons: lignes
+  }
+  UIManager\show S.dialogue
+  false
+
+-- Ligne 1 d'etat d'une partie FINIE (spec §5.4) : issue, raison et score.
+-- Definie AVANT `def`, qui la referme dans `texte_statut` (MoonScript ne
+-- hisse pas les locales : une fonction definie plus bas serait globale, donc
+-- nil a l'appel).
+ligne_fin = (f) ->
+  issue = switch f.vainqueur
+    when "nulle" then "partie nulle"
+    when 1 then "les blancs gagnent"
+    else "les noirs gagnent"
+  -- Les libelles de raison sont ceux du §5.4 ; `limite` porte son departage.
+  raison = switch f.raison
+    when "sentinelle" then "Sentinelle sortie la première"
+    when "deux_pieces" then "deux pièces sorties"
+    when "elimination" then "plus aucune pièce adverse"
+    when "limite"
+      if f.detail == "avancee"
+        "limite de 200 coups à l'avancée"
+      else
+        "limite de 200 coups aux points"
+    when "repetition" then "répétition de position"
+    when "blocage" then "aucun coup possible"
+    else f.raison or "fin de partie"
+  "Partie finie : #{issue} (#{raison}, #{S.jeu\score 1} à #{S.jeu\score 2})"
+
+-- ===========================================================================
+-- Instantanes (annulation ET fichier de partie) et journal
+-- ===========================================================================
+-- Le texte du `.sav` est EXACTEMENT `jeu\exporter!` (§8.2) : en-tete
+-- « joueur mode graine », journal des jetons, puis les 10 lignes de hauteurs.
+-- Les pieces ne sont pas stockees : elles se reconstruisent en rejouant.
+-- Fonctions de MODULE (et non entrees de `def`) pour ne pas se referencer
+-- elles-memes dans la table qu'elles construisent.
+exporter = -> if S.jeu then S.jeu\exporter! else ""
+
+importer = (s) ->
+  jeu, err = Traversal.importer s
+  unless jeu
+    vider_selection!
+    return false, err
+  S.jeu = jeu
+  vider_selection!
+  true
+
+-- ===========================================================================
+-- Le `def`
+-- ===========================================================================
+def = {
+  nom: "traversal"
+  titre: "Traversal"
+  colonnes: TAILLE
+  lignes: TAILLE
+  -- AFFICHAGE seulement : les valeurs memorisees et les numeros de camp ne
+  -- changent pas (« blancs » = camp 1).
+  noms_camps: joueurs
+  -- Le statut porte beaucoup d'information (trait, score, pli, selection).
+  texte_lignes: 3
+  -- Deux humains pour ce lot : la machine viendra avec `ai_traversal`.
+  machine_possible: false
+
+  nouvelle_partie_humaine: (config) ->
+    S.jeu = Traversal.commencer {mode: S.mode or "aleatoire"}
+    vider_selection!
+    true
+
+  charger_sauvegarde: ->
+    chemin = chemin_partie!
+    return false unless chemin
+    f = io.open chemin, "r"
+    return false unless f
+    texte = f\read "*a"
+    f\close!
+    ok = importer texte
+    ok and true or false
+
+  sauver_sauvegarde: ->
+    chemin = chemin_partie!
+    return false unless chemin and S.jeu
+    f = io.open chemin, "w"
+    return false unless f
+    f\write exporter!
+    f\close!
+    true
+
+  -- Instantane complet pour l'annulation (le journal en fait partie).
+  exporter: -> exporter!
+  importer: (s) -> (importer s) and true or false
+
+  est_finie: -> S.jeu\fin!
+  coups_joues: -> #S.jeu\coups_joues!
+  coups: -> S.jeu\coups_joues!
+  resultat_partie: -> S.jeu\resultat!
+
+  -- Rejeu d'une partie ARCHIVEE (spec §8.3) : le champ AUTORITAIRE est
+  -- `config.relief` (les 100 caracteres de hauteurs) ; `terrain` et `graine`
+  -- ne servent qu'a regenerer une carte quand le relief manque, et a garder
+  -- le mode et la graine de la partie rejouee. Ni le mode ni la graine ne sont
+  -- perdus quand la config ne les porte pas (une partie en cours rejouee).
+  rejouer: (liste, config) ->
+    config or= {}
+    mode_prec = S.jeu and S.jeu.mode
+    graine_prec = S.jeu and S.jeu.graine
+    hauteurs = nil
+    if config.relief
+      hauteurs, err = Terrain.depuis_texte config.relief
+      return false, err unless hauteurs
+    elseif config.terrain or config.graine
+      hauteurs = Terrain.generer (config.terrain or "aleatoire"), (tonumber(config.graine) or os.time!)
+    hauteurs or= S.jeu and S.jeu.hauteurs
+    return false, "aucune carte disponible" unless hauteurs
+    nouveau, err = Traversal.rejouer hauteurs, ((S.jeu and S.jeu.joueur_initial) or 1), (liste or {})
+    return false, err unless nouveau
+    nouveau.mode = config.terrain or mode_prec
+    nouveau.graine = tonumber(config.graine) or graine_prec
+    S.jeu = nouveau
+    vider_selection!
+    true
+
+  -- Entrees de config de la partie archivee (spec §8.3). Le relief est ecrit
+  -- SANS sauts de ligne (100 caracteres, base 17) : une seule ligne du .bgp.
+  config_archive: ->
+    return {} unless S.jeu
+    relief = (Terrain.vers_texte S.jeu.hauteurs)\gsub "%s", ""
+    {terrain: S.jeu.mode, graine: S.jeu.graine, relief: relief}
+
+  -- Camp du dernier coup : les actions alternent strictement depuis le camp
+  -- qui a commence la partie (le camp 1 en pratique), la parite du journal
+  -- suffit donc a le deduire (comme la rithmomachie).
+  noter_dernier: ->
+    jetons = S.jeu\coups_joues!
+    n = #jetons
+    return nil if n == 0
+    depart = S.jeu.joueur_initial or 1
+    camp = if n % 2 == 1 then depart else 3 - depart
+    Notation.ligne_dernier_coup "#{joueurs[camp]} #{jetons[n]}"
+
+  -- Joueur dont on affiche l'aide « mouvements possibles » a deux joueurs.
+  joueur_au_trait: -> S.jeu\joueur!
+
+  -- Le plateau n'est retourne (180°) que pour un HUMAIN qui joue le camp 2
+  -- contre la machine : a deux humains, chacun voit le plateau de son cote
+  -- de la table.
+  orientation: (cfg) -> (cfg and cfg.machine and cfg.joueur == 2) or false
+
+  -- Dessin du plateau et des pieces (`bg_traversal_rendu`), avec la selection
+  -- et, SEULEMENT si l'aide est activee, les destinations, les cibles
+  -- d'attaque et les chevrons de sortie (spec §7).
+  dessiner: (bb, u, ctx) ->
+    opts = {
+      selection: S.selection
+      dernier: dernier_coup!
+    }
+    if ctx.aide
+      a = aides!
+      opts.dests = a.dests
+      opts.attaques = a.attaques
+      opts.sorties = a.sorties
+      opts.camp_sortie = a.camp_sortie
+    Rendu.dessiner bb, u, ctx, S.jeu, opts
+
+  -- Interaction humaine, cases MOTEUR (spec §5.1) : vrai si l'etat a change
+  -- (un coup joue ou une selection), faux quand un dialogue s'ouvre ou quand
+  -- le tap ne change rien.
+  tap: (x, y) ->
+    return false unless S.jeu
+    return false unless x >= 1 and x <= TAILLE and y >= 1 and y <= TAILLE
+    return false if S.jeu\fin!
+    actions = actions_sur x, y
+    if #actions == 0
+      -- Tap ailleurs : deselection. Sans selection, rien n'a change (la base
+      -- n'empile alors pas d'instantane inutile).
+      avait = S.selection != nil
+      vider_selection!
+      return avait
+    if #actions > 1
+      return ouvrir_choix actions, x, y
+    a = actions[1]
+    switch a.genre
+      when "pas" then return jouer_coup a.coup
+      when "attaque" then return ouvrir_combat a.coup
+      when "selection" then return selectionner x, y
+      when "sortie" then return ouvrir_sortie a.coup, x, y
+    false
+
+  -- Texte d'etat (spec §5.4). La base ajoute elle-meme la ligne « Dernier
+  -- coup : … ». Partie finie : une seule ligne (plus rien a toucher).
+  texte_statut: ->
+    f = S.jeu\fini!
+    if f
+      return {ligne_fin f}
+    jeu = S.jeu
+    camp = jeu\joueur!
+    lignes = {
+      "Aux #{joueurs[camp]} — score #{jeu\score 1} à #{jeu\score 2} — coup #{jeu.nb_coups + 1}/200"
+    }
+    sel = S.selection
+    p = sel and jeu\piece sel.x, sel.y
+    if p
+      lignes[#lignes + 1] = "#{ETIQUETTE[p.type]} (force #{FORCE[p.type]}, mouvement #{MOUVEMENT[p.type]}) en #{case_nom sel.x, sel.y}"
+    else
+      lignes[#lignes + 1] = "Touchez une de vos pièces."
+    lignes
+
+  -- Aucune machine dans ce lot : tout tap est humain, aucune reflection.
+  cote_humain: (cfg) -> true
+  a_la_machine: (cfg) -> false
+}
+
+Plateau = BasePlateau.etendre def
+
+{
+  :Plateau
+  :def
+  :S
+}
