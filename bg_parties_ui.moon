@@ -25,9 +25,9 @@ Ouverture = require("bg_ouverture").Ouverture
 
 Parties = {}
 
--- Nombre de parties listées au maximum : au-delà, la liste le dit plutôt que
--- d'ouvrir un dialogue hors de l'écran.
-Parties.max_lignes = 25
+-- Nombre de parties passées listées au maximum (les plus récentes) : au-delà,
+-- la liste le dit plutôt que d'ouvrir un long dialogue.
+Parties.max_lignes = 10
 
 -- AAAAMMJJ-HHMMSS : même horodatage que le nom d'une archive (bg_archive).
 deux_chiffres = (n) ->
@@ -142,19 +142,21 @@ Parties.ouvrir = (base) ->
   liste = nil
   rafraichir = ->
     fermer!
-    lignes = {}
+    -- En tête, la partie en cours ; puis les archives, de la plus récente à
+    -- la plus ancienne (ordre de Archive.lister).
+    lignes = {
+      {{text: "Analyser la partie en cours", callback: -> analyser_courante!}}
+      {{text: "Archiver la partie en cours", callback: -> archiver!}}
+    }
     liste = Archive.lister base.def.nom
-    if #liste > Parties.max_lignes
-      -- Trop de parties pour un seul dialogue : on ne montre pas les plus
-      -- anciennes et on l'annonce, plutôt que d'ouvrir une liste hors écran.
-      nb = #liste - Parties.max_lignes
-      s = nb > 1 and "s" or ""
-      lignes[#lignes + 1] = {{text: "… #{nb} partie#{s} plus ancienne#{s} non affichée#{s}", callback: ->}}
-      liste = [e for i, e in ipairs liste when i <= Parties.max_lignes]
+    nb = #liste - Parties.max_lignes
+    liste = [e for i, e in ipairs liste when i <= Parties.max_lignes] if nb > 0
     for e in *liste
       lignes[#lignes + 1] = {{text: (Parties.libelle e), callback: -> actions e}}
-    lignes[#lignes + 1] = {{text: "Analyser la partie en cours", callback: -> analyser_courante!}}
-    lignes[#lignes + 1] = {{text: "Archiver la partie en cours", callback: -> archiver!}}
+    if nb > 0
+      -- Les plus anciennes ne sont pas montrées : on l'annonce en fin de liste.
+      s = nb > 1 and "s" or ""
+      lignes[#lignes + 1] = {{text: "… #{nb} partie#{s} plus ancienne#{s} non affichée#{s}", callback: ->}}
     if #formats_de(base) > 0
       lignes[#lignes + 1] = {{text: "Importer…", callback: -> importer!}}
     dialog = ButtonDialog\new {title: "Parties — #{base.def.titre}", modal: true, buttons: lignes}

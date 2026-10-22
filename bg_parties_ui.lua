@@ -1,7 +1,7 @@
 local Archive = require("bg_archive")
 local Ouverture = require("bg_ouverture").Ouverture
 local Parties = { }
-Parties.max_lignes = 25
+Parties.max_lignes = 10
 local deux_chiffres
 deux_chiffres = function(n)
   local s = tostring(n)
@@ -140,17 +140,27 @@ Parties.ouvrir = function(base)
   local rafraichir
   rafraichir = function()
     fermer()
-    local lignes = { }
-    liste = Archive.lister(base.def.nom)
-    if #liste > Parties.max_lignes then
-      local nb = #liste - Parties.max_lignes
-      local s = nb > 1 and "s" or ""
-      lignes[#lignes + 1] = {
+    local lignes = {
+      {
         {
-          text = "… " .. tostring(nb) .. " partie" .. tostring(s) .. " plus ancienne" .. tostring(s) .. " non affichée" .. tostring(s),
-          callback = function() end
+          text = "Analyser la partie en cours",
+          callback = function()
+            return analyser_courante()
+          end
+        }
+      },
+      {
+        {
+          text = "Archiver la partie en cours",
+          callback = function()
+            return archiver()
+          end
         }
       }
+    }
+    liste = Archive.lister(base.def.nom)
+    local nb = #liste - Parties.max_lignes
+    if nb > 0 then
       do
         local _accum_0 = { }
         local _len_0 = 1
@@ -174,22 +184,15 @@ Parties.ouvrir = function(base)
         }
       }
     end
-    lignes[#lignes + 1] = {
-      {
-        text = "Analyser la partie en cours",
-        callback = function()
-          return analyser_courante()
-        end
+    if nb > 0 then
+      local s = nb > 1 and "s" or ""
+      lignes[#lignes + 1] = {
+        {
+          text = "… " .. tostring(nb) .. " partie" .. tostring(s) .. " plus ancienne" .. tostring(s) .. " non affichée" .. tostring(s),
+          callback = function() end
+        }
       }
-    }
-    lignes[#lignes + 1] = {
-      {
-        text = "Archiver la partie en cours",
-        callback = function()
-          return archiver()
-        end
-      }
-    }
+    end
     if #formats_de(base) > 0 then
       lignes[#lignes + 1] = {
         {

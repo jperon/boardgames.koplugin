@@ -538,25 +538,27 @@ push(helpers.runTest("liste : fichier corrompu signalé « illisible », la list
   helpers.assertEqual(bouton(a2, "Reprendre"), nil, "pas de reprise possible")
   return helpers.assertEqual(bouton(a2, "Exporter"), nil)
 end))
-push(helpers.runTest("liste : au-delà de 25 archives, la liste le dit au lieu de déborder", function()
+push(helpers.runTest("liste : au-delà de 10 archives, la liste le dit au lieu de déborder", function()
   nettoyer_archives()
   local o = construire({
     machine = false,
     joueur = 1,
     niveau = 5
   })
-  for i = 1, 28 do
+  for i = 1, 13 do
     horloge(i)
     archiver_faux({
       "c" .. tostring(i)
     }, "*")
   end
-  helpers.assertEqual(#Archive.lister("fauxjeu"), 28, "28 archives sur le disque")
+  helpers.assertEqual(#Archive.lister("fauxjeu"), 13, "13 archives sur le disque")
   faux.UIManager.affichages = { }
   o:ouvrir_parties()
   local d = dernier()
-  helpers.assertEqual(#d.buttons, 29)
-  helpers.assertTrue(d.buttons[1][1].text:find("3 parties plus anciennes non affichées", 1, true) ~= nil, "décompte annoncé : " .. tostring(d.buttons[1][1].text))
+  helpers.assertEqual(#d.buttons, 14)
+  helpers.assertEqual(d.buttons[1][1].text, "Analyser la partie en cours")
+  helpers.assertEqual(d.buttons[2][1].text, "Archiver la partie en cours")
+  helpers.assertTrue(d.buttons[13][1].text:find("3 parties plus anciennes non affichées", 1, true) ~= nil, "décompte annoncé : " .. tostring(d.buttons[13][1].text))
   return nettoyer_archives()
 end))
 push(helpers.runTest("liste : partie vide -> « Archiver la partie en cours » crée l'archive", function()

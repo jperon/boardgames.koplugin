@@ -352,20 +352,22 @@ push helpers.runTest "liste : fichier corrompu signalé « illisible », la list
   helpers.assertEqual bouton(a2, "Reprendre"), nil, "pas de reprise possible"
   helpers.assertEqual bouton(a2, "Exporter"), nil
 
-push helpers.runTest "liste : au-delà de 25 archives, la liste le dit au lieu de déborder", ->
+push helpers.runTest "liste : au-delà de 10 archives, la liste le dit au lieu de déborder", ->
   nettoyer_archives!
   o = construire {machine: false, joueur: 1, niveau: 5}
-  for i = 1, 28
+  for i = 1, 13
     horloge i
     archiver_faux {"c#{i}"}, "*"
-  helpers.assertEqual #Archive.lister("fauxjeu"), 28, "28 archives sur le disque"
+  helpers.assertEqual #Archive.lister("fauxjeu"), 13, "13 archives sur le disque"
   faux.UIManager.affichages = {}
   o\ouvrir_parties!
   d = dernier!
-  -- ligne d'information + 25 parties + « Analyser » + « Archiver » + « Importer »
-  helpers.assertEqual #d.buttons, 29
-  helpers.assertTrue d.buttons[1][1].text\find("3 parties plus anciennes non affichées", 1, true) ~= nil,
-    "décompte annoncé : #{d.buttons[1][1].text}"
+  -- « Analyser » + « Archiver » + 10 parties + ligne d'information + « Importer »
+  helpers.assertEqual #d.buttons, 14
+  helpers.assertEqual d.buttons[1][1].text, "Analyser la partie en cours"
+  helpers.assertEqual d.buttons[2][1].text, "Archiver la partie en cours"
+  helpers.assertTrue d.buttons[13][1].text\find("3 parties plus anciennes non affichées", 1, true) ~= nil,
+    "décompte annoncé : #{d.buttons[13][1].text}"
   nettoyer_archives!
 
 push helpers.runTest "liste : partie vide -> « Archiver la partie en cours » crée l'archive", ->
