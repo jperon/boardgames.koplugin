@@ -8,6 +8,8 @@
 #      different, jamais comparer un md5 global) ;
 #   4. seulement si identiques : echange par `mv`, l'ancien est conserve en
 #      <plugin>.avant-<date> (ignore par KOReader : pas d'extension .koplugin).
+#   5. on ne garde que les GARDER (2) sauvegardes les plus recentes, sur la
+#      Kobo (<plugin>.avant-*) comme en local (/tmp/bg-e2e/backup-kobo-*).
 # Les sauvegardes de parties et reglages (hors du dossier du plugin) ne sont
 # jamais touches. KOReader n'est PAS redemarre : c'est a l'utilisateur de le faire.
 #
@@ -35,7 +37,7 @@ while [ $# -gt 0 ]; do
     --hote) [ $# -ge 2 ] || die "--hote attend une valeur"; HOTE="$2"; shift 2 ;;
     --sauvegarde) [ $# -ge 2 ] || die "--sauvegarde attend une valeur"; SAUV="$2"; shift 2 ;;
     --nom) [ $# -ge 2 ] || die "--nom attend une valeur"; NOM="$2"; shift 2 ;;
-    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "argument inconnu : '$1'" ;;
   esac
 done
@@ -103,4 +105,11 @@ if [ "$ancien" -eq 1 ]; then
 else
   log "installation faite."
 fi
+
+# Au plus GARDER sauvegardes par machine : les plus anciennes sont supprimees
+# (les noms horodates AAAAMMJJ-HHMMSS se trient chronologiquement).
+GARDER=2
+"${SSH[@]}" "cd $PLUGINS && ls -d $NOM.avant-* 2>/dev/null | sort -r | awk 'NR > $GARDER' | while read -r d; do rm -rf \"\$d\"; done"
+ls -d /tmp/bg-e2e/backup-kobo-* 2>/dev/null | sort -r | awk -v n=$GARDER 'NR > n' | while read -r d; do rm -rf "$d"; done
+log "sauvegardes conservees : $GARDER au plus (Kobo et locale)."
 log "Redemarrer KOReader pour charger la nouvelle version."
