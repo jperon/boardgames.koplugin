@@ -21,6 +21,7 @@
 -- reelle ne peut etre lancee par un agent).
 helpers = require "test.helpers"
 faux = require "test.faux_koreader"
+package.loaded["ui/widget/spinwidget"] = faux.widget!
 import concat from table
 
 -- Doubles supplementaires absents de faux_koreader (cf. test_bg_plateau).
@@ -248,7 +249,16 @@ push helpers.runTest "reprise 960 : fichier absent -> nouvelle position 960", ->
 -- ==========================================================================
 -- 5) Bouton « Nouvelle partie » en 960 : nouvelle position tiree au hasard
 -- ==========================================================================
-push helpers.runTest "nouvelle partie 960 : nouvelle position, sans choix de position", ->
+-- Dialogue de choix de la position (apres la confirmation d'abandon) :
+-- bouton de libelle `texte` du dernier ButtonDialog affiche.
+bouton = (texte) ->
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  for ligne in *(d.buttons or {})
+    for b in *ligne
+      return b if b.text == texte
+  nil
+
+push helpers.runTest "nouvelle partie 960 : position au hasard", ->
   nettoyer!
   o = construire true
   jouer "e2", "e4"
@@ -258,13 +268,61 @@ push helpers.runTest "nouvelle partie 960 : nouvelle position, sans choix de pos
   helpers.assertTrue d, "une confirmation d'abandon"
   helpers.assertTrue d.modal, "confirmation modale (au-dessus du plateau)"
   helpers.assertEqual d.text, "Abandonner la partie en cours ?"
-  helpers.assertEqual #faux.UIManager.affichages, 1, "aucun dialogue de choix de position"
   d.ok_callback!
+  helpers.assertEqual #(def.coups!), 1, "rien d'abandonne avant le choix de position"
+  bouton("Position au hasard").callback!
   helpers.assertTrue jeu.chess960, "toujours en 960"
   helpers.assertEqual #(def.coups!), 0, "partie remise a neuf"
   n = numero_affiche!
   helpers.assertTrue n and n >= 0 and n <= 959, "numero de la nouvelle position"
   helpers.assertEqual jeu\generer_position_960(n), jeu.chaine_960, "le numero decrit la position"
+
+push helpers.runTest "nouvelle partie 960 : position de numero choisi, sauvegardee", ->
+  nettoyer!
+  o = construire true
+  faux.UIManager.affichages = {}
+  o\ouvrir_nouvelle_partie!
+  bouton("Position n°…").callback!
+  spin = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual spin.value_min, 0
+  helpers.assertEqual spin.value_max, 959
+  spin.callback {value: 412}
+  helpers.assertEqual numero_affiche!, 412, "numero affiche"
+  helpers.assertEqual jeu.chaine_960, jeu\generer_position_960(412), "position 412"
+  jouer "e2", "e4" if jeu.plateau[7][5]
+  def.sauver_sauvegarde!
+  o2 = construire true
+  helpers.assertEqual numero_affiche!, 412, "numero repris de la sauvegarde"
+  -- Nouvelle partie suivante sans choix : retour au hasard (le numero impose
+  -- ne colle pas).
+  faux.UIManager.affichages = {}
+  o2\ouvrir_nouvelle_partie!
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  d.ok_callback! if d.ok_callback
+  bouton("Position au hasard").callback!
+  helpers.assertEqual #(def.coups!), 0, "partie neuve"
+
+push helpers.runTest "nouvelle partie 960 : Annuler n'abandonne rien", ->
+  nettoyer!
+  o = construire true
+  jouer "e2", "e4" if jeu.plateau[7][5]
+  avant = jeu.chaine_960
+  nb = #(def.coups!)
+  faux.UIManager.affichages = {}
+  o\ouvrir_nouvelle_partie!
+  d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  d.ok_callback! if d.ok_callback
+  bouton("Annuler").callback!
+  helpers.assertEqual jeu.chaine_960, avant, "meme position"
+  helpers.assertEqual #(def.coups!), nb, "coups intacts"
+
+push helpers.runTest "nouvelle partie classique : aucun dialogue de position", ->
+  nettoyer!
+  o = construire false
+  faux.UIManager.affichages = {}
+  o\ouvrir_nouvelle_partie!
+  helpers.assertEqual #faux.UIManager.affichages, 0, "demarrage direct"
+  helpers.assertFalse jeu.chess960, "classique"
 
 -- ==========================================================================
 -- 6) Instantane d'annulation : les droits de roque 960 reviennent

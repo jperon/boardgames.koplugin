@@ -93,6 +93,7 @@ local NOM_CONFIG_960 = "chess960_machine.sav"
 local PREFIXE_CHRONO_960 = "960_"
 local chess960_actif = false
 local numero_960 = nil
+local numero_impose = nil
 local chemin_fichier
 chemin_fichier = function(nom)
   return tostring(DataStorage:getDataDir()) .. "/" .. tostring(nom)
@@ -591,8 +592,15 @@ charger_960 = function()
 end
 local nouvelle_960
 nouvelle_960 = function()
-  numero_960 = nil
-  tirer_960()
+  if numero_impose then
+    local n = numero_impose
+    numero_impose = nil
+    numero_960 = n
+    jeu:commencer(jeu:generer_position_960(n))
+  else
+    numero_960 = nil
+    tirer_960()
+  end
   return true
 end
 local decouper
@@ -771,6 +779,69 @@ local def = {
       coups_uci = _accum_0
     end
     promotion_en_attente = nil
+    return true
+  end,
+  avant_dialogue = function(ouvrir)
+    if not (chess960_actif) then
+      ouvrir()
+      return true
+    end
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dlg = nil
+    local fermer
+    fermer = function()
+      if dlg then
+        return UIManager:close(dlg)
+      end
+    end
+    local choisir_numero
+    choisir_numero = function()
+      fermer()
+      local SpinWidget = require("ui/widget/spinwidget")
+      return UIManager:show(SpinWidget:new({
+        title_text = "Position 960",
+        info_text = "Numéro de la position (0 à 959)",
+        value = numero_960 or 518,
+        value_min = 0,
+        value_max = 959,
+        value_step = 1,
+        value_hold_step = 50,
+        default_value = 518,
+        ok_text = "Jouer",
+        callback = function(spin)
+          numero_impose = spin.value
+          return ouvrir()
+        end
+      }))
+    end
+    dlg = ButtonDialog:new({
+      title = "Nouvelle partie 960",
+      buttons = {
+        {
+          {
+            text = "Position au hasard",
+            callback = function()
+              fermer()
+              numero_impose = nil
+              return ouvrir()
+            end
+          }
+        },
+        {
+          {
+            text = "Position n°…",
+            callback = choisir_numero
+          }
+        },
+        {
+          {
+            text = "Annuler",
+            callback = fermer
+          }
+        }
+      }
+    })
+    UIManager:show(dlg)
     return true
   end,
   sauver_sauvegarde = function()

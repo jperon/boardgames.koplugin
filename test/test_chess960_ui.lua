@@ -1,5 +1,6 @@
 local helpers = require("test.helpers")
 local faux = require("test.faux_koreader")
+package.loaded["ui/widget/spinwidget"] = faux.widget()
 local concat
 concat = table.concat
 package.loaded["ui/widget/overlapgroup"] = faux.widget()
@@ -309,7 +310,22 @@ push(helpers.runTest("reprise 960 : fichier absent -> nouvelle position 960", fu
   helpers.assertEqual(#(def.coups()), 0, "partie neuve")
   return helpers.assertTrue(numero_affiche(), "numero affiche")
 end))
-push(helpers.runTest("nouvelle partie 960 : nouvelle position, sans choix de position", function()
+local bouton
+bouton = function(texte)
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  local _list_0 = (d.buttons or { })
+  for _index_0 = 1, #_list_0 do
+    local ligne = _list_0[_index_0]
+    for _index_1 = 1, #ligne do
+      local b = ligne[_index_1]
+      if b.text == texte then
+        return b
+      end
+    end
+  end
+  return nil
+end
+push(helpers.runTest("nouvelle partie 960 : position au hasard", function()
   nettoyer()
   local o = construire(true)
   jouer("e2", "e4")
@@ -319,13 +335,69 @@ push(helpers.runTest("nouvelle partie 960 : nouvelle position, sans choix de pos
   helpers.assertTrue(d, "une confirmation d'abandon")
   helpers.assertTrue(d.modal, "confirmation modale (au-dessus du plateau)")
   helpers.assertEqual(d.text, "Abandonner la partie en cours ?")
-  helpers.assertEqual(#faux.UIManager.affichages, 1, "aucun dialogue de choix de position")
   d.ok_callback()
+  helpers.assertEqual(#(def.coups()), 1, "rien d'abandonne avant le choix de position")
+  bouton("Position au hasard").callback()
   helpers.assertTrue(jeu.chess960, "toujours en 960")
   helpers.assertEqual(#(def.coups()), 0, "partie remise a neuf")
   local n = numero_affiche()
   helpers.assertTrue(n and n >= 0 and n <= 959, "numero de la nouvelle position")
   return helpers.assertEqual(jeu:generer_position_960(n), jeu.chaine_960, "le numero decrit la position")
+end))
+push(helpers.runTest("nouvelle partie 960 : position de numero choisi, sauvegardee", function()
+  nettoyer()
+  local o = construire(true)
+  faux.UIManager.affichages = { }
+  o:ouvrir_nouvelle_partie()
+  bouton("Position n°…").callback()
+  local spin = faux.UIManager.affichages[#faux.UIManager.affichages]
+  helpers.assertEqual(spin.value_min, 0)
+  helpers.assertEqual(spin.value_max, 959)
+  spin.callback({
+    value = 412
+  })
+  helpers.assertEqual(numero_affiche(), 412, "numero affiche")
+  helpers.assertEqual(jeu.chaine_960, jeu:generer_position_960(412), "position 412")
+  if jeu.plateau[7][5] then
+    jouer("e2", "e4")
+  end
+  def.sauver_sauvegarde()
+  local o2 = construire(true)
+  helpers.assertEqual(numero_affiche(), 412, "numero repris de la sauvegarde")
+  faux.UIManager.affichages = { }
+  o2:ouvrir_nouvelle_partie()
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  if d.ok_callback then
+    d.ok_callback()
+  end
+  bouton("Position au hasard").callback()
+  return helpers.assertEqual(#(def.coups()), 0, "partie neuve")
+end))
+push(helpers.runTest("nouvelle partie 960 : Annuler n'abandonne rien", function()
+  nettoyer()
+  local o = construire(true)
+  if jeu.plateau[7][5] then
+    jouer("e2", "e4")
+  end
+  local avant = jeu.chaine_960
+  local nb = #(def.coups())
+  faux.UIManager.affichages = { }
+  o:ouvrir_nouvelle_partie()
+  local d = faux.UIManager.affichages[#faux.UIManager.affichages]
+  if d.ok_callback then
+    d.ok_callback()
+  end
+  bouton("Annuler").callback()
+  helpers.assertEqual(jeu.chaine_960, avant, "meme position")
+  return helpers.assertEqual(#(def.coups()), nb, "coups intacts")
+end))
+push(helpers.runTest("nouvelle partie classique : aucun dialogue de position", function()
+  nettoyer()
+  local o = construire(false)
+  faux.UIManager.affichages = { }
+  o:ouvrir_nouvelle_partie()
+  helpers.assertEqual(#faux.UIManager.affichages, 0, "demarrage direct")
+  return helpers.assertFalse(jeu.chess960, "classique")
 end))
 push(helpers.runTest("instantane 960 : l'annulation restaure les droits de roque", function()
   nettoyer()

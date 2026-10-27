@@ -136,6 +136,7 @@ PREFIXE_CHRONO_960 = "960_"
 -- verite du JEU reste `jeu.chess960` / `jeu.chaine_960` (bg_echecs).
 chess960_actif = false
 numero_960 = nil
+numero_impose = nil
 
 -- Chemin d'un fichier du repertoire de donnees (meme base que CHEMIN_CONFIG).
 chemin_fichier = (nom) -> "#{DataStorage\getDataDir!}/#{nom}"
@@ -539,10 +540,17 @@ charger_960 = ->
     coups_uci[#coups_uci+1] = c
   true
 
--- Nouvelle partie 960 : position tiree au hasard.
+-- Nouvelle partie 960 : position imposee (numero_impose, choisi par
+-- avant_dialogue, consomme ici) ou, a defaut, tiree au hasard.
 nouvelle_960 = ->
-  numero_960 = nil
-  tirer_960!
+  if numero_impose
+    n = numero_impose
+    numero_impose = nil
+    numero_960 = n
+    jeu\commencer jeu\generer_position_960 n
+  else
+    numero_960 = nil
+    tirer_960!
   true
 
 -- Decoupe une ligne d'en-tete sur le separateur « | » (tous les champs sont
@@ -675,6 +683,49 @@ def = {
     promotion_en_attente = nil
     true
 
+  -- Chess 960 : avant une nouvelle partie, choix de la position — au hasard
+  -- (comportement historique) ou d'un NUMERO impose 0..959 (SpinWidget, defaut
+  -- = numero de la partie courante, sinon 518, la position classique), pour
+  -- rejouer une position interessante. Annuler n'abandonne rien. En mode
+  -- classique : demarrage direct, sans dialogue.
+  avant_dialogue: (ouvrir) ->
+    unless chess960_actif
+      ouvrir!
+      return true
+    ButtonDialog = require "ui/widget/buttondialog"
+    dlg = nil
+    fermer = -> UIManager\close dlg if dlg
+    choisir_numero = ->
+      fermer!
+      SpinWidget = require "ui/widget/spinwidget"
+      UIManager\show SpinWidget\new {
+        title_text: "Position 960"
+        info_text: "Numéro de la position (0 à 959)"
+        value: numero_960 or 518
+        value_min: 0
+        value_max: 959
+        value_step: 1
+        value_hold_step: 50
+        default_value: 518
+        ok_text: "Jouer"
+        callback: (spin) ->
+          numero_impose = spin.value
+          ouvrir!
+      }
+    dlg = ButtonDialog\new {
+      title: "Nouvelle partie 960"
+      buttons: {
+        {{text: "Position au hasard", callback: ->
+          fermer!
+          numero_impose = nil
+          ouvrir!}}
+        {{text: "Position n°…", callback: choisir_numero}}
+        {{text: "Annuler", callback: fermer}}
+      }
+    }
+    UIManager\show dlg
+    true
+
   sauver_sauvegarde: -> sauver_partie!
 
   -- Remise a neuf : le plateau, les coups UCI, les chronometres. La config
@@ -683,8 +734,8 @@ def = {
   -- « Sans verification » est remise a sa valeur par defaut (desactivee).
   nouvelle_partie_humaine: (cfg) ->
     if chess960_actif
-      -- Chess 960 : une position TIREE AU HASARD a chaque nouvelle partie (le
-      -- bouton « Nouvelle partie » en demande donc une autre, sans dialogue).
+      -- Chess 960 : la position choisie par avant_dialogue (numero impose), ou
+      -- a defaut une position TIREE AU HASARD.
       nouvelle_960!
       trace "nouvelle partie 960", numero_960, jeu.chaine_960
     else
