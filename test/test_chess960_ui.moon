@@ -46,6 +46,8 @@ package.loaded["ffi/blitbuffer"] = {
     paintCircle: (->)
     paintRect: (->)
     setRotation: (->)
+    blitFrom: (->)
+    rotatedCopy: (deg) => {getWidth: (=> @_l), getHeight: (=> @_h), _l: @getWidth!, _h: @getHeight!, free: (->), blitFrom: (->)}
     free: (self) -> self.libere = true
   }
 }

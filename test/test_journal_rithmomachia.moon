@@ -49,6 +49,7 @@ BBfaux = {
       paintRect: (bb, x, y, w, h, c) -> rectangles[#rectangles + 1] = {x: x, y: y, w: w, h: h, c: c}
       setRotation: (->)
       free: (->)
+      rotatedCopy: (deg) => {getWidth: (=> @_l), getHeight: (=> @_h), _l: @getWidth!, _h: @getHeight!, free: (->), blitFrom: (->)}
       -- Appelee en methode : (dest, src, x, y). On enregistre le coin haut
       -- gauche du sprite ; son centre vaut coin + demi-cote du tampon.
       blitFrom: (dest, src, x, y) ->

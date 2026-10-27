@@ -62,6 +62,20 @@ local BBfaux = {
       end,
       setRotation = (function() end),
       free = (function() end),
+      rotatedCopy = function(self, deg)
+        return {
+          getWidth = (function(self)
+            return self._l
+          end),
+          getHeight = (function(self)
+            return self._h
+          end),
+          _l = self:getWidth(),
+          _h = self:getHeight(),
+          free = (function() end),
+          blitFrom = (function() end)
+        }
+      end,
       blitFrom = function(dest, src, x, y)
         local r = floor(0.4 * U)
         collages[#collages + 1] = {

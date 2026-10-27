@@ -31,6 +31,7 @@ local Uci = require("bg_uci")
 local BasePlateau = require("bg_plateau").BasePlateau
 local Pgn = require("bg_pgn")
 local Fen = require("bg_fen")
+local Rot = require("bg_rotation")
 local Historique
 Historique = require("bg_nulles_historique").Historique
 local ui_common = require("ui_common")
@@ -1056,7 +1057,13 @@ local def = {
             ox = rect.x + floor(u * .07)
             obase = rect.y + u * .85
           end
-          RenderText:renderUtf8Text(bb, ox, obase, face, symbole, true)
+          if ctx and ctx.pieces_tournees then
+            Rot.dessiner_tourne(bb, rect.w, rect.h, rect.x + floor(rect.w / 2), rect.y + floor(rect.h / 2), couleur, function(tmp, _cx, _cy)
+              return RenderText:renderUtf8Text(tmp, ox - rect.x, obase - rect.y, face, symbole, true)
+            end)
+          else
+            RenderText:renderUtf8Text(bb, ox, obase, face, symbole, true)
+          end
         end
       end
     end

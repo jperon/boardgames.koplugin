@@ -42,6 +42,7 @@ Uci = require"bg_uci"
 BasePlateau = require("bg_plateau").BasePlateau
 Pgn = require"bg_pgn"
 Fen = require"bg_fen"
+Rot = require"bg_rotation"
 {:Historique} = require"bg_nulles_historique"
 ui_common = require"ui_common"
 bg_ouverture = require"bg_ouverture"
@@ -893,7 +894,15 @@ def = {
             -- approxime par la fonte), jamais au-dessus de la case.
             ox = rect.x + floor(u*.07)
             obase = rect.y + u*.85
-          RenderText\renderUtf8Text bb, ox, obase, face, symbole, true
+          if ctx and ctx.pieces_tournees
+            -- Joueur du haut : le glyphe est trace dans un tampon de la
+            -- taille de la case, de la couleur de la case (surbrillance
+            -- incluse), en gardant le placement actuel (piece_origine
+            -- RELATIF a la case), puis blitte tourne de 180 degres.
+            Rot.dessiner_tourne bb, rect.w, rect.h, rect.x + floor(rect.w / 2), rect.y + floor(rect.h / 2), couleur, (tmp, _cx, _cy) ->
+              RenderText\renderUtf8Text tmp, ox - rect.x, obase - rect.y, face, symbole, true
+          else
+            RenderText\renderUtf8Text bb, ox, obase, face, symbole, true
     -- Cases d'arrivee legales de la piece selectionnee : un point au centre de
     -- chaque case, SEULEMENT si l'option « afficher les mouvements possibles »
     -- est activee pour le joueur qui interagit. On interroge le verificateur du

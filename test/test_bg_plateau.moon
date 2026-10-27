@@ -21,15 +21,29 @@ package.loaded["ui/widget/textboxwidget"].setText = ->
 package.loaded["ffi/blitbuffer"] = {
   COLOR_BLACK: 0x000000
   COLOR_WHITE: 0xFFFFFF
-  new: (l, h) -> {
-    fill: (->)
-    getWidth: -> (l or 0)
-    getHeight: -> (h or 0)
-    paintCircle: (->)
-    paintRect: (->)
-    setRotation: (->)
-    free: (self) -> self.libere = true
-  }
+  new: (l, h) ->
+    bb = {}
+    bb.L = l or 0
+    bb.H = h or 0
+    bb.fill = (->)
+    bb.getWidth = => @L
+    bb.getHeight = => @H
+    bb.getType = => 1
+    bb.paintCircle = (->)
+    bb.paintRect = (->)
+    bb.setRotation = (->)
+    bb.blitFrom = (->)
+    bb.rotatedCopy = (deg) =>
+      rc = {}
+      rc.L = @L
+      rc.H = @H
+      rc.getWidth = => @L
+      rc.getHeight = => @H
+      rc.free = (self) -> self.libere = true
+      rc.blitFrom = (->)
+      rc
+    bb.free = (self) -> self.libere = true
+    bb
 }
 
 -- SpinWidget : double générique (conserve les options passées au
@@ -1385,6 +1399,30 @@ push helpers.runTest "ctx.aide : défaut du joueur au trait quand le jeu ne le f
   o = construire {machine: false, joueur: 1, niveau: 5}
   helpers.assertEqual o\ctx!.aide, false, "idem pour le joueur 1"
   vider_aide!
+
+-- Pieces tournees vers le joueur au trait (deux humains, liseuse a plat) :
+-- le joueur en HAUT (def.joueur_haut, defaut 2 ; echange par l'orientation)
+-- lit ses pieces tournees de 180 degres.
+push helpers.runTest "ctx.pieces_tournees : trait, machine, orientation, joueur_haut", ->
+  def.joueur_au_trait = -> joueur
+  o = construire {machine: false, joueur: 1, niveau: 5}
+  reset!
+  helpers.assertEqual o\ctx!.pieces_tournees, false, "trait 1 (en bas) : droites"
+  joueur = 2
+  helpers.assertEqual o\ctx!.pieces_tournees, true, "trait 2 (en haut) : tournees"
+  o.orien = true
+  helpers.assertEqual o\ctx!.pieces_tournees, false, "retourne : 2 en bas"
+  joueur = 1
+  helpers.assertEqual o\ctx!.pieces_tournees, true, "retourne : 1 en haut"
+  o.orien = false
+  def.joueur_haut = 1
+  helpers.assertEqual o\ctx!.pieces_tournees, true, "def.joueur_haut = 1"
+  def.joueur_haut = nil
+  joueur = 2
+  o = construire {machine: true, joueur: 1, niveau: 5}
+  helpers.assertEqual o\ctx!.pieces_tournees, false, "contre la machine : jamais"
+  def.joueur_au_trait = nil
+  reset!
 
 push helpers.runTest "ctx.aide : préservée par appliquer_config (nouvelle partie)", ->
   vider_aide!

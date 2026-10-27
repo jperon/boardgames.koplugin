@@ -43,6 +43,7 @@ BB.new = (largeur, hauteur) ->
     blitFrom: (->)
     free: (->)
     setRotation: (->)
+    rotatedCopy: (deg) => {getWidth: (=> @_l), getHeight: (=> @_h), _l: @getWidth!, _h: @getHeight!, free: (->), blitFrom: (->)}
   }
 
 -- Double d'adversaire : enregistre les reflexions (et le rappel) sans calculer.

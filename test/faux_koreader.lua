@@ -156,28 +156,39 @@ local Blitbuffer = {
   COLOR_DARK_GRAY = 0x444444,
   COLOR_GREEN = 0x00FF00,
   new = function(largeur, hauteur)
-    local _scrap_0 = {
-      fill = (function() end)
-    }
-    _scrap_0 = {
-      getWidth = function()
-        return (largeur or 0)
+    local bb = { }
+    bb.L = largeur or 0
+    bb.H = hauteur or 0
+    bb.fill = (function() end)
+    bb.getWidth = function(self)
+      return self.L
+    end
+    bb.getHeight = function(self)
+      return self.H
+    end
+    bb.getType = function(self)
+      return 1
+    end
+    bb.paintCircle = (function() end)
+    bb.paintRect = (function() end)
+    bb.setRotation = (function() end)
+    bb.blitFrom = (function() end)
+    bb.rotatedCopy = function(self, deg)
+      local rc = { }
+      rc.L = self.L
+      rc.H = self.H
+      rc.getWidth = function(self)
+        return self.L
       end
-    }
-    _scrap_0 = {
-      getHeight = function()
-        return (hauteur or 0)
+      rc.getHeight = function(self)
+        return self.H
       end
-    }
-    _scrap_0 = {
-      paintCircle = (function() end)
-    }
-    _scrap_0 = {
-      paintRect = (function() end)
-    }
-    return {
-      setRotation = (function() end)
-    }
+      rc.free = (function() end)
+      rc.blitFrom = (function() end)
+      return rc
+    end
+    bb.free = (function() end)
+    return bb
   end,
   Color8A = function(a, alpha)
     return {

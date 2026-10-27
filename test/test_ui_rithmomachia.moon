@@ -666,16 +666,28 @@ BB.COLOR_GRAY_A = 0xAAAAAA
 BB.COLOR_GRAY_E = 0xEEEEEE
 BB.COLOR_GRAY_8 = 0x888888
 BB.new = (largeur, hauteur) ->
-  {
-    fill: (->)
-    getWidth: -> (largeur or 0)
-    getHeight: -> (hauteur or 0)
-    paintCircle: (bb, x, y, r, c, p) -> cercles[#cercles + 1] = {x: x, y: y, r: r}
-    paintRect: (->)
-    blitFrom: (->)
-    setRotation: (->)
-    free: (->)
-  }
+  bb = {}
+  bb.L = largeur or 0
+  bb.H = hauteur or 0
+  bb.fill = (->)
+  bb.getWidth = => @L
+  bb.getHeight = => @H
+  bb.getType = => 1
+  bb.paintCircle = (x, y, r, c, p) => cercles[#cercles + 1] = {x: x, y: y, r: r}
+  bb.paintRect = (->)
+  bb.blitFrom = (->)
+  bb.setRotation = (->)
+  bb.free = (->)
+  bb.rotatedCopy = (deg) =>
+    rc = {}
+    rc.L = @L
+    rc.H = @H
+    rc.getWidth = => @L
+    rc.getHeight = => @H
+    rc.free = (->)
+    rc.blitFrom = (->)
+    rc
+  bb
 
 dessiner_cercles = ->
   cercles = {}

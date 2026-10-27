@@ -319,8 +319,10 @@ push helpers.runTest "pieces : camp 1 clair cerne, camp 2 en trait", ->
   helpers.assertTrue #cernes > 0, "cerne noir autour de la piece blanche"
   noirs = [r for r in *bb.rects when r.couleur == BB.COLOR_BLACK and dans r, 200, 200, 240, 240]
   helpers.assertTrue #noirs > 0, "piece noire en (6,6)"
+  -- Double cerne : la piece noire est entouree d'un anneau CLAIR (lisible
+  -- sur fond sombre), lui-meme borde d'encre.
   clairs = [r for r in *bb.rects when r.couleur == BB.COLOR_WHITE and dans r, 200, 200, 240, 240]
-  helpers.assertEqual #clairs, 0, "aucun blanc dans la piece noire"
+  helpers.assertTrue #clairs > 0, "anneau clair autour de la piece noire"
 
 -- Rotation : une case haute en (1,1) (bande 1) sur un plateau plat. En vue
 -- retournee, elle s'affiche en (10,10) et ses courbes doivent entourer la

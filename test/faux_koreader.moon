@@ -140,12 +140,28 @@ Blitbuffer = {
   COLOR_DARK_GRAY: 0x444444
   COLOR_GREEN: 0x00FF00
   new: (largeur, hauteur) ->
-    fill: (->)
-    getWidth: -> (largeur or 0)
-    getHeight: -> (hauteur or 0)
-    paintCircle: (->)
-    paintRect: (->)
-    setRotation: (->)
+    bb = {}
+    bb.L = largeur or 0
+    bb.H = hauteur or 0
+    bb.fill = (->)
+    bb.getWidth = => @L
+    bb.getHeight = => @H
+    bb.getType = => 1
+    bb.paintCircle = (->)
+    bb.paintRect = (->)
+    bb.setRotation = (->)
+    bb.blitFrom = (->)
+    bb.rotatedCopy = (deg) =>
+      rc = {}
+      rc.L = @L
+      rc.H = @H
+      rc.getWidth = => @L
+      rc.getHeight = => @H
+      rc.free = (->)
+      rc.blitFrom = (->)
+      rc
+    bb.free = (->)
+    bb
   Color8A: (a, alpha) -> {a: a, alpha: alpha}
 }
 installer "ffi/blitbuffer", Blitbuffer

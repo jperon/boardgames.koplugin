@@ -761,26 +761,45 @@ BB.COLOR_GRAY_A = 0xAAAAAA
 BB.COLOR_GRAY_E = 0xEEEEEE
 BB.COLOR_GRAY_8 = 0x888888
 BB.new = function(largeur, hauteur)
-  return {
-    fill = (function() end),
-    getWidth = function()
-      return (largeur or 0)
-    end,
-    getHeight = function()
-      return (hauteur or 0)
-    end,
-    paintCircle = function(bb, x, y, r, c, p)
-      cercles[#cercles + 1] = {
-        x = x,
-        y = y,
-        r = r
-      }
-    end,
-    paintRect = (function() end),
-    blitFrom = (function() end),
-    setRotation = (function() end),
-    free = (function() end)
-  }
+  local bb = { }
+  bb.L = largeur or 0
+  bb.H = hauteur or 0
+  bb.fill = (function() end)
+  bb.getWidth = function(self)
+    return self.L
+  end
+  bb.getHeight = function(self)
+    return self.H
+  end
+  bb.getType = function(self)
+    return 1
+  end
+  bb.paintCircle = function(self, x, y, r, c, p)
+    cercles[#cercles + 1] = {
+      x = x,
+      y = y,
+      r = r
+    }
+  end
+  bb.paintRect = (function() end)
+  bb.blitFrom = (function() end)
+  bb.setRotation = (function() end)
+  bb.free = (function() end)
+  bb.rotatedCopy = function(self, deg)
+    local rc = { }
+    rc.L = self.L
+    rc.H = self.H
+    rc.getWidth = function(self)
+      return self.L
+    end
+    rc.getHeight = function(self)
+      return self.H
+    end
+    rc.free = (function() end)
+    rc.blitFrom = (function() end)
+    return rc
+  end
+  return bb
 end
 local dessiner_cercles
 dessiner_cercles = function()

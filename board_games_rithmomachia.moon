@@ -48,6 +48,7 @@ BG = require "bg_ouverture"
 BasePlateau = require("bg_plateau").BasePlateau
 ui_common = require"ui_common"
 Notation = require "bg_notation"
+Rot = require "bg_rotation"
 BLANC, NOIR = V.BLANC, V.NOIR
 ROWS, COLS = V.ROWS, V.COLS
 
@@ -206,8 +207,12 @@ construire_sprite = (piece, u, font, sombre=false) ->
     -- Chiffre a la couleur OPPOSEE a la forme (contraste interne).
     tc = noir and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     RenderText\renderUtf8Text bb, cx - dx, cy - dy, font, text, true, true, tc
+  -- `bb` et `size` sont exposes pour la copie tournee (joueur du haut) :
+  -- `sprite_tourne_pour` blitte `bb\rotatedCopy 180` sans reconstruire.
   {
     r: r
+    :bb
+    size: size
     draw: (dest, x, y) -> dest\blitFrom bb, x - floor(size / 2), y - floor(size / 2)
     free: -> bb\free!
   }
@@ -253,6 +258,7 @@ S = {
   cfg_partie: nil
   cfg_actuel: nil
   sprites: {}
+  sprites_tournes: {}
   sprite_u: nil
   font: nil
   dialogue_victoires: nil
@@ -265,7 +271,8 @@ S.vsel = V.selection_depuis_config S.victoires
 
 -- Sprite d'une piece pour la couleur de CASE sous elle : cache indexe par
 -- piece PUIS par couleur de case (1 = case grise, 2 = case claire). Les
--- invalidations restent S.sprites / S.sprite_u (changement de taille de case).
+-- invalidations restent S.sprites / S.sprites_tournes / S.sprite_u
+-- (changement de taille de case).
 sprite_pour = (piece, u, sombre) ->
   cache = S.sprites[piece]
   unless cache
@@ -277,6 +284,34 @@ sprite_pour = (piece, u, sombre) ->
     sp = construire_sprite piece, u, S.font, sombre
     cache[par] = sp
   sp
+
+-- Copie TOURNEE de 180 degres d'un sprite (joueur du haut,
+-- ctx.pieces_tournees) : cache S.sprites_tournes avec la MEME cle
+-- (piece, puis couleur de case) que S.sprites, invalide avec lui quand u
+-- change ; la piece « fantome » y passe comme les autres.
+sprite_tourne_pour = (piece, u, sombre) ->
+  cache = S.sprites_tournes[piece]
+  unless cache
+    cache = {}
+    S.sprites_tournes[piece] = cache
+  par = sombre and 1 or 2
+  rs = cache[par]
+  unless rs
+    sp = sprite_pour piece, u, sombre
+    rs = sp.bb\rotatedCopy 180
+    cache[par] = rs
+  rs
+
+-- Blit d'une piece, droite ou tournee (joueur du haut) : le sprite tourne
+-- est centre comme le sprite droit (meme taille, rotation 180 degres).
+dessiner_piece = (bb, piece, u, sombre, cx, cy, tourne) ->
+  if tourne
+    rs = sprite_tourne_pour piece, u, sombre
+    rs_taille = S.sprites[piece] and S.sprites[piece][sombre and 1 or 2] and S.sprites[piece][sombre and 1 or 2].size or rs\getWidth!
+    bb\blitFrom rs, floor(cx - rs_taille / 2), floor(cy - rs_taille / 2)
+  else
+    sp = sprite_pour piece, u, sombre
+    sp.draw bb, cx, cy
 
 -- ===========================================================================
 -- Apercu de marge (def.apercu) : les etages des DEUX pyramides
@@ -1158,6 +1193,10 @@ def = {
     dessiner: (bb, rect) -> dessiner_apercu bb, rect
   }
 
+  -- Plateau non retourne : les Noirs en bas, donc les BLANCS en haut (pieces
+  -- tournees vers eux a leur tour, ctx.pieces_tournees).
+  joueur_haut: BLANC
+
   -- Rithmomachie : le plateau n'est retourne que pour que l'humain VOIE SES
   -- PIECES EN BAS. Le plateau non retourne a les Noirs (y = 9..16) en bas
   -- (DISPOSITION, ai_rithmomachia) ; il faut donc le retourner (rotation de
@@ -1313,7 +1352,9 @@ def = {
     S.font or= Font\getFace "scfont", ui_common.taille_px_vers_police(max(8, floor(u * 0.28)))
     if S.sprite_u != u
       S.sprites = {}
+      S.sprites_tournes = {}
       S.sprite_u = u
+    tourne = ctx and ctx.pieces_tournees and true or false
     bb\fill Blitbuffer.COLOR_WHITE
     black = Blitbuffer.COLOR_BLACK
     pivot = ctx.orientation and true or false
@@ -1372,13 +1413,11 @@ def = {
         if p and not (fantome and p == fantome)
           -- Meme parite que le damier ci-dessus (coordonnees MOTEUR) : le
           -- fond du tampon est la couleur de la case, pas un carre noir/blanc.
-          sp = sprite_pour p, u, (x + y) % 2 == 0
           px, py = vers_ecran x, y
-          sp.draw bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2)
+          dessiner_piece bb, p, u, (x + y) % 2 == 0, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2), tourne
     if fantome
-      sp = sprite_pour fantome, u, (montree.vers[1] + montree.vers[2]) % 2 == 0
       px, py = vers_ecran montree.vers[1], montree.vers[2]
-      sp.draw bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2)
+      dessiner_piece bb, fantome, u, (montree.vers[1] + montree.vers[2]) % 2 == 0, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2), tourne
     -- Victimes POSSIBLES cernees, victimes RETENUES encadrees.
     if cv
       -- Victimes avant seulement POSSIBLES : cercle plus large que celui des

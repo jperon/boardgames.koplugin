@@ -17,21 +17,43 @@ package.loaded["ffi/blitbuffer"] = {
   COLOR_BLACK = 0x000000,
   COLOR_WHITE = 0xFFFFFF,
   new = function(l, h)
-    return {
-      fill = (function() end),
-      getWidth = function()
-        return (l or 0)
-      end,
-      getHeight = function()
-        return (h or 0)
-      end,
-      paintCircle = (function() end),
-      paintRect = (function() end),
-      setRotation = (function() end),
-      free = function(self)
+    local bb = { }
+    bb.L = l or 0
+    bb.H = h or 0
+    bb.fill = (function() end)
+    bb.getWidth = function(self)
+      return self.L
+    end
+    bb.getHeight = function(self)
+      return self.H
+    end
+    bb.getType = function(self)
+      return 1
+    end
+    bb.paintCircle = (function() end)
+    bb.paintRect = (function() end)
+    bb.setRotation = (function() end)
+    bb.blitFrom = (function() end)
+    bb.rotatedCopy = function(self, deg)
+      local rc = { }
+      rc.L = self.L
+      rc.H = self.H
+      rc.getWidth = function(self)
+        return self.L
+      end
+      rc.getHeight = function(self)
+        return self.H
+      end
+      rc.free = function(self)
         self.libere = true
       end
-    }
+      rc.blitFrom = (function() end)
+      return rc
+    end
+    bb.free = function(self)
+      self.libere = true
+    end
+    return bb
   end
 }
 package.loaded["ui/widget/spinwidget"] = faux.widget()
@@ -2084,6 +2106,37 @@ push(helpers.runTest("ctx.aide : défaut du joueur au trait quand le jeu ne le f
   })
   helpers.assertEqual(o:ctx().aide, false, "idem pour le joueur 1")
   return vider_aide()
+end))
+push(helpers.runTest("ctx.pieces_tournees : trait, machine, orientation, joueur_haut", function()
+  def.joueur_au_trait = function()
+    return joueur
+  end
+  local o = construire({
+    machine = false,
+    joueur = 1,
+    niveau = 5
+  })
+  reset()
+  helpers.assertEqual(o:ctx().pieces_tournees, false, "trait 1 (en bas) : droites")
+  joueur = 2
+  helpers.assertEqual(o:ctx().pieces_tournees, true, "trait 2 (en haut) : tournees")
+  o.orien = true
+  helpers.assertEqual(o:ctx().pieces_tournees, false, "retourne : 2 en bas")
+  joueur = 1
+  helpers.assertEqual(o:ctx().pieces_tournees, true, "retourne : 1 en haut")
+  o.orien = false
+  def.joueur_haut = 1
+  helpers.assertEqual(o:ctx().pieces_tournees, true, "def.joueur_haut = 1")
+  def.joueur_haut = nil
+  joueur = 2
+  o = construire({
+    machine = true,
+    joueur = 1,
+    niveau = 5
+  })
+  helpers.assertEqual(o:ctx().pieces_tournees, false, "contre la machine : jamais")
+  def.joueur_au_trait = nil
+  return reset()
 end))
 push(helpers.runTest("ctx.aide : préservée par appliquer_config (nouvelle partie)", function()
   vider_aide()

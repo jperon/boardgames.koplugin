@@ -619,7 +619,7 @@ push(helpers.runTest("pieces : camp 1 clair cerne, camp 2 en trait", function()
     end
     clairs = _accum_0
   end
-  return helpers.assertEqual(#clairs, 0, "aucun blanc dans la piece noire")
+  return helpers.assertTrue(#clairs > 0, "anneau clair autour de la piece noire")
 end))
 push(helpers.runTest("rotation : les courbes suivent la case a l'ecran", function()
   propre()

@@ -272,8 +272,12 @@ Rendu.fond = (bb, u, ctx, jeu, opts) ->
 -- Forme d'une piece, balayee en lignes horizontales : pentagone pointe en
 -- haut (explorateur), losange (avant_garde), triangle pointe en haut
 -- (sentinelle). `r` est le rayon interieur ; l'appelant trace d'abord la
--- forme elargie d'un pixel dans la couleur du cerne.
-forme = (bb, cx, cy, r, type, coul) ->
+-- forme elargie d'un pixel dans la couleur du cerne. `inverse` (joueur du
+-- haut, ctx.pieces_tournees) retourne la forme de 180 degres : la ligne de
+-- decalage dy est peinte en -dy (pointe vers le bas). Les trois formes sont
+-- symetriques autour de l'axe vertical, donc ce miroir vertical vaut une
+-- rotation de 180 degres.
+forme = (bb, cx, cy, r, type, coul, inverse=false) ->
   for dy = -r, r
     span = 0
     if type == "avant_garde"
@@ -292,7 +296,8 @@ forme = (bb, cx, cy, r, type, coul) ->
       else
         span = floor(0.59 * r)
     if span >= 0
-      bb\paintRect cx - span, cy + dy, 2 * span + 1, 1, coul
+      yy = inverse and cy - dy or cy + dy
+      bb\paintRect cx - span, yy, 2 * span + 1, 1, coul
   nil
 
 -- Acces tolerants aux deux formes d'entrees {x, y} : positionnelles ou nommees.
@@ -300,9 +305,11 @@ entree_x = (c) -> c.x or c[1]
 entree_y = (c) -> c.y or c[2]
 
 -- Dessin complet (spec §6 et §7) : blit du fond (construit une fois, spec
--- §6.3), puis pieces centrees (rayon ~0.30u, camp 1 blanc cercle de noir,
--- camp 2 noir), puis aide (point plein + reste, losange creux, anneau,
--- chevron, cadres).
+-- §6.3), puis pieces centrees (rayon ~0.30u, DOUBLE CERNE : anneau exterieur
+-- ~2 px de la couleur opposee au cerne interieur, cerne interieur ~2 px de
+-- la couleur opposee au remplissage — blanche : papier/encre/papier, noire :
+-- encre/papier/encre — pour rester lisibles sur fond clair comme sombre),
+-- puis aide (point plein + reste, losange creux, anneau, chevron, cadres).
 Rendu.dessiner = (bb, u, ctx, jeu, opts) ->
   opts = opts or {}
   fond = Rendu.fond bb, u, ctx, jeu, opts
@@ -335,7 +342,8 @@ Rendu.dessiner = (bb, u, ctx, jeu, opts) ->
       bb\paintRect px + l - ep, py, ep, l, coul
     cadre m, e, trait
     cadre m + e, 2, clair
-  -- Pieces.
+  -- Pieces (tournees de 180 degres pour le joueur du haut).
+  tourne = ctx.pieces_tournees and true or false
   for y = 1, TAILLE
     for x = 1, TAILLE
       p = jeu\piece x, y
@@ -344,11 +352,16 @@ Rendu.dessiner = (bb, u, ctx, jeu, opts) ->
         cx = centre_x ex
         cy = centre_y ey
         r = max 1, floor(0.30 * u)
+        -- Double cerne (~2 px chacun) : exterieur oppose au cerne
+        -- interieur, interieur oppose au remplissage.
         if p.camp == 1
-          forme bb, cx, cy, r + 1, p.type, trait
-          forme bb, cx, cy, r, p.type, clair
+          forme bb, cx, cy, r + 4, p.type, clair, tourne
+          forme bb, cx, cy, r + 2, p.type, trait, tourne
+          forme bb, cx, cy, r, p.type, clair, tourne
         else
-          forme bb, cx, cy, r, p.type, trait
+          forme bb, cx, cy, r + 4, p.type, trait, tourne
+          forme bb, cx, cy, r + 2, p.type, clair, tourne
+          forme bb, cx, cy, r, p.type, trait, tourne
   -- Dernier coup : cadre gris sur les deux cases (spec §7).
   if opts.dernier
     gris = Blitbuffer.COLOR_GRAY or Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_GRAY_8 or 0x888888

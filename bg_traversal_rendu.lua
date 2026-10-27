@@ -262,7 +262,10 @@ Rendu.fond = function(bb, u, ctx, jeu, opts)
   return fond
 end
 local forme
-forme = function(bb, cx, cy, r, type, coul)
+forme = function(bb, cx, cy, r, type, coul, inverse)
+  if inverse == nil then
+    inverse = false
+  end
   for dy = -r, r do
     local span = 0
     if type == "avant_garde" then
@@ -281,7 +284,8 @@ forme = function(bb, cx, cy, r, type, coul)
       end
     end
     if span >= 0 then
-      bb:paintRect(cx - span, cy + dy, 2 * span + 1, 1, coul)
+      local yy = inverse and cy - dy or cy + dy
+      bb:paintRect(cx - span, yy, 2 * span + 1, 1, coul)
     end
   end
   return nil
@@ -330,6 +334,7 @@ Rendu.dessiner = function(bb, u, ctx, jeu, opts)
     cadre(m, e, trait)
     cadre(m + e, 2, clair)
   end
+  local tourne = ctx.pieces_tournees and true or false
   for y = 1, TAILLE do
     for x = 1, TAILLE do
       local p = jeu:piece(x, y)
@@ -339,10 +344,13 @@ Rendu.dessiner = function(bb, u, ctx, jeu, opts)
         local cy = centre_y(ey)
         local r = max(1, floor(0.30 * u))
         if p.camp == 1 then
-          forme(bb, cx, cy, r + 1, p.type, trait)
-          forme(bb, cx, cy, r, p.type, clair)
+          forme(bb, cx, cy, r + 4, p.type, clair, tourne)
+          forme(bb, cx, cy, r + 2, p.type, trait, tourne)
+          forme(bb, cx, cy, r, p.type, clair, tourne)
         else
-          forme(bb, cx, cy, r, p.type, trait)
+          forme(bb, cx, cy, r + 4, p.type, trait, tourne)
+          forme(bb, cx, cy, r + 2, p.type, clair, tourne)
+          forme(bb, cx, cy, r, p.type, trait, tourne)
         end
       end
     end

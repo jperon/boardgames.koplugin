@@ -42,14 +42,29 @@ package.loaded["ffi/blitbuffer"] = {
   COLOR_GRAY_B: 0xBBBBBB
   COLOR_GRAY_D: 0xDDDDDD
   COLOR_GRAY: 0x888888
-  new: (l, h) -> {
-    fill: (->)
-    getWidth: -> (l or 0)
-    getHeight: -> (h or 0)
-    paintCircle: (->)
-    paintRect: (->)
-    setRotation: (->)
-  }
+  new: (l, h) ->
+    bb = {}
+    bb.L = l or 0
+    bb.H = h or 0
+    bb.fill = (->)
+    bb.getWidth = => @L
+    bb.getHeight = => @H
+    bb.getType = => 1
+    bb.paintCircle = (->)
+    bb.paintRect = (->)
+    bb.setRotation = (->)
+    bb.blitFrom = (->)
+    bb.rotatedCopy = (deg) =>
+      rc = {}
+      rc.L = @L
+      rc.H = @H
+      rc.getWidth = => @L
+      rc.getHeight = => @H
+      rc.free = (->)
+      rc.blitFrom = (->)
+      rc
+    bb.free = (->)
+    bb
 }
 
 -- Reglages injectes (pas de LuaSettings en test pur).

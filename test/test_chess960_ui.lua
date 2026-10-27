@@ -34,6 +34,21 @@ package.loaded["ffi/blitbuffer"] = {
       paintCircle = (function() end),
       paintRect = (function() end),
       setRotation = (function() end),
+      blitFrom = (function() end),
+      rotatedCopy = function(self, deg)
+        return {
+          getWidth = (function(self)
+            return self._l
+          end),
+          getHeight = (function(self)
+            return self._h
+          end),
+          _l = self:getWidth(),
+          _h = self:getHeight(),
+          free = (function() end),
+          blitFrom = (function() end)
+        }
+      end,
       free = function(self)
         self.libere = true
       end

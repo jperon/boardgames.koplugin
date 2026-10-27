@@ -1348,11 +1348,21 @@ do
       j2 = false
     }
     local j = self:joueur_aide()
+    local pt = false
+    if not self.config.machine then
+      local trait = (self.def.joueur_au_trait and self.def.joueur_au_trait() or self.config.joueur) or 1
+      local haut = self.def.joueur_haut or 2
+      if self.orien then
+        haut = 3 - haut
+      end
+      pt = trait == haut
+    end
     return {
       nuit = Device.screen.night_mode,
       orientation = self.orien,
       u = self.u,
-      aide = aide["j" .. tostring(j)] and true or false
+      aide = aide["j" .. tostring(j)] and true or false,
+      pieces_tournees = pt
     }
   end
   _with_0.lignes_analyse = function(self)

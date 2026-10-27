@@ -24,6 +24,7 @@ local BG = require("bg_ouverture")
 local BasePlateau = require("bg_plateau").BasePlateau
 local ui_common = require("ui_common")
 local Notation = require("bg_notation")
+local Rot = require("bg_rotation")
 local BLANC, NOIR = V.BLANC, V.NOIR
 local ROWS, COLS = V.ROWS, V.COLS
 local ok_ds, DataStorage = pcall(require, "datastorage")
@@ -179,6 +180,8 @@ construire_sprite = function(piece, u, font, sombre)
   end
   return {
     r = r,
+    bb = bb,
+    size = size,
     draw = function(dest, x, y)
       return dest:blitFrom(bb, x - floor(size / 2), y - floor(size / 2))
     end,
@@ -208,6 +211,7 @@ local S = {
   cfg_partie = nil,
   cfg_actuel = nil,
   sprites = { },
+  sprites_tournes = { },
   sprite_u = nil,
   font = nil,
   dialogue_victoires = nil,
@@ -231,6 +235,33 @@ sprite_pour = function(piece, u, sombre)
     cache[par] = sp
   end
   return sp
+end
+local sprite_tourne_pour
+sprite_tourne_pour = function(piece, u, sombre)
+  local cache = S.sprites_tournes[piece]
+  if not (cache) then
+    cache = { }
+    S.sprites_tournes[piece] = cache
+  end
+  local par = sombre and 1 or 2
+  local rs = cache[par]
+  if not (rs) then
+    local sp = sprite_pour(piece, u, sombre)
+    rs = sp.bb:rotatedCopy(180)
+    cache[par] = rs
+  end
+  return rs
+end
+local dessiner_piece
+dessiner_piece = function(bb, piece, u, sombre, cx, cy, tourne)
+  if tourne then
+    local rs = sprite_tourne_pour(piece, u, sombre)
+    local rs_taille = S.sprites[piece] and S.sprites[piece][sombre and 1 or 2] and S.sprites[piece][sombre and 1 or 2].size or rs:getWidth()
+    return bb:blitFrom(rs, floor(cx - rs_taille / 2), floor(cy - rs_taille / 2))
+  else
+    local sp = sprite_pour(piece, u, sombre)
+    return sp.draw(bb, cx, cy)
+  end
 end
 local PYRAMIDES_REPLI = {
   [BLANC] = {
@@ -1320,6 +1351,7 @@ def = {
       return dessiner_apercu(bb, rect)
     end
   },
+  joueur_haut = BLANC,
   orientation = function(cfg)
     S.cfg_actuel = cfg
     return cfg.machine and cfg.joueur == BLANC or false
@@ -1513,8 +1545,10 @@ def = {
     S.font = S.font or Font:getFace("scfont", ui_common.taille_px_vers_police(max(8, floor(u * 0.28))))
     if S.sprite_u ~= u then
       S.sprites = { }
+      S.sprites_tournes = { }
       S.sprite_u = u
     end
+    local tourne = ctx and ctx.pieces_tournees and true or false
     bb:fill(Blitbuffer.COLOR_WHITE)
     local black = Blitbuffer.COLOR_BLACK
     local pivot = ctx.orientation and true or false
@@ -1587,16 +1621,14 @@ def = {
       for x = 1, COLS do
         local p = S.jeu:piece(x, y)
         if p and not (fantome and p == fantome) then
-          local sp = sprite_pour(p, u, (x + y) % 2 == 0)
           local px, py = vers_ecran(x, y)
-          sp.draw(bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2))
+          dessiner_piece(bb, p, u, (x + y) % 2 == 0, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2), tourne)
         end
       end
     end
     if fantome then
-      local sp = sprite_pour(fantome, u, (montree.vers[1] + montree.vers[2]) % 2 == 0)
       local px, py = vers_ecran(montree.vers[1], montree.vers[2])
-      sp.draw(bb, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2))
+      dessiner_piece(bb, fantome, u, (montree.vers[1] + montree.vers[2]) % 2 == 0, floor((px - 1) * u + u / 2), floor((py - 1) * u + u / 2), tourne)
     end
     if cv then
       dessiner_victimes(bb, u, vers_ecran, cv.options, cv.choisies, floor(u / 3))

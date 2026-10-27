@@ -144,13 +144,20 @@
 --   def.est_finie!           -> vrai|faux
 --   def.coups_joues!         -> entier
 --   def.dessiner bb, u, ctx  dessine plateau et pieces dans bb
---                            (ctx : {nuit, orientation, u, aide} ; `orientation`
+--                            (ctx : {nuit, orientation, u, aide, pieces_tournees} ; `orientation`
 --                            est le meme booleen que def.orientation, c'est-a-dire
 --                            une ROTATION DE 180° du plateau : cases, pieces,
 --                            points d'aide et etiquettes passent alors par
 --                            Notation.pivoter c, r, def.colonnes, def.lignes.
 --                            La notation des cases, elle, ne change JAMAIS : elle
 --                            est toujours celle du camp des blancs.)
+--                            `pieces_tournees` vaut vrai a deux HUMAINS quand le
+--                            joueur au trait (def.joueur_au_trait) est assis EN
+--                            HAUT : ses pieces se dessinent tournees de 180
+--                            degres. Le joueur en haut du plateau NON retourne
+--                            est def.joueur_haut (defaut 2) ; l'orientation
+--                            l'echange avec l'autre. Les pieces s'obtiennent
+--                            tournees via le module generique bg_rotation.
 --   def.tap x, y             interaction humaine -> vrai si l'etat a change
 --                            (x, y = case MOTEUR, jamais case ecran)
 --   def.appui_long x, y      (option) appui long sur le PLATEAU, recu en case
@@ -205,6 +212,9 @@
 --                            par defaut Adversaire.nouveau
 --   def.orientation          (option) config -> vrai si plateau retourne, c'est-
 --                            a-dire.rotation de 180° (vue du second joueur) ;
+--   def.joueur_haut          (option) 1|2 : joueur assis en haut quand le plateau
+--                            n'est pas retourne (defaut 2) ; sert a
+--                            ctx.pieces_tournees
 --   def.joueur_au_trait      (option) -> 1|2 : joueur dont on affiche l'aide
 --                            « mouvements possibles » a deux joueurs ; la
 --                            base retombe sur config.joueur si absent
@@ -1338,7 +1348,17 @@ BasePlateau = with InputContainer\extend
   .ctx = =>
     aide = @config.aide or {j1: false, j2: false}
     j = @joueur_aide!
-    {nuit: Device.screen.night_mode, orientation: @orien, u: @u, aide: aide["j#{j}"] and true or false}
+    -- pieces_tournees : a deux humains, pieces tournees de 180 deg. pour le
+    -- joueur assis en haut (lecture de la position). Voir en-tete.
+    pt = false
+    if not @config.machine
+      trait = (@def.joueur_au_trait and @def.joueur_au_trait! or @config.joueur) or 1
+      -- Joueur EN HAUT du plateau non retourne : def.joueur_haut (defaut 2) ;
+      -- le retournement echange les places.
+      haut = @def.joueur_haut or 2
+      haut = 3 - haut if @orien
+      pt = trait == haut
+    {nuit: Device.screen.night_mode, orientation: @orien, u: @u, aide: aide["j#{j}"] and true or false, pieces_tournees: pt}
 
   -- Lignes d'analyse du DERNIER coup, dues aux deux options d'ENTRAINEMENT
   -- « Évaluer chaque coup » (qualification « classe (perte) ») et « Montrer le

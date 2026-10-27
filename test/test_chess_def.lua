@@ -46,18 +46,39 @@ package.loaded["ffi/blitbuffer"] = {
   COLOR_GRAY_D = 0xDDDDDD,
   COLOR_GRAY = 0x888888,
   new = function(l, h)
-    return {
-      fill = (function() end),
-      getWidth = function()
-        return (l or 0)
-      end,
-      getHeight = function()
-        return (h or 0)
-      end,
-      paintCircle = (function() end),
-      paintRect = (function() end),
-      setRotation = (function() end)
-    }
+    local bb = { }
+    bb.L = l or 0
+    bb.H = h or 0
+    bb.fill = (function() end)
+    bb.getWidth = function(self)
+      return self.L
+    end
+    bb.getHeight = function(self)
+      return self.H
+    end
+    bb.getType = function(self)
+      return 1
+    end
+    bb.paintCircle = (function() end)
+    bb.paintRect = (function() end)
+    bb.setRotation = (function() end)
+    bb.blitFrom = (function() end)
+    bb.rotatedCopy = function(self, deg)
+      local rc = { }
+      rc.L = self.L
+      rc.H = self.H
+      rc.getWidth = function(self)
+        return self.L
+      end
+      rc.getHeight = function(self)
+        return self.H
+      end
+      rc.free = (function() end)
+      rc.blitFrom = (function() end)
+      return rc
+    end
+    bb.free = (function() end)
+    return bb
   end
 }
 local store = { }

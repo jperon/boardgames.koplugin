@@ -32,7 +32,21 @@ BB.new = function(largeur, hauteur)
     paintRect = (function() end),
     blitFrom = (function() end),
     free = (function() end),
-    setRotation = (function() end)
+    setRotation = (function() end),
+    rotatedCopy = function(self, deg)
+      return {
+        getWidth = (function(self)
+          return self._l
+        end),
+        getHeight = (function(self)
+          return self._h
+        end),
+        _l = self:getWidth(),
+        _h = self:getHeight(),
+        free = (function() end),
+        blitFrom = (function() end)
+      }
+    end
   }
 end
 local OBS = {
