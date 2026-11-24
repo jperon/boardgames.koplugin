@@ -263,102 +263,11 @@ dessiner_piece = function(bb, piece, u, sombre, cx, cy, tourne)
     return sp.draw(bb, cx, cy)
   end
 end
-local PYRAMIDES_REPLI = {
-  [BLANC] = {
-    {
-      forme = "rond",
-      valeur = 16
-    },
-    {
-      forme = "triangle",
-      valeur = 25
-    },
-    {
-      forme = "triangle",
-      valeur = 36
-    },
-    {
-      forme = "carre",
-      valeur = 49
-    },
-    {
-      forme = "carre",
-      valeur = 64
-    }
-  },
-  [NOIR] = {
-    {
-      forme = "rond",
-      valeur = 1
-    },
-    {
-      forme = "rond",
-      valeur = 4
-    },
-    {
-      forme = "triangle",
-      valeur = 9
-    },
-    {
-      forme = "triangle",
-      valeur = 16
-    },
-    {
-      forme = "carre",
-      valeur = 25
-    },
-    {
-      forme = "carre",
-      valeur = 36
-    }
-  }
-}
 local origine_pyramides = nil
 local pyramides_origine
 pyramides_origine = function()
   if origine_pyramides then
     return origine_pyramides
-  end
-  local lu = { }
-  local ok, neuf = pcall(Moteur.nouveau, { })
-  if ok and type(neuf) == "table" and neuf.piece then
-    local _list_0 = {
-      BLANC,
-      NOIR
-    }
-    for _index_0 = 1, #_list_0 do
-      local j = _list_0[_index_0]
-      for y = 1, ROWS do
-        for x = 1, COLS do
-          local _continue_0 = false
-          repeat
-            local p = neuf:piece(x, y)
-            if not (p and p.forme == "pyramide" and p.couleur == j) then
-              _continue_0 = true
-              break
-            end
-            do
-              local _accum_0 = { }
-              local _len_0 = 1
-              local _list_1 = p.etages
-              for _index_1 = 1, #_list_1 do
-                local e = _list_1[_index_1]
-                _accum_0[_len_0] = {
-                  forme = e.forme,
-                  valeur = e.valeur
-                }
-                _len_0 = _len_0 + 1
-              end
-              lu[j] = _accum_0
-            end
-            _continue_0 = true
-          until true
-          if not _continue_0 then
-            break
-          end
-        end
-      end
-    end
   end
   origine_pyramides = { }
   local _list_0 = {
@@ -367,11 +276,20 @@ pyramides_origine = function()
   }
   for _index_0 = 1, #_list_0 do
     local j = _list_0[_index_0]
-    local etages = lu[j]
-    if not etages or #etages == 0 then
-      etages = PYRAMIDES_REPLI[j]
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      local _list_1 = Moteur.PYRAMIDES[j]
+      for _index_1 = 1, #_list_1 do
+        local e = _list_1[_index_1]
+        _accum_0[_len_0] = {
+          forme = e.forme,
+          valeur = e.valeur
+        }
+        _len_0 = _len_0 + 1
+      end
+      origine_pyramides[j] = _accum_0
     end
-    origine_pyramides[j] = etages
   end
   return origine_pyramides
 end

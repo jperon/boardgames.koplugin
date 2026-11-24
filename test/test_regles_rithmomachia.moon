@@ -110,9 +110,12 @@ push helpers.runTest "§1 position initiale : cases repères lues dans rithmomac
   repere 1, 16, "carre", 361, N
   repere 8, 16, "carre", 49, N
   pyr = ai\piece 7, 2
-  helpers.assertTrue pyr, "la pyramide blanche doit être en (7,2)"
-  helpers.assertEqual pyr.forme, "pyramide", "(7,2) doit porter la pyramide blanche"
-  helpers.assertEqual #pyr.etages, 5, "la pyramide blanche a 5 étages"
+  helpers.assertTrue pyr, "la pyramide du camp B (blanche pour le moteur) doit être en (7,2)"
+  helpers.assertEqual pyr.forme, "pyramide", "(7,2) doit porter la pyramide du camp B"
+  helpers.assertEqual #pyr.etages, 6, "la pyramide du camp B a 6 étages (91)"
+  total = 0
+  total += e.valeur for e in *pyr.etages
+  helpers.assertEqual total, 91, "valeur totale de la pyramide du camp B"
   -- Ronds blancs du premier rang : 2, 4, 6, 8 aux colonnes 3 à 6 de y = 4.
   for i, v in ipairs {2, 4, 6, 8}
     repere 2 + i, 4, "rond", v, B

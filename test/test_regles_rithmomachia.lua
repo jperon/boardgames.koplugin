@@ -125,9 +125,16 @@ push(helpers.runTest("§1 position initiale : cases repères lues dans rithmomac
   repere(1, 16, "carre", 361, N)
   repere(8, 16, "carre", 49, N)
   local pyr = ai:piece(7, 2)
-  helpers.assertTrue(pyr, "la pyramide blanche doit être en (7,2)")
-  helpers.assertEqual(pyr.forme, "pyramide", "(7,2) doit porter la pyramide blanche")
-  helpers.assertEqual(#pyr.etages, 5, "la pyramide blanche a 5 étages")
+  helpers.assertTrue(pyr, "la pyramide du camp B (blanche pour le moteur) doit être en (7,2)")
+  helpers.assertEqual(pyr.forme, "pyramide", "(7,2) doit porter la pyramide du camp B")
+  helpers.assertEqual(#pyr.etages, 6, "la pyramide du camp B a 6 étages (91)")
+  local total = 0
+  local _list_0 = pyr.etages
+  for _index_0 = 1, #_list_0 do
+    local e = _list_0[_index_0]
+    total = total + e.valeur
+  end
+  helpers.assertEqual(total, 91, "valeur totale de la pyramide du camp B")
   for i, v in ipairs({
     2,
     4,

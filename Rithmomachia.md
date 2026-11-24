@@ -48,7 +48,7 @@ Chaque camp dispose de **24 pièces** marquées d'un numéro. La **forme** indiq
 
 ```csv
 BC25, BC81, , , , , BC169, BC289
-BC15, BC45, BT25, BT20, BT42, BT49, BP, BC153
+BC15, BC45, BT25, BT20, BT42, BT49, BP(R1 R4 T9 T16 C25 C36), BC153
 BT9, BT6, BR4, BR16, BR36, BR64, BT72, BT81
 , BR2, BR4, BR6, BR8, , 
 , , , , , , 
@@ -61,11 +61,17 @@ BT9, BT6, BR4, BR16, BR36, BR64, BT72, BT81
 , , , , , , 
 , NR9, NR7, NR5, NR3, , 
 NT100, NT90, NR81, NR49, NR25, NR9, NT12, NT16
-NP, NC120, NT64, NT56, NT30, NT36, NC66, NC28
+NP(R16 T25 T36 C49 C64), NC120, NT64, NT56, NT30, NT36, NC66, NC28
 NC361, NC225, , , , , NC121, NC49
 ```
 
-**Légende** : C = Carré, T = Triangle, R = Rond, P = Pyramide
+**Légende** : C = Carré, T = Triangle, R = Rond, P = Pyramide. Les cellules
+`BP(...)` / `NP(...)` portent les étages de la pyramide du camp B / du camp N
+(ordre du jeu, de la base vers le sommet) : le camp B (celui des ronds 2, 4, 6,
+8…) a la pyramide de **91**, le camp N celle de **190**. Ces lettres B/N sont
+celles du CSV ; le code du moteur nomme B « BLANC » (1) et N « NOIR » (2), tandis
+que le traité ci-dessus nomme B « Noirs » et N « Blancs ». Seul
+`rithmomachia.csv` fait foi pour la disposition et les étages.
 
 ---
 

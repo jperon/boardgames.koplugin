@@ -64,6 +64,35 @@ nb_victimes = (coups, x0, y0, x1, y1) ->
   c = mouv coups, x0, y0, x1, y1
   c and #c.victimes or 0
 
+-- ===================== disposition initiale : pyramides =====================
+--
+-- Rithmomachia.md §1 « Composition des Camps » : les pièces du camp B du CSV
+-- (ronds 2/4/6/8…, nommés BLANC par le moteur) portent la pyramide de **91**
+-- (R1 R4 T9 T16 C25 C36, 6 étages) ; celles du camp N portent celle de **190**
+-- (R16 T25 T36 C49 C64, 5 étages). Le total et la liste des étages sont
+-- vérifiés pour les deux camps en position initiale.
+push helpers.runTest "§1 pyramides initiales : camp B = 91 (6 étages), camp N = 190 (5 étages)", ->
+  ai = Ai.nouveau {}
+  specs = {
+    {camp: B, x: 7, y: 2, total: 91, etages: {"R1", "R4", "T9", "T16", "C25", "C36"}}
+    {camp: N, x: 1, y: 15, total: 190, etages: {"R16", "T25", "T36", "C49", "C64"}}
+  }
+  for s in *specs
+    p = ai\piece s.x, s.y
+    helpers.assertTrue p, "pyramide du camp #{s.camp} absente de (#{s.x},#{s.y})"
+    helpers.assertEqual p.forme, "pyramide", "pièce en (#{s.x},#{s.y}) : pyramide attendue"
+    helpers.assertEqual p.couleur, s.camp, "couleur de la pyramide en (#{s.x},#{s.y})"
+    helpers.assertEqual #p.etages, #s.etages, "nombre d'étages du camp #{s.camp}"
+    total = 0
+    for i, e in ipairs p.etages
+      total += e.valeur
+      helpers.assertEqual "#{LETTRE[e.forme]}#{e.valeur}", s.etages[i],
+        "étage n°#{i} de la pyramide du camp #{s.camp}"
+    helpers.assertEqual total, s.total, "valeur totale de la pyramide du camp #{s.camp}"
+  -- La table exportée (dérivée du CSV) est la SEULE source des étages d'origine.
+  helpers.assertEqual #Ai.PYRAMIDES[B], 6, "table exportée : 6 étages pour B"
+  helpers.assertEqual #Ai.PYRAMIDES[N], 5, "table exportée : 5 étages pour N"
+
 -- ===================== §1 mouvements =====================
 
 -- « Rond : exactement 1 case en diagonale (régulier) ; pas d'irrégulier. »
@@ -761,12 +790,41 @@ push helpers.runTest "exporter/importer : config victoires et nul conservées", 
   helpers.assertEqual b.victoires.magna.geometrie, false, "geometrie magna conservée"
   helpers.assertTrue b.victoires.bonis == nil, "bonis absent conservé"
 
+-- Compatibilité des sauvegardes : un `.sav` encode les étages RESTANTS de la
+-- pyramide (ex. « 1PR16+T25+T36+C49+C64 »), jamais son camp d'origine. Une
+-- partie enregistrée AVANT la correction se recharge donc telle quelle : ses
+-- anciens étages et ses codages de coups « :N » (un INDEX, pas une valeur)
+-- restent valides. Seules les PARTIES NEUVES prennent la disposition corrigée.
+push helpers.runTest "sauvegarde existante : import d'une pyramide aux anciens étages", ->
+  anciens_b = {{forme: "rond", valeur: 16}, {forme: "triangle", valeur: 25},
+    {forme: "triangle", valeur: 36}, {forme: "carre", valeur: 49}, {forme: "carre", valeur: 64}}
+  anciens_n = {{forme: "rond", valeur: 1}, {forme: "rond", valeur: 4},
+    {forme: "triangle", valeur: 9}, {forme: "triangle", valeur: 16},
+    {forme: "carre", valeur: 25}, {forme: "carre", valeur: 36}}
+  ai = Ai.vide!
+  ai\placer_pyramide B, 7, 2, anciens_b
+  ai\placer_pyramide N, 1, 15, anciens_n
+  ch = ai\exporter!
+  helpers.assertTrue ch\match("1PR16%+T25%+T36%+C49%+C64") != nil,
+    "les étages de l'ancienne pyramide sont bien écrits dans le .sav"
+  b = Ai.importer ch
+  p = b\piece 7, 2
+  helpers.assertEqual #p.etages, 5, "cinq étages conservés au rechargement"
+  total = 0
+  total += e.valeur for e in *p.etages
+  helpers.assertEqual total, 190, "total 190 de l'ancienne pyramide conservé"
+  q = b\piece 1, 15
+  helpers.assertEqual #q.etages, 6, "six étages conservés pour l'autre camp"
+  c = Ai.decodage_coup "d1e3xe4:2"
+  helpers.assertTrue c != nil, "codage d'un coup avec étage relu"
+  helpers.assertEqual c.victimes[1].etage, 2, "« :2 » reste l'index de l'étage"
+
 -- ===================== force =====================
 
 -- Test de force sur une position SYNÉTRIQUE (miroir y -> 17-y), et non sur la
--- disposition initiale réelle : mesuré, la disposition du CSV donne 1653 points
--- de matériel (pyramides incluses) aux Noirs contre 1411 aux Blancs, soit un
--- écart de -242 pour les Blancs, et l'encerclement (§2.6) retire dès le premier
+-- disposition initiale réelle : mesuré, la disposition du CSV donne 1752 points
+-- de matériel (pyramides incluses) au camp N contre 1312 au camp B, soit un
+-- écart de -440 pour le camp B, et l'encerclement (§2.6) retire dès le premier
 -- tour les pièces totalement bloquées. Un départage matériel y est donc décidé
 -- par la couleur, pas par la force de recherche : impossible d'y mesurer une
 -- force (le camp fort perd quand il joue les Blancs). La position symétrique

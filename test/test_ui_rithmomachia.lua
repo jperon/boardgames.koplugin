@@ -1203,28 +1203,6 @@ end))
 local ETAGES_BLANCS = {
   {
     forme = "rond",
-    valeur = 16
-  },
-  {
-    forme = "triangle",
-    valeur = 25
-  },
-  {
-    forme = "triangle",
-    valeur = 36
-  },
-  {
-    forme = "carre",
-    valeur = 49
-  },
-  {
-    forme = "carre",
-    valeur = 64
-  }
-}
-local ETAGES_NOIRS = {
-  {
-    forme = "rond",
     valeur = 1
   },
   {
@@ -1246,6 +1224,28 @@ local ETAGES_NOIRS = {
   {
     forme = "carre",
     valeur = 36
+  }
+}
+local ETAGES_NOIRS = {
+  {
+    forme = "rond",
+    valeur = 16
+  },
+  {
+    forme = "triangle",
+    valeur = 25
+  },
+  {
+    forme = "triangle",
+    valeur = 36
+  },
+  {
+    forme = "carre",
+    valeur = 49
+  },
+  {
+    forme = "carre",
+    valeur = 64
   }
 }
 local presents
@@ -1273,7 +1273,7 @@ etage_de = function(ligne, forme, valeur)
   end
   return nil
 end
-push(helpers.runTest("aperçu : position initiale -> 5 étages blancs (190), 6 noirs (91)", function()
+push(helpers.runTest("aperçu : position initiale -> 6 étages blancs (91), 5 noirs (190)", function()
   local lignes = Rith.UI.etages_pyramides(Moteur.nouveau({ }))
   helpers.assertEqual(#lignes, 2, "deux rangées (Blancs puis Noirs)")
   local blanche, noire = lignes[1], lignes[2]
@@ -1281,12 +1281,12 @@ push(helpers.runTest("aperçu : position initiale -> 5 étages blancs (190), 6 n
   helpers.assertEqual(noire.couleur, N, "seconde rangée : les Noirs")
   helpers.assertEqual(blanche.etiquette, "Blancs", "étiquette de la rangée blanche")
   helpers.assertEqual(noire.etiquette, "Noirs", "étiquette de la rangée noire")
-  helpers.assertEqual(#blanche.etages, 5, "cinq étages blancs")
-  helpers.assertEqual(#noire.etages, 6, "six étages noirs")
-  helpers.assertEqual(#presents(blanche), 5, "tous les étages blancs sont présents")
-  helpers.assertEqual(#presents(noire), 6, "tous les étages noirs sont présents")
-  helpers.assertEqual(blanche.total, 190, "total blanc de la position initiale")
-  helpers.assertEqual(noire.total, 91, "total noir de la position initiale")
+  helpers.assertEqual(#blanche.etages, 6, "six étages blancs")
+  helpers.assertEqual(#noire.etages, 5, "cinq étages noirs")
+  helpers.assertEqual(#presents(blanche), 6, "tous les étages blancs sont présents")
+  helpers.assertEqual(#presents(noire), 5, "tous les étages noirs sont présents")
+  helpers.assertEqual(blanche.total, 91, "total blanc de la position initiale")
+  helpers.assertEqual(noire.total, 190, "total noir de la position initiale")
   for i, a in ipairs(ETAGES_BLANCS) do
     local e = blanche.etages[i]
     helpers.assertEqual(e.forme, a.forme, "forme de l'étage blanc n°" .. tostring(i))
@@ -1298,53 +1298,57 @@ push(helpers.runTest("aperçu : position initiale -> 5 étages blancs (190), 6 n
     helpers.assertEqual(e.valeur, a.valeur, "valeur de l'étage noir n°" .. tostring(i))
   end
 end))
-push(helpers.runTest("aperçu : étage blanc manquant -> present = false, total 154", function()
-  local sans_triangle = {
+push(helpers.runTest("aperçu : étage blanc manquant -> present = false, total 55", function()
+  local sans_carre = {
     {
       forme = "rond",
-      valeur = 16
+      valeur = 1
+    },
+    {
+      forme = "rond",
+      valeur = 4
     },
     {
       forme = "triangle",
+      valeur = 9
+    },
+    {
+      forme = "triangle",
+      valeur = 16
+    },
+    {
+      forme = "carre",
       valeur = 25
-    },
-    {
-      forme = "carre",
-      valeur = 49
-    },
-    {
-      forme = "carre",
-      valeur = 64
     }
   }
   local ai = Moteur.vide()
-  ai:placer_pyramide(B, 1, 4, sans_triangle)
+  ai:placer_pyramide(B, 1, 4, sans_carre)
   ai:placer_pyramide(N, 1, 12, ETAGES_NOIRS)
   local lignes = Rith.UI.etages_pyramides(ai)
   local blanche, noire = lignes[1], lignes[2]
-  local perdu = etage_de(blanche, "triangle", 36)
+  local perdu = etage_de(blanche, "carre", 36)
   helpers.assertTrue(perdu ~= nil, "l'étage d'origine reste listé même absent")
-  helpers.assertFalse(perdu.present, "triangle 36 blanc : étage capturé -> absent")
-  helpers.assertEqual(blanche.total, 154, "total blanc : 190 - 36")
-  helpers.assertEqual(#presents(blanche), 4, "les quatre autres étages blancs restent présents")
-  for _index_0 = 1, #sans_triangle do
-    local a = sans_triangle[_index_0]
+  helpers.assertFalse(perdu.present, "carré 36 blanc : étage capturé -> absent")
+  helpers.assertEqual(blanche.total, 55, "total blanc : 91 - 36")
+  helpers.assertEqual(#presents(blanche), 5, "les cinq autres étages blancs restent présents")
+  for _index_0 = 1, #sans_carre do
+    local a = sans_carre[_index_0]
     local e = etage_de(blanche, a.forme, a.valeur)
     helpers.assertTrue(e ~= nil and e.present, "étage blanc " .. tostring(a.forme) .. " " .. tostring(a.valeur) .. " présent")
   end
-  local noir36 = etage_de(noire, "carre", 36)
-  helpers.assertTrue(noir36 ~= nil and noir36.present, "carré 36 noir présent")
-  return helpers.assertEqual(noire.total, 91, "total noir intact")
+  local noir25 = etage_de(noire, "triangle", 25)
+  helpers.assertTrue(noir25 ~= nil and noir25.present, "triangle 25 noir présent")
+  return helpers.assertEqual(noire.total, 190, "total noir intact")
 end))
-push(helpers.runTest("aperçu : pyramide noire absente du plateau -> 6 étages absents, total 0", function()
+push(helpers.runTest("aperçu : pyramide noire absente du plateau -> 5 étages absents, total 0", function()
   local ai = Moteur.vide()
   ai:placer_pyramide(B, 1, 4, ETAGES_BLANCS)
   local lignes = Rith.UI.etages_pyramides(ai)
   local blanche, noire = lignes[1], lignes[2]
-  helpers.assertEqual(#noire.etages, 6, "les six étages d'origine restent listés")
+  helpers.assertEqual(#noire.etages, 5, "les cinq étages d'origine restent listés")
   helpers.assertEqual(#presents(noire), 0, "aucun étage noir présent")
   helpers.assertEqual(noire.total, 0, "total noir nul (pyramide absente)")
-  return helpers.assertEqual(blanche.total, 190, "la rangée blanche n'est pas affectée")
+  return helpers.assertEqual(blanche.total, 91, "la rangée blanche n'est pas affectée")
 end))
 push(helpers.runTest("aperçu : géométrie déduite de la largeur (344 px, 0 px)", function()
   local g = Rith.UI.geometrie_apercu(344, 120)

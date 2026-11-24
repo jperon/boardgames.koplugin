@@ -114,6 +114,18 @@ d1xe5,f7>e5h1xf5   (captures avant en e5,f7, relais e5, arrivée h1, prise aprè
 +e3=<clé>          (réintroduction)
 ```
 
+Pyramides et compatibilité des sauvegardes : le `.sav`
+(`rithmomachia_partie.sav`) encode les étages **restants** de chaque pyramide
+(`1PR1+R4+T9+…` pour le camp B, `2PR16+T25+…` pour le camp N), jamais son camp
+d'origine ; le `:N` du journal est un **index** d'étage, pas une valeur. Ni
+l'un ni l'autre ne dépend de l'attribution initiale : une sauvegarde écrite avec
+l'ancienne attribution (camp B = 190, camp N = 91) se recharge donc à
+l'identique et ses coups restent rejouables. Seules les **nouvelles** parties
+prennent la disposition corrigée de `rithmomachia.csv` (camp B = 91, camp N =
+190). L'aperçu de marge affiche les étages d'origine de la disposition courante
+: sur une ancienne partie rechargée, il peut donc montrer 0 sur une rangée dont
+les étages enregistrés ne correspondent plus (le jeu, lui, fonctionne).
+
 ### Go (`board_games_go.moon`)
 
 La case jouée seule, en notation locale (§1), ou la chaîne `pass` pour un

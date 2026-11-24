@@ -19,6 +19,28 @@ local COLS = 8
 local ROWS = 16
 local NCASES = COLS * ROWS
 local CHEMIN_MODULE = (debug.getinfo(1, "S")).source:match("^@?(.*)/")
+local FORME_LETTRE = {
+  carre = "C",
+  triangle = "T",
+  rond = "R",
+  pyramide = "P"
+}
+local LETTRE_FORME = {
+  C = "carre",
+  T = "triangle",
+  R = "rond",
+  P = "pyramide"
+}
+local parse_code
+parse_code = function(code)
+  local coul = code:sub(1, 1) == "B" and BLANC or NOIR
+  local forme = LETTRE_FORME[code:sub(2, 2)]
+  return {
+    forme = forme,
+    couleur = coul,
+    valeur = tonumber(code:sub(3))
+  }
+end
 local lire_disposition
 lire_disposition = function()
   local chemin = tostring(CHEMIN_MODULE) .. "/rithmomachia.csv"
@@ -42,6 +64,7 @@ lire_disposition = function()
     error("rithmomachia.csv : " .. tostring(#lignes) .. " lignes, " .. tostring(ROWS) .. " attendues")
   end
   local dispo = { }
+  local pyramides = { }
   for i, l in ipairs(lignes) do
     local champs
     do
@@ -59,38 +82,39 @@ lire_disposition = function()
     if not (#champs == COLS) then
       error("rithmomachia.csv ligne " .. tostring(i) .. " : " .. tostring(#champs) .. " cases, " .. tostring(COLS) .. " attendues")
     end
-    dispo[i] = champs
+    dispo[i] = { }
+    for x = 1, COLS do
+      local code = champs[x]
+      local base, stages = code:match("^([BN]P)%((.-)%)$")
+      if base then
+        local lettre = base:sub(1, 1)
+        local coul = lettre == "B" and BLANC or NOIR
+        local etages = { }
+        for s in stages:gmatch("%S+") do
+          if not (s:match("^[RTC]%d+$")) then
+            error("rithmomachia.csv ligne " .. tostring(i) .. " : étage invalide '" .. tostring(s) .. "'")
+          end
+          etages[#etages + 1] = parse_code(tostring(lettre) .. tostring(s))
+        end
+        if #etages == 0 then
+          error("rithmomachia.csv ligne " .. tostring(i) .. " : pyramide " .. tostring(base) .. " sans étage")
+        end
+        pyramides[coul] = etages
+        dispo[i][x] = base
+      else
+        dispo[i][x] = code
+      end
+    end
   end
-  return dispo
+  return dispo, pyramides
 end
-local DISPOSITION = lire_disposition()
-local PYRAMIDE_BLANCHE = {
-  "BR16",
-  "BT25",
-  "BT36",
-  "BC49",
-  "BC64"
-}
-local PYRAMIDE_NOIRE = {
-  "NR1",
-  "NR4",
-  "NT9",
-  "NT16",
-  "NC25",
-  "NC36"
-}
-local FORME_LETTRE = {
-  carre = "C",
-  triangle = "T",
-  rond = "R",
-  pyramide = "P"
-}
-local LETTRE_FORME = {
-  C = "carre",
-  T = "triangle",
-  R = "rond",
-  P = "pyramide"
-}
+local DISPOSITION, PYRAMIDES = lire_disposition()
+if not (PYRAMIDES[BLANC]) then
+  error("rithmomachia.csv : pyramide du camp B absente")
+end
+if not (PYRAMIDES[NOIR]) then
+  error("rithmomachia.csv : pyramide du camp N absente")
+end
 local REG = {
   rond = {
     {
@@ -509,27 +533,21 @@ formes_de = function(p)
   end
   return _accum_0
 end
-local parse_code
-parse_code = function(code)
-  local coul = code:sub(1, 1) == "B" and BLANC or NOIR
-  local forme = LETTRE_FORME[code:sub(2, 2)]
-  return {
-    forme = forme,
-    couleur = coul,
-    valeur = tonumber(code:sub(3))
-  }
-end
 local creer_pyramide
-creer_pyramide = function(coul, codes)
+creer_pyramide = function(coul, etages)
   return {
     forme = "pyramide",
     couleur = coul,
     etages = (function()
       local _accum_0 = { }
       local _len_0 = 1
-      for _index_0 = 1, #codes do
-        local c = codes[_index_0]
-        _accum_0[_len_0] = parse_code(c)
+      for _index_0 = 1, #etages do
+        local e = etages[_index_0]
+        _accum_0[_len_0] = {
+          forme = e.forme,
+          couleur = e.couleur,
+          valeur = e.valeur
+        }
         _len_0 = _len_0 + 1
       end
       return _accum_0
@@ -1781,6 +1799,7 @@ do
   _with_0.NOIR = NOIR
   _with_0.REG = REG
   _with_0.IRR = IRR
+  _with_0.PYRAMIDES = PYRAMIDES
   _with_0.codage_coup = codage_coup
   _with_0.decodage_coup = decodage_coup
   _with_0.vide = function()
@@ -1928,9 +1947,9 @@ do
             end
             local p = nil
             if code == "BP" then
-              p = creer_pyramide(BLANC, PYRAMIDE_BLANCHE)
+              p = creer_pyramide(BLANC, PYRAMIDES[BLANC])
             elseif code == "NP" then
-              p = creer_pyramide(NOIR, PYRAMIDE_NOIRE)
+              p = creer_pyramide(NOIR, PYRAMIDES[NOIR])
             else
               p = parse_code(code)
             end
