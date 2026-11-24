@@ -549,6 +549,127 @@ push(helpers.runTest("rejouer : codage inconnu -> faux", function()
     "a1a2"
   }, "premier coup illegal -> faux"))
 end))
+push(helpers.runTest("rejouer : sans verification, coup libre hors coups_complets!", function()
+  partie_neuve()
+  local p = {
+    rafraichir_barre = function() end
+  }
+  local bascule = nil
+  local _list_0 = def.boutons_extra(p)
+  for _index_0 = 1, #_list_0 do
+    local b = _list_0[_index_0]
+    if b.nom == "Sans vérification" then
+      bascule = b
+    end
+  end
+  helpers.assertTrue(bascule and bascule.actif, "bouton de bascule present")
+  bascule.rappel()
+  helpers.assertTrue(S.jeu.sans_verification, "mode coups libres actif")
+  local coups = S.jeu:coups_complets()
+  helpers.assertTrue(#coups > 0, "des coups existent au depart")
+  local depart = nil
+  local destinations = { }
+  for _index_0 = 1, #coups do
+    local c = coups[_index_0]
+    if c.type == "mouvement" then
+      depart = depart or c.depart
+      destinations[tostring(c.arrivee[1]) .. "," .. tostring(c.arrivee[2])] = true
+    end
+  end
+  helpers.assertTrue(depart, "une piece noire peut bouger")
+  local libre = nil
+  for y = 9, 12 do
+    for x = 1, COLS do
+      if not (S.jeu:piece(x, y) or destinations[tostring(x) .. "," .. tostring(y)]) then
+        libre = {
+          type = "mouvement",
+          depart = depart,
+          arrivee = {
+            x,
+            y
+          },
+          victimes = { },
+          victimes_avant = { },
+          relais = nil,
+          choix = { }
+        }
+        break
+      end
+    end
+    if libre then
+      break
+    end
+  end
+  helpers.assertTrue(libre, "une case libre hors coups_complets! existe")
+  helpers.assertTrue(S.jeu:coup_legal(libre), "coup libre accepte par le moteur")
+  local presents = { }
+  local _list_1
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #coups do
+      local c = coups[_index_0]
+      _accum_0[_len_0] = UI.codage_coup(c)
+      _len_0 = _len_0 + 1
+    end
+    _list_1 = _accum_0
+  end
+  for _index_0 = 1, #_list_1 do
+    local k = _list_1[_index_0]
+    presents[k] = true
+  end
+  helpers.assertFalse(presents[UI.codage_coup(libre)], "codage absent de coups_complets!")
+  UI.jouer_coup(libre)
+  local journal = journal_coups()
+  local attendu = S.jeu:exporter()
+  helpers.assertTrue(rejouer(journal, "rejouer accepte le coup libre"))
+  helpers.assertEqual(S.jeu:exporter(), attendu, "position finale identique")
+  return bascule.rappel()
+end))
+push(helpers.runTest("rejouer : 65 coups avec prises = meme position", function()
+  def.nouvelle_partie_humaine()
+  partie_neuve()
+  random(20261124)
+  local prises = 0
+  for tour = 1, 200 do
+    if #journal_coups() >= 65 and prises >= 5 then
+      break
+    end
+    local l = S.jeu:coups_complets()
+    if #l == 0 or S.jeu:vainqueur() ~= nil then
+      break
+    end
+    local avec_prise
+    do
+      local _accum_0 = { }
+      local _len_0 = 1
+      for _index_0 = 1, #l do
+        local c = l[_index_0]
+        if #c.victimes > 0 or #c.victimes_avant > 0 then
+          _accum_0[_len_0] = c
+          _len_0 = _len_0 + 1
+        end
+      end
+      avec_prise = _accum_0
+    end
+    local c
+    if #avec_prise > 0 then
+      c = avec_prise[floor(random() * #avec_prise) + 1]
+    else
+      c = l[floor(random() * #l) + 1]
+    end
+    if #c.victimes > 0 or #c.victimes_avant > 0 then
+      prises = prises + 1
+    end
+    def.appliquer_coup_machine(c, nil)
+  end
+  local journal = journal_coups()
+  helpers.assertTrue(#journal >= 60, "partie d'au moins 60 coups (" .. tostring(#journal) .. ")")
+  helpers.assertTrue(prises >= 5, "partie avec des prises (" .. tostring(prises) .. ")")
+  local attendu = S.jeu:exporter()
+  helpers.assertTrue(rejouer(journal, "rejouer accepte la partie"))
+  return helpers.assertEqual(S.jeu:exporter(), attendu, "position identique")
+end))
 push(helpers.runTest("sauvegarde : rechargement conserve le journal", function()
   os.remove(SAV)
   partie_neuve()

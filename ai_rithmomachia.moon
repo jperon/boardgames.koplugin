@@ -1636,7 +1636,13 @@ with {}
 
     -- Validité complète d'un coup : forme, mouvement, et victimes (avant et
     -- après) prises dans les options légales correspondantes, au plus une
-    -- option par case de victime (§2.11, §2.12).
+    -- option par case de victime (§2.11, §2.12). Pour un RETOUR, le coup peut
+    -- venir du journal : `decodage_coup` fabrique une NOUVELLE table pour la
+    -- pièce de réserve, que l'identité (`p == entry`) ne reconnaît pas. On
+    -- retrouve la vraie pièce par sa CLÉ (`cle_reserve` : couleur, forme,
+    -- valeur, étages) et on la SUBSTITUE dans `coup.choix.entry` : `jouer` /
+    -- `_reserve_retirer` retirent par identité, sans quoi la réserve ne serait
+    -- pas débitée.
     coup_legal: (coup) =>
       return false unless type(coup) == "table"
       if coup.type == "retour"
@@ -1646,8 +1652,11 @@ with {}
         return false if @c[idx(ax, ay)]
         entry = coup.choix and coup.choix.entry
         return false unless entry
+        cle = cle_reserve entry
         for p in *@reserve[@trait]
-          return true if p == entry
+          if cle_reserve(p) == cle
+            coup.choix.entry = p
+            return true
         return false
       return false unless coup.type == "mouvement"
       dx, dy = xy_de coup.depart

@@ -398,6 +398,78 @@ push helpers.runTest "rejouer : codage inconnu -> faux", ->
   helpers.assertFalse rejouer {"+a1=R5"}, "reintroduction inexistante refusee"
   helpers.assertFalse rejouer {"a1a2", "a1a2"}, "premier coup illegal -> faux"
 
+-- En mode « sans verification », coup_legal accepte un coup libre absent de
+-- `coups_complets!`. L'ancien `rejouer` n'essayait le decodeur que pour les
+-- codages avec « > » : un tel coup ne se rejouait donc jamais.
+push helpers.runTest "rejouer : sans verification, coup libre hors coups_complets!", ->
+  partie_neuve!
+  -- Le drapeau module (lu par def.rejouer) n'est public que via le bouton extra.
+  p = {rafraichir_barre: -> }
+  bascule = nil
+  for b in *def.boutons_extra(p)
+    bascule = b if b.nom == "Sans vérification"
+  helpers.assertTrue bascule and bascule.actif, "bouton de bascule present"
+  bascule.rappel!
+  helpers.assertTrue S.jeu.sans_verification, "mode coups libres actif"
+  -- rejouer part TOUJOURS de la position initiale : le coup libre doit donc
+  -- etre joue depuis elle (une piece noire du camp de depart).
+  coups = S.jeu\coups_complets!
+  helpers.assertTrue #coups > 0, "des coups existent au depart"
+  depart = nil
+  destinations = {}
+  for c in *coups
+    if c.type == "mouvement"
+      depart or= c.depart
+      destinations["#{c.arrivee[1]},#{c.arrivee[2]}"] = true
+  helpers.assertTrue depart, "une piece noire peut bouger"
+  libre = nil
+  for y = 9, 12
+    for x = 1, COLS
+      unless S.jeu\piece(x, y) or destinations["#{x},#{y}"]
+        libre = {type: "mouvement", depart: depart, arrivee: {x, y},
+                 victimes: {}, victimes_avant: {}, relais: nil, choix: {}}
+        break
+    break if libre
+  helpers.assertTrue libre, "une case libre hors coups_complets! existe"
+  helpers.assertTrue S.jeu\coup_legal(libre), "coup libre accepte par le moteur"
+  presents = {}
+  for k in *[UI.codage_coup c for c in *coups]
+    presents[k] = true
+  helpers.assertFalse presents[UI.codage_coup(libre)], "codage absent de coups_complets!"
+  UI.jouer_coup libre
+  journal = journal_coups!
+  attendu = S.jeu\exporter!
+  helpers.assertTrue rejouer journal, "rejouer accepte le coup libre"
+  helpers.assertEqual S.jeu\exporter!, attendu, "position finale identique"
+  bascule.rappel!  -- remise en etat : le drapeau survit a partie_neuve!
+
+-- Une partie ordinaire (graine fixe) assez longue, avec des prises : le
+-- decodage direct doit redonner exactement la meme position que l'enumeration.
+push helpers.runTest "rejouer : 65 coups avec prises = meme position", ->
+  -- Le drapeau « sans verification » est module-level : on le remet a faux
+  -- avant tout (un test precedent peut l'avoir bascule).
+  def.nouvelle_partie_humaine!
+  partie_neuve!
+  random 20261124
+  prises = 0
+  for tour = 1, 200
+    break if #journal_coups! >= 65 and prises >= 5
+    l = S.jeu\coups_complets!
+    break if #l == 0 or S.jeu\vainqueur! != nil
+    avec_prise = [c for c in *l when #c.victimes > 0 or #c.victimes_avant > 0]
+    c = if #avec_prise > 0
+      avec_prise[floor(random! * #avec_prise) + 1]
+    else
+      l[floor(random! * #l) + 1]
+    prises += 1 if #c.victimes > 0 or #c.victimes_avant > 0
+    def.appliquer_coup_machine c, nil
+  journal = journal_coups!
+  helpers.assertTrue #journal >= 60, "partie d'au moins 60 coups (#{#journal})"
+  helpers.assertTrue prises >= 5, "partie avec des prises (#{prises})"
+  attendu = S.jeu\exporter!
+  helpers.assertTrue rejouer journal, "rejouer accepte la partie"
+  helpers.assertEqual S.jeu\exporter!, attendu, "position identique"
+
 -- ==========================================================================
 -- 5) Etat : sauvegarde / rechargement / annulation
 -- ==========================================================================

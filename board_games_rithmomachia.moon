@@ -113,10 +113,10 @@ cle_reserve = (p) ->
 --     (§3.1) s'inserent entre le depart et l'arrivee, apres le depart et un
 --     « > » (« d1xe5,f7>e5h1xf5 ») : meme convention que Moteur.codage_coup ;
 --   * reintroduction : "+e3=<cle de la piece de reserve>".
--- Ce codage est INJECTIF sur les coups legaux d'une position : c'est lui que
--- def.rejouer! retrouve parmi jeu\coups_complets! (verifie par test sur 200
--- positions). Les coups a captures AVANT ne sont pas generes par
--- `coups_complets!` : `def.rejouer` les reconstruit avec `Moteur.decodage_coup`.
+-- Ce codage est INJECTIF sur les coups legaux d'une position (verifie par test
+-- sur 200 positions). `def.rejouer` le decode directement avec
+-- `Moteur.decodage_coup` et ne replie sur `jeu\coups_complets!` qu'en cas
+-- d'echec (compatibilite avec les journaux anciens).
 --
 -- Liste de victimes « e4,f5:2 » (etage d'une pyramide suffixe par « :N »).
 coder_victimes = (vs) ->
@@ -1315,17 +1315,19 @@ def = {
     S.jeu.sans_verification = sans_verification
     vider_selection!
     for codage in *(liste or {})
-      trouve = nil
-      for c in *S.jeu\coups_complets!
-        if (codage_coup c) == codage
-          trouve = c
-          break
-      -- Les captures AVANT ne sont pas generees par `coups_complets!`
-      -- (contrat de recherche, §2.12) : on les reconstruit avec le decodeur du
-      -- moteur, `coup_legal` arbitrant la validite dans la position courante.
-      if not trouve and codage\find(">", 1, true)
-        c = Moteur.decodage_coup codage
-        trouve = c if c and S.jeu\coup_legal c
+      -- Voie rapide : le decodeur du moteur reconstruit le coup directement,
+      -- y compris les captures AVANT et les coups libres (sans_verification)
+      -- que `coups_complets!` ne contient pas. `coup_legal` arbitre la
+      -- validite dans la position courante.
+      decode = Moteur.decodage_coup codage
+      trouve = decode if decode and S.jeu\coup_legal decode
+      -- Repli (compatibilite avec les anciens journaux) : on cherche alors
+      -- parmi TOUS les coups complets du moteur.
+      unless trouve
+        for cand in *S.jeu\coups_complets!
+          if (codage_coup cand) == codage
+            trouve = cand
+            break
       return false unless trouve
       S.jeu\jouer trouve
       S.journal[#S.journal + 1] = codage
