@@ -82,15 +82,24 @@ do
     return _accum_0
   end
   _with_0.retraits = function(etat)
+    local jeu = etat.jeu
+    if jeu.phase ~= 2 or jeu.retire then
+      return { }
+    end
+    local pieces = jeu:pieces_a_retirer()
+    if #pieces < 2 then
+      return { }
+    end
     local _accum_0 = { }
     local _len_0 = 1
-    local _list_0 = etat.jeu:coups()
-    for _index_0 = 1, #_list_0 do
-      local c = _list_0[_index_0]
-      if c.type == "retrait" then
-        _accum_0[_len_0] = c
-        _len_0 = _len_0 + 1
-      end
+    for _index_0 = 1, #pieces do
+      local p = pieces[_index_0]
+      _accum_0[_len_0] = {
+        type = "retrait",
+        x = p[1],
+        y = p[2]
+      }
+      _len_0 = _len_0 + 1
     end
     return _accum_0
   end
