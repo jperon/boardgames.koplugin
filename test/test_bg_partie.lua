@@ -295,6 +295,29 @@ push(helpers.runTest("parser : relief qui ressemble a un nombre reste une chaine
   helpers.assertEqual(p.config.relief, zers, "relief conserve tel quel")
   return helpers.assertTrue(type(p.config.relief) == "string", "toujours une chaine")
 end))
+push(helpers.runTest("serialiser : Komi absent -> aucune ligne en trop", function()
+  local texte = Partie.serialiser(ECHECS)
+  return helpers.assertEqual(texte:find("[Komi ", 1, true), nil, "pas de ligne Komi : " .. tostring(texte))
+end))
+push(helpers.runTest("aller-retour : Komi d'une partie de Go conserve", function()
+  local p = Partie.nouvelle({
+    jeu = "go",
+    config = {
+      taille = 9,
+      komi = 6.5
+    },
+    coups = {
+      "d4"
+    }
+  })
+  local texte = Partie.serialiser(p)
+  helpers.assertTrue(texte:find('[Komi "6.5"]', 1, true) ~= nil, "ligne Komi ecrite (" .. tostring(texte) .. ")")
+  local q = Partie.parser(texte)
+  helpers.assertTrue(q ~= nil)
+  helpers.assertEqual(q.config.komi, 6.5, "komi relu comme nombre")
+  helpers.assertEqual(q.config.taille, 9, "taille toujours relue")
+  return helpers.assertEqual(Partie.serialiser(q), texte, "aller-retour stable")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

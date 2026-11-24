@@ -88,7 +88,9 @@ base_avec_reprise = ->
 
 -- Joue quelques coups legaux sur un goban de la taille demandee.
 jouer = (n, taille) ->
-  jeu\commencer taille
+  -- Le komi fait partie de la partie : l'instantane de reference porte le
+  -- meme komi que celui que `def.rejouer` remettra depuis l'archive.
+  jeu\commencer taille, Go.komi_courant!
   cases = {{5, 5}, {5, 6}, {6, 6}, {6, 5}, {7, 5}, {7, 6}}
   for i = 1, n
     def.tap cases[i][1], cases[i][2]

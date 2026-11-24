@@ -862,7 +862,7 @@ push(helpers.runTest("go : exporter/importer aller-retour conserve tout", functi
   return helpers.assertEqual(def.noter_dernier(), "Dernier coup : blancs d6")
 end))
 push(helpers.runTest("go : rejouer! ∘ coups! = identite (passes compris)", function()
-  jeu:commencer(9)
+  jeu:commencer(9, Go.komi_courant())
   def.tap(5, 5)
   local base = base_factice()
   def.action_extra("Passer", base)
@@ -1081,6 +1081,51 @@ push(helpers.runTest("go : komi — le reglage est PERSISTE et repris partout", 
     helpers.assertEqual(def.resultat_partie(), "1-0", "13 contre 6 + 5,5 : les noirs")
     s.komi = avant
   end)
+  s.komi = avant
+  if not (ok) then
+    return error(err)
+  end
+end))
+push(helpers.runTest("go : le komi fait partie de la partie sauvegardee", function()
+  local s = reglages_go()
+  local avant = s.komi
+  local ok, err = pcall(function()
+    Go.poser_komi(5.5)
+    def.nouvelle_partie_humaine()
+    helpers.assertEqual(Go.komi_partie(), 5.5, "partie neuve : komi du reglage")
+    jeu:sauver()
+    Go.poser_komi(7.5)
+    def.charger_sauvegarde()
+    helpers.assertEqual(Go.komi_partie(), 5.5, "reprise : komi de la partie, pas du reglage")
+    local Instant = require("bg_partie")
+    local texte = def.convertir_export("sgf", Instant.nouvelle({
+      jeu = "go",
+      coups = {
+        "e5"
+      }
+    }))
+    return helpers.assertTrue(texte:find("KM[5.5]", 1, true) ~= nil, "export SGF apres reprise : KM[5.5] (" .. tostring(texte) .. ")")
+  end)
+  os.remove("./tests/tmp/go.sav")
+  s.komi = avant
+  if not (ok) then
+    return error(err)
+  end
+end))
+push(helpers.runTest("go : une sauvegarde sans komi prend le komi courant", function()
+  local s = reglages_go()
+  local avant = s.komi
+  local ok, err = pcall(function()
+    jeu:commencer(9)
+    local ancien = jeu:exporter():gsub("\nkomi [^\n]*$", "")
+    local f = io.open("./tests/tmp/go.sav", "w")
+    f:write(ancien)
+    f:close()
+    Go.poser_komi(6.5)
+    def.charger_sauvegarde()
+    return helpers.assertEqual(Go.komi_partie(), 6.5, "ancienne sauvegarde : komi du reglage courant")
+  end)
+  os.remove("./tests/tmp/go.sav")
   s.komi = avant
   if not (ok) then
     return error(err)

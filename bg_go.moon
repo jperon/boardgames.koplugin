@@ -3,6 +3,12 @@
 -- positionnel). Aucune dépendance KOReader en dehors de `datastorage`, comme
 -- `bg_othello`.
 --
+-- Le KOMI fait partie de la PARTIE (`@komi`) : il voyage dans l'instantane
+-- d'annulation (`exporter` / `importer`) et dans go.sav, en derniere ligne
+-- optionnelle « komi <nombre> ». Une sauvegarde anterieure, sans cette ligne,
+-- reste lisible : `@komi` vaut alors nil et c'est l'appelant
+-- (`board_games_go`) qui lui applique le komi courant.
+--
 -- Repere : plateau[y][x], x = 1..taille (colonnes), y = 1..taille (rangees).
 -- Camp : 1 = noir (les noirs commencent), 2 = blanc.
 -- Notation : colonnes a..t SANS la lettre i, rangee 1 EN BAS (camp des noirs
@@ -130,9 +136,12 @@ with {}
   -- Partie
   -- ----------------------------------------------------------------------------
 
-  .commencer = (taille) =>
+  -- `komi` (optionnel) est LE komi de cette partie. Sans argument, il est
+  -- laisse a nil : le module pur ne connait pas les reglages de l'interface.
+  .commencer = (taille, komi) =>
     taille = taille or 9
     @taille = taille
+    @komi = komi
     @plateau = {}
     for _ = 1, taille
       ligne = {}
@@ -222,6 +231,10 @@ with {}
     buf = {entete .. concat(@journal, ",")}
     for ligne in *@plateau
       buf[#buf + 1] = concat [tostring c for c in *ligne]
+    -- Le komi est en DERNIERE ligne : les anciens instantanes / .sav, qui
+    -- s'arretent au plateau, restent lisibles (leur komi est fourni par
+    -- l'appelant).
+    buf[#buf + 1] = "komi #{@komi}" if @komi ~= nil
     concat buf, "\n"
 
 -- Import d'un export : la taille, le joueur, les captures, le journal et le
@@ -238,9 +251,17 @@ with {}
     return false unless joueur_lu == 1 or joueur_lu == 2
     nb1, nb2 = lignes[3]\match "^(%d+)%s+(%d+)$"
     return false unless nb1 and nb2
-    return false unless #lignes == taille_lue + 4
+    -- Ancien format : autant de lignes que le plateau. Format actuel : une
+    -- ligne de plus, « komi <nombre> », apres le plateau.
+    return false unless #lignes == taille_lue + 4 or #lignes == taille_lue + 5
+    komi_lu = nil
+    if #lignes == taille_lue + 5
+      mot, valeur = lignes[#lignes]\match "^%s*(%a+)%s+(.-)%s*$"
+      return false unless mot == "komi"
+      komi_lu = tonumber valeur
+      return false unless komi_lu
     plateau_lu = {}
-    for i = 5, #lignes
+    for i = 5, taille_lue + 4
       brute = lignes[i]
       longueur = #brute
       ligne_lu = {}
@@ -263,6 +284,7 @@ with {}
     captures_sauve = @captures
     journal_sauve, camps_sauve = @journal, @camps
     passes_sauve = @passes
+    komi_sauve = @komi
     vues_sauve = {}
     for cle, vue in pairs @vues
       vues_sauve[cle] = vue
@@ -276,12 +298,14 @@ with {}
           @taille, @plateau, @joueur = taille_sauve, plateau_sauve, joueur_sauve
           @captures = captures_sauve
           @journal, @camps, @passes = journal_sauve, camps_sauve, passes_sauve
+          @komi = komi_sauve
           @vues = vues_sauve
           return false
         @placer x, y
     @plateau = plateau_lu
     @joueur = joueur_lu
     @captures = {tonumber(nb1), tonumber(nb2)}
+    @komi = komi_lu
     true
 
   .sauver = =>

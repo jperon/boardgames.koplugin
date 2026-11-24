@@ -225,14 +225,32 @@ push(helpers.runTest("import : resultats lus", function()
   local cas = {
     "RE[B+]",
     "1-0",
+    "RE[B+R]",
+    "1-0",
+    "RE[B+3.5]",
+    "1-0",
+    "RE[B+T]",
+    "1-0",
     "RE[W+]",
+    "0-1",
+    "RE[W+R]",
+    "0-1",
+    "RE[W+Resign]",
+    "0-1",
+    "RE[W+3.5]",
     "0-1",
     "RE[0]",
     "1/2-1/2",
-    "",
-    "*",
     "RE[Draw]",
-    "1/2-1/2"
+    "1/2-1/2",
+    "RE[Jigo]",
+    "1/2-1/2",
+    "RE[?]",
+    "*",
+    "RE[Void]",
+    "*",
+    "",
+    "*"
   }
   for i = 1, #cas, 2 do
     local re, attendu = cas[i], cas[i + 1]
@@ -320,6 +338,20 @@ push(helpers.runTest("import : deux coups de la meme couleur d'affilee acceptes"
   local r, err = Sgf.importer("(;GM[1]SZ[9];B[dd];B[ee];W[cc])")
   helpers.assertTrue(r, "la legitimite n'est pas verifiee ici (" .. tostring(err) .. ")")
   return helpers.assertEqual("d6 e5 c7", concat(r.coups, " "), "coups acceptes tels quels")
+end))
+push(helpers.runTest("aller-retour : KM[6.5] et RE[W+R]", function()
+  local r, err = Sgf.importer("(;GM[1]FF[4]SZ[9]KM[6.5]RU[Chinese]RE[W+R];B[df];W[])")
+  helpers.assertTrue(r, "import KM[6.5] RE[W+R] (" .. tostring(err) .. ")")
+  helpers.assertEqual(6.5, r.komi, "KM[6.5] lu")
+  helpers.assertEqual("0-1", r.resultat, "RE[W+R] = victoire des blancs")
+  local texte = Sgf.exporter({
+    coups = r.coups,
+    taille = r.taille,
+    komi = r.komi,
+    resultat = r.resultat
+  })
+  helpers.assertTrue(contient(texte, "KM[6.5]"), "KM[6.5] reecrit tel quel (" .. tostring(texte) .. ")")
+  return helpers.assertTrue(contient(texte, "RE[W+]"), "RE[W+R] reecrit en RE[W+] (" .. tostring(texte) .. ")")
 end))
 push(helpers.runTest("aller-retour : export puis import", function()
   local tailles = {

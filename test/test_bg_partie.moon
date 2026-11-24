@@ -206,5 +206,29 @@ push helpers.runTest "parser : relief qui ressemble a un nombre reste une chaine
   helpers.assertEqual p.config.relief, zers, "relief conserve tel quel"
   helpers.assertTrue type(p.config.relief) == "string", "toujours une chaine"
 
+-- ==========================================================================
+-- Komi de la partie de Go : meme schema que [Taille], ecrit seulement s'il
+-- existe (le komi appartient a la partie, pas au reglage courant).
+-- ==========================================================================
+
+push helpers.runTest "serialiser : Komi absent -> aucune ligne en trop", ->
+  texte = Partie.serialiser ECHECS
+  helpers.assertEqual texte\find("[Komi ", 1, true), nil, "pas de ligne Komi : #{texte}"
+
+push helpers.runTest "aller-retour : Komi d'une partie de Go conserve", ->
+  p = Partie.nouvelle {
+    jeu: "go"
+    config: {taille: 9, komi: 6.5}
+    coups: {"d4"}
+  }
+  texte = Partie.serialiser p
+  helpers.assertTrue texte\find('[Komi "6.5"]', 1, true) ~= nil,
+    "ligne Komi ecrite (#{texte})"
+  q = Partie.parser texte
+  helpers.assertTrue q ~= nil
+  helpers.assertEqual q.config.komi, 6.5, "komi relu comme nombre"
+  helpers.assertEqual q.config.taille, 9, "taille toujours relue"
+  helpers.assertEqual Partie.serialiser(q), texte, "aller-retour stable"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
