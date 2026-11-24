@@ -2,10 +2,10 @@
 # Test de fumée DANS L'ÉMULATEUR KOReader (écran virtuel Xvfb, aucune fenêtre chez l'utilisateur).
 #
 # Usage : test/smoke_emulateur.sh <jeu> [étape ...]
-#   <jeu>  : nom (chess, checkers, dames, othello, rithmomachia, latrunculorum, go, traversal) ou indice
-#            dans le sous-menu Board Games (0 Chess, 1 Checkers, 2 Dames, 3 Othello,
-#            4 Rithmomachia, 5 Latrunculorum, 6 Go, 7 Traversal). Préfère le NOM : l'ordre du menu a déjà
-#            changé une fois.
+#   <jeu>  : nom (chess, chess960, checkers, dames, othello, rithmomachia, latrunculorum, go, traversal) ou indice
+#            dans le sous-menu Board Games (0 Chess, 1 Chess 960, 2 Checkers, 3 Dames,
+#            4 Othello, 5 Rithmomachia, 6 Latrunculorum, 7 Go, 8 Traversal). Préfère le NOM :
+#            l'ordre du menu a déjà changé une fois (ajout de Chess 960).
 #   étape  : "click X Y"  clic gauche aux coordonnées de l'écran 800x1100
 #            "wait S"     attend S secondes
 #            "shot NOM"   capture d'écran -> $OUT/NOM.png
@@ -51,8 +51,9 @@ OUT=${OUT:-/tmp/bg-smoke-$$}
 D=${DISPLAY_NUM:-98}
 GAME=${1:?jeu manquant (nom ou 0..6)}; shift
 case "$GAME" in
-  chess) GAME=0 ;; checkers) GAME=1 ;; dames) GAME=2 ;; othello) GAME=3 ;;
-  rithmomachia) GAME=4 ;; latrunculorum) GAME=5 ;; go) GAME=6 ;; traversal) GAME=7 ;;
+  chess) GAME=0 ;; chess960) GAME=1 ;; checkers) GAME=2 ;; dames) GAME=3 ;;
+  othello) GAME=4 ;; rithmomachia) GAME=5 ;; latrunculorum) GAME=6 ;;
+  go) GAME=7 ;; traversal) GAME=8 ;;
 esac
 mkdir -p "$OUT"
 EMU="$KOROOT/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader"
