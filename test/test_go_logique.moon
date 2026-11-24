@@ -551,5 +551,107 @@ push helpers.runTest "go : un joueur illicile est refuse", ->
     helpers.assertFalse Go\importer faux, "joueur #{faux_joueur} refuse"
   helpers.assertEqual Go\exporter!, aide, "la partie est intacte"
 
+-- ------------------------------------------------------------------------------
+-- verifier_coup SANS COPIE : l'etat doit etre rendu exactement a son entree
+-- ------------------------------------------------------------------------------
+
+-- Ancienne implementation par copie, gardee ici comme reference de comportement
+-- (les resultats des deux versions doivent etre identiques coup pour coup).
+verifier_ref = (x, y) ->
+  return nil, "hors plateau" unless Go\dans_plateau x, y
+  return nil, "occupée" if Go.plateau[y][x] ~= 0
+  sauvegarde = Go.plateau
+  Go.plateau = Go\copier!
+  Go.plateau[y][x] = Go.joueur
+  Go\retirer x, y
+  _, lib = Go\groupe x, y
+  if #lib == 0
+    Go.plateau = sauvegarde
+    return nil, "suicide"
+  deja = Go.vues[Go\cle!]
+  Go.plateau = sauvegarde
+  return nil, "ko" if deja
+  true
+
+push helpers.runTest "go : verifier_coup en place — une prise (meme multiple) est totalement annulee", ->
+  for scenario in *{1, 2}
+    Go\commencer 9
+    cible = nil
+    if scenario == 1
+      poser {{2, 2, 1}, {2, 3, 2}, {1, 2, 2}, {3, 2, 2}}
+      cible = {2, 1}
+    else
+      -- Quatre groupes distincts, quatre coins a remettre.
+      poser {{4, 5, 1}, {6, 5, 1}, {5, 4, 1}, {5, 6, 1}
+        {3, 5, 2}, {4, 4, 2}, {4, 6, 2}, {6, 4, 2}, {6, 6, 2}
+        {7, 5, 2}, {5, 3, 2}, {5, 7, 2}}
+      cible = {5, 5}
+    Go.joueur = 2
+    avant = Go\exporter!
+    cle = Go\cle!
+    n_vues = 0
+    for _k, v in pairs Go.vues
+      n_vues += 1 if v
+    ok, raison = Go\verifier_coup cible[1], cible[2]
+    helpers.assertTrue ok, "scenario #{scenario} : la prise est legale"
+    helpers.assertEqual raison, nil
+    helpers.assertEqual Go\exporter!, avant, "scenario #{scenario} : plateau, captures et journal rendus"
+    helpers.assertEqual Go\cle!, cle, "scenario #{scenario} : cle rendue"
+    n_apres = 0
+    for _k, v in pairs Go.vues
+      n_apres += 1 if v
+    helpers.assertEqual n_apres, n_vues, "scenario #{scenario} : aucune position ajoutee"
+    helpers.assertTrue (Go\verifier_coup cible[1], cible[2]), "scenario #{scenario} : verification reiterable"
+    helpers.assertEqual Go\exporter!, avant, "scenario #{scenario} : rien n'a bouge au second appel"
+
+push helpers.runTest "go : verifier_coup en place — un suicide est totalement annule", ->
+  Go\commencer 9
+  poser {{4, 4, 1}, {6, 4, 1}, {5, 3, 1}, {5, 5, 1}}
+  Go.joueur = 2
+  avant = Go\exporter!
+  cle = Go\cle!
+  ok, raison = Go\verifier_coup 5, 4
+  helpers.assertEqual ok, nil
+  helpers.assertEqual raison, "suicide"
+  helpers.assertEqual Go\exporter!, avant, "plateau, captures et journal rendus"
+  helpers.assertEqual Go\cle!, cle, "cle rendue"
+  helpers.assertEqual Go.plateau[4][5], 0, "la pierre simulee a ete enlevee"
+
+push helpers.runTest "go : verifier_coup en place — un ko refuse est totalement annule", ->
+  poser_ko!
+  Go.joueur = 1
+  Go\placer 8, 5
+  Go.joueur = 2
+  avant = Go\exporter!
+  cle = Go\cle!
+  ok, raison = Go\verifier_coup 7, 5
+  helpers.assertEqual ok, nil
+  helpers.assertEqual raison, "ko"
+  helpers.assertEqual Go\exporter!, avant, "plateau, captures et journal rendus"
+  helpers.assertEqual Go\cle!, cle, "cle rendue"
+  helpers.assertEqual (Go\verifier_coup 7, 5), nil, "le ko reste refuse au second appel"
+  helpers.assertEqual Go\exporter!, avant, "rien n'a bouge au second appel"
+
+push helpers.runTest "go : verifier_coup en place — 200 coups d'une partie aleatoire 9x9 identiques a la reference par copie", ->
+  math.randomseed 20261124
+  Go\commencer 9
+  joues = 0
+  for tour = 1, 200
+    x = math.random 1, 9
+    y = math.random 1, 9
+    avant = Go\exporter!
+    ok, raison = Go\verifier_coup x, y
+    helpers.assertEqual Go\exporter!, avant, "tour #{tour} : l'etat a change"
+    ok_ref, raison_ref = verifier_ref x, y
+    helpers.assertEqual Go\exporter!, avant, "tour #{tour} : la reference a change l'etat"
+    helpers.assertEqual ok, ok_ref, "tour #{tour} (#{x},#{y}) : resultat"
+    helpers.assertEqual raison, raison_ref, "tour #{tour} (#{x},#{y}) : raison"
+    if ok
+      Go\placer x, y
+      joues += 1
+    else if math.random(1, 6) == 1
+      Go\passer!
+  helpers.assertTrue joues > 50, "une vraie partie s'est jouee (#{joues} coups)"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
