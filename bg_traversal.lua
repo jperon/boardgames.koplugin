@@ -869,9 +869,25 @@ Traversal.coups_en_cache = function(self)
 end
 Traversal.a_un_coup = function(self)
   local pp = self.p_plat
+  local hp = self.h_plat
+  local trait = self.trait
   for i = 1, PLAT do
     local p = pp[i]
-    if p and p.camp == self.trait then
+    if p and p.camp == trait then
+      local h0 = hp[i]
+      local mv = MOUVEMENT[p.type]
+      local v = VOISINS[i]
+      for d = 1, 4 do
+        local j = v[d]
+        if j ~= 0 and pp[j] == nil and cout_pas(h0, hp[j]) <= mv then
+          return true
+        end
+      end
+    end
+  end
+  for i = 1, PLAT do
+    local p = pp[i]
+    if p and p.camp == trait then
       if #(self:coups_piece(XS[i], YS[i])) > 0 then
         return true
       end
