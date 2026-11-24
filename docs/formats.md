@@ -122,9 +122,27 @@ l'un ni l'autre ne dépend de l'attribution initiale : une sauvegarde écrite av
 l'ancienne attribution (camp B = 190, camp N = 91) se recharge donc à
 l'identique et ses coups restent rejouables. Seules les **nouvelles** parties
 prennent la disposition corrigée de `rithmomachia.csv` (camp B = 91, camp N =
-190). L'aperçu de marge affiche les étages d'origine de la disposition courante
-: sur une ancienne partie rechargée, il peut donc montrer 0 sur une rangée dont
-les étages enregistrés ne correspondent plus (le jeu, lui, fonctionne).
+190).
+
+**Origine des pyramides (aperçu de marge).** L'aperçu décrit toujours
+l'origine **de la partie en cours**, et non la disposition courante du CSV :
+l'état de la partie porte les étages d'origine des deux pyramides, copiés à la
+création et conservés par annulation/rejeu. Le `.sav` les écrit en deux lignes
+supplémentaires, `origine1=R1+R4+T9+T16+C25+C36` (camp B) et
+`origine2=R16+T25+T36+C49+C64` (camp N), dans le même format d'étages que
+l'export du moteur (`R`/`T`/`C` + valeur, joints par `+`) ; les instantanés
+d'annulation (`def.exporter` / `def.importer`) et l'archive (`[Origine1]` /
+`[Origine2]`, §5) les transportent aussi. Un `.sav` ou une archive ancien, sans
+ces lignes, reste lisible : l'origine est alors **déduite** — pour chaque camp,
+parmi les deux listes du CSV, on prend celle qui contient tous les étages
+restants de sa pyramide (forme **et** valeur, sur le plateau comme en réserve).
+Une pyramide entièrement prise n'étant déterminable par aucun étage, on prend
+alors la liste de l'autre camp déduite par exclusion ; si les deux camps sont
+indéterminables, on retombe sur la disposition courante. L'origine déduite est
+réécrite à la prochaine sauvegarde. Ainsi, sur une ancienne partie rechargée,
+l'aperçu affiche bien les étages 190 du camp B et 91 du camp N, et marque comme
+capturés les étages réellement perdus — même si le CSV entre-temps corrigé dit
+l'inverse.
 
 ### Go (`board_games_go.moon`)
 
@@ -169,7 +187,7 @@ contient.
 | Dames | `<datadir>/dames.sav` | dernière ligne, entrées séparées par `|` ; les deux lignes avant portent, dans l'ordre, le parcours de rafle en cours puis les **cases prises** (`x,y` séparées par des espaces, `""` hors rafle) |
 | Checkers 8×8 | `<datadir>/checkers.sav` | idem Dames |
 | Latrunculorum | `<datadir>/latrunculorum_machine.sav` | dernière ligne, `\njournal=` + codages **avec le camp** : `d4:1|a2a3:2` (`board_games_latrunculorum.moon` `exporter` / `separer_instantane`) |
-| Rithmomachie | `<datadir>/rithmomachia_partie.sav` | dernière ligne, `\njournal=` + codages (le camp n'y est pas : il est déduit par parité) |
+| Rithmomachie | `<datadir>/rithmomachia_partie.sav` | dernière ligne, `\njournal=` + codages (le camp n'y est pas : il est déduit par parité) ; l'origine des pyramides est portée par les lignes `origine1=` / `origine2=` (§2, absentes des anciens `.sav`) |
 | Traversal | `<datadir>/traversal.sav` | ligne 2, journal (jetons du §2) joint par `|` ; ligne 1 = en-tête « joueur mode graine », puis les **10 lignes de hauteurs** en base 17 (`0-9` puis `a-g`, rangée moteur `y = 1` en premier, sans séparateur) |
 
 `def.coups!` renvoie en revanche **les noms seuls**, sans le camp.
@@ -251,8 +269,8 @@ dans `bg_partie.moon` : des en-têtes `[Cle "valeur"]` (chaque champ sur sa
 ligne), puis une ligne `Coups a|b|c` (séparateur `Notation.joindre`). Les
 en-têtes reconnus sont `[Jeu "…"]`, `[Date "AAAAMMJJ-HHMMSS"]`, `[Blancs]`,
 `[Noirs]`, `[Resultat]`, `[Machine]`, `[Joueur]`, `[Niveau]`, `[Taille]`,
-`[Komi]`, `[Terrain]`, `[Graine]`, `[Relief]` ; les autres
-en-têtes sont ignorés à la lecture. Un fichier sans en-tête
+`[Komi]`, `[Terrain]`, `[Graine]`, `[Relief]`, `[Origine1]`, `[Origine2]` ;
+les autres en-têtes sont ignorés à la lecture. Un fichier sans en-tête
 `[Jeu]` est refusé. Les valeurs de configuration (Machine, Joueur,
 Niveau, Taille, Komi) sont optionnelles : présentes seulement si `config` les
 définit. `[Taille]` (taille du plateau, pour le **Go** : 9, 13 ou 19) est
@@ -277,6 +295,16 @@ publie aujourd'hui (`board_games_traversal.moon` `config_archive` renvoie
 `{terrain, graine, relief}`) ; au rejeu d'une partie archivée, `relief` est le
 champ **autoritaire** (la carte est recalée dessus), `terrain` et `graine` ne
 servant qu'à l'affichage et à la régénération quand `relief` manque.
+
+`[Origine1]` et `[Origine2]` sont les **en-têtes de config propres à la
+Rithmomachie** (`def.config_archive` renvoie `{origine1, origine2}`) : les étages
+d'origine des pyramides des camps B et N, au même format que les lignes
+`origine1=` / `origine2=` du `.sav` (§2). Comme les en-têtes du Traversal, ils
+sont écrits **seulement s'ils existent** et ignorés s'ils sont absents : une
+archive ancienne reste inchangée. Au rejeu (`def.rejouer liste, config`), ils
+restaurent l'origine de la partie, donc l'aperçu de marge ; sans eux, l'origine
+déjà connue de la partie en cours est préservée (et, à défaut, c'est la
+disposition courante du CSV qui sert d'origine).
 
 ```
 [Jeu "chess"]

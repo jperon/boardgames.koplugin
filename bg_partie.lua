@@ -124,6 +124,12 @@ Partie.serialiser = function(partie)
   if p.config.relief ~= nil then
     entete("Relief", p.config.relief)
   end
+  if p.config.origine1 ~= nil then
+    entete("Origine1", p.config.origine1)
+  end
+  if p.config.origine2 ~= nil then
+    entete("Origine2", p.config.origine2)
+  end
   lignes[#lignes + 1] = "Coups " .. tostring(Notation.joindre(p.coups))
   return concat(lignes, "\n")
 end
@@ -179,6 +185,14 @@ Partie.parser = function(texte)
                               else
                                 if cle == "Relief" then
                                   p.config.relief = valeur
+                                else
+                                  if cle == "Origine1" then
+                                    p.config.origine1 = valeur
+                                  else
+                                    if cle == "Origine2" then
+                                      p.config.origine2 = valeur
+                                    end
+                                  end
                                 end
                               end
                             end

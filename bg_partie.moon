@@ -10,6 +10,7 @@
 --        la partie, pas au réglage courant), `coups` = liste des coups BRUTS
 --        du jeu (voir docs/formats.md). D'autres entrees de config peuvent
 --        etre publiees par le jeu : `terrain`, `graine`, `relief` (Traversal),
+--        `origine1`, `origine2` (Rithmomachie : étages d'origine des pyramides),
 --        ecrites seulement si elles existent, ignorees a la lecture sinon.
 --   Partie.serialiser partie -> texte
 --   Partie.parser texte -> partie | nil, erreur
@@ -100,6 +101,11 @@ Partie.serialiser = (partie) ->
   entete "Terrain", p.config.terrain if p.config.terrain ~= nil
   entete "Graine", p.config.graine if p.config.graine ~= nil
   entete "Relief", p.config.relief if p.config.relief ~= nil
+  -- Rithmomachie : étages d'ORIGINE des deux pyramides de la partie (le `.sav`
+  -- porte les mêmes listes en lignes `origineN=`). Absents tant que le jeu ne
+  -- les publie pas, donc une archive ancienne reste byte pour byte identique.
+  entete "Origine1", p.config.origine1 if p.config.origine1 ~= nil
+  entete "Origine2", p.config.origine2 if p.config.origine2 ~= nil
   lignes[#lignes + 1] = "Coups #{Notation.joindre p.coups}"
   concat lignes, "\n"
 
@@ -147,6 +153,12 @@ Partie.parser = (texte) ->
           -- TOUJOURS une chaine : les 100 caracteres de hauteur en base 17
           -- peuvent avoir l'apparence d'un nombre (« 000012… »).
           p.config.relief = valeur
+        else if cle == "Origine1"
+          -- Rithmomachie : listes d'etages d'origine (« R16+T25+... »), lues
+          -- comme des chaines et ignorees si absentes (archives anciennes).
+          p.config.origine1 = valeur
+        else if cle == "Origine2"
+          p.config.origine2 = valeur
         -- tout autre en-tête est ignoré
     else if reste = ligne\match "^%s*Coups%s*(.*)$"
       p.coups = Notation.separer reste

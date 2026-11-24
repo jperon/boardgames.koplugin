@@ -230,5 +230,41 @@ push helpers.runTest "aller-retour : Komi d'une partie de Go conserve", ->
   helpers.assertEqual q.config.taille, 9, "taille toujours relue"
   helpers.assertEqual Partie.serialiser(q), texte, "aller-retour stable"
 
+-- ==========================================================================
+-- Origine des pyramides de la Rithmomachie : memes regles que [Taille] /
+-- [Relief], ecrites seulement si le jeu les publie (config_archive).
+-- ==========================================================================
+
+ORIGINE1 = "R16+T25+T36+C49+C64"
+ORIGINE2 = "R1+R4+T9+T16+C25+C36"
+
+push helpers.runTest "serialiser : Origine1/Origine2 absentes -> aucune ligne en trop", ->
+  texte = Partie.serialiser ECHECS
+  helpers.assertEqual texte\find("[Origine1 ", 1, true), nil, "pas de ligne Origine1"
+  helpers.assertEqual texte\find("[Origine2 ", 1, true), nil, "pas de ligne Origine2"
+
+push helpers.runTest "aller-retour : Origine1/Origine2 preservees", ->
+  p = Partie.nouvelle {
+    jeu: "rithmomachia"
+    config: {machine: false, joueur: 1, niveau: 5, origine1: ORIGINE1, origine2: ORIGINE2}
+    coups: {"h15h14"}
+  }
+  texte = Partie.serialiser p
+  helpers.assertTrue texte\find("[Origine1 \"#{ORIGINE1}\"]", 1, true) ~= nil,
+    "ligne Origine1 ecrite (#{texte})"
+  helpers.assertTrue texte\find("[Origine2 \"#{ORIGINE2}\"]", 1, true) ~= nil,
+    "ligne Origine2 ecrite (#{texte})"
+  q = Partie.parser texte
+  helpers.assertTrue q ~= nil
+  helpers.assertEqual q.config.origine1, ORIGINE1, "origine du camp B relue comme chaine"
+  helpers.assertEqual q.config.origine2, ORIGINE2, "origine du camp N relue comme chaine"
+  helpers.assertEqual Partie.serialiser(q), texte, "aller-retour stable"
+
+push helpers.runTest "parser : en-tetes Origine absents -> config inchangee", ->
+  q = Partie.parser '[Jeu "rithmomachia"]\nCoups \n'
+  helpers.assertTrue q ~= nil
+  helpers.assertEqual q.config.origine1, nil, "pas d'origine B dans une archive ancienne"
+  helpers.assertEqual q.config.origine2, nil, "pas d'origine N dans une archive ancienne"
+
 os.exit 1 if not helpers.report results
 print "All tests passed"
