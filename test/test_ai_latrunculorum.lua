@@ -1664,7 +1664,7 @@ push(helpers.runTest("latrunculorum : fin par une seule pièce (Finis Ludi)", fu
   helpers.assertEqual(j:fin(), Latrunculorum.MAT, "2 pièces contre 1 : les Blancs gagnent")
   return helpers.assertEqual(j:vainqueur(), 1, "vainqueur = Blancs (1)")
 end))
-push(helpers.runTest("latrunculorum : le décompte final compte les pièces marquées (Finis Ludi)", function()
+push(helpers.runTest("latrunculorum : le décompte final ignore les pièces marquées (Finis Ludi)", function()
   local j = construire({
     {
       8,
@@ -1716,10 +1716,10 @@ push(helpers.runTest("latrunculorum : le décompte final compte les pièces marq
     j.src[idx(c[1], c[2])] = "m"
   end
   helpers.assertEqual(compte(j, 4), 3, "trois pièces noires marquées sur le plateau")
-  helpers.assertEqual(j:fin(), Latrunculorum.MAT, "1 active + 3 marquées = 4 pièces noires contre 2 blanches : victoire noire")
-  helpers.assertEqual(j:vainqueur(), 2, "vainqueur = Noirs")
+  helpers.assertEqual(j:fin(), -Latrunculorum.MAT, "1 active + 3 marquées = 4 pièces noires contre 2 blanches : victoire blanche")
+  helpers.assertEqual(j:vainqueur(), 1, "vainqueur = Blancs (le plus d'actives)")
   helpers.assertEqual(j:raison_fin(), "une seule piece", "la condition de fin reste basée sur les seules pièces actives")
-  return helpers.assertTrue(j:evaluer() > 0, "l'évaluation donne la victoire aux Noirs (" .. tostring(j:evaluer()) .. ")")
+  return helpers.assertTrue(j:evaluer() < 0, "l'évaluation donne la victoire aux Blancs (" .. tostring(j:evaluer()) .. ")")
 end))
 push(helpers.runTest("latrunculorum : nul après nul_apres demi-coups (Finis Ludi)", function()
   local j = construire({
@@ -2779,22 +2779,14 @@ fin_ref = function(j)
   end
   local t, opp = j.trait, 3 - j.trait
   local nt, no = 0, 0
-  local ct, co = 0, 0
   for i = 1, 64 do
-    local v = j.b[i]
-    if v == t then
+    if j.b[i] == t then
       nt = nt + 1
-      ct = ct + 1
-    elseif v == opp then
+    elseif j.b[i] == opp then
       no = no + 1
-      co = co + 1
-    elseif v == t + 2 then
-      ct = ct + 1
-    elseif v == opp + 2 then
-      co = co + 1
     end
   end
-  local resultat = (ct > co and Latrunculorum.MAT) or (ct < co and -Latrunculorum.MAT) or 0
+  local resultat = (nt > no and Latrunculorum.MAT) or (nt < no and -Latrunculorum.MAT) or 0
   if nt <= 1 or no <= 1 then
     return resultat, "une seule piece"
   end
@@ -2853,9 +2845,9 @@ evaluer_ref = function(j)
     elseif v == opp then
       s = s - 100
     elseif v == t + 2 then
-      s = s + (encercle_ref(j.b, i, opp) and 130 or 100)
+      s = s + (encercle_ref(j.b, i, opp) and 130 or 30)
     elseif v == opp + 2 then
-      s = s - (encercle_ref(j.b, i, t) and 130 or 100)
+      s = s - (encercle_ref(j.b, i, t) and 130 or 30)
     end
   end
   return s + 3 * (mobilite_ref(j, t) - mobilite_ref(j, opp))

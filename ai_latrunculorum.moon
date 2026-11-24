@@ -69,8 +69,9 @@
 --     capture par d'autres pieces de B) redevient active.
 --   * §6 Finis Ludi : fin quand l'un des deux camps a <= 1 piece ACTIVE, ou
 --     quand le joueur au trait n'a aucun coup legal ; gagnant = le plus de
---     pieces, ACTIVES ET MARQUEES encore sur le plateau (egalite = nul) ; nul
---     apres `nul_apres` demi-coups sans capture (parametre, defaut 60).
+--     pieces ACTIVES (egalite = nul) — les pieces marquees ne comptent ni pour
+--     la condition de fin ni pour le resultat ; nul apres `nul_apres`
+--     demi-coups sans capture (parametre, defaut 60).
 --   * §7 Interface : coup {type:"placement", x, y}, {type:"tour", depart,
 --     chemin, saute} ou {type:"retrait", x, y} ; `pieces_a_retirer`,
 --     `vainqueur`, `raison_fin`, `vers_clics`.
@@ -612,30 +613,22 @@ with {}
       return nil if @phase ~= 2
       t = @trait
       opp = 3 - t
-      -- Deux comptes distincts (§6) : `nt`/`no` ne retiennent que les pieces
-      -- ACTIVES, pour la condition « une seule piece ou moins » ; `ct`/`co`
-      -- ajoutent les pieces MARQUEES encore sur le plateau (codes t+2/opp+2),
-      -- car elles comptent pour leur camp dans le RESULTAT.
+      -- §6 : seules les pieces ACTIVES comptent, pour la condition « une seule
+      -- piece ou moins » COMME pour le RESULTAT ; les pieces marquees encore
+      -- sur le plateau (codes t+2/opp+2) ne comptent pour aucun camp.
       nt, no = 0, 0
-      ct, co = 0, 0
       for i = 1, 64
         v = @b[i]
         if v == t
           nt += 1
-          ct += 1
         elseif v == opp
           no += 1
-          co += 1
-        elseif v == t + 2
-          ct += 1
-        elseif v == opp + 2
-          co += 1
       if nt <= 1 or no <= 1
         @raison = "une seule piece"
-        return @_resultat ct, co
+        return @_resultat nt, no
       if not @coups_existe!
         @raison = "aucun coup"
-        return @_resultat ct, co
+        return @_resultat nt, no
       if @demi_sans_capture >= @nul_apres
         @raison = "nul"
         return 0
@@ -675,12 +668,11 @@ with {}
           elseif v == opp
             s -= 10 + bonus_centre i
         return s
-      -- materiel : une piece de plus vaut 100. Une piece MARQUEE encore sur
-      -- le plateau compte AUSSI 100 pour son camp dans le resultat (§6) ; la
-      -- vieille pondération 30/130 laissait une position finale gagnee (apres
-      -- decompte des marquees) evaluee comme perdue. On garde le leger bonus
-      -- de 30 quand la marque est encore reellement encerclée, mais jamais au
-      -- detriment de la valeur pleine de la piece.
+      -- materiel : une piece de plus vaut 100 ; une piece marquee encore
+      -- encercee mais pas retiree vaut 30 de plus (elle est perdue), une
+      -- marque adverse encercant une de nos pieces vaut 30 de moins. Les
+      -- marquees ne comptant pas au resultat (§6), on leur garde cette simple
+      -- pondération 30/130 et non la valeur pleine d'une piece active.
       s = 0
       for i = 1, 64
         v = @b[i]
@@ -689,9 +681,9 @@ with {}
         elseif v == opp
           s -= 100
         elseif v == t + 2
-          s += encercle_dans(@b, i, opp) and 130 or 100
+          s += encercle_dans(@b, i, opp) and 130 or 30
         elseif v == opp + 2
-          s -= encercle_dans(@b, i, t) and 130 or 100
+          s -= encercle_dans(@b, i, t) and 130 or 30
       -- un peu de mobilite (simples + sauts)
       s + 3 * (@mobilite(t) - @mobilite(opp))
 

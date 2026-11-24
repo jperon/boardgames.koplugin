@@ -85,7 +85,7 @@ Les marques « héritées » (`@src[i] == "j"`, issues de l'ancien régime de ca
 2. le joueur au trait n'a **aucun coup légal** (`raison_fin` = `"aucun coup"`) ;
 3. **60 demi-coups consécutifs sans capture** en phase 2 (`raison_fin` = `"nul"`) ; le seuil est le paramètre `nul_apres` de `Latrunculorum.nouveau {nul_apres: n}`, défaut 60.
 
-Le gagnant est celui qui a **le plus de pièces** ; égalité = nul. Les pièces **marquées encore sur le plateau comptent pour leur camp** dans ce décompte (codes 3 et 4), tandis que la condition « une seule pièce ou moins » du point 1 s'apprécie sur les seules pièces actives. `fin!` renvoie `MAT` / `-MAT` / `0` du point de vue du joueur au trait, `vainqueur!` donne `nil | 1 | 2 | "nul"`, et `raison_fin!` donne la raison ci-dessus. L'abandon est une action d'interface, pas du moteur.
+Le gagnant est celui qui a **le plus de pièces** ; égalité = nul. Les pièces **marquées ne comptent ni pour la condition « une seule pièce ou moins » du point 1 ni pour le décompte du vainqueur** : seules les pièces actives sont prises en compte. `fin!` renvoie `MAT` / `-MAT` / `0` du point de vue du joueur au trait, `vainqueur!` donne `nil | 1 | 2 | "nul"`, et `raison_fin!` donne la raison ci-dessus. L'abandon est une action d'interface, pas du moteur.
 
 ## 7. Interface attendue (`ai_latrunculorum.moon`)
 
