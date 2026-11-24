@@ -81,6 +81,7 @@
 import bxor from require "bit"
 import abs, floor from math
 import concat from table
+unpack or= table.unpack
 Zobrist = require "zobrist"
 
 MAT = 1000000
@@ -496,7 +497,7 @@ with {}
       for i, v in pairs @src
         src2[i] = v
       {
-        b: [v for v in *@b]
+        b: {unpack @b}
         src: src2
         trait: @trait
         phase: @phase

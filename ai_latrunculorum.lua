@@ -7,6 +7,7 @@ do
 end
 local concat
 concat = table.concat
+local unpack = unpack or table.unpack
 local Zobrist = require("zobrist")
 local MAT = 1000000
 local ZB = Zobrist.table(64, 5)
@@ -651,17 +652,9 @@ do
         src2[i] = v
       end
       return {
-        b = (function()
-          local _accum_0 = { }
-          local _len_0 = 1
-          local _list_0 = self.b
-          for _index_0 = 1, #_list_0 do
-            local v = _list_0[_index_0]
-            _accum_0[_len_0] = v
-            _len_0 = _len_0 + 1
-          end
-          return _accum_0
-        end)(),
+        b = {
+          unpack(self.b)
+        },
         src = src2,
         trait = self.trait,
         phase = self.phase,
