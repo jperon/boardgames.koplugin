@@ -23,7 +23,9 @@
 -- captures d'un coup de jeu, toute marque ADVERSE encore fraiche ("e") passe
 -- a "m" ; les marques creees par ce meme coup restent "e". Une marque fraiche
 -- est immobile, n'encercle pas et ne se saute pas comme les autres, mais elle
--- n'est ni retirable ni proposee dans `coups!`. Le drapeau `retire` et la
+-- n'est ni retirable ni proposee dans `coups!`. La marque devenue mure est
+-- enlevee a la fin du coup de l'adversaire, c'est-a-dire des le debut du tour
+-- de son proprietaire et avant le coup de celui-ci. Le drapeau `retire` et la
 -- regle « une seule piece retiree par tour » sont inchanges.
 --
 -- Regles implantees :
@@ -44,11 +46,11 @@
 --     A : une piece qui se deplace entre deux ennemis n'est pas capturee.
 --   * §4 Figurinae Captae Immobiles / Remotio : les pieces capturees sont
 --     MARQUEES (immobiles, elles ne capturent pas, n'encerclent pas et ne
---     peuvent pas etre sautees) et retirees plus tard, au debut du tour de A
---     SUIVANT celui qui les a capturees, une par tour, AVANT son prochain
---     coup. Une marque fraiche ("e") n'est donc pas retirable ; seule une
---     marque mature ("m") l'est, et elle le devient au coup de l'adversaire
---     qui suit la prise (voir « AGE DES MARQUES » plus haut).
+--     peuvent pas etre sautees) et retirees plus tard au debut du tour de leur
+--     PROPRIETAIRE (B), une par tour, AVANT son coup. Une marque fraiche ("e")
+--     n'est donc pas retirable ; seule une marque mature ("m") l'est, et elle
+--     le devient au coup de l'adversaire qui suit la prise, retrait applique
+--     des la fin de ce coup (voir « AGE DES MARQUES » plus haut).
 --   * §4bis Captures simultanees : si A capture plusieurs pieces de B d'un
 --     meme coup, UNE SEULE est retiree au retrait suivant, AU CHOIX de B, le
 --     proprietaire des pieces marquees (donc celui dont les pieces ont ete
@@ -57,18 +59,20 @@
 --     valides, `coups!` ne propose QUE des coups {type:"retrait", x, y}, un
 --     par piece eligible ; jouer un tel coup retire la piece et NE change pas
 --     le trait (c'est la suite du tour de B). S'il n'y a qu'une seule marque
---     valide, le retrait est automatique au coup suivant. LE DRAPEAU `retire`
+--     valide, le retrait est automatique au debut du tour suivant de B, avant
+--     son coup (applique a la fin du coup de l'adversaire). LE DRAPEAU `retire`
 --     garantit UNE SEULE piece retiree par tour : apres un retrait explicite,
 --     B joue son coup normalement et les marques restantes attendent le tour
 --     suivant de B.
 --   * §5 Liberatio : une piece de B encore marquee dont l'encerclement n'est
 --     plus reellement forme (l'un des deux encercleurs de A a lui-meme ete
 --     capture par d'autres pieces de B) redevient active.
---   * §6 Finis Ludi : fin quand le joueur au trait a <= 1 piece, ou aucun coup
---     legal, ou abandon ; gagnant = le plus de pieces (egalite = nul) ; nul
---     apres `nul_apres` demi-coups sans capture (parametre, defaut 60).
+--   * §6 Finis Ludi : fin quand l'un des deux camps a <= 1 piece, ou quand le
+--     joueur au trait n'a aucun coup legal ; gagnant = le plus de pieces
+--     (egalite = nul) ; nul apres `nul_apres` demi-coups sans capture
+--     (parametre, defaut 60).
 --   * §7 Interface : coup {type:"placement", x, y}, {type:"tour", depart,
---     chemin, prises} ou {type:"retrait", x, y} ; `pieces_a_retirer`,
+--     chemin, saute} ou {type:"retrait", x, y} ; `pieces_a_retirer`,
 --     `vainqueur`, `raison_fin`, `vers_clics`.
 --
 -- Le format de sauvegarde texte (`LATRUN 1 …`) est inchange : une sauvegarde
@@ -519,20 +523,26 @@ with {}
       for c in *encerclements(@b, d, t)
         @src[c] = "e"
         capture = true
-      -- §4.3 / §4bis : une marque valide unique est retiree automatiquement au
-      -- coup du joueur, SAUF s'il a deja retire une piece pendant ce tour
-      -- (drapeau `retire`) : une seule piece retiree par tour. Avec deux
-      -- marques ou plus, coups! n'autorisait que des retraits.
+      @liberer!
+      -- §4.3 : le retrait automatique a lieu au DEBUT du tour du proprietaire,
+      -- AVANT son coup. On change donc le trait AVANT de chercher la marque a
+      -- retirer : c'est le NOUVEAU joueur au trait qui enleve sa piece, ici a
+      -- la fin du coup de l'adversaire. `retire` retombe a faux a ce meme
+      -- changement de trait, puis est leve si le retrait a eu lieu (une seule
+      -- piece retiree par tour). Avec deux marques ou plus, coups! ne propose
+      -- que des coups `retrait` et rien n'est retire ici.
+      @trait = opp
+      @retire = false
       marques = @marques_valides!
-      if #marques == 1 and not @retire
+      if #marques == 1
         c = marques[1]
         @b[c] = 0
         @src[c] = nil
         capture = true
-      @liberer!
+        @retire = true
       @demi_sans_capture = capture and 0 or (@demi_sans_capture + 1)
-      @retire = false
-      @trait = opp
+      -- hachage recalcule APRES le retrait : la case videe et l'age retire
+      -- changent la position (et le compteur de nul n'y figure pas).
       @recalculer_hachage!
 
     annuler: =>
@@ -633,16 +643,33 @@ with {}
         n += #sauts_depuis(@b, i, couleur)
       n
 
-    -- Valeurs de tri des coups tueurs pour bg_search (les deux vues sont
-    -- coherentes : nombre de captures + centralite de la case d'arrivee).
+    -- Valeurs de tri des coups pour bg_search : un coup de tour qui cree un
+    -- SANDWICH (encerclement) passe EN PREMIER. `coup.prises` n'existe pas : le
+    -- saut ne capture jamais et ne doit pas recevoir de bonus. On teste les 4
+    -- voisins de la case d'arrivee directement sur @b, en deplacant la piece
+    -- puis en restaurant les DEUX cases, sans copier le plateau.
     valeur: (coup) =>
       if coup.type == "placement"
         return bonus_centre idx(coup.x, coup.y)
       if coup.type == "retrait"
         return 50 + bonus_centre idx(coup.x, coup.y)
-      n = coup.prises and #coup.prises or 0
-      n = 1 if n == 0 and coup.saute
-      100 * n + bonus_centre idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
+      i = idx(coup.depart[1], coup.depart[2])
+      d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
+      t = @trait
+      opp = 3 - t
+      vi, vd = @b[i], @b[d]
+      -- deplacement temporaire, sans copie ni changement de hachage
+      @b[i] = 0
+      @b[d] = t
+      n = 0
+      x, y = XI[d], YI[d]
+      for e in *DIRS
+        nx, ny = x + e[1], y + e[2]
+        continue unless dans(nx, ny)
+        v = idx(nx, ny)
+        n += 1 if @b[v] == opp and encercle_dans(@b, v, t)
+      @b[i], @b[d] = vi, vd
+      100 * n + bonus_centre d
 
     ordre: (coup) =>
       @valeur coup

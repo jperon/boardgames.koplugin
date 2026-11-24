@@ -239,29 +239,28 @@ push helpers.runTest "latrunculorum : retrait différé au 2e tour du propriéta
   helpers.assertEqual j.b[idx(4, 3)], 4, "la marque survit au 1er tour du noir"
   helpers.assertEqual #j\pieces_a_retirer!, 0, "toujours rien à retirer pour les blancs"
   -- coup des Blancs (ailleurs : l'encerclement doit tenir) : c'est CE coup
-  -- qui fait mûrir la marque du noir
+  -- qui fait mûrir la marque du noir et déclenche le retrait automatique
   cb = trouver j\coups!, {1, 1}, {1, 2}
   helpers.assertTrue cb != nil, "les blancs ont un coup : #{liste_cles j\coups!}"
   j\jouer cb
   helpers.assertEqual j.trait, 2, "retour au noir : début de son 2e tour"
-  helpers.assertEqual j.src[idx(4, 3)], "m", "la marque du noir est devenue MÛRE"
-  a_retirer = j\pieces_a_retirer!
-  helpers.assertEqual #a_retirer, 1, "une pièce à retirer au 2e tour du noir"
-  helpers.assertEqual a_retirer[1][1], 4, "x de la pièce à retirer"
-  helpers.assertEqual a_retirer[1][2], 3, "y de la pièce à retirer"
-  -- marque unique : le retrait est automatique avec son coup de jeu
+  helpers.assertEqual j.b[idx(4, 3)], 0, "la case est vide DÈS le retour du trait, avant tout coup noir"
+  helpers.assertEqual j.src[idx(4, 3)], nil, "sa marque est effacée"
+  helpers.assertTrue j.retire, "le noir ne retire pas une deuxième pièce ce tour"
+  helpers.assertEqual #j\pieces_a_retirer!, 0, "plus rien à retirer"
   for t in *j\coups!
-    helpers.assertEqual t.type, "tour", "une seule marque : des coups de jeu normaux"
+    helpers.assertEqual t.type, "tour", "le noir joue normalement : #{liste_cles j\coups!}"
+  -- annuler le coup BLANC qui a déclenché le retrait restaure la marque
+  j\annuler!
+  helpers.assertEqual j.b[idx(4, 3)], 4, "marque restaurée par annuler"
+  helpers.assertEqual j.src[idx(4, 3)], "e", "son âge « e » d'avant le coup blanc est restauré"
+  helpers.assertEqual j.trait, 1, "trait restauré (Blanc au trait)"
+  -- on rejoue ; le Noir joue alors son coup sur une case déjà vide
+  j\jouer cb
   cn = trouver j\coups!, {7, 8}, {7, 7}
   helpers.assertTrue cn != nil, "le noir a un coup à son 2e tour : #{liste_cles j\coups!}"
   j\jouer cn
-  helpers.assertEqual j.b[idx(4, 3)], 0, "la pièce est retirée au 2e tour du noir"
-  helpers.assertEqual j.src[idx(4, 3)], nil, "sa marque est effacée"
-  helpers.assertEqual #j\pieces_a_retirer!, 0, "plus rien à retirer"
-  j\annuler!
-  helpers.assertEqual j.b[idx(4, 3)], 4, "marque restaurée par annuler"
-  helpers.assertEqual j.src[idx(4, 3)], "m", "son âge « m » est restauré"
-  helpers.assertEqual j.trait, 2, "trait restauré par annuler"
+  helpers.assertEqual j.b[idx(4, 3)], 0, "la case reste vide après le coup du noir"
 
 -- ---------------------------------------------------------------------------
 -- §4bis : captures simultanées — une seule pièce retirée par tour, au choix du
@@ -325,12 +324,13 @@ push helpers.runTest "latrunculorum : captures simultanées, une seule pièce re
   helpers.assertFalse j.retire, "le drapeau retombe au changement de trait"
   helpers.assertTrue jouer_coup(j, trouver(j\coups!, {1, 3}, {1, 4})), "coup des Blancs"
   helpers.assertEqual j.trait, 2, "début du 3e tour du joueur 2"
-  -- au 3e tour du joueur 2, la marque restante part avec son coup
-  helpers.assertEqual #j\pieces_a_retirer!, 1, "une seule pièce à retirer au 3e tour"
+  -- au 3e tour du joueur 2, la dernière marque a déjà été retirée par le coup
+  -- blanc précédent, avant son coup
+  helpers.assertEqual #j\pieces_a_retirer!, 0, "plus rien à retirer au 3e tour"
   for c in *j\coups!
-    helpers.assertEqual c.type, "tour", "une seule marque : des coups de jeu normaux"
+    helpers.assertEqual c.type, "tour", "des coups de jeu normaux"
   helpers.assertTrue jouer_coup(j, trouver(j\coups!, {7, 7}, {7, 6})), "coup des Noirs"
-  helpers.assertEqual compte(j, 4), 0, "la dernière marque est retirée automatiquement au 3e tour"
+  helpers.assertEqual compte(j, 4), 0, "la dernière marque a été retirée avant le coup des Noirs"
   -- le coup de retrait est annulable comme un coup de jeu
   j2 = construire specs, 1
   j2\jouer trouver(j2\coups!, {4, 5}, {4, 4})
@@ -448,11 +448,9 @@ push helpers.runTest "latrunculorum : annulation par contre-sandwich (Liberatio 
   helpers.assertEqual #j\pieces_a_retirer!, 0, "toujours rien à retirer pour le blanc"
   j\jouer trouver(j\coups!, {8, 8}, {8, 7})
   helpers.assertEqual j.trait, 1, "retour aux blancs"
-  helpers.assertEqual j.src[idx(4, 2)], "m", "la marque fraîche du blanc a mûri"
-  a2 = j\pieces_a_retirer!
-  helpers.assertEqual #a2, 1, "la marque du blanc est retirable à son 2e tour"
-  helpers.assertEqual a2[1][1], 4, "x de la pièce à retirer"
-  helpers.assertEqual a2[1][2], 2, "y de la pièce à retirer"
+  helpers.assertEqual j.b[idx(4, 2)], 0, "la marque mûre du blanc a été retirée avant son coup"
+  helpers.assertEqual j.src[idx(4, 2)], nil, "sa marque est effacée"
+  helpers.assertEqual #j\pieces_a_retirer!, 0, "plus rien à retirer"
   -- retour en arrière coup par coup jusqu'à la position initiale
   j\annuler!
   helpers.assertEqual j.b[idx(4, 2)], 3, "le blanc (4,2) est de nouveau marqué"
@@ -638,10 +636,17 @@ push helpers.runTest "latrunculorum : la marque héritée « j » en (3,2) est r
   helpers.assertEqual #j\marques_valides!, 1, "la marque « j » est valide"
   a_retirer = j\pieces_a_retirer![1]
   helpers.assertEqual "#{a_retirer[1]},#{a_retirer[2]}", "3,2", "à retirer en (3,2)"
-  -- Premier coup des Blancs : le retrait est automatique (marque unique).
+  -- Le Blanc joue : la marque « j » reste pendant le tour du Noir.
   c = trouver j\coups!, {8, 4}, {7, 4}
   j\jouer c
-  helpers.assertEqual j.b[idx(3, 2)], 0, "la pièce (3,2) est retirée après le coup"
+  helpers.assertEqual j.trait, 2, "aux Noirs"
+  helpers.assertEqual j.b[idx(3, 2)], 3, "la marque « j » reste pendant le tour du Noir"
+  -- Le Noir joue : dès le retour du trait aux Blancs, la marque est retirée.
+  cn = j\coups![1]
+  helpers.assertEqual cn.type, "tour", "le Noir joue normalement"
+  j\jouer cn
+  helpers.assertEqual j.trait, 1, "retour aux Blancs"
+  helpers.assertEqual j.b[idx(3, 2)], 0, "la pièce (3,2) est retirée avant le coup des Blancs"
   helpers.assertEqual j.src[idx(3, 2)], nil, "sa marque est effacée"
 
 -- ---------------------------------------------------------------------------
@@ -795,6 +800,117 @@ push helpers.runTest "latrunculorum : exporter!/importer, aller-retour sur 50 pa
       j2\annuler!
       helpers.assertEqual "#{j.h1},#{j.h2}", "#{j2.h1},#{j2.h2}", "annuler (partie #{partie})"
       helpers.assertEqual liste_cles(j2\coups!), liste_cles(j\coups!), "coups apres annuler (partie #{partie})"
+
+-- ---------------------------------------------------------------------------
+-- Retrait automatique au DEBUT du tour du proprietaire : la piece marquee est
+-- enlevee a la fin du coup de l'adversaire, des que le trait revient au
+-- proprietaire, et NON pendant le coup de ce dernier (bug corrige).
+-- ---------------------------------------------------------------------------
+POS_RETRAIT = {
+  {5, 4, 1}, {7, 5, 1}, {6, 5, 2}, {6, 6, 2}
+  {8, 8, 2}, {1, 1, 2}, {1, 8, 1}, {8, 1, 1}
+}
+
+etat_complet = (j) ->
+  ages = {}
+  for i, v in pairs j.src
+    ages[#ages + 1] = "#{i}:#{v}"
+  table.sort ages
+  "#{concat j.b, ","}|#{j.trait}|#{j.phase}|#{j.demi_sans_capture}|#{j.retire and 1 or 0}|#{j.h1},#{j.h2}|#{concat ages, ";"}"
+
+push helpers.runTest "latrunculorum : retrait automatique dès le retour du trait, avant le coup du propriétaire", ->
+  j = construire POS_RETRAIT, 1
+  c = trouver j\coups!, {5, 4}, {5, 5}
+  helpers.assertTrue c != nil, "e4->e5 est légal : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual j.trait, 2, "aux Noirs"
+  helpers.assertEqual j.b[idx(6, 5)], 4, "le noir f5 (6,5) est marqué"
+  helpers.assertEqual j.src[idx(6, 5)], "e", "marque fraîche"
+  helpers.assertEqual j.demi_sans_capture, 0, "le sandwich remet le compteur à zéro"
+  -- 1er tour du Noir : la marque fraîche n'impose rien et n'est pas retirée
+  cn = trouver j\coups!, {8, 8}, {8, 7}
+  helpers.assertTrue cn != nil, "le Noir a un coup à son 1er tour"
+  j\jouer cn
+  helpers.assertEqual j.b[idx(6, 5)], 4, "la marque fraîche survit au 1er tour du Noir"
+  helpers.assertEqual j.demi_sans_capture, 1, "un demi-coup sans capture"
+  -- Le Blanc joue : la marque mûrit puis est retirée AVANT le coup du Noir
+  avant = etat_complet j
+  cb = trouver j\coups!, {1, 8}, {1, 7}
+  helpers.assertTrue cb != nil, "le Blanc a un coup : #{liste_cles j\coups!}"
+  j\jouer cb
+  helpers.assertEqual j.trait, 2, "le trait est de nouveau aux Noirs"
+  helpers.assertEqual j.b[idx(6, 5)], 0, "la case est VIDE dès le retour du trait, avant tout coup noir"
+  helpers.assertEqual j.src[idx(6, 5)], nil, "la marque est effacée"
+  helpers.assertTrue j.retire, "le Noir ne peut pas retirer une 2e pièce ce tour"
+  helpers.assertEqual j.demi_sans_capture, 0, "le retrait automatique compte comme une capture"
+  helpers.assertEqual #j\pieces_a_retirer!, 0, "rien de plus à retirer"
+  -- hachage recalculé APRÈS le retrait (comparaison avec la position finale reconstruite)
+  final = construire {
+    {5, 5, 1}, {7, 5, 1}, {1, 7, 1}, {8, 1, 1}
+    {6, 6, 2}, {8, 7, 2}, {1, 1, 2}
+  }, 2
+  helpers.assertEqual "#{j.h1},#{j.h2}", "#{final.h1},#{final.h2}",
+    "le hachage est recalculé après le retrait"
+  -- fin! compte les pièces restantes, après le retrait
+  helpers.assertEqual j\fin!, nil, "la partie continue après le retrait"
+  -- annulation exacte : b, src, retire, demi_sans_capture, trait et hachage
+  j\annuler!
+  helpers.assertEqual etat_complet(j), avant,
+    "annuler! restaure b, src, retire, demi_sans_capture, trait et hachage"
+
+-- Deux marques mûres : le mecanisme des coups `retrait` reste INCHANGE (aucun
+-- retrait automatique, un coup par piece, le trait ne change pas).
+POS_DOUBLE = {
+  {5, 4, 1}, {7, 5, 1}, {3, 5, 1}
+  {6, 5, 2}, {4, 5, 2}, {6, 6, 2}
+  {8, 8, 2}, {1, 1, 2}, {1, 8, 1}, {8, 1, 1}
+}
+
+push helpers.runTest "latrunculorum : deux marques mûres gardent les coups retrait et le trait", ->
+  j = construire POS_DOUBLE, 1
+  j\jouer trouver(j\coups!, {5, 4}, {5, 5})
+  helpers.assertEqual compte(j, 4), 2, "deux noirs marqués d'un coup"
+  helpers.assertEqual j.src[idx(4, 5)], "e", "marque fraîche (4,5)"
+  helpers.assertEqual j.src[idx(6, 5)], "e", "marque fraîche (6,5)"
+  j\jouer trouver(j\coups!, {8, 8}, {8, 7})
+  helpers.assertEqual compte(j, 4), 2, "les deux marques survivent au 1er tour du Noir"
+  j\jouer trouver(j\coups!, {1, 8}, {1, 7})
+  helpers.assertEqual j.trait, 2, "retour au Noir"
+  helpers.assertEqual compte(j, 4), 2, "DEUX marques : aucun retrait automatique"
+  retraits = j\coups!
+  helpers.assertEqual #retraits, 2, "un coup retrait par marque"
+  for c in *retraits
+    helpers.assertEqual c.type, "retrait", "seuls des retraits : #{liste_cles retraits}"
+  j\jouer retraits[1]
+  helpers.assertEqual compte(j, 4), 1, "une seule pièce retirée"
+  helpers.assertEqual j.trait, 2, "le retrait ne change PAS le trait"
+  helpers.assertTrue j.retire, "drapeau retire levé"
+  -- le coup de jeu du Noir ne retire pas la seconde marque
+  j\jouer trouver(j\coups!, {8, 7}, {8, 6})
+  helpers.assertEqual compte(j, 4), 1, "la 2e marque reste jusqu'au tour suivant"
+  helpers.assertEqual j.trait, 1, "trait aux Blancs"
+  helpers.assertFalse j.retire, "retire retombe au changement de trait"
+  -- coup des Blancs : la dernière marque part dès le retour du trait aux Noirs
+  j\jouer trouver(j\coups!, {1, 7}, {1, 6})
+  helpers.assertEqual j.trait, 2, "retour au Noir"
+  helpers.assertEqual compte(j, 4), 0, "la dernière marque est enlevée avant le coup du Noir"
+  helpers.assertTrue j.retire, "drapeau retire levé pour ce tour"
+
+-- Ordre des coups (point 4) : un coup qui crée un SANDWICH passe avant un saut,
+-- qui ne capture jamais. `coup.prises` n'existe pas ; `valeur` teste le plateau
+-- en place et le restitue exactement.
+push helpers.runTest "latrunculorum : valeur — le sandwich d'abord, le saut sans bonus", ->
+  j = construire {{5, 4, 1}, {7, 5, 1}, {6, 5, 2}, {1, 1, 1}, {2, 1, 1}, {8, 8, 2}, {1, 8, 2}}, 1
+  sandwich = trouver j\coups!, {5, 4}, {5, 5}
+  saut = trouver j\coups!, {1, 1}, {3, 1}
+  helpers.assertTrue sandwich != nil, "le coup sandwich existe : #{liste_cles j\coups!}"
+  helpers.assertTrue saut != nil, "le saut existe : #{liste_cles j\coups!}"
+  plateau = concat j.b, ","
+  vs = j\valeur sandwich
+  vj = j\valeur saut
+  helpers.assertEqual concat(j.b, ","), plateau, "valeur restitue le plateau exactement"
+  helpers.assertTrue vs > vj, "le sandwich (#{vs}) passe avant le saut (#{vj})"
+  helpers.assertTrue vj < 100, "le saut n'a pas le bonus de capture 100 : #{vj}"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
