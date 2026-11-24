@@ -55,17 +55,17 @@ Autrement dit, le retrait a lieu au tour **suivant** du propriétaire de la piè
 | `"m"` | marque **mûre** | oui | oui |
 | `"j"` | héritage ancien (ancien régime de capture par saut) | non (toujours valide) | oui |
 
-Dans `jouer`, pour un coup `{type: "tour"}` du joueur `t`, **avant** de calculer `encerclements`, toutes les marques **adverses** (code `opp + 2`) qui étaient présentes avant ce coup et dont `src` vaut `"e"` passent à `"m"`. Les marques créées par ce même coup restent `"e"`. Le drapeau `retire` et la règle « une seule pièce retirée par tour » sont inchangés.
+Dans `jouer`, pour un coup `{type: "tour"}` du joueur `t`, **avant** de calculer `encerclements`, toutes les marques **adverses** (code `opp + 2`) qui étaient présentes avant ce coup et dont `src` vaut `"e"` passent à `"m"`. Les marques créées par ce même coup restent `"e"`. Le drapeau `retire` et la règle « une seule pièce retirée par tour » sont inchangés. Le retrait automatique est appliqué **à la fin de ce coup**, après le changement de trait (`@trait = opp`) : dès que le trait revient au propriétaire de la marque, celui-ci enlève sa pièce avant de jouer.
 
 1. Une pièce marquée reste **sur le plateau** : elle n'est pas encore retirée.
 2. Tant qu'elle est marquée : **immobile** (elle ne figure pas parmi les pièces de son camp dans `coups!`), elle **ne capture pas**, elle **n'encercle pas** (§3), elle **ne peut pas être sautée** (`sauts_depuis` exige `w[...] == t`, un code marqué valant `t + 2`) et on **ne peut pas se poser dessus** (une case marquée n'est pas vide). Une marque fraîche est en outre **ni retirable ni proposée dans `coups!`**.
-3. Elle est retirée **au début du tour suivant de son propriétaire**, avant son coup ; la pièce est d'abord mûre (`"m"` ou `"j"`), une marque fraîche (`"e"`) est ignorée.
+3. Elle est retirée **au début du tour suivant de son propriétaire, avant son coup** — concrètement à la fin du coup de l'adversaire, dès que le trait revient au propriétaire ; la pièce est d'abord mûre (`"m"` ou `"j"`), une marque fraîche (`"e"`) est ignorée. Le hachage est recalculé après ce retrait.
 4. `marques_valides!` renvoie les cases du joueur au trait dont la marque est **mûre** (`"m"` encore réellement encerclée, ou `"j"`) ; `pieces_a_retirer!` renvoie les mêmes cases sous forme `{x, y}`, pour l'interface. Une marque fraîche n'y figure pas.
 5. `liberer!` (§5) s'applique aux marques fraîches **et** mûres : la libération par contre-sandwich reste possible dès le tour suivant la prise.
 6. **Une seule pièce retirée par tour** : le drapeau interne `retire` le garantit.
-   - S'il y a **une seule** marque valide, le retrait est automatique, appliqué pendant le coup du joueur.
+   - S'il y a **une seule** marque valide, le retrait est automatique **au début du tour du propriétaire, avant son coup** (appliqué à la fin du coup de l'adversaire, après le changement de trait) : la case est déjà vide quand le joueur reçoit la main.
    - S'il y en a **deux ou plus**, `coups!` ne propose **que** des coups `{type: "retrait", x, y}` — un par pièce éligible. Jouer un tel coup retire la pièce **sans changer le trait** (c'est la suite du tour du joueur) et positionne `retire`. Les marques restantes attendront le tour suivant du joueur.
-   - Dans les deux cas, `jouer` remet `retire` à faux au moment du changement de trait : le joueur joue alors son coup normal, et la pièce suivante ne partira qu'à son prochain tour.
+   - Dans les deux cas, `jouer` remet `retire` à faux au moment du changement de trait, puis le lève si le retrait automatique a eu lieu : le joueur joue alors son coup normal, et la pièce suivante ne partira qu'à son prochain tour.
 7. Un retrait est un coup à part entière : il est poussé sur la pile d'annulation et annulable par `annuler!`.
 8. Le compteur de nul `demi_sans_capture` n'est remis à zéro que par le coup de jeu qui déclenche une capture (retrait automatique compris) ; un coup `{type: "retrait", ...}` rend plus tôt et ne touche pas au compteur.
 

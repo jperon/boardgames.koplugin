@@ -167,21 +167,33 @@ push helpers.runTest "ui latrunculorum : choix du retrait par tap", ->
   helpers.assertEqual etat.jeu.trait, 2, "là le tour passe à l'adversaire"
 
 -- 6bis. Le message « Retirez vos pièces capturées. » ne doit apparaître que
---       s'il y a une pièce RÉELLEMENT retirable (marque mûre) : une marque
---       fraîche attend encore un tour.
-push helpers.runTest "ui latrunculorum : message de retrait seulement s'il y a une pièce à retirer", ->
+--       si un TAP peut effectivement retirer : une marque fraîche attend encore
+--       un tour, et une marque mûre unique a déjà été enlevée par le moteur.
+push helpers.runTest "ui latrunculorum : message de retrait — fraîche, mûre unique, vrai choix", ->
   etat = construire {{2, 3, 2}, {4, 3, 2}, {1, 1, 1}, {7, 7, 1}, {8, 1, 2}, {8, 8, 2}, {3, 3, 3}}, 1
   etat.jeu.src[idx(3, 3)] = "e"
   helpers.assertEqual #etat.jeu\pieces_a_retirer!, 0, "marque fraîche : rien à retirer"
   txt = Logique.etat_texte etat
   helpers.assertTrue (txt\find "Retirez vos pièces capturées") == nil,
     "PAS de message de retrait pour une marque fraîche : #{txt}"
-  -- la marque mûre, elle, est retirée et le message revient
+  -- Une marque mûre unique est enlevée automatiquement par le moteur : aucun
+  -- tap ne peut retirer, donc toujours pas de message.
   etat.jeu.src[idx(3, 3)] = "m"
   helpers.assertEqual #etat.jeu\pieces_a_retirer!, 1, "marque mûre : une pièce à retirer"
+  helpers.assertEqual #Logique.retraits(etat), 0, "mais aucun coup retrait (marque unique)"
   txt2 = Logique.etat_texte etat
-  helpers.assertTrue (txt2\find "Retirez vos pièces capturées") != nil,
-    "message présent quand la pièce est retirable : #{txt2}"
+  helpers.assertTrue (txt2\find "Retirez vos pièces capturées") == nil,
+    "PAS de message pour une marque unique : #{txt2}"
+  -- Avec deux marques, un vrai choix de retrait existe : le message revient.
+  etat.jeu.b[idx(3, 5)] = 3
+  etat.jeu.b[idx(2, 5)] = 2
+  etat.jeu.b[idx(4, 5)] = 2
+  etat.jeu.src[idx(3, 5)] = "m"
+  etat.jeu\recalculer_hachage!
+  helpers.assertEqual #Logique.retraits(etat), 2, "deux coups retrait"
+  txt3 = Logique.etat_texte etat
+  helpers.assertTrue (txt3\find "Retirez vos pièces capturées") != nil,
+    "message présent quand un tap peut retirer : #{txt3}"
 
 -- 7. Fin de partie : texte de fin avec vainqueur et raison.
 push helpers.runTest "ui latrunculorum : message de fin (vainqueur + raison)", ->
@@ -465,6 +477,63 @@ push helpers.runTest "ui latrunculorum : vraie sauvegarde de l'utilisateur rejou
   r2 = def.tap 7, 4
   helpers.assertTrue r2, "(8,4)->(7,4) joué au tap"
   helpers.assertEqual def.coups_joues!, avant + 1, "le coup est bien dans l'historique du moteur"
+
+-- ---------------------------------------------------------------------------
+-- Sequence complete de l'interface : apres la capture blanche, le tour du Noir,
+-- le tour du Blanc, la case marquee est vide DES LE RETOUR DU TRAIT aux Noirs,
+-- et un tap noir peut y jouer. Le message « Retirez » n'apparait que lorsqu'un
+-- tap peut effectivement retirer une piece.
+-- ---------------------------------------------------------------------------
+push helpers.runTest "ui latrunculorum : tap sur la case libérée par le retrait automatique", ->
+  etat = construire {
+    {5, 4, 1}, {7, 5, 1}, {6, 5, 2}, {6, 6, 2}
+    {8, 8, 2}, {1, 1, 2}, {1, 8, 1}, {8, 1, 1}
+  }, 1
+  j = etat.jeu
+  -- Blanc e4->e5 marque le noir f5 (6,5)
+  r = Logique.tap etat, 5, 4
+  helpers.assertFalse r.joue, "sélection du blanc"
+  r = Logique.tap etat, 5, 5
+  helpers.assertTrue r.joue, "e4->e5 joué au tap"
+  helpers.assertEqual j.b[idx(6, 5)], 4, "noir f5 marqué"
+  -- 1er tour du Noir
+  Logique.tap etat, 8, 8
+  r = Logique.tap etat, 8, 7
+  helpers.assertTrue r.joue, "1er coup du Noir"
+  helpers.assertEqual j.b[idx(6, 5)], 4, "le noir marqué est toujours là"
+  -- Blanc joue : le retrait automatique vide (6,5) avant le coup du Noir
+  Logique.tap etat, 1, 8
+  r = Logique.tap etat, 1, 7
+  helpers.assertTrue r.joue, "coup du Blanc"
+  helpers.assertEqual j.trait, 2, "trait aux Noirs"
+  helpers.assertEqual j.b[idx(6, 5)], 0, "case (6,5) vidée dès le retour du trait"
+  helpers.assertTrue (Logique.etat_texte(etat)\find "Retirez") == nil,
+    "aucun message « Retirez » : aucun retrait n'est jouable"
+  -- un tap noir sur cette case vide, depuis le voisin (6,6), réussit
+  r = Logique.tap etat, 6, 6
+  helpers.assertFalse r.joue, "sélection du noir voisin"
+  r = Logique.tap etat, 6, 5
+  helpers.assertTrue r.joue, "le Noir joue sur la case libérée"
+  helpers.assertEqual j.b[idx(6, 5)], 2, "pièce noire sur la case libérée"
+
+push helpers.runTest "ui latrunculorum : « Retirez » seulement si un tap peut retirer", ->
+  -- Une marque mûre unique est retirée automatiquement par le moteur : il n'y
+  -- a aucun coup retrait à proposer, donc aucun message ne doit apparaître.
+  etat = construire {{2, 3, 2}, {4, 3, 2}, {3, 3, 3}, {1, 1, 1}, {7, 7, 1}, {8, 1, 2}, {8, 8, 2}}, 1
+  etat.jeu.src[idx(3, 3)] = "m"
+  etat.jeu\recalculer_hachage!
+  helpers.assertEqual #etat.jeu\pieces_a_retirer!, 1, "une marque mûre"
+  helpers.assertEqual #Logique.retraits(etat), 0, "aucun coup retrait (marque unique)"
+  txt = Logique.etat_texte etat
+  helpers.assertTrue (txt\find "Retirez") == nil, "pas de message « Retirez » : #{txt}"
+  -- Dès qu'un vrai choix de retrait existe, le message apparaît.
+  etat2 = construire {{2, 3, 2}, {4, 3, 2}, {2, 5, 2}, {4, 5, 2}, {3, 3, 3}, {3, 5, 3}, {1, 1, 1}, {7, 7, 1}, {8, 1, 2}, {8, 8, 2}}, 1
+  etat2.jeu.src[idx(3, 3)] = "m"
+  etat2.jeu.src[idx(3, 5)] = "m"
+  etat2.jeu\recalculer_hachage!
+  helpers.assertEqual #Logique.retraits(etat2), 2, "deux coups retrait"
+  txt2 = Logique.etat_texte etat2
+  helpers.assertTrue (txt2\find "Retirez") != nil, "message « Retirez » avec un vrai choix : #{txt2}"
 
 os.exit 1 if not helpers.report results
 print "All tests passed"
