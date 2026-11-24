@@ -385,6 +385,39 @@ with {}
     -- deja retire une piece pendant ce tour, il doit d'abord en retirer une
     -- (un coup par marque eligible) ; sinon ses coups de jeu sont les
     -- deplacements simples et les sauts simples.
+    -- Existe-t-il au moins un coup legal ? Meme logique que `coups`, mais SANS
+    -- construire les coups : `fin` n'a besoin que du resultat vrai/faux et
+    -- allouait a chaque noeud des dizaines de tables jetees aussitot.
+    coups_existe: =>
+      if @phase == 1
+        for i = 1, 64
+          return true if @b[i] == 0
+        return false
+      t = @trait
+      code = t + 2
+      opp = 3 - t
+      nm = 0
+      for i = 1, 64
+        continue unless @b[i] == code
+        s = @src[i]
+        continue if s == "e"
+        if s == "j" or encercle_dans(@b, i, opp)
+          nm += 1
+          return true if nm >= 2 and not @retire
+      return true if nm >= 2 and not @retire
+      for i = 1, 64
+        continue unless @b[i] == t
+        x, y = XI[i], YI[i]
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          continue unless dans nx, ny
+          j = idx nx, ny
+          return true if @b[j] == 0
+          if @b[j] == t
+            lx, ly = nx + d[1], ny + d[2]
+            return true if dans(lx, ly) and @b[idx(lx, ly)] == 0
+      false
+
     coups: =>
       out = {}
       if @phase == 1
@@ -399,22 +432,38 @@ with {}
         for i in *marques
           out[#out + 1] = {type: "retrait", x: XI[i], y: YI[i]}
         return out
+      -- Generation directe : les listes intermediaires de `simples_depuis` /
+      -- `sauts_depuis` etaient allouees pour chaque piece, a chaque noeud.
+      -- Ordre strictement identique : pour chaque piece, les 4 simples puis
+      -- les 4 sauts, dans l'ordre de DIRS.
       for i = 1, 64
         continue unless @b[i] == t
-        depart = {XI[i], YI[i]}
-        for d in *simples_depuis(@b, i, t)
-          out[#out + 1] = {
-            type: "tour"
-            depart: {depart[1], depart[2]}
-            chemin: {{XI[d], YI[d]}}
-          }
-        for h in *sauts_depuis(@b, i, t)
-          out[#out + 1] = {
-            type: "tour"
-            depart: {depart[1], depart[2]}
-            chemin: {{XI[h.dest], YI[h.dest]}}
-            saute: {XI[h.saute], YI[h.saute]}
-          }
+        x, y = XI[i], YI[i]
+        depart = {x, y}
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          if dans(nx, ny)
+            dest = idx nx, ny
+            if @b[dest] == 0
+              out[#out + 1] = {
+                type: "tour"
+                depart: {depart[1], depart[2]}
+                chemin: {{XI[dest], YI[dest]}}
+              }
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          if dans(nx, ny) and @b[idx(nx, ny)] == t
+            lx, ly = nx + d[1], ny + d[2]
+            if dans(lx, ly)
+              dest = idx lx, ly
+              if @b[dest] == 0
+                saute = idx nx, ny
+                out[#out + 1] = {
+                  type: "tour"
+                  depart: {depart[1], depart[2]}
+                  chemin: {{XI[dest], YI[dest]}}
+                  saute: {XI[saute], YI[saute]}
+                }
       out
 
     -- Coups qui creent au moins une nouvelle marque (sandwich) : ils font
@@ -583,7 +632,7 @@ with {}
       if nt <= 1 or no <= 1
         @raison = "une seule piece"
         return @_resultat nt, no
-      if #@coups! == 0
+      if not @coups_existe!
         @raison = "aucun coup"
         return @_resultat nt, no
       if @demi_sans_capture >= @nul_apres

@@ -443,6 +443,87 @@ do
       end
       return res
     end,
+    coups_existe = function(self)
+      if self.phase == 1 then
+        for i = 1, 64 do
+          if self.b[i] == 0 then
+            return true
+          end
+        end
+        return false
+      end
+      local t = self.trait
+      local code = t + 2
+      local opp = 3 - t
+      local nm = 0
+      for i = 1, 64 do
+        local _continue_0 = false
+        repeat
+          if not (self.b[i] == code) then
+            _continue_0 = true
+            break
+          end
+          local s = self.src[i]
+          if s == "e" then
+            _continue_0 = true
+            break
+          end
+          if s == "j" or encercle_dans(self.b, i, opp) then
+            nm = nm + 1
+            if nm >= 2 and not self.retire then
+              return true
+            end
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
+      end
+      if nm >= 2 and not self.retire then
+        return true
+      end
+      for i = 1, 64 do
+        local _continue_0 = false
+        repeat
+          if not (self.b[i] == t) then
+            _continue_0 = true
+            break
+          end
+          local x, y = XI[i], YI[i]
+          for _index_0 = 1, #DIRS do
+            local _continue_1 = false
+            repeat
+              local d = DIRS[_index_0]
+              local nx, ny = x + d[1], y + d[2]
+              if not (dans(nx, ny)) then
+                _continue_1 = true
+                break
+              end
+              local j = idx(nx, ny)
+              if self.b[j] == 0 then
+                return true
+              end
+              if self.b[j] == t then
+                local lx, ly = nx + d[1], ny + d[2]
+                if dans(lx, ly) and self.b[idx(lx, ly)] == 0 then
+                  return true
+                end
+              end
+              _continue_1 = true
+            until true
+            if not _continue_1 then
+              break
+            end
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
+      end
+      return false
+    end,
     coups = function(self)
       local out = { }
       if self.phase == 1 then
@@ -479,47 +560,62 @@ do
             _continue_0 = true
             break
           end
+          local x, y = XI[i], YI[i]
           local depart = {
-            XI[i],
-            YI[i]
+            x,
+            y
           }
-          local _list_0 = simples_depuis(self.b, i, t)
-          for _index_0 = 1, #_list_0 do
-            local d = _list_0[_index_0]
-            out[#out + 1] = {
-              type = "tour",
-              depart = {
-                depart[1],
-                depart[2]
-              },
-              chemin = {
-                {
-                  XI[d],
-                  YI[d]
+          for _index_0 = 1, #DIRS do
+            local d = DIRS[_index_0]
+            local nx, ny = x + d[1], y + d[2]
+            if dans(nx, ny) then
+              local dest = idx(nx, ny)
+              if self.b[dest] == 0 then
+                out[#out + 1] = {
+                  type = "tour",
+                  depart = {
+                    depart[1],
+                    depart[2]
+                  },
+                  chemin = {
+                    {
+                      XI[dest],
+                      YI[dest]
+                    }
+                  }
                 }
-              }
-            }
+              end
+            end
           end
-          local _list_1 = sauts_depuis(self.b, i, t)
-          for _index_0 = 1, #_list_1 do
-            local h = _list_1[_index_0]
-            out[#out + 1] = {
-              type = "tour",
-              depart = {
-                depart[1],
-                depart[2]
-              },
-              chemin = {
-                {
-                  XI[h.dest],
-                  YI[h.dest]
-                }
-              },
-              saute = {
-                XI[h.saute],
-                YI[h.saute]
-              }
-            }
+          for _index_0 = 1, #DIRS do
+            local d = DIRS[_index_0]
+            local nx, ny = x + d[1], y + d[2]
+            if dans(nx, ny) and self.b[idx(nx, ny)] == t then
+              local lx, ly = nx + d[1], ny + d[2]
+              if dans(lx, ly) then
+                local dest = idx(lx, ly)
+                if self.b[dest] == 0 then
+                  local saute = idx(nx, ny)
+                  out[#out + 1] = {
+                    type = "tour",
+                    depart = {
+                      depart[1],
+                      depart[2]
+                    },
+                    chemin = {
+                      {
+                        XI[dest],
+                        YI[dest]
+                      }
+                    },
+                    saute = {
+                      XI[saute],
+                      YI[saute]
+                    }
+                  }
+                end
+              end
+            end
           end
           _continue_0 = true
         until true
@@ -738,7 +834,7 @@ do
         self.raison = "une seule piece"
         return self:_resultat(nt, no)
       end
-      if #self:coups() == 0 then
+      if not self:coups_existe() then
         self.raison = "aucun coup"
         return self:_resultat(nt, no)
       end
