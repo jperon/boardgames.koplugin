@@ -147,7 +147,7 @@ do
     end
     return cases, liberties
   end
-  _with_0.retirer = function(self, x, y)
+  _with_0.retirer = function(self, x, y, retires)
     local n, adverse = 0, 3 - self.joueur
     for nx = x - 1, x + 1 do
       for ny = y - 1, y + 1 do
@@ -172,6 +172,12 @@ do
               local cx, cy
               cx, cy = _des_0[1], _des_0[2]
               self.plateau[cy][cx] = 0
+              if retires then
+                retires[#retires + 1] = {
+                  cx,
+                  cy
+                }
+              end
             end
             n = n + #cases
           end
@@ -213,17 +219,25 @@ do
     if self.plateau[y][x] ~= 0 then
       return nil, "occupée"
     end
-    local sauvegarde = self.plateau
-    self.plateau = self:copier()
-    self.plateau[y][x] = self.joueur
-    self:retirer(x, y)
+    local plateau = self.plateau
+    plateau[y][x] = self.joueur
+    local retires = { }
+    self:retirer(x, y, retires)
     local _, liberties = self:groupe(x, y)
+    local deja_vue = false
+    if #liberties > 0 then
+      deja_vue = self.vues[self:cle()]
+    end
+    for _index_0 = 1, #retires do
+      local _des_0 = retires[_index_0]
+      local cx, cy
+      cx, cy = _des_0[1], _des_0[2]
+      plateau[cy][cx] = 3 - self.joueur
+    end
+    plateau[y][x] = 0
     if #liberties == 0 then
-      self.plateau = sauvegarde
       return nil, "suicide"
     end
-    local deja_vue = self.vues[self:cle()]
-    self.plateau = sauvegarde
     if deja_vue then
       return nil, "ko"
     end

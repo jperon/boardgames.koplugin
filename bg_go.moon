@@ -109,7 +109,9 @@ with {}
 
   -- Retire les groupes adverses sans liberte adjacent a (x, y) ; renvoie le
   -- nombre de pierres retirees. Le coup vient d'etre pose sur (x, y).
-  .retirer = (x, y) =>
+  -- `retires`, quand il est fourni, recoit les cases retirees ({x, y}) :
+  -- `verifier_coup` s'en sert pour remettre le plateau exactement en etat.
+  .retirer = (x, y, retires) =>
     n, adverse = 0, 3 - @joueur
     for nx = x - 1, x + 1
       for ny = y - 1, y + 1
@@ -120,6 +122,7 @@ with {}
         if #liberties == 0
           for {cx, cy} in *cases
             @plateau[cy][cx] = 0
+            retires[#retires + 1] = {cx, cy} if retires
           n += #cases
     n
 
@@ -147,21 +150,25 @@ with {}
   -- Le coup est-il legal ?  `true`, ou `nil, raison`.
   -- "occupee" (case prise), "suicide" (pas de liberte et aucune capture),
   -- "ko" (la position resultante a deja ete vue : superko positionnel).
+  -- Le coup est joue EN PLACE sur le plateau puis integralement annule :
+  -- aucune copie, aucun changement de @captures (seul `placer` les compte).
   .verifier_coup = (x, y) =>
     return nil, "hors plateau" unless @dans_plateau x, y
     return nil, "occupée" if @plateau[y][x] ~= 0
-    -- Simulation sur une copie du plateau : `retirer` ne touche que @plateau
-    -- (les captures ne sont comptées que par `placer`).
-    sauvegarde = @plateau
-    @plateau = @copier!
-    @plateau[y][x] = @joueur
-    @retirer x, y
+    plateau = @plateau
+    plateau[y][x] = @joueur
+    retires = {}
+    @retirer x, y, retires
     _, liberties = @groupe x, y
-    if #liberties == 0
-      @plateau = sauvegarde
-      return nil, "suicide"
-    deja_vue = @vues[@cle!]
-    @plateau = sauvegarde
+    -- La cle ne sert qu'a detecter le ko : pas de calcul sur un suicide.
+    deja_vue = false
+    if #liberties > 0
+      deja_vue = @vues[@cle!]
+    -- Restauration exacte : pierres capturees remises, pierre jouee enlevee.
+    for {cx, cy} in *retires
+      plateau[cy][cx] = 3 - @joueur
+    plateau[y][x] = 0
+    return nil, "suicide" if #liberties == 0
     return nil, "ko" if deja_vue
     true
 

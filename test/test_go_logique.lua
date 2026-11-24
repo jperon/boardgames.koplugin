@@ -945,6 +945,233 @@ push(helpers.runTest("go : un joueur illicile est refuse", function()
   end
   return helpers.assertEqual(Go:exporter(), aide, "la partie est intacte")
 end))
+local verifier_ref
+verifier_ref = function(x, y)
+  if not (Go:dans_plateau(x, y)) then
+    return nil, "hors plateau"
+  end
+  if Go.plateau[y][x] ~= 0 then
+    return nil, "occupée"
+  end
+  local sauvegarde = Go.plateau
+  Go.plateau = Go:copier()
+  Go.plateau[y][x] = Go.joueur
+  Go:retirer(x, y)
+  local _, lib = Go:groupe(x, y)
+  if #lib == 0 then
+    Go.plateau = sauvegarde
+    return nil, "suicide"
+  end
+  local deja = Go.vues[Go:cle()]
+  Go.plateau = sauvegarde
+  if deja then
+    return nil, "ko"
+  end
+  return true
+end
+push(helpers.runTest("go : verifier_coup en place — une prise (meme multiple) est totalement annulee", function()
+  local _list_0 = {
+    1,
+    2
+  }
+  for _index_0 = 1, #_list_0 do
+    local scenario = _list_0[_index_0]
+    Go:commencer(9)
+    local cible = nil
+    if scenario == 1 then
+      poser({
+        {
+          2,
+          2,
+          1
+        },
+        {
+          2,
+          3,
+          2
+        },
+        {
+          1,
+          2,
+          2
+        },
+        {
+          3,
+          2,
+          2
+        }
+      })
+      cible = {
+        2,
+        1
+      }
+    else
+      poser({
+        {
+          4,
+          5,
+          1
+        },
+        {
+          6,
+          5,
+          1
+        },
+        {
+          5,
+          4,
+          1
+        },
+        {
+          5,
+          6,
+          1
+        },
+        {
+          3,
+          5,
+          2
+        },
+        {
+          4,
+          4,
+          2
+        },
+        {
+          4,
+          6,
+          2
+        },
+        {
+          6,
+          4,
+          2
+        },
+        {
+          6,
+          6,
+          2
+        },
+        {
+          7,
+          5,
+          2
+        },
+        {
+          5,
+          3,
+          2
+        },
+        {
+          5,
+          7,
+          2
+        }
+      })
+      cible = {
+        5,
+        5
+      }
+    end
+    Go.joueur = 2
+    local avant = Go:exporter()
+    local cle = Go:cle()
+    local n_vues = 0
+    for _k, v in pairs(Go.vues) do
+      if v then
+        n_vues = n_vues + 1
+      end
+    end
+    local ok, raison = Go:verifier_coup(cible[1], cible[2])
+    helpers.assertTrue(ok, "scenario " .. tostring(scenario) .. " : la prise est legale")
+    helpers.assertEqual(raison, nil)
+    helpers.assertEqual(Go:exporter(), avant, "scenario " .. tostring(scenario) .. " : plateau, captures et journal rendus")
+    helpers.assertEqual(Go:cle(), cle, "scenario " .. tostring(scenario) .. " : cle rendue")
+    local n_apres = 0
+    for _k, v in pairs(Go.vues) do
+      if v then
+        n_apres = n_apres + 1
+      end
+    end
+    helpers.assertEqual(n_apres, n_vues, "scenario " .. tostring(scenario) .. " : aucune position ajoutee")
+    helpers.assertTrue((Go:verifier_coup(cible[1], cible[2])), "scenario " .. tostring(scenario) .. " : verification reiterable")
+    helpers.assertEqual(Go:exporter(), avant, "scenario " .. tostring(scenario) .. " : rien n'a bouge au second appel")
+  end
+end))
+push(helpers.runTest("go : verifier_coup en place — un suicide est totalement annule", function()
+  Go:commencer(9)
+  poser({
+    {
+      4,
+      4,
+      1
+    },
+    {
+      6,
+      4,
+      1
+    },
+    {
+      5,
+      3,
+      1
+    },
+    {
+      5,
+      5,
+      1
+    }
+  })
+  Go.joueur = 2
+  local avant = Go:exporter()
+  local cle = Go:cle()
+  local ok, raison = Go:verifier_coup(5, 4)
+  helpers.assertEqual(ok, nil)
+  helpers.assertEqual(raison, "suicide")
+  helpers.assertEqual(Go:exporter(), avant, "plateau, captures et journal rendus")
+  helpers.assertEqual(Go:cle(), cle, "cle rendue")
+  return helpers.assertEqual(Go.plateau[4][5], 0, "la pierre simulee a ete enlevee")
+end))
+push(helpers.runTest("go : verifier_coup en place — un ko refuse est totalement annule", function()
+  poser_ko()
+  Go.joueur = 1
+  Go:placer(8, 5)
+  Go.joueur = 2
+  local avant = Go:exporter()
+  local cle = Go:cle()
+  local ok, raison = Go:verifier_coup(7, 5)
+  helpers.assertEqual(ok, nil)
+  helpers.assertEqual(raison, "ko")
+  helpers.assertEqual(Go:exporter(), avant, "plateau, captures et journal rendus")
+  helpers.assertEqual(Go:cle(), cle, "cle rendue")
+  helpers.assertEqual((Go:verifier_coup(7, 5)), nil, "le ko reste refuse au second appel")
+  return helpers.assertEqual(Go:exporter(), avant, "rien n'a bouge au second appel")
+end))
+push(helpers.runTest("go : verifier_coup en place — 200 coups d'une partie aleatoire 9x9 identiques a la reference par copie", function()
+  math.randomseed(20261124)
+  Go:commencer(9)
+  local joues = 0
+  for tour = 1, 200 do
+    local x = math.random(1, 9)
+    local y = math.random(1, 9)
+    local avant = Go:exporter()
+    local ok, raison = Go:verifier_coup(x, y)
+    helpers.assertEqual(Go:exporter(), avant, "tour " .. tostring(tour) .. " : l'etat a change")
+    local ok_ref, raison_ref = verifier_ref(x, y)
+    helpers.assertEqual(Go:exporter(), avant, "tour " .. tostring(tour) .. " : la reference a change l'etat")
+    helpers.assertEqual(ok, ok_ref, "tour " .. tostring(tour) .. " (" .. tostring(x) .. "," .. tostring(y) .. ") : resultat")
+    helpers.assertEqual(raison, raison_ref, "tour " .. tostring(tour) .. " (" .. tostring(x) .. "," .. tostring(y) .. ") : raison")
+    if ok then
+      Go:placer(x, y)
+      joues = joues + 1
+    else
+      if math.random(1, 6) == 1 then
+        Go:passer()
+      end
+    end
+  end
+  return helpers.assertTrue(joues > 50, "une vraie partie s'est jouee (" .. tostring(joues) .. " coups)")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
