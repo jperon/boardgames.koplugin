@@ -202,10 +202,12 @@ Logique = with {}
       return {message: _("On ne saute que par-dessus UNE de ses propres pièces, vers une case libre."), joue: false}
     {message: _("Destination invalide."), joue: false}
 
+  -- §6 : le compteur affiche le décompte du résultat : une pièce marquée
+  -- (code c+2) encore sur le plateau compte pour son camp, comme une active.
   compte = (jeu, c) ->
     n = 0
     for i = 1, 64
-      n += 1 if jeu.b[i] == c
+      n += 1 if jeu.b[i] == c or jeu.b[i] == c + 2
     n
 
   .fin_texte = (vainqueur) ->

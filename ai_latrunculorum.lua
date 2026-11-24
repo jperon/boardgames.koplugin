@@ -786,21 +786,28 @@ do
       local t = self.trait
       local opp = 3 - t
       local nt, no = 0, 0
+      local ct, co = 0, 0
       for i = 1, 64 do
         local v = self.b[i]
         if v == t then
           nt = nt + 1
+          ct = ct + 1
         elseif v == opp then
           no = no + 1
+          co = co + 1
+        elseif v == t + 2 then
+          ct = ct + 1
+        elseif v == opp + 2 then
+          co = co + 1
         end
       end
       if nt <= 1 or no <= 1 then
         self.raison = "une seule piece"
-        return self:_resultat(nt, no)
+        return self:_resultat(ct, co)
       end
       if not self:coups_existe() then
         self.raison = "aucun coup"
-        return self:_resultat(nt, no)
+        return self:_resultat(ct, co)
       end
       if self.demi_sans_capture >= self.nul_apres then
         self.raison = "nul"
@@ -857,9 +864,9 @@ do
         elseif v == opp then
           s = s - 100
         elseif v == t + 2 then
-          s = s + (encercle_dans(self.b, i, opp) and 130 or 30)
+          s = s + (encercle_dans(self.b, i, opp) and 130 or 100)
         elseif v == opp + 2 then
-          s = s - (encercle_dans(self.b, i, t) and 130 or 30)
+          s = s - (encercle_dans(self.b, i, t) and 130 or 100)
         end
       end
       return s + 3 * (self:mobilite(t) - self:mobilite(opp))

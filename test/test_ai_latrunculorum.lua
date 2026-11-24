@@ -1268,6 +1268,176 @@ push(helpers.runTest("latrunculorum : trois captures simultanées, une par tour 
   helpers.assertEqual(compte(j, 4), 0, "la dernière marque retirée au quatrième tour")
   return helpers.assertEqual(#j:pieces_a_retirer(), 0, "plus rien à retirer")
 end))
+push(helpers.runTest("latrunculorum : trois marques mûres, un retrait par tour sur trois tours (Remotio)", function()
+  local j = construire({
+    {
+      4,
+      2,
+      4
+    },
+    {
+      4,
+      4,
+      4
+    },
+    {
+      4,
+      6,
+      4
+    },
+    {
+      3,
+      2,
+      1
+    },
+    {
+      5,
+      2,
+      1
+    },
+    {
+      3,
+      4,
+      1
+    },
+    {
+      5,
+      4,
+      1
+    },
+    {
+      3,
+      6,
+      1
+    },
+    {
+      5,
+      6,
+      1
+    },
+    {
+      1,
+      4,
+      1
+    },
+    {
+      8,
+      4,
+      1
+    },
+    {
+      1,
+      1,
+      2
+    },
+    {
+      8,
+      1,
+      2
+    },
+    {
+      1,
+      8,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 2)
+  local _list_0 = {
+    {
+      4,
+      2
+    },
+    {
+      4,
+      4
+    },
+    {
+      4,
+      6
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    j.src[idx(c[1], c[2])] = "m"
+  end
+  j:recalculer_hachage()
+  helpers.assertEqual(compte(j, 4), 3, "trois marques mûres")
+  helpers.assertEqual(#j:marques_valides(), 3, "trois marques valides et encerclées")
+  local retraits = j:coups()
+  helpers.assertEqual(#retraits, 3, "trois coups de retrait : " .. tostring(liste_cles(retraits)))
+  for _index_0 = 1, #retraits do
+    local c = retraits[_index_0]
+    helpers.assertEqual(c.type, "retrait", "seuls des retraits : " .. tostring(liste_cles(retraits)))
+  end
+  j:jouer(retraits[1])
+  helpers.assertEqual(compte(j, 4), 2, "un seul retrait au 1er tour")
+  helpers.assertEqual(j.trait, 2, "le retrait ne change pas le trait")
+  helpers.assertTrue(j.retire, "drapeau `retire` levé")
+  local c = trouver(j:coups(), {
+    1,
+    1
+  }, {
+    2,
+    1
+  })
+  helpers.assertTrue(c ~= nil, "coup normal après le retrait : " .. tostring(liste_cles(j:coups())))
+  j:jouer(c)
+  helpers.assertEqual(j.trait, 1, "le coup normal passe le trait")
+  helpers.assertEqual(compte(j, 4), 2, "les deux autres marques restent")
+  j:jouer(trouver(j:coups(), {
+    1,
+    4
+  }, {
+    1,
+    5
+  }))
+  helpers.assertEqual(j.trait, 2, "retour au Noir")
+  helpers.assertEqual(compte(j, 4), 2, "deux marques au 2e tour")
+  helpers.assertFalse(j.retire, "drapeau retombé au changement de trait")
+  retraits = j:coups()
+  helpers.assertEqual(#retraits, 2, "deux coups de retrait au 2e tour")
+  j:jouer(retraits[1])
+  helpers.assertEqual(compte(j, 4), 1, "un seul retrait au 2e tour")
+  c = trouver(j:coups(), {
+    8,
+    1
+  }, {
+    7,
+    1
+  })
+  helpers.assertTrue(c ~= nil, "coup normal après le 2e retrait : " .. tostring(liste_cles(j:coups())))
+  j:jouer(c)
+  helpers.assertEqual(j.trait, 1, "trait aux Blancs")
+  j:jouer(trouver(j:coups(), {
+    8,
+    4
+  }, {
+    8,
+    5
+  }))
+  helpers.assertEqual(j.trait, 2, "début du 3e tour du Noir")
+  helpers.assertEqual(compte(j, 4), 0, "3e retrait automatique, toujours une seule pièce par tour")
+  helpers.assertTrue(j.retire, "drapeau `retire` levé par le retrait automatique")
+  local _list_1 = j:coups()
+  for _index_0 = 1, #_list_1 do
+    local c = _list_1[_index_0]
+    helpers.assertEqual(c.type, "tour", "plus aucun retrait au 3e tour : " .. tostring(liste_cles(j:coups())))
+  end
+  c = trouver(j:coups(), {
+    1,
+    8
+  }, {
+    2,
+    8
+  })
+  helpers.assertTrue(c ~= nil, "le Noir joue normalement au 3e tour")
+  j:jouer(c)
+  return helpers.assertEqual(compte(j, 4), 0, "plus aucune marque noire")
+end))
 push(helpers.runTest("latrunculorum : le drapeau `retire` survit à l'export/import", function()
   local j = construire({
     {
@@ -1493,6 +1663,63 @@ push(helpers.runTest("latrunculorum : fin par une seule pièce (Finis Ludi)", fu
   }, 1)
   helpers.assertEqual(j:fin(), Latrunculorum.MAT, "2 pièces contre 1 : les Blancs gagnent")
   return helpers.assertEqual(j:vainqueur(), 1, "vainqueur = Blancs (1)")
+end))
+push(helpers.runTest("latrunculorum : le décompte final compte les pièces marquées (Finis Ludi)", function()
+  local j = construire({
+    {
+      8,
+      8,
+      2
+    },
+    {
+      8,
+      7,
+      4
+    },
+    {
+      7,
+      8,
+      4
+    },
+    {
+      6,
+      8,
+      4
+    },
+    {
+      1,
+      1,
+      1
+    },
+    {
+      2,
+      1,
+      1
+    }
+  }, 2)
+  local _list_0 = {
+    {
+      8,
+      7
+    },
+    {
+      7,
+      8
+    },
+    {
+      6,
+      8
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local c = _list_0[_index_0]
+    j.src[idx(c[1], c[2])] = "m"
+  end
+  helpers.assertEqual(compte(j, 4), 3, "trois pièces noires marquées sur le plateau")
+  helpers.assertEqual(j:fin(), Latrunculorum.MAT, "1 active + 3 marquées = 4 pièces noires contre 2 blanches : victoire noire")
+  helpers.assertEqual(j:vainqueur(), 2, "vainqueur = Noirs")
+  helpers.assertEqual(j:raison_fin(), "une seule piece", "la condition de fin reste basée sur les seules pièces actives")
+  return helpers.assertTrue(j:evaluer() > 0, "l'évaluation donne la victoire aux Noirs (" .. tostring(j:evaluer()) .. ")")
 end))
 push(helpers.runTest("latrunculorum : nul après nul_apres demi-coups (Finis Ludi)", function()
   local j = construire({
@@ -2552,14 +2779,22 @@ fin_ref = function(j)
   end
   local t, opp = j.trait, 3 - j.trait
   local nt, no = 0, 0
+  local ct, co = 0, 0
   for i = 1, 64 do
-    if j.b[i] == t then
+    local v = j.b[i]
+    if v == t then
       nt = nt + 1
-    elseif j.b[i] == opp then
+      ct = ct + 1
+    elseif v == opp then
       no = no + 1
+      co = co + 1
+    elseif v == t + 2 then
+      ct = ct + 1
+    elseif v == opp + 2 then
+      co = co + 1
     end
   end
-  local resultat = (nt > no and Latrunculorum.MAT) or (nt < no and -Latrunculorum.MAT) or 0
+  local resultat = (ct > co and Latrunculorum.MAT) or (ct < co and -Latrunculorum.MAT) or 0
   if nt <= 1 or no <= 1 then
     return resultat, "une seule piece"
   end
@@ -2618,9 +2853,9 @@ evaluer_ref = function(j)
     elseif v == opp then
       s = s - 100
     elseif v == t + 2 then
-      s = s + (encercle_ref(j.b, i, opp) and 130 or 30)
+      s = s + (encercle_ref(j.b, i, opp) and 130 or 100)
     elseif v == opp + 2 then
-      s = s - (encercle_ref(j.b, i, t) and 130 or 30)
+      s = s - (encercle_ref(j.b, i, t) and 130 or 100)
     end
   end
   return s + 3 * (mobilite_ref(j, t) - mobilite_ref(j, opp))

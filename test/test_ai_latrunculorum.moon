@@ -392,6 +392,63 @@ push helpers.runTest "latrunculorum : trois captures simultanées, une par tour 
   helpers.assertEqual compte(j, 4), 0, "la dernière marque retirée au quatrième tour"
   helpers.assertEqual #j\pieces_a_retirer!, 0, "plus rien à retirer"
 
+-- §4/§4bis : trois marques DEJA MURES au début du tour du Noir. Une seule
+-- pièce retirée par tour : un retrait CHOISI aux deux premiers tours (suivi du
+-- coup normal), puis le dernier retrait AUTOMATIQUE au 3e tour, dès la fin du
+-- coup blanc précédent.
+push helpers.runTest "latrunculorum : trois marques mûres, un retrait par tour sur trois tours (Remotio)", ->
+  j = construire {
+    {4, 2, 4}, {4, 4, 4}, {4, 6, 4}
+    {3, 2, 1}, {5, 2, 1}, {3, 4, 1}, {5, 4, 1}, {3, 6, 1}, {5, 6, 1}
+    {1, 4, 1}, {8, 4, 1}
+    {1, 1, 2}, {8, 1, 2}, {1, 8, 2}, {8, 8, 2}
+  }, 2
+  for c in *{{4, 2}, {4, 4}, {4, 6}}
+    j.src[idx(c[1], c[2])] = "m"
+  j\recalculer_hachage!
+  helpers.assertEqual compte(j, 4), 3, "trois marques mûres"
+  helpers.assertEqual #j\marques_valides!, 3, "trois marques valides et encerclées"
+  -- 1er tour du Noir : il ne peut QUE choisir une pièce à retirer...
+  retraits = j\coups!
+  helpers.assertEqual #retraits, 3, "trois coups de retrait : #{liste_cles retraits}"
+  for c in *retraits
+    helpers.assertEqual c.type, "retrait", "seuls des retraits : #{liste_cles retraits}"
+  j\jouer retraits[1]
+  helpers.assertEqual compte(j, 4), 2, "un seul retrait au 1er tour"
+  helpers.assertEqual j.trait, 2, "le retrait ne change pas le trait"
+  helpers.assertTrue j.retire, "drapeau `retire` levé"
+  -- ...puis il joue son coup normal.
+  c = trouver j\coups!, {1, 1}, {2, 1}
+  helpers.assertTrue c != nil, "coup normal après le retrait : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual j.trait, 1, "le coup normal passe le trait"
+  helpers.assertEqual compte(j, 4), 2, "les deux autres marques restent"
+  -- Coup des Blancs loin des marques : ni libération, ni retrait automatique.
+  j\jouer trouver(j\coups!, {1, 4}, {1, 5})
+  helpers.assertEqual j.trait, 2, "retour au Noir"
+  helpers.assertEqual compte(j, 4), 2, "deux marques au 2e tour"
+  helpers.assertFalse j.retire, "drapeau retombé au changement de trait"
+  -- 2e tour : nouveau retrait choisi, puis coup normal.
+  retraits = j\coups!
+  helpers.assertEqual #retraits, 2, "deux coups de retrait au 2e tour"
+  j\jouer retraits[1]
+  helpers.assertEqual compte(j, 4), 1, "un seul retrait au 2e tour"
+  c = trouver j\coups!, {8, 1}, {7, 1}
+  helpers.assertTrue c != nil, "coup normal après le 2e retrait : #{liste_cles j\coups!}"
+  j\jouer c
+  helpers.assertEqual j.trait, 1, "trait aux Blancs"
+  -- Coup des Blancs : la dernière marque mûre part AVANT le retour du trait.
+  j\jouer trouver(j\coups!, {8, 4}, {8, 5})
+  helpers.assertEqual j.trait, 2, "début du 3e tour du Noir"
+  helpers.assertEqual compte(j, 4), 0, "3e retrait automatique, toujours une seule pièce par tour"
+  helpers.assertTrue j.retire, "drapeau `retire` levé par le retrait automatique"
+  for c in *j\coups!
+    helpers.assertEqual c.type, "tour", "plus aucun retrait au 3e tour : #{liste_cles j\coups!}"
+  c = trouver j\coups!, {1, 8}, {2, 8}
+  helpers.assertTrue c != nil, "le Noir joue normalement au 3e tour"
+  j\jouer c
+  helpers.assertEqual compte(j, 4), 0, "plus aucune marque noire"
+
 push helpers.runTest "latrunculorum : le drapeau `retire` survit à l'export/import", ->
   j = construire {
     {4, 5, 1}, {3, 4, 2}, {2, 4, 1}, {5, 4, 2}, {6, 4, 1}
@@ -485,6 +542,25 @@ push helpers.runTest "latrunculorum : fin par une seule pièce (Finis Ludi)", ->
   j = construire {{1, 1, 1}, {1, 2, 1}, {8, 8, 2}}, 1
   helpers.assertEqual j\fin!, Latrunculorum.MAT, "2 pièces contre 1 : les Blancs gagnent"
   helpers.assertEqual j\vainqueur!, 1, "vainqueur = Blancs (1)"
+
+-- §6 : le RESULTAT compte les pièces MARQUÉES encore sur le plateau, pas
+-- seulement les pièces actives. Les Noirs n'ont qu'UNE pièce active (condition
+-- de fin inchangée) mais trois marquées : 4 pièces contre 2, ils gagnent.
+-- L'évaluation matérielle doit voir la même victoire.
+push helpers.runTest "latrunculorum : le décompte final compte les pièces marquées (Finis Ludi)", ->
+  j = construire {
+    {8, 8, 2}, {8, 7, 4}, {7, 8, 4}, {6, 8, 4}
+    {1, 1, 1}, {2, 1, 1}
+  }, 2
+  for c in *{{8, 7}, {7, 8}, {6, 8}}
+    j.src[idx(c[1], c[2])] = "m"
+  helpers.assertEqual compte(j, 4), 3, "trois pièces noires marquées sur le plateau"
+  helpers.assertEqual j\fin!, Latrunculorum.MAT,
+    "1 active + 3 marquées = 4 pièces noires contre 2 blanches : victoire noire"
+  helpers.assertEqual j\vainqueur!, 2, "vainqueur = Noirs"
+  helpers.assertEqual j\raison_fin!, "une seule piece",
+    "la condition de fin reste basée sur les seules pièces actives"
+  helpers.assertTrue j\evaluer! > 0, "l'évaluation donne la victoire aux Noirs (#{j\evaluer!})"
 
 push helpers.runTest "latrunculorum : nul après nul_apres demi-coups (Finis Ludi)", ->
   j = construire {{1, 1, 1}, {8, 1, 1}, {1, 8, 2}, {8, 8, 2}}, 1, {nul_apres: 4}
@@ -1013,13 +1089,21 @@ coups_ref = (j) ->
 fin_ref = (j) ->
   return nil, nil if j.phase ~= 2
   t, opp = j.trait, 3 - j.trait
-  nt, no = 0, 0
+  nt, no = 0, 0  -- actives seules : condition « une seule piece »
+  ct, co = 0, 0  -- actives + marquees : décompte du résultat
   for i = 1, 64
-    if j.b[i] == t
+    v = j.b[i]
+    if v == t
       nt += 1
-    elseif j.b[i] == opp
+      ct += 1
+    elseif v == opp
       no += 1
-  resultat = (nt > no and Latrunculorum.MAT) or (nt < no and -Latrunculorum.MAT) or 0
+      co += 1
+    elseif v == t + 2
+      ct += 1
+    elseif v == opp + 2
+      co += 1
+  resultat = (ct > co and Latrunculorum.MAT) or (ct < co and -Latrunculorum.MAT) or 0
   return resultat, "une seule piece" if nt <= 1 or no <= 1
   return resultat, "aucun coup" if #(coups_ref j) == 0
   return 0, "nul" if j.demi_sans_capture >= j.nul_apres
@@ -1054,9 +1138,9 @@ evaluer_ref = (j) ->
     elseif v == opp
       s -= 100
     elseif v == t + 2
-      s += encercle_ref(j.b, i, opp) and 130 or 30
+      s += encercle_ref(j.b, i, opp) and 130 or 100
     elseif v == opp + 2
-      s -= encercle_ref(j.b, i, t) and 130 or 30
+      s -= encercle_ref(j.b, i, t) and 130 or 100
   s + 3 * (mobilite_ref(j, t) - mobilite_ref(j, opp))
 
 etat_reference = (j) ->

@@ -62,7 +62,7 @@ Dans `jouer`, pour un coup `{type: "tour"}` du joueur `t`, **avant** de calculer
 3. Elle est retirée **au début du tour suivant de son propriétaire, avant son coup** — concrètement à la fin du coup de l'adversaire, dès que le trait revient au propriétaire ; la pièce est d'abord mûre (`"m"` ou `"j"`), une marque fraîche (`"e"`) est ignorée. Le hachage est recalculé après ce retrait.
 4. `marques_valides!` renvoie les cases du joueur au trait dont la marque est **mûre** (`"m"` encore réellement encerclée, ou `"j"`) ; `pieces_a_retirer!` renvoie les mêmes cases sous forme `{x, y}`, pour l'interface. Une marque fraîche n'y figure pas.
 5. `liberer!` (§5) s'applique aux marques fraîches **et** mûres : la libération par contre-sandwich reste possible dès le tour suivant la prise.
-6. **Une seule pièce retirée par tour** : le drapeau interne `retire` le garantit.
+6. **Une seule pièce retirée par tour** : le drapeau interne `retire` le garantit. Avec trois marques mûres, le retrait est donc choisi aux deux premiers tours du propriétaire (suivi de son coup normal) et automatique au troisième, soit une pièce enlevée par tour.
    - S'il y a **une seule** marque valide, le retrait est automatique **au début du tour du propriétaire, avant son coup** (appliqué à la fin du coup de l'adversaire, après le changement de trait) : la case est déjà vide quand le joueur reçoit la main.
    - S'il y en a **deux ou plus**, `coups!` ne propose **que** des coups `{type: "retrait", x, y}` — un par pièce éligible. Jouer un tel coup retire la pièce **sans changer le trait** (c'est la suite du tour du joueur) et positionne `retire`. Les marques restantes attendront le tour suivant du joueur.
    - Dans les deux cas, `jouer` remet `retire` à faux au moment du changement de trait, puis le lève si le retrait automatique a eu lieu : le joueur joue alors son coup normal, et la pièce suivante ne partira qu'à son prochain tour.
@@ -85,7 +85,7 @@ Les marques « héritées » (`@src[i] == "j"`, issues de l'ancien régime de ca
 2. le joueur au trait n'a **aucun coup légal** (`raison_fin` = `"aucun coup"`) ;
 3. **60 demi-coups consécutifs sans capture** en phase 2 (`raison_fin` = `"nul"`) ; le seuil est le paramètre `nul_apres` de `Latrunculorum.nouveau {nul_apres: n}`, défaut 60.
 
-Le gagnant est celui qui a **le plus de pièces** ; égalité = nul. `fin!` renvoie `MAT` / `-MAT` / `0` du point de vue du joueur au trait, `vainqueur!` donne `nil | 1 | 2 | "nul"`, et `raison_fin!` donne la raison ci-dessus. L'abandon est une action d'interface, pas du moteur.
+Le gagnant est celui qui a **le plus de pièces** ; égalité = nul. Les pièces **marquées encore sur le plateau comptent pour leur camp** dans ce décompte (codes 3 et 4), tandis que la condition « une seule pièce ou moins » du point 1 s'apprécie sur les seules pièces actives. `fin!` renvoie `MAT` / `-MAT` / `0` du point de vue du joueur au trait, `vainqueur!` donne `nil | 1 | 2 | "nul"`, et `raison_fin!` donne la raison ci-dessus. L'abandon est une action d'interface, pas du moteur.
 
 ## 7. Interface attendue (`ai_latrunculorum.moon`)
 
