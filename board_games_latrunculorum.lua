@@ -297,8 +297,6 @@ do
     txt = txt .. "Blancs " .. tostring(compte(jeu, 1)) .. ", Noirs " .. tostring(compte(jeu, 2)) .. "\n"
     if #(Logique.retraits(etat)) > 0 then
       txt = txt .. "Choisissez la pièce à retirer.\n"
-    end
-    if #(jeu:pieces_a_retirer()) > 0 then
       txt = txt .. "Retirez vos pièces capturées.\n"
     end
     if etat.depart then

@@ -217,12 +217,13 @@ Logique = with {}
       return txt .. "#{joueurs[jeu.trait]} posent.\n"
     txt ..= "Phase 2 — C'est aux #{joueurs[jeu.trait]}.\n"
     txt ..= "Blancs #{compte(jeu, 1)}, Noirs #{compte(jeu, 2)}\n"
-    -- §4 : le message de retrait ne concerne que les pièces RÉELLEMENT
-    -- retirables à ce tour (marques mûres) ; une marque fraîche attend encore
-    -- un tour, le rappel serait trompeur.
+    -- §4 : le retrait automatique d'une marque unique a déjà été fait par le
+    -- moteur à la fin du coup adverse. Le message n'a donc de sens que si un
+    -- TAP peut effectivement retirer (au moins deux marques mûres) : sinon le
+    -- joueur verrait « Retirez » alors que toucher la pièce répondrait
+    -- « cette pièce est capturée : elle ne peut plus bouger ».
     if #(Logique.retraits etat) > 0
       txt ..= "Choisissez la pièce à retirer.\n"
-    if #(jeu\pieces_a_retirer!) > 0
       txt ..= "Retirez vos pièces capturées.\n"
     if etat.depart
       cur = Logique.position_courante etat

@@ -420,7 +420,7 @@ push(helpers.runTest("ui latrunculorum : choix du retrait par tap", function()
   helpers.assertTrue(r4.joue, "coup normal joué après le retrait")
   return helpers.assertEqual(etat.jeu.trait, 2, "là le tour passe à l'adversaire")
 end))
-push(helpers.runTest("ui latrunculorum : message de retrait seulement s'il y a une pièce à retirer", function()
+push(helpers.runTest("ui latrunculorum : message de retrait — fraîche, mûre unique, vrai choix", function()
   local etat = construire({
     {
       2,
@@ -464,8 +464,17 @@ push(helpers.runTest("ui latrunculorum : message de retrait seulement s'il y a u
   helpers.assertTrue((txt:find("Retirez vos pièces capturées")) == nil, "PAS de message de retrait pour une marque fraîche : " .. tostring(txt))
   etat.jeu.src[idx(3, 3)] = "m"
   helpers.assertEqual(#etat.jeu:pieces_a_retirer(), 1, "marque mûre : une pièce à retirer")
+  helpers.assertEqual(#Logique.retraits(etat), 0, "mais aucun coup retrait (marque unique)")
   local txt2 = Logique.etat_texte(etat)
-  return helpers.assertTrue((txt2:find("Retirez vos pièces capturées")) ~= nil, "message présent quand la pièce est retirable : " .. tostring(txt2))
+  helpers.assertTrue((txt2:find("Retirez vos pièces capturées")) == nil, "PAS de message pour une marque unique : " .. tostring(txt2))
+  etat.jeu.b[idx(3, 5)] = 3
+  etat.jeu.b[idx(2, 5)] = 2
+  etat.jeu.b[idx(4, 5)] = 2
+  etat.jeu.src[idx(3, 5)] = "m"
+  etat.jeu:recalculer_hachage()
+  helpers.assertEqual(#Logique.retraits(etat), 2, "deux coups retrait")
+  local txt3 = Logique.etat_texte(etat)
+  return helpers.assertTrue((txt3:find("Retirez vos pièces capturées")) ~= nil, "message présent quand un tap peut retirer : " .. tostring(txt3))
 end))
 push(helpers.runTest("ui latrunculorum : message de fin (vainqueur + raison)", function()
   local etat = construire({
@@ -1019,6 +1028,174 @@ push(helpers.runTest("ui latrunculorum : vraie sauvegarde de l'utilisateur rejou
   local r2 = def.tap(7, 4)
   helpers.assertTrue(r2, "(8,4)->(7,4) joué au tap")
   return helpers.assertEqual(def.coups_joues(), avant + 1, "le coup est bien dans l'historique du moteur")
+end))
+push(helpers.runTest("ui latrunculorum : tap sur la case libérée par le retrait automatique", function()
+  local etat = construire({
+    {
+      5,
+      4,
+      1
+    },
+    {
+      7,
+      5,
+      1
+    },
+    {
+      6,
+      5,
+      2
+    },
+    {
+      6,
+      6,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      1,
+      1,
+      2
+    },
+    {
+      1,
+      8,
+      1
+    },
+    {
+      8,
+      1,
+      1
+    }
+  }, 1)
+  local j = etat.jeu
+  local r = Logique.tap(etat, 5, 4)
+  helpers.assertFalse(r.joue, "sélection du blanc")
+  r = Logique.tap(etat, 5, 5)
+  helpers.assertTrue(r.joue, "e4->e5 joué au tap")
+  helpers.assertEqual(j.b[idx(6, 5)], 4, "noir f5 marqué")
+  Logique.tap(etat, 8, 8)
+  r = Logique.tap(etat, 8, 7)
+  helpers.assertTrue(r.joue, "1er coup du Noir")
+  helpers.assertEqual(j.b[idx(6, 5)], 4, "le noir marqué est toujours là")
+  Logique.tap(etat, 1, 8)
+  r = Logique.tap(etat, 1, 7)
+  helpers.assertTrue(r.joue, "coup du Blanc")
+  helpers.assertEqual(j.trait, 2, "trait aux Noirs")
+  helpers.assertEqual(j.b[idx(6, 5)], 0, "case (6,5) vidée dès le retour du trait")
+  helpers.assertTrue((Logique.etat_texte(etat):find("Retirez")) == nil, "aucun message « Retirez » : aucun retrait n'est jouable")
+  r = Logique.tap(etat, 6, 6)
+  helpers.assertFalse(r.joue, "sélection du noir voisin")
+  r = Logique.tap(etat, 6, 5)
+  helpers.assertTrue(r.joue, "le Noir joue sur la case libérée")
+  return helpers.assertEqual(j.b[idx(6, 5)], 2, "pièce noire sur la case libérée")
+end))
+push(helpers.runTest("ui latrunculorum : « Retirez » seulement si un tap peut retirer", function()
+  local etat = construire({
+    {
+      2,
+      3,
+      2
+    },
+    {
+      4,
+      3,
+      2
+    },
+    {
+      3,
+      3,
+      3
+    },
+    {
+      1,
+      1,
+      1
+    },
+    {
+      7,
+      7,
+      1
+    },
+    {
+      8,
+      1,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1)
+  etat.jeu.src[idx(3, 3)] = "m"
+  etat.jeu:recalculer_hachage()
+  helpers.assertEqual(#etat.jeu:pieces_a_retirer(), 1, "une marque mûre")
+  helpers.assertEqual(#Logique.retraits(etat), 0, "aucun coup retrait (marque unique)")
+  local txt = Logique.etat_texte(etat)
+  helpers.assertTrue((txt:find("Retirez")) == nil, "pas de message « Retirez » : " .. tostring(txt))
+  local etat2 = construire({
+    {
+      2,
+      3,
+      2
+    },
+    {
+      4,
+      3,
+      2
+    },
+    {
+      2,
+      5,
+      2
+    },
+    {
+      4,
+      5,
+      2
+    },
+    {
+      3,
+      3,
+      3
+    },
+    {
+      3,
+      5,
+      3
+    },
+    {
+      1,
+      1,
+      1
+    },
+    {
+      7,
+      7,
+      1
+    },
+    {
+      8,
+      1,
+      2
+    },
+    {
+      8,
+      8,
+      2
+    }
+  }, 1)
+  etat2.jeu.src[idx(3, 3)] = "m"
+  etat2.jeu.src[idx(3, 5)] = "m"
+  etat2.jeu:recalculer_hachage()
+  helpers.assertEqual(#Logique.retraits(etat2), 2, "deux coups retrait")
+  local txt2 = Logique.etat_texte(etat2)
+  return helpers.assertTrue((txt2:find("Retirez")) ~= nil, "message « Retirez » avec un vrai choix : " .. tostring(txt2))
 end))
 if not helpers.report(results) then
   os.exit(1)

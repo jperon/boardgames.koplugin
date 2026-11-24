@@ -682,17 +682,18 @@ do
         self.src[c] = "e"
         capture = true
       end
+      self:liberer()
+      self.trait = opp
+      self.retire = false
       local marques = self:marques_valides()
-      if #marques == 1 and not self.retire then
+      if #marques == 1 then
         local c = marques[1]
         self.b[c] = 0
         self.src[c] = nil
         capture = true
+        self.retire = true
       end
-      self:liberer()
       self.demi_sans_capture = capture and 0 or (self.demi_sans_capture + 1)
-      self.retire = false
-      self.trait = opp
       return self:recalculer_hachage()
     end,
     annuler = function(self)
@@ -823,11 +824,36 @@ do
       if coup.type == "retrait" then
         return 50 + bonus_centre(idx(coup.x, coup.y))
       end
-      local n = coup.prises and #coup.prises or 0
-      if n == 0 and coup.saute then
-        n = 1
+      local i = idx(coup.depart[1], coup.depart[2])
+      local d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
+      local t = self.trait
+      local opp = 3 - t
+      local vi, vd = self.b[i], self.b[d]
+      self.b[i] = 0
+      self.b[d] = t
+      local n = 0
+      local x, y = XI[d], YI[d]
+      for _index_0 = 1, #DIRS do
+        local _continue_0 = false
+        repeat
+          local e = DIRS[_index_0]
+          local nx, ny = x + e[1], y + e[2]
+          if not (dans(nx, ny)) then
+            _continue_0 = true
+            break
+          end
+          local v = idx(nx, ny)
+          if self.b[v] == opp and encercle_dans(self.b, v, t) then
+            n = n + 1
+          end
+          _continue_0 = true
+        until true
+        if not _continue_0 then
+          break
+        end
       end
-      return 100 * n + bonus_centre(idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2]))
+      self.b[i], self.b[d] = vi, vd
+      return 100 * n + bonus_centre(d)
     end,
     ordre = function(self, coup)
       return self:valeur(coup)

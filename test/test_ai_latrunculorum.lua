@@ -912,16 +912,20 @@ push(helpers.runTest("latrunculorum : retrait différé au 2e tour du propriéta
   helpers.assertTrue(cb ~= nil, "les blancs ont un coup : " .. tostring(liste_cles(j:coups())))
   j:jouer(cb)
   helpers.assertEqual(j.trait, 2, "retour au noir : début de son 2e tour")
-  helpers.assertEqual(j.src[idx(4, 3)], "m", "la marque du noir est devenue MÛRE")
-  local a_retirer = j:pieces_a_retirer()
-  helpers.assertEqual(#a_retirer, 1, "une pièce à retirer au 2e tour du noir")
-  helpers.assertEqual(a_retirer[1][1], 4, "x de la pièce à retirer")
-  helpers.assertEqual(a_retirer[1][2], 3, "y de la pièce à retirer")
+  helpers.assertEqual(j.b[idx(4, 3)], 0, "la case est vide DÈS le retour du trait, avant tout coup noir")
+  helpers.assertEqual(j.src[idx(4, 3)], nil, "sa marque est effacée")
+  helpers.assertTrue(j.retire, "le noir ne retire pas une deuxième pièce ce tour")
+  helpers.assertEqual(#j:pieces_a_retirer(), 0, "plus rien à retirer")
   local _list_2 = j:coups()
   for _index_0 = 1, #_list_2 do
     local t = _list_2[_index_0]
-    helpers.assertEqual(t.type, "tour", "une seule marque : des coups de jeu normaux")
+    helpers.assertEqual(t.type, "tour", "le noir joue normalement : " .. tostring(liste_cles(j:coups())))
   end
+  j:annuler()
+  helpers.assertEqual(j.b[idx(4, 3)], 4, "marque restaurée par annuler")
+  helpers.assertEqual(j.src[idx(4, 3)], "e", "son âge « e » d'avant le coup blanc est restauré")
+  helpers.assertEqual(j.trait, 1, "trait restauré (Blanc au trait)")
+  j:jouer(cb)
   local cn = trouver(j:coups(), {
     7,
     8
@@ -931,13 +935,7 @@ push(helpers.runTest("latrunculorum : retrait différé au 2e tour du propriéta
   })
   helpers.assertTrue(cn ~= nil, "le noir a un coup à son 2e tour : " .. tostring(liste_cles(j:coups())))
   j:jouer(cn)
-  helpers.assertEqual(j.b[idx(4, 3)], 0, "la pièce est retirée au 2e tour du noir")
-  helpers.assertEqual(j.src[idx(4, 3)], nil, "sa marque est effacée")
-  helpers.assertEqual(#j:pieces_a_retirer(), 0, "plus rien à retirer")
-  j:annuler()
-  helpers.assertEqual(j.b[idx(4, 3)], 4, "marque restaurée par annuler")
-  helpers.assertEqual(j.src[idx(4, 3)], "m", "son âge « m » est restauré")
-  return helpers.assertEqual(j.trait, 2, "trait restauré par annuler")
+  return helpers.assertEqual(j.b[idx(4, 3)], 0, "la case reste vide après le coup du noir")
 end))
 local compte
 compte = function(j, code)
@@ -1070,11 +1068,11 @@ push(helpers.runTest("latrunculorum : captures simultanées, une seule pièce re
     4
   })), "coup des Blancs")
   helpers.assertEqual(j.trait, 2, "début du 3e tour du joueur 2")
-  helpers.assertEqual(#j:pieces_a_retirer(), 1, "une seule pièce à retirer au 3e tour")
+  helpers.assertEqual(#j:pieces_a_retirer(), 0, "plus rien à retirer au 3e tour")
   local _list_1 = j:coups()
   for _index_0 = 1, #_list_1 do
     local c = _list_1[_index_0]
-    helpers.assertEqual(c.type, "tour", "une seule marque : des coups de jeu normaux")
+    helpers.assertEqual(c.type, "tour", "des coups de jeu normaux")
   end
   helpers.assertTrue(jouer_coup(j, trouver(j:coups(), {
     7,
@@ -1083,7 +1081,7 @@ push(helpers.runTest("latrunculorum : captures simultanées, une seule pièce re
     7,
     6
   })), "coup des Noirs")
-  helpers.assertEqual(compte(j, 4), 0, "la dernière marque est retirée automatiquement au 3e tour")
+  helpers.assertEqual(compte(j, 4), 0, "la dernière marque a été retirée avant le coup des Noirs")
   local j2 = construire(specs, 1)
   j2:jouer(trouver(j2:coups(), {
     4,
@@ -1444,11 +1442,9 @@ push(helpers.runTest("latrunculorum : annulation par contre-sandwich (Liberatio 
     7
   }))
   helpers.assertEqual(j.trait, 1, "retour aux blancs")
-  helpers.assertEqual(j.src[idx(4, 2)], "m", "la marque fraîche du blanc a mûri")
-  local a2 = j:pieces_a_retirer()
-  helpers.assertEqual(#a2, 1, "la marque du blanc est retirable à son 2e tour")
-  helpers.assertEqual(a2[1][1], 4, "x de la pièce à retirer")
-  helpers.assertEqual(a2[1][2], 2, "y de la pièce à retirer")
+  helpers.assertEqual(j.b[idx(4, 2)], 0, "la marque mûre du blanc a été retirée avant son coup")
+  helpers.assertEqual(j.src[idx(4, 2)], nil, "sa marque est effacée")
+  helpers.assertEqual(#j:pieces_a_retirer(), 0, "plus rien à retirer")
   j:annuler()
   helpers.assertEqual(j.b[idx(4, 2)], 3, "le blanc (4,2) est de nouveau marqué")
   j:annuler()
@@ -1705,7 +1701,13 @@ push(helpers.runTest("latrunculorum : la marque héritée « j » en (3,2) est r
     4
   })
   j:jouer(c)
-  helpers.assertEqual(j.b[idx(3, 2)], 0, "la pièce (3,2) est retirée après le coup")
+  helpers.assertEqual(j.trait, 2, "aux Noirs")
+  helpers.assertEqual(j.b[idx(3, 2)], 3, "la marque « j » reste pendant le tour du Noir")
+  local cn = j:coups()[1]
+  helpers.assertEqual(cn.type, "tour", "le Noir joue normalement")
+  j:jouer(cn)
+  helpers.assertEqual(j.trait, 1, "retour aux Blancs")
+  helpers.assertEqual(j.b[idx(3, 2)], 0, "la pièce (3,2) est retirée avant le coup des Blancs")
   return helpers.assertEqual(j.src[idx(3, 2)], nil, "sa marque est effacée")
 end))
 push(helpers.runTest("latrunculorum : le hachage distingue marque fraîche et marque mûre", function()
@@ -2033,6 +2035,314 @@ push(helpers.runTest("latrunculorum : exporter!/importer, aller-retour sur 50 pa
       helpers.assertEqual(liste_cles(j2:coups()), liste_cles(j:coups()), "coups apres annuler (partie " .. tostring(partie) .. ")")
     end
   end
+end))
+local POS_RETRAIT = {
+  {
+    5,
+    4,
+    1
+  },
+  {
+    7,
+    5,
+    1
+  },
+  {
+    6,
+    5,
+    2
+  },
+  {
+    6,
+    6,
+    2
+  },
+  {
+    8,
+    8,
+    2
+  },
+  {
+    1,
+    1,
+    2
+  },
+  {
+    1,
+    8,
+    1
+  },
+  {
+    8,
+    1,
+    1
+  }
+}
+local etat_complet
+etat_complet = function(j)
+  local ages = { }
+  for i, v in pairs(j.src) do
+    ages[#ages + 1] = tostring(i) .. ":" .. tostring(v)
+  end
+  table.sort(ages)
+  return tostring(concat(j.b, ",")) .. "|" .. tostring(j.trait) .. "|" .. tostring(j.phase) .. "|" .. tostring(j.demi_sans_capture) .. "|" .. tostring(j.retire and 1 or 0) .. "|" .. tostring(j.h1) .. "," .. tostring(j.h2) .. "|" .. tostring(concat(ages, ";"))
+end
+push(helpers.runTest("latrunculorum : retrait automatique dès le retour du trait, avant le coup du propriétaire", function()
+  local j = construire(POS_RETRAIT, 1)
+  local c = trouver(j:coups(), {
+    5,
+    4
+  }, {
+    5,
+    5
+  })
+  helpers.assertTrue(c ~= nil, "e4->e5 est légal : " .. tostring(liste_cles(j:coups())))
+  j:jouer(c)
+  helpers.assertEqual(j.trait, 2, "aux Noirs")
+  helpers.assertEqual(j.b[idx(6, 5)], 4, "le noir f5 (6,5) est marqué")
+  helpers.assertEqual(j.src[idx(6, 5)], "e", "marque fraîche")
+  helpers.assertEqual(j.demi_sans_capture, 0, "le sandwich remet le compteur à zéro")
+  local cn = trouver(j:coups(), {
+    8,
+    8
+  }, {
+    8,
+    7
+  })
+  helpers.assertTrue(cn ~= nil, "le Noir a un coup à son 1er tour")
+  j:jouer(cn)
+  helpers.assertEqual(j.b[idx(6, 5)], 4, "la marque fraîche survit au 1er tour du Noir")
+  helpers.assertEqual(j.demi_sans_capture, 1, "un demi-coup sans capture")
+  local avant = etat_complet(j)
+  local cb = trouver(j:coups(), {
+    1,
+    8
+  }, {
+    1,
+    7
+  })
+  helpers.assertTrue(cb ~= nil, "le Blanc a un coup : " .. tostring(liste_cles(j:coups())))
+  j:jouer(cb)
+  helpers.assertEqual(j.trait, 2, "le trait est de nouveau aux Noirs")
+  helpers.assertEqual(j.b[idx(6, 5)], 0, "la case est VIDE dès le retour du trait, avant tout coup noir")
+  helpers.assertEqual(j.src[idx(6, 5)], nil, "la marque est effacée")
+  helpers.assertTrue(j.retire, "le Noir ne peut pas retirer une 2e pièce ce tour")
+  helpers.assertEqual(j.demi_sans_capture, 0, "le retrait automatique compte comme une capture")
+  helpers.assertEqual(#j:pieces_a_retirer(), 0, "rien de plus à retirer")
+  local final = construire({
+    {
+      5,
+      5,
+      1
+    },
+    {
+      7,
+      5,
+      1
+    },
+    {
+      1,
+      7,
+      1
+    },
+    {
+      8,
+      1,
+      1
+    },
+    {
+      6,
+      6,
+      2
+    },
+    {
+      8,
+      7,
+      2
+    },
+    {
+      1,
+      1,
+      2
+    }
+  }, 2)
+  helpers.assertEqual(tostring(j.h1) .. "," .. tostring(j.h2), tostring(final.h1) .. "," .. tostring(final.h2), "le hachage est recalculé après le retrait")
+  helpers.assertEqual(j:fin(), nil, "la partie continue après le retrait")
+  j:annuler()
+  return helpers.assertEqual(etat_complet(j), avant, "annuler! restaure b, src, retire, demi_sans_capture, trait et hachage")
+end))
+local POS_DOUBLE = {
+  {
+    5,
+    4,
+    1
+  },
+  {
+    7,
+    5,
+    1
+  },
+  {
+    3,
+    5,
+    1
+  },
+  {
+    6,
+    5,
+    2
+  },
+  {
+    4,
+    5,
+    2
+  },
+  {
+    6,
+    6,
+    2
+  },
+  {
+    8,
+    8,
+    2
+  },
+  {
+    1,
+    1,
+    2
+  },
+  {
+    1,
+    8,
+    1
+  },
+  {
+    8,
+    1,
+    1
+  }
+}
+push(helpers.runTest("latrunculorum : deux marques mûres gardent les coups retrait et le trait", function()
+  local j = construire(POS_DOUBLE, 1)
+  j:jouer(trouver(j:coups(), {
+    5,
+    4
+  }, {
+    5,
+    5
+  }))
+  helpers.assertEqual(compte(j, 4), 2, "deux noirs marqués d'un coup")
+  helpers.assertEqual(j.src[idx(4, 5)], "e", "marque fraîche (4,5)")
+  helpers.assertEqual(j.src[idx(6, 5)], "e", "marque fraîche (6,5)")
+  j:jouer(trouver(j:coups(), {
+    8,
+    8
+  }, {
+    8,
+    7
+  }))
+  helpers.assertEqual(compte(j, 4), 2, "les deux marques survivent au 1er tour du Noir")
+  j:jouer(trouver(j:coups(), {
+    1,
+    8
+  }, {
+    1,
+    7
+  }))
+  helpers.assertEqual(j.trait, 2, "retour au Noir")
+  helpers.assertEqual(compte(j, 4), 2, "DEUX marques : aucun retrait automatique")
+  local retraits = j:coups()
+  helpers.assertEqual(#retraits, 2, "un coup retrait par marque")
+  for _index_0 = 1, #retraits do
+    local c = retraits[_index_0]
+    helpers.assertEqual(c.type, "retrait", "seuls des retraits : " .. tostring(liste_cles(retraits)))
+  end
+  j:jouer(retraits[1])
+  helpers.assertEqual(compte(j, 4), 1, "une seule pièce retirée")
+  helpers.assertEqual(j.trait, 2, "le retrait ne change PAS le trait")
+  helpers.assertTrue(j.retire, "drapeau retire levé")
+  j:jouer(trouver(j:coups(), {
+    8,
+    7
+  }, {
+    8,
+    6
+  }))
+  helpers.assertEqual(compte(j, 4), 1, "la 2e marque reste jusqu'au tour suivant")
+  helpers.assertEqual(j.trait, 1, "trait aux Blancs")
+  helpers.assertFalse(j.retire, "retire retombe au changement de trait")
+  j:jouer(trouver(j:coups(), {
+    1,
+    7
+  }, {
+    1,
+    6
+  }))
+  helpers.assertEqual(j.trait, 2, "retour au Noir")
+  helpers.assertEqual(compte(j, 4), 0, "la dernière marque est enlevée avant le coup du Noir")
+  return helpers.assertTrue(j.retire, "drapeau retire levé pour ce tour")
+end))
+push(helpers.runTest("latrunculorum : valeur — le sandwich d'abord, le saut sans bonus", function()
+  local j = construire({
+    {
+      5,
+      4,
+      1
+    },
+    {
+      7,
+      5,
+      1
+    },
+    {
+      6,
+      5,
+      2
+    },
+    {
+      1,
+      1,
+      1
+    },
+    {
+      2,
+      1,
+      1
+    },
+    {
+      8,
+      8,
+      2
+    },
+    {
+      1,
+      8,
+      2
+    }
+  }, 1)
+  local sandwich = trouver(j:coups(), {
+    5,
+    4
+  }, {
+    5,
+    5
+  })
+  local saut = trouver(j:coups(), {
+    1,
+    1
+  }, {
+    3,
+    1
+  })
+  helpers.assertTrue(sandwich ~= nil, "le coup sandwich existe : " .. tostring(liste_cles(j:coups())))
+  helpers.assertTrue(saut ~= nil, "le saut existe : " .. tostring(liste_cles(j:coups())))
+  local plateau = concat(j.b, ",")
+  local vs = j:valeur(sandwich)
+  local vj = j:valeur(saut)
+  helpers.assertEqual(concat(j.b, ","), plateau, "valeur restitue le plateau exactement")
+  helpers.assertTrue(vs > vj, "le sandwich (" .. tostring(vs) .. ") passe avant le saut (" .. tostring(vj) .. ")")
+  return helpers.assertTrue(vj < 100, "le saut n'a pas le bonus de capture 100 : " .. tostring(vj))
 end))
 if not helpers.report(results) then
   os.exit(1)
