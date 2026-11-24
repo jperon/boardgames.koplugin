@@ -523,7 +523,7 @@ push(helpers.runTest("ui latrunculorum : message de fin (vainqueur + raison)", f
   })
   return helpers.assertEqual(etat2.jeu:fin(), nil, "pas encore fin")
 end))
-push(helpers.runTest("ui latrunculorum : le compteur inclut les pièces marquées", function()
+push(helpers.runTest("ui latrunculorum : le compteur ignore les pièces marquées", function()
   local etat = construire({
     {
       1,
@@ -541,6 +541,11 @@ push(helpers.runTest("ui latrunculorum : le compteur inclut les pièces marquée
       3
     },
     {
+      4,
+      1,
+      3
+    },
+    {
       8,
       8,
       2
@@ -553,16 +558,12 @@ push(helpers.runTest("ui latrunculorum : le compteur inclut les pièces marquée
     {
       6,
       8,
-      4
-    },
-    {
-      5,
-      8,
-      4
+      2
     }
   }, 1)
   local txt = Logique.etat_texte(etat)
-  return helpers.assertTrue((txt:find("Blancs 3, Noirs 4")) ~= nil, "marquées comprises dans le décompte affiché : " .. tostring(txt))
+  helpers.assertTrue((txt:find("Blancs 2, Noirs 3")) ~= nil, "seules les actives dans le décompte affiché : " .. tostring(txt))
+  return helpers.assertTrue((txt:find("Blancs 4, Noirs 3")) == nil, "les marquées ne sont pas comptées : " .. tostring(txt))
 end))
 push(helpers.runTest("ui latrunculorum : aucun retournement du plateau", function()
   helpers.assertEqual(Ui.def.orientation, nil, "def.orientation absent")

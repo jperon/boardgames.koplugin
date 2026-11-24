@@ -543,11 +543,12 @@ push helpers.runTest "latrunculorum : fin par une seule pièce (Finis Ludi)", ->
   helpers.assertEqual j\fin!, Latrunculorum.MAT, "2 pièces contre 1 : les Blancs gagnent"
   helpers.assertEqual j\vainqueur!, 1, "vainqueur = Blancs (1)"
 
--- §6 : le RESULTAT compte les pièces MARQUÉES encore sur le plateau, pas
--- seulement les pièces actives. Les Noirs n'ont qu'UNE pièce active (condition
--- de fin inchangée) mais trois marquées : 4 pièces contre 2, ils gagnent.
--- L'évaluation matérielle doit voir la même victoire.
-push helpers.runTest "latrunculorum : le décompte final compte les pièces marquées (Finis Ludi)", ->
+-- §6 : le RESULTAT ne compte que les pièces ACTIVES. Les Noirs n'ont qu'UNE
+-- pièce active (condition de fin) mais trois marquées : en comptant les
+-- marquées ils auraient 4 pièces contre 2, mais c'est bien le camp qui a le
+-- plus d'ACTIVES qui gagne, ici les Blancs. L'évaluation matérielle voit la
+-- même victoire.
+push helpers.runTest "latrunculorum : le décompte final ignore les pièces marquées (Finis Ludi)", ->
   j = construire {
     {8, 8, 2}, {8, 7, 4}, {7, 8, 4}, {6, 8, 4}
     {1, 1, 1}, {2, 1, 1}
@@ -555,12 +556,12 @@ push helpers.runTest "latrunculorum : le décompte final compte les pièces marq
   for c in *{{8, 7}, {7, 8}, {6, 8}}
     j.src[idx(c[1], c[2])] = "m"
   helpers.assertEqual compte(j, 4), 3, "trois pièces noires marquées sur le plateau"
-  helpers.assertEqual j\fin!, Latrunculorum.MAT,
-    "1 active + 3 marquées = 4 pièces noires contre 2 blanches : victoire noire"
-  helpers.assertEqual j\vainqueur!, 2, "vainqueur = Noirs"
+  helpers.assertEqual j\fin!, -Latrunculorum.MAT,
+    "1 active + 3 marquées = 4 pièces noires contre 2 blanches : victoire blanche"
+  helpers.assertEqual j\vainqueur!, 1, "vainqueur = Blancs (le plus d'actives)"
   helpers.assertEqual j\raison_fin!, "une seule piece",
     "la condition de fin reste basée sur les seules pièces actives"
-  helpers.assertTrue j\evaluer! > 0, "l'évaluation donne la victoire aux Noirs (#{j\evaluer!})"
+  helpers.assertTrue j\evaluer! < 0, "l'évaluation donne la victoire aux Blancs (#{j\evaluer!})"
 
 push helpers.runTest "latrunculorum : nul après nul_apres demi-coups (Finis Ludi)", ->
   j = construire {{1, 1, 1}, {8, 1, 1}, {1, 8, 2}, {8, 8, 2}}, 1, {nul_apres: 4}
@@ -1089,21 +1090,13 @@ coups_ref = (j) ->
 fin_ref = (j) ->
   return nil, nil if j.phase ~= 2
   t, opp = j.trait, 3 - j.trait
-  nt, no = 0, 0  -- actives seules : condition « une seule piece »
-  ct, co = 0, 0  -- actives + marquees : décompte du résultat
+  nt, no = 0, 0  -- actives seules : condition de fin ET décompte du résultat
   for i = 1, 64
-    v = j.b[i]
-    if v == t
+    if j.b[i] == t
       nt += 1
-      ct += 1
-    elseif v == opp
+    elseif j.b[i] == opp
       no += 1
-      co += 1
-    elseif v == t + 2
-      ct += 1
-    elseif v == opp + 2
-      co += 1
-  resultat = (ct > co and Latrunculorum.MAT) or (ct < co and -Latrunculorum.MAT) or 0
+  resultat = (nt > no and Latrunculorum.MAT) or (nt < no and -Latrunculorum.MAT) or 0
   return resultat, "une seule piece" if nt <= 1 or no <= 1
   return resultat, "aucun coup" if #(coups_ref j) == 0
   return 0, "nul" if j.demi_sans_capture >= j.nul_apres
@@ -1138,9 +1131,9 @@ evaluer_ref = (j) ->
     elseif v == opp
       s -= 100
     elseif v == t + 2
-      s += encercle_ref(j.b, i, opp) and 130 or 100
+      s += encercle_ref(j.b, i, opp) and 130 or 30
     elseif v == opp + 2
-      s -= encercle_ref(j.b, i, t) and 130 or 100
+      s -= encercle_ref(j.b, i, t) and 130 or 30
   s + 3 * (mobilite_ref(j, t) - mobilite_ref(j, opp))
 
 etat_reference = (j) ->
