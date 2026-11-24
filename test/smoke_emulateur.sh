@@ -2,10 +2,10 @@
 # Test de fumée DANS L'ÉMULATEUR KOReader (écran virtuel Xvfb, aucune fenêtre chez l'utilisateur).
 #
 # Usage : test/smoke_emulateur.sh <jeu> [étape ...]
-#   <jeu>  : nom (chess, checkers, dames, othello, rithmomachia, latrunculorum, go, traversal) ou indice
-#            dans le sous-menu Board Games (0 Chess, 1 Checkers, 2 Dames, 3 Othello,
-#            4 Rithmomachia, 5 Latrunculorum, 6 Go, 7 Traversal). Préfère le NOM : l'ordre du menu a déjà
-#            changé une fois.
+#   <jeu>  : nom (chess, chess960, checkers, dames, othello, rithmomachia, latrunculorum, go, traversal) ou indice
+#            dans le sous-menu Board Games (0 Chess, 1 Chess 960, 2 Checkers, 3 Dames,
+#            4 Othello, 5 Rithmomachia, 6 Latrunculorum, 7 Go, 8 Traversal). Préfère le NOM :
+#            l'ordre du menu a déjà changé une fois (ajout de Chess 960).
 #   étape  : "click X Y"  clic gauche aux coordonnées de l'écran 800x1100
 #            "wait S"     attend S secondes
 #            "shot NOM"   capture d'écran -> $OUT/NOM.png
@@ -42,15 +42,18 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 # Racine du checkout KOReader DÉRIVÉE de l'emplacement de ce script (portable,
 # plus de chemin d'une autre machine) : le script est dans
-# <racine>/custom_plugins/boardgames.koplugin/test/, soit 3 niveaux sous la
-# racine. Surcharge possible par l'environnement : KOROOT=... test/smoke_emulateur.sh <jeu>
-KOROOT=${KOROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
+# <racine>/liseuse/wt/<worktree>/test/ (3 niveaux sous la racine liseuse) ou
+# <racine>/koreader/custom_plugins/boardgames.koplugin/test/ (3 niveaux sous koreader).
+# Surcharge possible par l'environnement : KOROOT=... test/smoke_emulateur.sh <jeu>
+RACINE=$(cd "$(dirname "$0")/../../.." && pwd)
+if [ -d "$RACINE/koreader" ]; then KOROOT=${KOROOT:-$RACINE/koreader}; else KOROOT=${KOROOT:-$RACINE}; fi
 OUT=${OUT:-/tmp/bg-smoke-$$}
 D=${DISPLAY_NUM:-98}
 GAME=${1:?jeu manquant (nom ou 0..6)}; shift
 case "$GAME" in
-  chess) GAME=0 ;; checkers) GAME=1 ;; dames) GAME=2 ;; othello) GAME=3 ;;
-  rithmomachia) GAME=4 ;; latrunculorum) GAME=5 ;; go) GAME=6 ;; traversal) GAME=7 ;;
+  chess) GAME=0 ;; chess960) GAME=1 ;; checkers) GAME=2 ;; dames) GAME=3 ;;
+  othello) GAME=4 ;; rithmomachia) GAME=5 ;; latrunculorum) GAME=6 ;;
+  go) GAME=7 ;; traversal) GAME=8 ;;
 esac
 mkdir -p "$OUT"
 EMU="$KOROOT/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader"
@@ -118,6 +121,7 @@ if ! grep -q "refresh on logical rectangle" "$LOG"; then
   echo "ÉCHEC : l'émulateur n'a pas démarré (journal : $LOG)"; tail -15 "$LOG"; exit 2
 fi
 
+for w in $(xdotool search --onlyvisible --name . 2>/dev/null); do xdotool windowmove $w 0 34; done; sleep 2; import -window root "$OUT/start.png"
 NAV=0
 click() {
   xdotool mousemove "$1" "$2" click 1; sleep 2
