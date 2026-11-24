@@ -197,6 +197,148 @@ push(helpers.runTest("go : aller-retour SGF en 13x13", function()
   helpers.assertEqual(table.concat(q.coups, ","), table.concat(noms, ","), "journal identique en 13x13")
   return helpers.assertEqual(q.resultat, "1-0", "resultat conserve")
 end))
+push(helpers.runTest("go : aller-retour SGF avec KM[6.5] et RE[W+R]", function()
+  local noms = suite(9, 4)
+  local p = Partie.nouvelle({
+    jeu = "go",
+    coups = noms,
+    resultat = "0-1",
+    noirs = "Humain",
+    blancs = "Humain",
+    config = {
+      taille = 9,
+      komi = 6.5
+    }
+  })
+  local texte, err = def.convertir_export("sgf", p)
+  helpers.assertTrue(type(texte) == "string", "export SGF (" .. tostring(tostring(err)) .. ")")
+  helpers.assertTrue(texte:find("KM[6.5]", 1, true) ~= nil, "KM[6.5] ecrit (" .. tostring(texte) .. ")")
+  helpers.assertTrue(texte:find("RE[W+]", 1, true) ~= nil, "resultat 0-1 -> RE[W+] (" .. tostring(texte) .. ")")
+  local entree = texte:gsub("RE%[W%+]", "RE[W+R]")
+  local q
+  q, err = def.convertir_import("sgf", entree)
+  helpers.assertTrue(q ~= nil, "import RE[W+R] reussi (" .. tostring(tostring(err)) .. ")")
+  helpers.assertEqual(q.config.komi, 6.5, "KM[6.5] conserve dans la partie importee")
+  helpers.assertEqual(q.resultat, "0-1", "RE[W+R] = victoire des blancs")
+  local sortie = def.convertir_export("sgf", q)
+  helpers.assertTrue(sortie:find("KM[6.5]", 1, true) ~= nil, "KM[6.5] reecrit a l'export (" .. tostring(sortie) .. ")")
+  return helpers.assertTrue(sortie:find("RE[W+]", 1, true) ~= nil, "RE[W+] reecrit a l'export (" .. tostring(sortie) .. ")")
+end))
+push(helpers.runTest("go : le komi importe resiste au reglage (export et resultat)", function()
+  local noms = suite(9, 4)
+  local texte = def.convertir_export("sgf", Partie.nouvelle({
+    jeu = "go",
+    coups = noms,
+    config = {
+      taille = 9,
+      komi = 6.5
+    },
+    resultat = "*"
+  }))
+  local q = def.convertir_import("sgf", texte)
+  helpers.assertTrue(q ~= nil, "import reussi")
+  helpers.assertTrue(def.rejouer(q.coups, q.config), "reprise de la partie importee")
+  helpers.assertEqual(def.config_archive().komi, 6.5, "la partie porte son komi")
+  for y = 1, 9 do
+    for x = 1, 9 do
+      jeu.plateau[y][x] = 0
+    end
+  end
+  local _list_0 = {
+    {
+      1,
+      2,
+      1
+    },
+    {
+      1,
+      3,
+      1
+    },
+    {
+      2,
+      1,
+      1
+    },
+    {
+      3,
+      1,
+      1
+    },
+    {
+      2,
+      4,
+      1
+    },
+    {
+      3,
+      4,
+      1
+    },
+    {
+      4,
+      2,
+      1
+    },
+    {
+      4,
+      3,
+      1
+    },
+    {
+      6,
+      6,
+      2
+    },
+    {
+      6,
+      7,
+      2
+    },
+    {
+      7,
+      6,
+      2
+    },
+    {
+      7,
+      7,
+      2
+    },
+    {
+      6,
+      8,
+      2
+    },
+    {
+      8,
+      6,
+      2
+    }
+  }
+  for _index_0 = 1, #_list_0 do
+    local _des_0 = _list_0[_index_0]
+    local x, y, camp
+    x, y, camp = _des_0[1], _des_0[2], _des_0[3]
+    jeu.plateau[y][x] = camp
+  end
+  jeu:passer()
+  jeu:passer()
+  helpers.assertEqual(def.resultat_partie(), "1-0", "13 contre 12,5 : les noirs gagnent")
+  local avant = Go.komi_courant()
+  local ok, err = pcall(function()
+    Go.poser_komi(7.5)
+    helpers.assertEqual(Go.komi_courant(), 7.5, "le reglage a bien change")
+    helpers.assertEqual(def.config_archive().komi, 6.5, "la partie garde 6,5")
+    helpers.assertEqual(def.resultat_partie(), "1-0", "le resultat garde 6,5")
+    local apres = def.convertir_export("sgf", q)
+    return helpers.assertTrue(apres:find("KM[6.5]", 1, true) ~= nil, "l'export garde KM[6.5] malgre le reglage (" .. tostring(apres) .. ")")
+  end)
+  Go.poser_komi(avant)
+  if not (ok) then
+    return error(err)
+  end
+end))
 push(helpers.runTest("go : un 13x13 importe ne joue PAS sur le goban courant", function()
   local noms = suite(13, 4)
   local texte = def.convertir_export("sgf", Partie.nouvelle({

@@ -165,7 +165,14 @@ push helpers.runTest "import : variations -> ligne principale", ->
   helpers.assertEqual "d6 e5", concat(r.coups, " "), "ligne principale seule (#{err})"
 
 push helpers.runTest "import : resultats lus", ->
-  cas = {"RE[B+]", "1-0", "RE[W+]", "0-1", "RE[0]", "1/2-1/2", "", "*", "RE[Draw]", "1/2-1/2"}
+  -- RE[B+…] / RE[W+…] : le SGF precise la METHODE de victoire (R = abandon,
+  -- 3.5 = marge, T = temps, Resign…) ; seul le PREFIXE compte pour nous.
+  -- « 0 » / « Draw » / « Jigo » sont des nulles ; « ? » / « Void » / absent
+  -- sont un resultat INCONNU (« * »), pas une nulle.
+  cas = {"RE[B+]", "1-0", "RE[B+R]", "1-0", "RE[B+3.5]", "1-0", "RE[B+T]", "1-0",
+         "RE[W+]", "0-1", "RE[W+R]", "0-1", "RE[W+Resign]", "0-1", "RE[W+3.5]", "0-1",
+         "RE[0]", "1/2-1/2", "RE[Draw]", "1/2-1/2", "RE[Jigo]", "1/2-1/2",
+         "RE[?]", "*", "RE[Void]", "*", "", "*"}
   for i = 1, #cas, 2
     re, attendu = cas[i], cas[i + 1]
     r, err = Sgf.importer "(;GM[1]SZ[9]#{re};B[dd])"
@@ -227,6 +234,17 @@ push helpers.runTest "import : deux coups de la meme couleur d'affilee acceptes"
 -- --------------------------------------------------------------------------
 -- Aller-retour
 -- --------------------------------------------------------------------------
+
+push helpers.runTest "aller-retour : KM[6.5] et RE[W+R]", ->
+  -- Le komi et le resultat font partie de la partie : un RE[W+R] est une
+  -- victoire des blancs et doit rester lisible apres un nouvel export.
+  r, err = Sgf.importer "(;GM[1]FF[4]SZ[9]KM[6.5]RU[Chinese]RE[W+R];B[df];W[])"
+  helpers.assertTrue r, "import KM[6.5] RE[W+R] (#{err})"
+  helpers.assertEqual 6.5, r.komi, "KM[6.5] lu"
+  helpers.assertEqual "0-1", r.resultat, "RE[W+R] = victoire des blancs"
+  texte = Sgf.exporter {coups: r.coups, taille: r.taille, komi: r.komi, resultat: r.resultat}
+  helpers.assertTrue contient(texte, "KM[6.5]"), "KM[6.5] reecrit tel quel (#{texte})"
+  helpers.assertTrue contient(texte, "RE[W+]"), "RE[W+R] reecrit en RE[W+] (#{texte})"
 
 push helpers.runTest "aller-retour : export puis import", ->
   tailles = {9, 13, 19}

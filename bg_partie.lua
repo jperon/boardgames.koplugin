@@ -112,6 +112,9 @@ Partie.serialiser = function(partie)
   if p.config.taille ~= nil then
     entete("Taille", p.config.taille)
   end
+  if p.config.komi ~= nil then
+    entete("Komi", p.config.komi)
+  end
   if p.config.terrain ~= nil then
     entete("Terrain", p.config.terrain)
   end
@@ -165,14 +168,18 @@ Partie.parser = function(texte)
                         if cle == "Taille" then
                           p.config.taille = tonumber(valeur)
                         else
-                          if cle == "Terrain" then
-                            p.config.terrain = tonumber(valeur) or valeur
+                          if cle == "Komi" then
+                            p.config.komi = tonumber(valeur)
                           else
-                            if cle == "Graine" then
-                              p.config.graine = tonumber(valeur) or valeur
+                            if cle == "Terrain" then
+                              p.config.terrain = tonumber(valeur) or valeur
                             else
-                              if cle == "Relief" then
-                                p.config.relief = valeur
+                              if cle == "Graine" then
+                                p.config.graine = tonumber(valeur) or valeur
+                              else
+                                if cle == "Relief" then
+                                  p.config.relief = valeur
+                                end
                               end
                             end
                           end

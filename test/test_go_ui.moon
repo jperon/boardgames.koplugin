@@ -673,7 +673,9 @@ push helpers.runTest "go : exporter/importer aller-retour conserve tout", ->
   helpers.assertEqual def.noter_dernier!, "Dernier coup : blancs d6"
 
 push helpers.runTest "go : rejouer! ∘ coups! = identite (passes compris)", ->
-  jeu\commencer 9
+  -- Une partie porte son komi : l'instantane avant le rejeu doit le porter
+  -- aussi, sinon la comparaison comparerait deux etats de regles differentes.
+  jeu\commencer 9, Go.komi_courant!
   def.tap 5, 5
   base = base_factice!
   def.action_extra "Passer", base
@@ -803,6 +805,42 @@ push helpers.runTest "go : komi — le reglage est PERSISTE et repris partout", 
       "komi dans l'export SGF (texte : #{texte})"
     helpers.assertEqual def.resultat_partie!, "1-0", "13 contre 6 + 5,5 : les noirs"
     s.komi = avant
+  s.komi = avant
+  error err unless ok
+
+push helpers.runTest "go : le komi fait partie de la partie sauvegardee", ->
+  s = reglages_go!
+  avant = s.komi
+  ok, err = pcall ->
+    Go.poser_komi 5.5
+    def.nouvelle_partie_humaine!
+    helpers.assertEqual Go.komi_partie!, 5.5, "partie neuve : komi du reglage"
+    jeu\sauver!
+    Go.poser_komi 7.5
+    def.charger_sauvegarde!
+    helpers.assertEqual Go.komi_partie!, 5.5, "reprise : komi de la partie, pas du reglage"
+    Instant = require "bg_partie"
+    texte = def.convertir_export "sgf", Instant.nouvelle {jeu: "go", coups: {"e5"}}
+    helpers.assertTrue texte\find("KM[5.5]", 1, true) ~= nil,
+      "export SGF apres reprise : KM[5.5] (#{texte})"
+  os.remove "./tests/tmp/go.sav"
+  s.komi = avant
+  error err unless ok
+
+push helpers.runTest "go : une sauvegarde sans komi prend le komi courant", ->
+  s = reglages_go!
+  avant = s.komi
+  ok, err = pcall ->
+    jeu\commencer 9
+    -- Ancien format de go.sav : il s'arrete au plateau, sans ligne « komi ».
+    ancien = jeu\exporter!\gsub "\nkomi [^\n]*$", ""
+    f = io.open "./tests/tmp/go.sav", "w"
+    f\write ancien
+    f\close!
+    Go.poser_komi 6.5
+    def.charger_sauvegarde!
+    helpers.assertEqual Go.komi_partie!, 6.5, "ancienne sauvegarde : komi du reglage courant"
+  os.remove "./tests/tmp/go.sav"
   s.komi = avant
   error err unless ok
 

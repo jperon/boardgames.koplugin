@@ -4,8 +4,10 @@
 --
 -- Ce module ne contient QUE ce qui est propre au goban : le dessin du
 -- goban et des pierres, l'interaction (toucher une intersection), la taille
--- variable du plateau, le texte d'etat, le resultat en regle chinoise et le
--- contrat commun (journal, export/import, sauvegarde). Tout le cycle de vie
+-- variable du plateau, le komi de la PARTIE (lu dans KM d'un SGF, conserve
+-- avec elle, jamais pris dans le reglage en cours), le texte d'etat, le
+-- resultat en regle chinoise et le contrat commun (journal, export/import,
+-- sauvegarde). Tout le cycle de vie
 -- commun (ouverture, disposition, barre d'icones, annulation, reglages,
 -- sauvegarde/reprise, fermeture) vient de `bg_plateau.BasePlateau.etendre
 -- def`.
@@ -51,8 +53,9 @@ ui_common = require"ui_common"
 -- Tailles propostees, dans l'ordre du cycle du bouton « Taille ».
 TAILLES = {9, 13, 19}
 TAILLE_DEFAUT = 9
--- Komi : valeur par DEFAUT (le reglage « Komi » peut en choisir une autre,
--- cf. `komi_courant`) ; lue a sa source, `ai_go.KOMI`.
+-- Komi : valeur par DEFAUT du REGLAGE « Komi » (cf. `komi_courant`), lue a sa
+-- source `ai_go.KOMI`. Le reglage ne fixe que le komi des NOUVELLES parties :
+-- une partie en cours, importee ou reprise, garde le sien (`komi_partie`).
 KOMI = AiGo.KOMI
 -- Komi proposés par le reglage, dans l'ordre du menu ; KOMI est le défaut.
 KOMIS = {0, 5.5, 6.5, 7.5}
@@ -102,6 +105,8 @@ fr = (v) ->
 
 -- Komi MEMORISE (reglage « Komi »), ou KOMI si rien n'est memorise, si la
 -- valeur lue n'est pas un nombre, ou si elle n'est pas un des komis proposes.
+-- Ce n'est QU'une valeur de depart : elle n'est appliquee qu'a une partie
+-- NEUVE, jamais a une partie deja en cours (importee, reprise ou sauvegardee).
 komi_courant = ->
   v = nil
   ok, err = pcall ->
@@ -110,6 +115,12 @@ komi_courant = ->
   for k in *KOMIS
     return v if k == v
   KOMI
+
+-- Komi de la PARTIE courante : porte par `jeu.komi` (SGF `KM`, archive
+-- `[Komi]`, go.sav, instantane d'annulation). `nil` seulement pour une partie
+-- creee directement par le moteur sans komi (tests, ancienne sauvegarde) :
+-- on retombe alors sur le reglage pour rester compatible.
+komi_partie = -> jeu.komi or komi_courant!
 
 -- ===========================================================================
 -- Pierres mortes (marquage facultatif)
@@ -207,7 +218,7 @@ estimer = ->
     plateau: jeu.plateau
     joueur: jeu.joueur
     vues: jeu.vues
-    komi: komi_courant!
+    komi: komi_partie!
   }
   vider_marquage!
   n = 0
@@ -222,15 +233,17 @@ estimer = ->
 
 -- Decompte chinois de la position courante : decompte sur le plateau BRUT,
 -- moins les pierres MARQUEES mortes si le reglage « Pierres morts » est actif et
--- que le joueur en a marque (sinon la liste est vide). Le komi vient du reglage
--- « Komi » (KOMI par defaut) et il est ajoute au blanc par bg_go_score.
-score_courant = -> Score\score jeu.plateau, komi_courant!, liste_morts!
+-- que le joueur en a marque (sinon la liste est vide). Le komi est CELUI DE LA
+-- PARTIE (`komi_partie`), pas le reglage en cours ; il est ajoute au blanc par
+-- bg_go_score.
+score_courant = -> Score\score jeu.plateau, komi_partie!, liste_morts!
 
 -- Libelle du reglage « Komi » dans le menu des reglages.
 texte_komi = -> "Komi : #{fr komi_courant!}"
 
--- Pose le komi memorise ; le decompte, l'affichage, l'export SGF et la
--- position de recherche le reprennent immediatement.
+-- Pose le komi du REGLAGE : il ne s'applique qu'a la PROCHAINE partie neuve.
+-- La partie en cours garde le sien (`komi_partie`), donc ni le decompte, ni
+-- l'export SGF, ni la position de recherche ne changent en la modifiant.
 poser_komi = (k) ->
   Reglages.sauver "go", {komi: k}
   trace "go : komi", k
@@ -291,7 +304,7 @@ taille_suivante = ->
 appliquer_taille = (base, t) ->
   fixer_taille t
   vider_marquage!
-  jeu\commencer t
+  jeu\commencer t, komi_courant!
   message = nil
   base.historique\vider! if base.historique
   Reglages.sauver "go", {taille: t}
@@ -355,7 +368,9 @@ def = {
     message = nil
     vider_marquage!
     fixer_taille def.colonnes
-    jeu\commencer def.colonnes
+    -- Le reglage ne s'applique QU'ICI : une partie neuve prend le komi
+    -- mémorisé, une partie importee/reprise garde le sien.
+    jeu\commencer def.colonnes, komi_courant!
 
   -- A l'ouverture : la taille de la partie reprise (go.sav, dont la premiere
   -- ligne est la taille) fait foi ; a defaut, la taille memorisee. La partie
@@ -371,7 +386,10 @@ def = {
       jeu\charger!
       fixer_taille jeu.taille
     else
-      jeu\commencer taille_courante
+      jeu\commencer taille_courante, komi_courant!
+    -- Ancien go.sav sans ligne « komi » : le komi courant sert de valeur de
+    -- depart, comme pour une partie neuve.
+    jeu.komi = komi_courant! if jeu.komi == nil
     jeu.taille
 
   sauver_sauvegarde: -> jeu\sauver!
@@ -387,17 +405,22 @@ def = {
   -- Contrat commun du journal : noms de cases ("d4") et "pass".
   coups: -> jeu\coups!
   -- Rejeu d'une partie ARCHIVEE : `config` est celle de l'archive, qui porte
-  -- `taille` (`[Taille]` du fichier .bgp). Le goban est recale sur elle avant
-  -- le rejeu ; en cas d'echec, l'instantane pris avant est restaure (donc la
-  -- partie en cours, et sa taille, restent intactes).
+  -- `taille` (`[Taille]` du .bgp) ET `komi` (`[Komi]` : le komi de la partie,
+  -- sinon le reglage courant par compatibilite avec les vieilles archives).
+  -- Le goban est recale sur elle avant le rejeu ; en cas d'echec, l'instantane
+  -- pris avant est restaure (partie en cours, taille et komi intactes).
   rejouer: (liste, config) ->
-    v = (config or {}).taille
+    cfg = config or {}
+    v = cfg.taille
     taille = tonumber v
     connue = false
     for t in *TAILLES
       connue = true if t == taille
     if v ~= nil and not connue
       return false, "taille de goban inconnue dans cette archive"
+    kv = cfg.komi
+    komi = tonumber kv
+    return false, "komi illisible dans cette archive" if kv ~= nil and not komi
     avant = taille_courante
     taille = nil if taille == avant
     if taille
@@ -410,6 +433,9 @@ def = {
       fixer_taille avant
       jeu\importer aide
       return false, erreur
+    -- `jeu\rejouer` repart d'une partie neuve (komi nil) : la partie reprise
+    -- reprend SON komi, ou le komi courant pour une archive sans [Komi].
+    jeu.komi = komi or komi_courant!
     if taille
       Reglages.sauver "go", {taille: taille}
     true
@@ -423,10 +449,11 @@ def = {
     base\_maj_barre!
     true
 
-  -- La taille reellement jouee fait partie de la config de la partie archivee
-  -- (`[Taille]` du .bgp) : sans elle, la reprise se ferait a la taille
-  -- courante. `charger_sauvegarde` (le .sav) reste le fait foi a l'ouverture.
-  config_archive: -> {taille: jeu.taille}
+  -- La taille reellement jouee ET le komi de la partie font partie de la
+  -- config de la partie archivee (`[Taille]` / `[Komi]` du .bgp) : sans le
+  -- komi, la reprise recalculerait le resultat avec le reglage en cours.
+  -- `charger_sauvegarde` (le .sav) reste le fait foi a l'ouverture.
+  config_archive: -> {taille: jeu.taille, komi: jeu.komi}
   noter_dernier: ->
     n = #jeu.journal
     return nil if n == 0
@@ -438,9 +465,10 @@ def = {
       Notation.ligne_dernier_coup "#{camp} #{nom}"
 
   -- Format d'echange : SGF (FF[4]) via `bg_sgf`, module PUR qui ne manipule
-  -- que des NOMS de cases et la taille — jamais le moteur. La partie en cours
-  -- n'est donc pas touchee par l'export ; l'import, lui, REJOUE la suite (sur
-  -- une copie restauree apres coup) pour verifier la legalite.
+  -- que des NOMS de cases, des en-tetes (dont KM) et la taille — jamais le
+  -- moteur. La partie en cours n'est donc pas touchee par l'export ; l'import,
+  -- lui, REJOUE la suite (sur une copie restauree apres coup) pour verifier
+  -- la legalite.
   --
   --   def.convertir_export format, partie -> texte
   --   def.convertir_import format, texte   -> table partie (bg_partie), ou
@@ -457,13 +485,19 @@ def = {
   convertir_export: (format, partie) ->
     return nil, "format d'echange inconnu : #{tostring format}" unless format == "sgf"
     return nil, "partie inexportable" unless type(partie) == "table"
+    cfg = partie.config or {}
     -- Taille : `config.taille` d'une partie importee prime, sinon la taille
     -- REELLEMENT jouee (le goban courant).
-    taille = tonumber((partie.config or {}).taille) or jeu.taille
+    taille = tonumber(cfg.taille) or jeu.taille
+    -- Komi : CELUI DE LA PARTIE (config de l'archive / du SGF importe, puis
+    -- `jeu.komi` pour la partie en cours). Le reglage ne sert que de repli
+    -- pour une partie construite sans komi ; changer le reglage n'ecrit donc
+    -- jamais un KM different pour une partie deja engagee.
+    komi = tonumber(cfg.komi) or komi_partie!
     Sgf.exporter {
       coups: partie.coups or {}
       taille: taille
-      komi: komi_courant!
+      komi: komi
       resultat: partie.resultat
       noir: partie.noirs
       blanc: partie.blancs
@@ -471,8 +505,8 @@ def = {
 
   -- Import : lecture SGF, rejeu de la suite sur une COPIE (l'instantane pris
   -- avant est toujours restaure, la partie en cours ne change donc jamais),
-  -- puis restitution d'une table `bg_partie` qui porte la TAILLE du fichier
-  -- dans `config.taille`.
+  -- puis restitution d'une table `bg_partie` qui porte la TAILLE et le KOMI du
+  -- fichier dans `config` (`KM[6.5]` -> `config.komi = 6.5`).
   convertir_import: (format, texte) ->
     return nil, "format d'echange inconnu : #{tostring format}" unless format == "sgf"
     r, err = Sgf.importer texte
@@ -491,7 +525,7 @@ def = {
       resultat: r.resultat
       blancs: r.blanc
       noirs: r.noir
-      config: {taille: r.taille}
+      config: {taille: r.taille, komi: r.komi}
     }
 
   -- Fin de partie : deux passages consecutifs. Le resultat est calcule en
@@ -666,7 +700,7 @@ def = {
         "Blancs gagnent"
       else
         "Match nul"
-      lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr komi_courant!}) — #{verdict}"
+      lignes[#lignes + 1] = "Noirs #{fr s.noir}, Blancs #{fr s.blanc} (komi #{fr komi_partie!}) — #{verdict}"
       -- Phase de marquage : le decompte ci-dessus retire les pierres marquees
       -- mortes. UNE SEULE ligne de verdict (les deux lignes ci-dessous n'en
       -- sont pas une : elles rappellent le verdict et la marche a suivre).
@@ -678,7 +712,7 @@ def = {
           "Marquez les pierres mortes (touchez un groupe) — #{nb} pierre(s) morte(s)."
     else
       lignes[#lignes + 1] = "Les #{joueurs[jeu.joueur]} jouent."
-    lignes[#lignes + 1] = "Goban #{jeu.taille}×#{jeu.taille}, komi #{fr komi_courant!}"
+    lignes[#lignes + 1] = "Goban #{jeu.taille}×#{jeu.taille}, komi #{fr komi_partie!}"
     lignes[#lignes + 1] = "Captures : noirs #{jeu.captures[1]}, blancs #{jeu.captures[2]}"
     -- Un seul passage : le nom du camp qui vient de passer (c'est le
     -- joueur précédent). Deux passages : les DEUX camps ont passé.
@@ -707,7 +741,7 @@ def = {
       plateau: jeu.plateau
       joueur: jeu.joueur
       vues: jeu.vues
-      komi: komi_courant!
+      komi: komi_partie!
       adversaire_a_passe: jeu.journal[#jeu.journal] == "pass"
     }
 
@@ -819,6 +853,7 @@ Go = with WidgetContainer\extend
   :KOMI
   :KOMIS
   :komi_courant
+  :komi_partie
   :poser_komi
   :choisir_komi
   :estimer

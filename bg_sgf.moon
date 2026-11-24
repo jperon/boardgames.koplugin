@@ -21,9 +21,11 @@
 --
 -- Les NOIRS jouent en premier : les coups d'index impair sont noirs, une passe
 -- s'ecrit `B[]` / `W[]` (valeur vide, comme le veut FF[4]). Le resultat est
--- porte par `RE` : « B+ » (noir gagne), « W+ » (blanc gagne), « 0 » (nul),
--- absent pour une partie non terminee. Les valeurs textuelles sont echappees
--- (antislash, puis crochet fermant).
+-- porte par `RE` : un PREFIXE « B+ » / « W+ » suffit (le suffixe precise la
+-- methode : `B+R`, `W+Resign`, `W+3.5`, `B+T`…), « 0 » / « Draw » / « Jigo »
+-- vaut une nulle, et `?` / `Void` / une propriete absente un resultat INCONNU
+-- (`"*"`), pas une nulle. Les valeurs textuelles sont echappees (antislash,
+-- puis crochet fermant).
 --
 -- L'IMPORT est tolerant : espaces et retours a la ligne entre les noeuds, casse
 -- indifférente sur les coordonnees, proprietes inconnues et commentaires
@@ -282,12 +284,19 @@ Sgf.importer = (texte) ->
           if refuse == nil and (tonumber v or 0) > 1
             refuse = "parties à handicap non prises en charge (HA[#{v}])"
         when "RE"
-          if v == "B+"
+          -- RE[B+…] / RE[W+…] : le suffixe est la METHODE de victoire
+          -- (R, Resign, T, un nombre de points…) et ne change pas le vainqueur.
+          -- RE[0] / Draw / Jigo = nulle ; RE[?] / Void = inconnu (« * »),
+          -- tout comme une propriete absente.
+          re = v\lower!
+          if re\match "^b%+"
             resultat = "1-0"
-          elseif v == "W+"
+          elseif re\match "^w%+"
             resultat = "0-1"
-          else
+          elseif re == "0" or re == "draw" or re == "jigo"
             resultat = "1/2-1/2"
+          else
+            resultat = "*"
         when "B", "W"
           if refuse == nil
             nom = Sgf.depuis_sgf((v\lower!), tonumber(taille) or 19)

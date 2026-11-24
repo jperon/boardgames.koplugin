@@ -190,9 +190,10 @@ do
     end
     return n
   end
-  _with_0.commencer = function(self, taille)
+  _with_0.commencer = function(self, taille, komi)
     taille = taille or 9
     self.taille = taille
+    self.komi = komi
     self.plateau = { }
     for _ = 1, taille do
       local ligne = { }
@@ -319,6 +320,9 @@ do
         return _accum_0
       end)())
     end
+    if self.komi ~= nil then
+      buf[#buf + 1] = "komi " .. tostring(self.komi)
+    end
     return concat(buf, "\n")
   end
   _with_0.importer = function(self, texte)
@@ -338,11 +342,22 @@ do
     if not (nb1 and nb2) then
       return false
     end
-    if not (#lignes == taille_lue + 4) then
+    if not (#lignes == taille_lue + 4 or #lignes == taille_lue + 5) then
       return false
     end
+    local komi_lu = nil
+    if #lignes == taille_lue + 5 then
+      local mot, valeur = lignes[#lignes]:match("^%s*(%a+)%s+(.-)%s*$")
+      if not (mot == "komi") then
+        return false
+      end
+      komi_lu = tonumber(valeur)
+      if not (komi_lu) then
+        return false
+      end
+    end
     local plateau_lu = { }
-    for i = 5, #lignes do
+    for i = 5, taille_lue + 4 do
       local brute = lignes[i]
       local longueur = #brute
       local ligne_lu = { }
@@ -376,6 +391,7 @@ do
     local captures_sauve = self.captures
     local journal_sauve, camps_sauve = self.journal, self.camps
     local passes_sauve = self.passes
+    local komi_sauve = self.komi
     local vues_sauve = { }
     for cle, vue in pairs(self.vues) do
       vues_sauve[cle] = vue
@@ -391,6 +407,7 @@ do
           self.taille, self.plateau, self.joueur = taille_sauve, plateau_sauve, joueur_sauve
           self.captures = captures_sauve
           self.journal, self.camps, self.passes = journal_sauve, camps_sauve, passes_sauve
+          self.komi = komi_sauve
           self.vues = vues_sauve
           return false
         end
@@ -403,6 +420,7 @@ do
       tonumber(nb1),
       tonumber(nb2)
     }
+    self.komi = komi_lu
     return true
   end
   _with_0.sauver = function(self)

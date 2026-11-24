@@ -157,6 +157,10 @@ komi_courant = function()
   end
   return KOMI
 end
+local komi_partie
+komi_partie = function()
+  return jeu.komi or komi_courant()
+end
 local marquage = { }
 local mortes_memorisees
 mortes_memorisees = function()
@@ -257,7 +261,7 @@ estimer = function()
     plateau = jeu.plateau,
     joueur = jeu.joueur,
     vues = jeu.vues,
-    komi = komi_courant()
+    komi = komi_partie()
   })
   vider_marquage()
   local n = 0
@@ -278,7 +282,7 @@ estimer = function()
 end
 local score_courant
 score_courant = function()
-  return Score:score(jeu.plateau, komi_courant(), liste_morts())
+  return Score:score(jeu.plateau, komi_partie(), liste_morts())
 end
 local texte_komi
 texte_komi = function()
@@ -362,7 +366,7 @@ local appliquer_taille
 appliquer_taille = function(base, t)
   fixer_taille(t)
   vider_marquage()
-  jeu:commencer(t)
+  jeu:commencer(t, komi_courant())
   message = nil
   if base.historique then
     base.historique:vider()
@@ -421,7 +425,7 @@ def = {
     message = nil
     vider_marquage()
     fixer_taille(def.colonnes)
-    return jeu:commencer(def.colonnes)
+    return jeu:commencer(def.colonnes, komi_courant())
   end,
   charger_sauvegarde = function()
     vider_marquage()
@@ -433,8 +437,11 @@ def = {
         jeu:charger()
         fixer_taille(jeu.taille)
       else
-        jeu:commencer(taille_courante)
+        jeu:commencer(taille_courante, komi_courant())
       end
+    end
+    if jeu.komi == nil then
+      jeu.komi = komi_courant()
     end
     return jeu.taille
   end,
@@ -452,7 +459,8 @@ def = {
     return jeu:coups()
   end,
   rejouer = function(liste, config)
-    local v = (config or { }).taille
+    local cfg = config or { }
+    local v = cfg.taille
     local taille = tonumber(v)
     local connue = false
     for _index_0 = 1, #TAILLES do
@@ -463,6 +471,11 @@ def = {
     end
     if v ~= nil and not connue then
       return false, "taille de goban inconnue dans cette archive"
+    end
+    local kv = cfg.komi
+    local komi = tonumber(kv)
+    if kv ~= nil and not komi then
+      return false, "komi illisible dans cette archive"
     end
     local avant = taille_courante
     if taille == avant then
@@ -482,6 +495,7 @@ def = {
       jeu:importer(aide)
       return false, erreur
     end
+    jeu.komi = komi or komi_courant()
     if taille then
       Reglages.sauver("go", {
         taille = taille
@@ -497,7 +511,8 @@ def = {
   end,
   config_archive = function()
     return {
-      taille = jeu.taille
+      taille = jeu.taille,
+      komi = jeu.komi
     }
   end,
   noter_dernier = function()
@@ -529,11 +544,13 @@ def = {
     if not (type(partie) == "table") then
       return nil, "partie inexportable"
     end
-    local taille = tonumber((partie.config or { }).taille) or jeu.taille
+    local cfg = partie.config or { }
+    local taille = tonumber(cfg.taille) or jeu.taille
+    local komi = tonumber(cfg.komi) or komi_partie()
     return Sgf.exporter({
       coups = partie.coups or { },
       taille = taille,
-      komi = komi_courant(),
+      komi = komi,
       resultat = partie.resultat,
       noir = partie.noirs,
       blanc = partie.blancs
@@ -561,7 +578,8 @@ def = {
       blancs = r.blanc,
       noirs = r.noir,
       config = {
-        taille = r.taille
+        taille = r.taille,
+        komi = r.komi
       }
     })
   end,
@@ -788,7 +806,7 @@ def = {
           verdict = "Match nul"
         end
       end
-      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(komi_courant())) .. ") — " .. tostring(verdict)
+      lignes[#lignes + 1] = "Noirs " .. tostring(fr(s.noir)) .. ", Blancs " .. tostring(fr(s.blanc)) .. " (komi " .. tostring(fr(komi_partie())) .. ") — " .. tostring(verdict)
       if phase_marquage() then
         local nb = compte_mortes()
         if nb == 0 then
@@ -800,7 +818,7 @@ def = {
     else
       lignes[#lignes + 1] = "Les " .. tostring(joueurs[jeu.joueur]) .. " jouent."
     end
-    lignes[#lignes + 1] = "Goban " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(komi_courant()))
+    lignes[#lignes + 1] = "Goban " .. tostring(jeu.taille) .. "×" .. tostring(jeu.taille) .. ", komi " .. tostring(fr(komi_partie()))
     lignes[#lignes + 1] = "Captures : noirs " .. tostring(jeu.captures[1]) .. ", blancs " .. tostring(jeu.captures[2])
     if jeu.passes == 1 then
       lignes[#lignes + 1] = "Passage : " .. tostring(joueurs[3 - jeu.joueur]) .. " a passé"
@@ -823,7 +841,7 @@ def = {
       plateau = jeu.plateau,
       joueur = jeu.joueur,
       vues = jeu.vues,
-      komi = komi_courant(),
+      komi = komi_partie(),
       adversaire_a_passe = jeu.journal[#jeu.journal] == "pass"
     })
   end,
@@ -922,6 +940,7 @@ return {
   KOMI = KOMI,
   KOMIS = KOMIS,
   komi_courant = komi_courant,
+  komi_partie = komi_partie,
   poser_komi = poser_komi,
   choisir_komi = choisir_komi,
   estimer = estimer,

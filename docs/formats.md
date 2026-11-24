@@ -251,13 +251,17 @@ dans `bg_partie.moon` : des en-têtes `[Cle "valeur"]` (chaque champ sur sa
 ligne), puis une ligne `Coups a|b|c` (séparateur `Notation.joindre`). Les
 en-têtes reconnus sont `[Jeu "…"]`, `[Date "AAAAMMJJ-HHMMSS"]`, `[Blancs]`,
 `[Noirs]`, `[Resultat]`, `[Machine]`, `[Joueur]`, `[Niveau]`, `[Taille]`,
-`[Terrain]`, `[Graine]`, `[Relief]` ; les autres
+`[Komi]`, `[Terrain]`, `[Graine]`, `[Relief]` ; les autres
 en-têtes sont ignorés à la lecture. Un fichier sans en-tête
 `[Jeu]` est refusé. Les valeurs de configuration (Machine, Joueur,
-Niveau, Taille) sont optionnelles : présentes seulement si `config` les définit.
-`[Taille]` (taille du plateau, pour le **Go** : 9, 13 ou 19) est absente des
-archives antérieures et des jeux à taille fixe ; sa lecture se fait par
-`tonumber`, une valeur illisible reste donc `nil`.
+Niveau, Taille, Komi) sont optionnelles : présentes seulement si `config` les
+définit. `[Taille]` (taille du plateau, pour le **Go** : 9, 13 ou 19) est
+absente des archives antérieures et des jeux à taille fixe ; sa lecture se fait
+par `tonumber`, une valeur illisible reste donc `nil`. `[Komi]` (komi de la
+**partie** de Go, p. ex. `6.5`) suit le même schéma : absent des archives
+antérieures, écrit seulement s'il existe, relu par `tonumber`. Le komi importé
+d'un SGF est donc conservé dans l'archive et réutilisé au rejeu, sans recours
+au réglage courant (qui ne fixe que le komi des parties neuves).
 
 `[Terrain]`, `[Graine]` et `[Relief]` sont les **en-têtes de config propres à un
 jeu** (ils n'existent que pour les jeux qui les publient, via
@@ -368,12 +372,18 @@ f5d6c5
   acceptées à l'import ; `SZ` absent vaut 19 (comme le suppose le standard).
   Export : `config.taille` de la partie si elle en a une (partie importée),
   sinon la taille réellement jouée.
-- **Komi** — `KM[7.5]` en export : c'est le komi **mémorisé** par le
-  réglage « Komi » du Go (0 / 5,5 / 6,5 / 7,5 ; défaut 7,5, constante `KOMI`
-  de `board_games_go.moon`, lue par `komi_courant`), et non une constante ;
-  lu mais non réécrit à l'import.
-- **Résultat** — `RE[B+]` (les noirs gagnent), `RE[W+]`, `RE[0]` ; absent
-  pour une partie non terminée. Les joueurs viennent des en-têtes de
+- **Komi** — `KM[6.5]` : le komi **de la partie**. À l'import il est lu dans
+  `config.komi` de la partie rendue, conservé dans l'archive (`[Komi]`) et
+  dans `go.sav`, utilisé pour le décompte, et réécrit tel quel à l'export.
+  Le réglage « Komi » (0 / 5,5 / 6,5 / 7,5 ; défaut 7,5, constante `KOMI`
+  de `board_games_go.moon`, lue par `komi_courant`) ne fixe que le komi des
+  **parties neuves** : le modifier en cours de partie ne change ni l'export,
+  ni le résultat. Une partie sans komi (SGF sans `KM`, ancienne sauvegarde)
+  prend le réglage courant.
+- **Résultat** — `RE[B+]` (les noirs gagnent), `RE[W+]` (les blancs) — le
+  suffixe est la méthode (`B+R`, `W+Resign`, `W+3.5`, `B+T`…) et seul le
+  préfixe compte à l'import —, `RE[0]` / `Draw` / `Jigo` (nulle), `RE[?]` /
+  `Void` / absent (inconnu, `"*"`). Les joueurs viennent des en-têtes de
   l'archive : `PB` = `partie.noirs` (camp 1), `PW` = `partie.blancs`
   (camp 2) — les en-têtes étant indexés par le nom **affiché** du camp, ce
   sont bien les noirs et les blancs réels.

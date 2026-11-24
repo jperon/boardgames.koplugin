@@ -148,6 +148,71 @@ push helpers.runTest "go : aller-retour SGF en 13x13", ->
   helpers.assertEqual table.concat(q.coups, ","), table.concat(noms, ","), "journal identique en 13x13"
   helpers.assertEqual q.resultat, "1-0", "resultat conserve"
 
+push helpers.runTest "go : aller-retour SGF avec KM[6.5] et RE[W+R]", ->
+  noms = suite 9, 4
+  p = Partie.nouvelle {
+    jeu: "go"
+    coups: noms
+    resultat: "0-1"
+    noirs: "Humain"
+    blancs: "Humain"
+    config: {taille: 9, komi: 6.5}
+  }
+  texte, err = def.convertir_export "sgf", p
+  helpers.assertTrue type(texte) == "string", "export SGF (#{tostring err})"
+  helpers.assertTrue texte\find("KM[6.5]", 1, true) ~= nil, "KM[6.5] ecrit (#{texte})"
+  helpers.assertTrue texte\find("RE[W+]", 1, true) ~= nil, "resultat 0-1 -> RE[W+] (#{texte})"
+  -- Le fichier recu peut porter une METHODE de victoire : seul le prefixe
+  -- W+ compte, et le komi KM[6.5] doit suivre la partie importee.
+  entree = texte\gsub "RE%[W%+]", "RE[W+R]"
+  q, err = def.convertir_import "sgf", entree
+  helpers.assertTrue q ~= nil, "import RE[W+R] reussi (#{tostring err})"
+  helpers.assertEqual q.config.komi, 6.5, "KM[6.5] conserve dans la partie importee"
+  helpers.assertEqual q.resultat, "0-1", "RE[W+R] = victoire des blancs"
+  sortie = def.convertir_export "sgf", q
+  helpers.assertTrue sortie\find("KM[6.5]", 1, true) ~= nil, "KM[6.5] reecrit a l'export (#{sortie})"
+  helpers.assertTrue sortie\find("RE[W+]", 1, true) ~= nil, "RE[W+] reecrit a l'export (#{sortie})"
+
+push helpers.runTest "go : le komi importe resiste au reglage (export et resultat)", ->
+  -- Une partie importee avec KM[6.5] est rejouee : son komi est celui de la
+  -- partie, pas celui du reglage. On la met en fin de partie sur une position
+  -- a UN point d'ecart (13 points noirs contre 6 + komi) : 6,5 donne la
+  -- victoire aux noirs, 7,5 aux blancs.
+  noms = suite 9, 4
+  texte = def.convertir_export "sgf", Partie.nouvelle {
+    jeu: "go"
+    coups: noms
+    config: {taille: 9, komi: 6.5}
+    resultat: "*"
+  }
+  q = def.convertir_import "sgf", texte
+  helpers.assertTrue q ~= nil, "import reussi"
+  helpers.assertTrue def.rejouer(q.coups, q.config), "reprise de la partie importee"
+  helpers.assertEqual def.config_archive!.komi, 6.5, "la partie porte son komi"
+  -- On remplace le plateau rejoue par une position de test bien precise.
+  for y = 1, 9
+    for x = 1, 9
+      jeu.plateau[y][x] = 0
+  for {x, y, camp} in *{
+    {1, 2, 1}, {1, 3, 1}, {2, 1, 1}, {3, 1, 1}, {2, 4, 1}, {3, 4, 1}, {4, 2, 1}, {4, 3, 1}
+    {6, 6, 2}, {6, 7, 2}, {7, 6, 2}, {7, 7, 2}, {6, 8, 2}, {8, 6, 2}
+  }
+    jeu.plateau[y][x] = camp
+  jeu\passer!
+  jeu\passer!
+  helpers.assertEqual def.resultat_partie!, "1-0", "13 contre 12,5 : les noirs gagnent"
+  avant = Go.komi_courant!
+  ok, err = pcall ->
+    Go.poser_komi 7.5
+    helpers.assertEqual Go.komi_courant!, 7.5, "le reglage a bien change"
+    helpers.assertEqual def.config_archive!.komi, 6.5, "la partie garde 6,5"
+    helpers.assertEqual def.resultat_partie!, "1-0", "le resultat garde 6,5"
+    apres = def.convertir_export "sgf", q
+    helpers.assertTrue apres\find("KM[6.5]", 1, true) ~= nil,
+      "l'export garde KM[6.5] malgre le reglage (#{apres})"
+  Go.poser_komi avant
+  error err unless ok
+
 push helpers.runTest "go : un 13x13 importe ne joue PAS sur le goban courant", ->
   noms = suite 13, 4
   texte = def.convertir_export "sgf", Partie.nouvelle {jeu: "go", coups: noms, config: {taille: 13}}

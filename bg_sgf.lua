@@ -315,12 +315,15 @@ Sgf.importer = function(texte)
           refuse = "parties à handicap non prises en charge (HA[" .. tostring(v) .. "])"
         end
       elseif "RE" == _exp_0 then
-        if v == "B+" then
+        local re = v:lower()
+        if re:match("^b%+") then
           resultat = "1-0"
-        elseif v == "W+" then
+        elseif re:match("^w%+") then
           resultat = "0-1"
-        else
+        elseif re == "0" or re == "draw" or re == "jigo" then
           resultat = "1/2-1/2"
+        else
+          resultat = "*"
         end
       elseif "B" == _exp_0 or "W" == _exp_0 then
         if refuse == nil then

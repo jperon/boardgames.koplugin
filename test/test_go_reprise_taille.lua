@@ -119,7 +119,7 @@ base_avec_reprise = function()
 end
 local jouer
 jouer = function(n, taille)
-  jeu:commencer(taille)
+  jeu:commencer(taille, Go.komi_courant())
   local cases = {
     {
       5,

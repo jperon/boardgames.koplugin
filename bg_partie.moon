@@ -6,7 +6,8 @@
 --   Partie.nouvelle {jeu, date, blancs, noirs, resultat, config, coups}
 --     -> table partie ; `resultat` vaut "1-0" | "0-1" | "1/2-1/2" | "*"
 --        (partie en cours), `config` = {machine, joueur, niveau} et, pour les
---        jeux à taille variable (Go), `taille`, `coups` = liste des coups BRUTS
+--        jeux à taille variable (Go), `taille` et `komi` (le komi appartient à
+--        la partie, pas au réglage courant), `coups` = liste des coups BRUTS
 --        du jeu (voir docs/formats.md). D'autres entrees de config peuvent
 --        etre publiees par le jeu : `terrain`, `graine`, `relief` (Traversal),
 --        ecrites seulement si elles existent, ignorees a la lecture sinon.
@@ -89,6 +90,9 @@ Partie.serialiser = (partie) ->
   -- Taille du plateau (Go) : ABSENTE tant que le jeu ne la publie pas, ce qui
   -- laisse le texte d'une partie sans taille inchange.
   entete "Taille", p.config.taille if p.config.taille ~= nil
+  -- Komi de la partie (Go) : ABSENT tant que le jeu ne le publie pas. Une
+  -- archive ancienne sans komi reste donc byte pour byte identique.
+  entete "Komi", p.config.komi if p.config.komi ~= nil
   -- Config propre d'un jeu (Traversal) : ABSENTE tant que le jeu ne la
   -- publie pas, ce qui laisse le texte d'une partie sans terrain inchange.
   -- `relief` est une CHAINE (les 100 caracteres de hauteur en base 17) :
@@ -129,6 +133,10 @@ Partie.parser = (texte) ->
           p.config.niveau = tonumber valeur
         else if cle == "Taille"
           p.config.taille = tonumber valeur
+        else if cle == "Komi"
+          -- Le komi est un NOMBRE (0, 5.5, 6.5, 7.5) : il est relu tel quel
+          -- pour etre rejoue avec la partie archivee, sans consulter le reglage.
+          p.config.komi = tonumber valeur
         else if cle == "Terrain"
           -- Un mode de terrain peut etre un NOM (texte) ou un indice : la
           -- valeur est rendue telle qu'elle a ete ecrite (nombre si possible).
