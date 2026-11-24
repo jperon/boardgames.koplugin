@@ -204,6 +204,17 @@ push helpers.runTest "ui latrunculorum : message de fin (vainqueur + raison)", -
   etat2 = construire {{1, 1, 1}, {8, 1, 1}, {1, 8, 2}, {8, 8, 2}}, 1, {nul_apres: 2}
   helpers.assertEqual etat2.jeu\fin!, nil, "pas encore fin"
 
+-- 7bis. Le compteur « Blancs N, Noirs M » reflète le décompte du résultat :
+-- les pièces marquées encore sur le plateau comptent pour leur camp (§6).
+push helpers.runTest "ui latrunculorum : le compteur inclut les pièces marquées", ->
+  etat = construire {
+    {1, 1, 1}, {2, 1, 1}, {3, 1, 3}
+    {8, 8, 2}, {7, 8, 2}, {6, 8, 4}, {5, 8, 4}
+  }, 1
+  txt = Logique.etat_texte etat
+  helpers.assertTrue (txt\find "Blancs 3, Noirs 4") != nil,
+    "marquées comprises dans le décompte affiché : #{txt}"
+
 -- 8. Le plateau n'est JAMAIS retourne : ni orientation dans le `def`, ni
 --    conversion ecran <-> moteur dans la Logique (le journal des coups, lui, se
 --    trouve dans test_journal_latrunculorum).

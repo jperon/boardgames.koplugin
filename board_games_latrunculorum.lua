@@ -275,7 +275,7 @@ do
   compte = function(jeu, c)
     local n = 0
     for i = 1, 64 do
-      if jeu.b[i] == c then
+      if jeu.b[i] == c or jeu.b[i] == c + 2 then
         n = n + 1
       end
     end
