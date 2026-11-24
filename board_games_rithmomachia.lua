@@ -1508,19 +1508,19 @@ def = {
     local _list_0 = (liste or { })
     for _index_0 = 1, #_list_0 do
       local codage = _list_0[_index_0]
-      local trouve = nil
-      local _list_1 = S.jeu:coups_complets()
-      for _index_1 = 1, #_list_1 do
-        local c = _list_1[_index_1]
-        if (codage_coup(c)) == codage then
-          trouve = c
-          break
-        end
+      local decode = Moteur.decodage_coup(codage)
+      local trouve
+      if decode and S.jeu:coup_legal(decode) then
+        trouve = decode
       end
-      if not trouve and codage:find(">", 1, true) then
-        local c = Moteur.decodage_coup(codage)
-        if c and S.jeu:coup_legal(c) then
-          trouve = c
+      if not (trouve) then
+        local _list_1 = S.jeu:coups_complets()
+        for _index_1 = 1, #_list_1 do
+          local cand = _list_1[_index_1]
+          if (codage_coup(cand)) == codage then
+            trouve = cand
+            break
+          end
         end
       end
       if not (trouve) then

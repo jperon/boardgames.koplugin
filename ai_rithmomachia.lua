@@ -2669,10 +2669,12 @@ do
         if not (entry) then
           return false
         end
+        local cle = cle_reserve(entry)
         local _list_0 = self.reserve[self.trait]
         for _index_0 = 1, #_list_0 do
           local p = _list_0[_index_0]
-          if p == entry then
+          if cle_reserve(p) == cle then
+            coup.choix.entry = p
             return true
           end
         end
