@@ -90,7 +90,7 @@ pas le trait, mais reste un coup du journal).
 ```
 d4           (pose)
 a2a3         (tour)
-b1c3         (saut)
+b1b3         (saut orthogonal par-dessus b2)
 xd4          (retrait)
 ```
 
@@ -99,12 +99,18 @@ xd4          (retrait)
 `codage_coup` : mouvement = départ + arrivée ; avec captures, `x` puis les
 cases des victimes séparées par des virgules, `:étage` si la capture porte un
 étage ; réintroduction (retour d'une pièce à la réserve) = `+` + case + `=` +
-la clé de la pièce de réserve.
+la clé de la pièce de réserve. Quand il y a des **captures avant** (§3.1 de
+`docs/regles/rithmomachia-reference.md`), elles s'insèrent juste après le
+départ (précédées de `x`) ; le **relais** — case libérée par l'une d'elles, où
+la pièce passe avant de poursuivre par un mouvement régulier — est donné après
+un `>` ; l'arrivée et les captures après suivent comme ci-dessus. Chaque
+victime, avant comme après, peut porter le suffixe `:étage`.
 
 ```
 d1e3               (mouvement)
 d1e3xe4,f5         (prise)
 d1e3xe4:2,f5       (prise d'un étage précis)
+d1xe5,f7>e5h1xf5   (captures avant en e5,f7, relais e5, arrivée h1, prise après en f5)
 +e3=<clé>          (réintroduction)
 ```
 

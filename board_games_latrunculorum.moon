@@ -394,7 +394,12 @@ def = {
   resultat_partie: ->
     v = jeu\vainqueur!
     return nil unless v
-    if v == "nul" then "1/2-1/2" elseif v == 1 then "1-0" else "0-1"
+    if v == "nul"
+      "1/2-1/2"
+    elseif v == 1
+      "1-0"
+    else
+      "0-1"
   coups_joues: -> #jeu.pile
 
   -- ------------------------------------------------------------------

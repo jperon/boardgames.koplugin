@@ -9,10 +9,12 @@ This is a KOReader plugin that implements board games for e-reader devices. The 
 - Chess
 - Chess 960
 - Checkers
+- Dames
 - Othello
 - Rithmomachia
 - Latrunculorum
 - Go
+- Traversal
 
 The plugin integrates with KOReader's UI system and provides touch-based gameplay on e-ink displays.
 
@@ -93,7 +95,8 @@ le coup est absent) ; chaque jeu ne fournit que le texte propre au coup
 (« blancs e2e4 », « noirs passe »…).
 
 **Le détail exact (nommage des cases et exceptions, format brut d'un coup
-pour les cinq jeux, ligne du journal dans chaque `.sav`, contrat
+pour chaque jeu — échecs, dames/checkers, Othello, Latrunculorum,
+rithmomachie, Go, Traversal —, ligne du journal dans chaque `.sav`, contrat
 `def.coups!` / `def.rejouer!` / `def.noter_dernier!`) est dans
 [`docs/formats.md`](docs/formats.md) — le lire avant de modifier un coup,
 un `.sav` ou une ligne de statut.** La notation est toujours celle du camp
@@ -445,7 +448,8 @@ unpack or= table.unpack
 
 ## Interface commune (barre à icônes) et base factorisée bg_plateau
 
-Les cinq jeux partagent une **interface commune** : une barre d'icônes
+Tous les jeux (échecs, dames/checkers, Othello, Latrunculorum, rithmomachie,
+Go, Traversal) partagent une **interface commune** : une barre d'icônes
 (*Nouvelle partie*, *Annuler*, *Réglages*, *Quitter* + extras du jeu) et un
 texte d'état, dans l'espace libre calculé d'après l'écran et le plateau. Le
 plateau n'est jamais réduit (sauf cas limite, `disposition.reduit`).
