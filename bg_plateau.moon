@@ -577,6 +577,10 @@ BasePlateau = with InputContainer\extend
     @groupe = groupe
     @[1] = FrameContainer\new {
       background: @_couleur_opposee!
+      -- Aucun décalage de dessin : les coordonnées de la disposition sont celles des taps.
+      bordersize: 0
+      padding: 0
+      margin: 0
       WidgetContainer\new {
         dimen: Geom\new w: @width, h: @height
         groupe

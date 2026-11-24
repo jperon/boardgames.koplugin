@@ -308,6 +308,9 @@ do
     self.groupe = groupe
     self[1] = FrameContainer:new({
       background = self:_couleur_opposee(),
+      bordersize = 0,
+      padding = 0,
+      margin = 0,
       WidgetContainer:new({
         dimen = Geom:new({
           w = self.width,

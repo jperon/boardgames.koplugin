@@ -480,6 +480,36 @@ push helpers.runTest "tap plateau : déf.tap appelé, historique + sauvegarde", 
   helpers.assertEqual #o.historique.t, 1, "instantané empilé"
   helpers.assertEqual o.barre.boutons[2].actif, true, "Annuler actif après un coup"
 
+-- Cadre racine : le vrai FrameContainer décale son enfant de bordersize +
+-- padding (margin = 0). Or les coordonnées de `disposition.plateau` sont
+-- celles des taps : si le dessin est décalé, un tap à l'intérieur d'une case
+-- dessinée n'est pas interprété comme cette case.
+push helpers.runTest "cadre racine : dessin non décalé, taps alignés sur chaque case", ->
+  o = construire!
+  cadre = o[1]
+  helpers.assertTrue cadre, "cadre racine présent"
+  -- Le double enregistre où l'enfant est effectivement peint.
+  cadre\paintTo nil, 0, 0
+  helpers.assertEqual cadre.enfant_x, 0, "décalage horizontal du dessin nul"
+  helpers.assertEqual cadre.enfant_y, 0, "décalage vertical du dessin nul"
+  p = o.disposition.plateau
+  for r = 1, o.def.lignes
+    for c = 1, o.def.colonnes
+      -- Centre de la case TELLE QUE DESSINÉE (décalage du cadre inclus).
+      centre = {
+        x: p.x + cadre.decalage_x + (c - 0.5) * o.u
+        y: p.y + cadre.decalage_y + (r - 0.5) * o.u
+      }
+      {cm, rm} = o\vers_case centre.x, centre.y
+      helpers.assertEqual "#{cm},#{rm}", "#{c},#{r}", "centre de la case #{c},#{r}"
+      -- 2 px à l'intérieur du coin haut-gauche de cette case dessinée.
+      coin = {
+        x: p.x + cadre.decalage_x + (c - 1) * o.u + 2
+        y: p.y + cadre.decalage_y + (r - 1) * o.u + 2
+      }
+      {cm, rm} = o\vers_case coin.x, coin.y
+      helpers.assertEqual "#{cm},#{rm}", "#{c},#{r}", "coin haut-gauche de la case #{c},#{r}"
+
 push helpers.runTest "tap hors plateau et hors barre : ignoré", ->
   o = construire!
   avant = def.exporter!

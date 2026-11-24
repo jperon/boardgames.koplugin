@@ -25,7 +25,6 @@ installer = function(nom, valeur)
   package.loaded[nom] = valeur
 end
 local pour_widget = {
-  "ui/widget/container/framecontainer",
   "ui/widget/imagewidget",
   "ui/widget/textboxwidget",
   "ui/widget/verticalgroup",
@@ -221,6 +220,7 @@ installer("ui/rendertext", {
 })
 installer("ui/size", {
   padding = {
+    default = 5,
     fullscreen = 10,
     large = 5,
     button = 5,
@@ -230,12 +230,34 @@ installer("ui/size", {
     medium = 1
   },
   border = {
-    window = 1
+    default = 1,
+    window = 1.5
   },
   radius = {
     window = 1
   }
 })
+local FrameContainer = setmetatable({
+  init = function(self)
+    local taille = package.loaded["ui/size"]
+    self.bordersize = self.bordersize or taille.border.window
+    self.padding = self.padding or taille.padding.default
+    self.margin = self.margin or 0
+    self._padding_left = self.padding_left or self.padding
+    self._padding_top = self.padding_top or self.padding
+    self.decalage_x = self.margin + self.bordersize + self._padding_left
+    self.decalage_y = self.margin + self.bordersize + self._padding_top
+  end,
+  paintTo = function(self, bb, x, y)
+    self.enfant_x = x + self.decalage_x
+    self.enfant_y = y + self.decalage_y
+    if self[1] and self[1].paintTo then
+      self[1]:paintTo(bb, self.enfant_x, self.enfant_y)
+    end
+    return true
+  end
+}, base)
+installer("ui/widget/container/framecontainer", FrameContainer)
 installer("dump", function()
   return ""
 end)
