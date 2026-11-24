@@ -42,9 +42,11 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 # Racine du checkout KOReader DÉRIVÉE de l'emplacement de ce script (portable,
 # plus de chemin d'une autre machine) : le script est dans
-# <racine>/custom_plugins/boardgames.koplugin/test/, soit 3 niveaux sous la
-# racine. Surcharge possible par l'environnement : KOROOT=... test/smoke_emulateur.sh <jeu>
-KOROOT=${KOROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
+# <racine>/liseuse/wt/<worktree>/test/ (3 niveaux sous la racine liseuse) ou
+# <racine>/koreader/custom_plugins/boardgames.koplugin/test/ (3 niveaux sous koreader).
+# Surcharge possible par l'environnement : KOROOT=... test/smoke_emulateur.sh <jeu>
+RACINE=$(cd "$(dirname "$0")/../../.." && pwd)
+if [ -d "$RACINE/koreader" ]; then KOROOT=${KOROOT:-$RACINE/koreader}; else KOROOT=${KOROOT:-$RACINE}; fi
 OUT=${OUT:-/tmp/bg-smoke-$$}
 D=${DISPLAY_NUM:-98}
 GAME=${1:?jeu manquant (nom ou 0..6)}; shift
@@ -118,6 +120,7 @@ if ! grep -q "refresh on logical rectangle" "$LOG"; then
   echo "ÉCHEC : l'émulateur n'a pas démarré (journal : $LOG)"; tail -15 "$LOG"; exit 2
 fi
 
+for w in $(xdotool search --onlyvisible --name . 2>/dev/null); do xdotool windowmove $w 0 34; done; sleep 2; import -window root "$OUT/start.png"
 NAV=0
 click() {
   xdotool mousemove "$1" "$2" click 1; sleep 2
