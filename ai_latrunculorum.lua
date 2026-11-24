@@ -70,30 +70,6 @@ encercle_dans = function(w, pos, cap)
   end
   return false
 end
-local encerclements
-encerclements = function(w, pos, t)
-  local opp = 3 - t
-  local x, y = XI[pos], YI[pos]
-  local cands = {
-    pos
-  }
-  for _index_0 = 1, #DIRS do
-    local d = DIRS[_index_0]
-    local nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) then
-      cands[#cands + 1] = idx(nx, ny)
-    end
-  end
-  local res = { }
-  for _index_0 = 1, #cands do
-    local c = cands[_index_0]
-    if w[c] == opp and encercle_dans(w, c, t) then
-      w[c] = opp + 2
-      res[#res + 1] = c
-    end
-  end
-  return res
-end
 local sauts_depuis
 sauts_depuis = function(w, i, t)
   local x, y = XI[i], YI[i]
@@ -347,6 +323,37 @@ do
     hachage = function(self)
       return self.h1, self.h2
     end,
+    _xor_cle = function(self, i, v, a)
+      if v == 0 then
+        return 
+      end
+      local h1 = bxor(self.h1, ZB[i][v][1])
+      local h2 = bxor(self.h2, ZB[i][v][2])
+      if (v == 3 or v == 4) and (a == "m" or a == "j") then
+        h1 = bxor(h1, ZB[i][5][1])
+        h2 = bxor(h2, ZB[i][5][2])
+      end
+      self.h1, self.h2 = h1, h2
+    end,
+    _placer = function(self, i, v, a)
+      self:_xor_cle(i, self.b[i], self.src[i])
+      self.b[i] = v
+      self.src[i] = a
+      return self:_xor_cle(i, self.b[i], self.src[i])
+    end,
+    _changer_trait = function(self, n)
+      local h1, h2 = self.h1, self.h2
+      if self.trait == 2 then
+        h1 = bxor(h1, ZS[2][1][1])
+        h2 = bxor(h2, ZS[2][1][2])
+      end
+      if n == 2 then
+        h1 = bxor(h1, ZS[2][1][1])
+        h2 = bxor(h2, ZS[2][1][2])
+      end
+      self.h1, self.h2 = h1, h2
+      self.trait = n
+    end,
     exporter = function(self)
       local lignes = {
         "LATRUN 1",
@@ -384,8 +391,7 @@ do
           end
           local couleur = v - 2
           if not encercle_dans(self.b, i, 3 - couleur) then
-            self.b[i] = couleur
-            self.src[i] = nil
+            self:_placer(i, couleur, nil)
             n = n + 1
           end
           _continue_0 = true
@@ -709,16 +715,15 @@ do
         if self.b[i] ~= 0 then
           error("pose occupee")
         end
-        self.b[i] = self.trait
+        self:_placer(i, self.trait, nil)
         local _update_0 = self.trait
         self.pp[_update_0] = self.pp[_update_0] + 1
         if self.pp[1] == 20 and self.pp[2] == 20 then
           self.phase = 2
-          self.trait = 1
+          self:_changer_trait(1)
         else
-          self.trait = 3 - self.trait
+          self:_changer_trait(3 - self.trait)
         end
-        self:recalculer_hachage()
         return 
       end
       self:liberer()
@@ -727,17 +732,15 @@ do
         if self.b[i] ~= self.trait + 2 then
           error("retrait impossible en " .. tostring(coup.x) .. "," .. tostring(coup.y))
         end
-        self.b[i] = 0
-        self.src[i] = nil
+        self:_placer(i, 0, nil)
         self.retire = true
-        self:recalculer_hachage()
         return 
       end
       local t = self.trait
       local opp = 3 - t
       for i = 1, 64 do
         if self.b[i] == opp + 2 and self.src[i] == "e" then
-          self.src[i] = "m"
+          self:_placer(i, self.b[i], "m")
         end
       end
       local capture = false
@@ -767,29 +770,36 @@ do
       else
         error("deplacement de " .. tostring(pas) .. " cases illegal")
       end
-      self.b[i] = 0
-      self.src[i] = nil
-      self.b[d] = t
-      self.src[d] = nil
-      local _list_0 = encerclements(self.b, d, t)
-      for _index_0 = 1, #_list_0 do
-        local c = _list_0[_index_0]
-        self.src[c] = "e"
-        capture = true
+      self:_placer(i, 0, nil)
+      self:_placer(d, t, nil)
+      local cands = {
+        d
+      }
+      for _index_0 = 1, #DIRS do
+        local e = DIRS[_index_0]
+        nx, ny = XI[d] + e[1], YI[d] + e[2]
+        if dans(nx, ny) then
+          cands[#cands + 1] = idx(nx, ny)
+        end
+      end
+      for _index_0 = 1, #cands do
+        local c = cands[_index_0]
+        if self.b[c] == opp and encercle_dans(self.b, c, t) then
+          self:_placer(c, opp + 2, "e")
+          capture = true
+        end
       end
       self:liberer()
-      self.trait = opp
+      self:_changer_trait(opp)
       self.retire = false
       local marques = self:marques_valides()
       if #marques == 1 then
         local c = marques[1]
-        self.b[c] = 0
-        self.src[c] = nil
+        self:_placer(c, 0, nil)
         capture = true
         self.retire = true
       end
       self.demi_sans_capture = capture and 0 or (self.demi_sans_capture + 1)
-      return self:recalculer_hachage()
     end,
     annuler = function(self)
       local s = table.remove(self.pile)

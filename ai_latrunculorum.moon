@@ -120,22 +120,6 @@ encercle_dans = (w, pos, cap) ->
     return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
   false
 
--- Marque (opp+2) les pieces adverses actives encercelees dans le voisinage de
--- la case pos ; renvoie la liste des cases nouvellement marquees.
-encerclements = (w, pos, t) ->
-  opp = 3 - t
-  x, y = XI[pos], YI[pos]
-  cands = {pos}
-  for d in *DIRS
-    nx, ny = x + d[1], y + d[2]
-    cands[#cands + 1] = idx(nx, ny) if dans(nx, ny)
-  res = {}
-  for c in *cands
-    if w[c] == opp and encercle_dans(w, c, t)
-      w[c] = opp + 2
-      res[#res + 1] = c
-  res
-
 -- §2 : cases d'arrivee d'un SAUT simple depuis i : par-dessus UNE SEULE piece
 -- de la meme couleur ACTIVE, vers une case libre. Jamais au-dessus d'un
 -- adversaire, ni de deux pieces a la suite, ni d'une piece marquee ; la case
@@ -305,6 +289,38 @@ with {}
 
     hachage: => @h1, @h2
 
+    -- Hachage INCREMENTAL : on retire la cle de l'ancienne valeur d'une case,
+    -- on ecrit, puis on ajoute la cle de la nouvelle. Les trois helpers ci-
+    -- dessous sont les SEULS endroits ou une case change pendant une partie ;
+    -- tous les appelants (liberer, jouer) passent par la. Le trait n'a qu'une
+    -- cle (ZS[2][1], present quand les Noirs jouent) : un simple XOR suffit a
+    -- le basculer. `calcul_hachage` reste la reference from scratch.
+    _xor_cle: (i, v, a) =>
+      return if v == 0
+      h1 = bxor @h1, ZB[i][v][1]
+      h2 = bxor @h2, ZB[i][v][2]
+      if (v == 3 or v == 4) and (a == "m" or a == "j")
+        h1 = bxor h1, ZB[i][5][1]
+        h2 = bxor h2, ZB[i][5][2]
+      @h1, @h2 = h1, h2
+
+    _placer: (i, v, a) =>
+      @_xor_cle i, @b[i], @src[i]
+      @b[i] = v
+      @src[i] = a
+      @_xor_cle i, @b[i], @src[i]
+
+    _changer_trait: (n) =>
+      h1, h2 = @h1, @h2
+      if @trait == 2
+        h1 = bxor h1, ZS[2][1][1]
+        h2 = bxor h2, ZS[2][1][2]
+      if n == 2
+        h1 = bxor h1, ZS[2][1][1]
+        h2 = bxor h2, ZS[2][1][2]
+      @h1, @h2 = h1, h2
+      @trait = n
+
     -- Sauvegarde texte de l'etat complet (voir `.importer`).
     exporter: =>
       lignes = {
@@ -336,8 +352,7 @@ with {}
         continue if @src[i] == "j"
         couleur = v - 2
         if not encercle_dans(@b, i, 3 - couleur)
-          @b[i] = couleur
-          @src[i] = nil
+          @_placer i, couleur, nil
           n += 1
       n
 
@@ -523,14 +538,13 @@ with {}
       if @phase == 1
         i = idx(coup.x, coup.y)
         error "pose occupee" if @b[i] ~= 0
-        @b[i] = @trait
+        @_placer i, @trait, nil
         @pp[@trait] += 1
         if @pp[1] == 20 and @pp[2] == 20
           @phase = 2
-          @trait = 1
+          @_changer_trait 1
         else
-          @trait = 3 - @trait
-        @recalculer_hachage!
+          @_changer_trait 3 - @trait
         return
       -- §5 : le coup adverse vient peut-etre de briser un encerclement.
       @liberer!
@@ -539,10 +553,8 @@ with {}
         i = idx(coup.x, coup.y)
         if @b[i] ~= @trait + 2
           error "retrait impossible en #{coup.x},#{coup.y}"
-        @b[i] = 0
-        @src[i] = nil
+        @_placer i, 0, nil
         @retire = true
-        @recalculer_hachage!
         return
       t = @trait
       opp = 3 - t
@@ -552,7 +564,7 @@ with {}
       -- Les marques creees par ce coup (plus bas) restent fraiches.
       for i = 1, 64
         if @b[i] == opp + 2 and @src[i] == "e"
-          @src[i] = "m"
+          @_placer i, @b[i], "m"
       capture = false
       i = idx(coup.depart[1], coup.depart[2])
       d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
@@ -572,14 +584,19 @@ with {}
         error "case d'arrivee occupee" unless @b[d] == 0
       else
         error "deplacement de #{pas} cases illegal"
-      @b[i] = 0
-      @src[i] = nil
-      @b[d] = t
-      @src[d] = nil
-      -- §3 : captures par sandwich autour de la case d'arrivee.
-      for c in *encerclements(@b, d, t)
-        @src[c] = "e"
-        capture = true
+      @_placer i, 0, nil
+      @_placer d, t, nil
+      -- §3 : captures par sandwich autour de la case d'arrivee. Meme liste de
+      -- cases que `encerclements` (la case d'arrivee et ses 4 voisines), mais
+      -- ecrite via `_placer` pour tenir le hachage a jour sans le recalculer.
+      cands = {d}
+      for e in *DIRS
+        nx, ny = XI[d] + e[1], YI[d] + e[2]
+        cands[#cands + 1] = idx(nx, ny) if dans(nx, ny)
+      for c in *cands
+        if @b[c] == opp and encercle_dans(@b, c, t)
+          @_placer c, opp + 2, "e"
+          capture = true
       @liberer!
       -- §4.3 : le retrait automatique a lieu au DEBUT du tour du proprietaire,
       -- AVANT son coup. On change donc le trait AVANT de chercher la marque a
@@ -588,19 +605,17 @@ with {}
       -- changement de trait, puis est leve si le retrait a eu lieu (une seule
       -- piece retiree par tour). Avec deux marques ou plus, coups! ne propose
       -- que des coups `retrait` et rien n'est retire ici.
-      @trait = opp
+      @_changer_trait opp
       @retire = false
       marques = @marques_valides!
       if #marques == 1
         c = marques[1]
-        @b[c] = 0
-        @src[c] = nil
+        @_placer c, 0, nil
         capture = true
         @retire = true
       @demi_sans_capture = capture and 0 or (@demi_sans_capture + 1)
-      -- hachage recalcule APRES le retrait : la case videe et l'age retire
-      -- changent la position (et le compteur de nul n'y figure pas).
-      @recalculer_hachage!
+      -- Le hachage a ete mis a jour a chaque case modifiee, y compris le
+      -- retrait automatique ci-dessus et le vieillissement des marques.
 
     annuler: =>
       s = table.remove @pile
