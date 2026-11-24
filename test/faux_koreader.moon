@@ -33,7 +33,6 @@ installer = (nom, valeur) -> package.loaded[nom] = valeur
 
 -- Widgets génériques (aucune méthode propre n'est nécessaire au chargement).
 pour_widget = {
-  "ui/widget/container/framecontainer"
   "ui/widget/imagewidget"
   "ui/widget/textboxwidget"
   "ui/widget/verticalgroup"
@@ -172,11 +171,34 @@ installer "ui/gesturerange", {new: (o) -> o or {}}
 installer "ui/font", {getFace: -> {}}
 installer "ui/rendertext", {renderUtf8Text: (->)}
 installer "ui/size", {
-  padding: {fullscreen: 10, large: 5, button: 5, buttontable: 5}
+  padding: {default: 5, fullscreen: 10, large: 5, button: 5, buttontable: 5}
   line: {medium: 1}
-  border: {window: 1}
+  border: {default: 1, window: 1.5}
   radius: {window: 1}
 }
+
+-- FrameContainer : le vrai (frontend/ui/widget/container/framecontainer.lua)
+-- peint son enfant a `x + margin + bordersize + padding_left` (et de meme en y),
+-- avec bordersize = Size.border.window, padding = Size.padding.default et
+-- margin = 0 par defaut. Le double reproduit CE decalage : les tests peuvent
+-- ainsi detecter un dessin desaligne des coordonnees de taps de la disposition.
+FrameContainer = setmetatable {
+  init: =>
+    taille = package.loaded["ui/size"]
+    @bordersize or= taille.border.window
+    @padding or= taille.padding.default
+    @margin or= 0
+    @_padding_left = @padding_left or @padding
+    @_padding_top = @padding_top or @padding
+    @decalage_x = @margin + @bordersize + @_padding_left
+    @decalage_y = @margin + @bordersize + @_padding_top
+  paintTo: (bb, x, y) =>
+    @enfant_x = x + @decalage_x
+    @enfant_y = y + @decalage_y
+    @[1]\paintTo bb, @enfant_x, @enfant_y if @[1] and @[1].paintTo
+    true
+}, base
+installer "ui/widget/container/framecontainer", FrameContainer
 installer "dump", -> ""
 installer "ui/time", {
   now: (-> 0)

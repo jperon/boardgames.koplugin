@@ -713,6 +713,38 @@ push(helpers.runTest("tap plateau : déf.tap appelé, historique + sauvegarde", 
   helpers.assertEqual(#o.historique.t, 1, "instantané empilé")
   return helpers.assertEqual(o.barre.boutons[2].actif, true, "Annuler actif après un coup")
 end))
+push(helpers.runTest("cadre racine : dessin non décalé, taps alignés sur chaque case", function()
+  local o = construire()
+  local cadre = o[1]
+  helpers.assertTrue(cadre, "cadre racine présent")
+  cadre:paintTo(nil, 0, 0)
+  helpers.assertEqual(cadre.enfant_x, 0, "décalage horizontal du dessin nul")
+  helpers.assertEqual(cadre.enfant_y, 0, "décalage vertical du dessin nul")
+  local p = o.disposition.plateau
+  for r = 1, o.def.lignes do
+    for c = 1, o.def.colonnes do
+      local centre = {
+        x = p.x + cadre.decalage_x + (c - 0.5) * o.u,
+        y = p.y + cadre.decalage_y + (r - 0.5) * o.u
+      }
+      local cm, rm
+      do
+        local _obj_0 = o:vers_case(centre.x, centre.y)
+        cm, rm = _obj_0[1], _obj_0[2]
+      end
+      helpers.assertEqual(tostring(cm) .. "," .. tostring(rm), tostring(c) .. "," .. tostring(r), "centre de la case " .. tostring(c) .. "," .. tostring(r))
+      local coin = {
+        x = p.x + cadre.decalage_x + (c - 1) * o.u + 2,
+        y = p.y + cadre.decalage_y + (r - 1) * o.u + 2
+      }
+      do
+        local _obj_0 = o:vers_case(coin.x, coin.y)
+        cm, rm = _obj_0[1], _obj_0[2]
+      end
+      helpers.assertEqual(tostring(cm) .. "," .. tostring(rm), tostring(c) .. "," .. tostring(r), "coin haut-gauche de la case " .. tostring(c) .. "," .. tostring(r))
+    end
+  end
+end))
 push(helpers.runTest("tap hors plateau et hors barre : ignoré", function()
   local o = construire()
   local avant = def.exporter()
