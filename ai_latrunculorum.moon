@@ -161,12 +161,6 @@ simples_depuis = (w, i, t) ->
       res[#res + 1] = idx(nx, ny)
   res
 
-copier = (w) ->
-  c = {}
-  for i = 1, 64
-    c[i] = w[i]
-  c
-
 -- Serialisation texte (exporter!/importer) : src encode sur 64 caracteres
 -- ("-" vide, "j" heritage ancien, "e" marque fraiche, "m" marque mature).
 src_chars = (src) ->
@@ -479,9 +473,13 @@ with {}
           continue
         i = idx(c.depart[1], c.depart[2])
         d = idx(c.chemin[#c.chemin][1], c.chemin[#c.chemin][2])
-        w = copier @b
-        w[i] = 0
-        w[d] = @trait
+        -- Deplacement temporaire en place, comme dans `valeur` : une copie
+        -- complete des 64 cases pour CHAQUE coup coutait beaucoup plus cher
+        -- que le test lui-meme. Les deux cases sont restorees avant de rendre
+        -- la main (y compris en cas d'erreur d'encerclement).
+        vi, vd = @b[i], @b[d]
+        @b[i] = 0
+        @b[d] = @trait
         marques = false
         x, y = XI[d], YI[d]
         opp = 3 - @trait
@@ -493,9 +491,10 @@ with {}
           -- pieces de @trait comptait « marquee », presque tout coup devenait
           -- tactique et la quiescence (QMAX=6) explosait.
           v = idx(nx, ny)
-          marques = true if w[v] == opp and encercle_dans(w, v, @trait)
+          marques = true if @b[v] == opp and encercle_dans(@b, v, @trait)
+        @b[i], @b[d] = vi, vd
         -- Pas de test sur la case d'arrivee d : elle vient d'etre occupee par
-        -- @trait, `encercle_dans(w, d, @trait)` y chercherait deux pieces de
+        -- @trait, `encercle_dans(@b, d, @trait)` y chercherait deux pieces de
         -- @trait, ce qui n'est pas une capture (§3 : la capture n'est declenchee
         -- que pour une piece ADVERSE ; une piece qui arrive entre deux
         -- ennemis n'est pas capturee).

@@ -126,14 +126,6 @@ simples_depuis = function(w, i, t)
   end
   return res
 end
-local copier
-copier = function(w)
-  local c = { }
-  for i = 1, 64 do
-    c[i] = w[i]
-  end
-  return c
-end
 local src_chars
 src_chars = function(src)
   return concat((function()
@@ -642,9 +634,9 @@ do
           end
           local i = idx(c.depart[1], c.depart[2])
           local d = idx(c.chemin[#c.chemin][1], c.chemin[#c.chemin][2])
-          local w = copier(self.b)
-          w[i] = 0
-          w[d] = self.trait
+          local vi, vd = self.b[i], self.b[d]
+          self.b[i] = 0
+          self.b[d] = self.trait
           local marques = false
           local x, y = XI[d], YI[d]
           local opp = 3 - self.trait
@@ -658,7 +650,7 @@ do
                 break
               end
               local v = idx(nx, ny)
-              if w[v] == opp and encercle_dans(w, v, self.trait) then
+              if self.b[v] == opp and encercle_dans(self.b, v, self.trait) then
                 marques = true
               end
               _continue_1 = true
@@ -667,6 +659,7 @@ do
               break
             end
           end
+          self.b[i], self.b[d] = vi, vd
           if marques then
             res[#res + 1] = c
           end
