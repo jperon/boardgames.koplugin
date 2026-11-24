@@ -70,38 +70,6 @@ encercle_dans = function(w, pos, cap)
   end
   return false
 end
-local sauts_depuis
-sauts_depuis = function(w, i, t)
-  local x, y = XI[i], YI[i]
-  local res = { }
-  for _index_0 = 1, #DIRS do
-    local d = DIRS[_index_0]
-    local nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) and w[idx(nx, ny)] == t then
-      local lx, ly = nx + d[1], ny + d[2]
-      if dans(lx, ly) and w[idx(lx, ly)] == 0 then
-        res[#res + 1] = {
-          dest = idx(lx, ly),
-          saute = idx(nx, ny)
-        }
-      end
-    end
-  end
-  return res
-end
-local simples_depuis
-simples_depuis = function(w, i, t)
-  local x, y = XI[i], YI[i]
-  local res = { }
-  for _index_0 = 1, #DIRS do
-    local d = DIRS[_index_0]
-    local nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) and w[idx(nx, ny)] == 0 then
-      res[#res + 1] = idx(nx, ny)
-    end
-  end
-  return res
-end
 local src_chars
 src_chars = function(src)
   return concat((function()
@@ -905,15 +873,39 @@ do
     end,
     mobilite = function(self, couleur)
       local n = 0
+      local w = self.b
       for i = 1, 64 do
         local _continue_0 = false
         repeat
-          if not (self.b[i] == couleur) then
+          if not (w[i] == couleur) then
             _continue_0 = true
             break
           end
-          n = n + #simples_depuis(self.b, i, couleur)
-          n = n + #sauts_depuis(self.b, i, couleur)
+          local x, y = XI[i], YI[i]
+          for _index_0 = 1, #DIRS do
+            local _continue_1 = false
+            repeat
+              local d = DIRS[_index_0]
+              local nx, ny = x + d[1], y + d[2]
+              if not (dans(nx, ny)) then
+                _continue_1 = true
+                break
+              end
+              local j = idx(nx, ny)
+              if w[j] == 0 then
+                n = n + 1
+              elseif w[j] == couleur then
+                local lx, ly = nx + d[1], ny + d[2]
+                if dans(lx, ly) and w[idx(lx, ly)] == 0 then
+                  n = n + 1
+                end
+              end
+              _continue_1 = true
+            until true
+            if not _continue_1 then
+              break
+            end
+          end
           _continue_0 = true
         until true
         if not _continue_0 then

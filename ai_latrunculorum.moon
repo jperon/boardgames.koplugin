@@ -120,31 +120,6 @@ encercle_dans = (w, pos, cap) ->
     return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
   false
 
--- §2 : cases d'arrivee d'un SAUT simple depuis i : par-dessus UNE SEULE piece
--- de la meme couleur ACTIVE, vers une case libre. Jamais au-dessus d'un
--- adversaire, ni de deux pieces a la suite, ni d'une piece marquee ; la case
--- d'arrivee doit etre vide (les marques ne sont pas des cases libres).
-sauts_depuis = (w, i, t) ->
-  x, y = XI[i], YI[i]
-  res = {}
-  for d in *DIRS
-    nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) and w[idx(nx, ny)] == t
-      lx, ly = nx + d[1], ny + d[2]
-      if dans(lx, ly) and w[idx(lx, ly)] == 0
-        res[#res + 1] = {dest: idx(lx, ly), saute: idx(nx, ny)}
-  res
-
--- §2 : deplacements d'une SEULE case depuis i vers une case vide.
-simples_depuis = (w, i, t) ->
-  x, y = XI[i], YI[i]
-  res = {}
-  for d in *DIRS
-    nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) and w[idx(nx, ny)] == 0
-      res[#res + 1] = idx(nx, ny)
-  res
-
 -- Serialisation texte (exporter!/importer) : src encode sur 64 caracteres
 -- ("-" vide, "j" heritage ancien, "e" marque fraiche, "m" marque mature).
 src_chars = (src) ->
@@ -441,8 +416,8 @@ with {}
         for i in *marques
           out[#out + 1] = {type: "retrait", x: XI[i], y: YI[i]}
         return out
-      -- Generation directe : les listes intermediaires de `simples_depuis` /
-      -- `sauts_depuis` etaient allouees pour chaque piece, a chaque noeud.
+      -- Generation directe : les anciennes fonctions auxiliaires allouaient
+      -- une liste intermediaire par piece (et par type de coup), a chaque noeud.
       -- Ordre strictement identique : pour chaque piece, les 4 simples puis
       -- les 4 sauts, dans l'ordre de DIRS.
       for i = 1, 64
@@ -706,13 +681,24 @@ with {}
       s + 3 * (@mobilite(t) - @mobilite(opp))
 
     -- Nombre de deplacements elementaires (pas simples + sauts simples) du
-    -- joueur `couleur`.
+    -- joueur `couleur`. Les anciennes fonctions auxiliaires allouaient deux
+    -- listes par case pour etre aussitot comptees : on compte en place, sans
+    -- aucune allocation.
     mobilite: (couleur) =>
       n = 0
+      w = @b
       for i = 1, 64
-        continue unless @b[i] == couleur
-        n += #simples_depuis(@b, i, couleur)
-        n += #sauts_depuis(@b, i, couleur)
+        continue unless w[i] == couleur
+        x, y = XI[i], YI[i]
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          continue unless dans nx, ny
+          j = idx nx, ny
+          if w[j] == 0
+            n += 1
+          elseif w[j] == couleur
+            lx, ly = nx + d[1], ny + d[2]
+            n += 1 if dans(lx, ly) and w[idx(lx, ly)] == 0
       n
 
     -- Valeurs de tri des coups pour bg_search : un coup de tour qui cree un
