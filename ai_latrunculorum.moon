@@ -81,6 +81,7 @@
 import bxor from require "bit"
 import abs, floor from math
 import concat from table
+unpack or= table.unpack
 Zobrist = require "zobrist"
 
 MAT = 1000000
@@ -119,53 +120,6 @@ encercle_dans = (w, pos, cap) ->
   if x == 8 and y == 8
     return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
   false
-
--- Marque (opp+2) les pieces adverses actives encercelees dans le voisinage de
--- la case pos ; renvoie la liste des cases nouvellement marquees.
-encerclements = (w, pos, t) ->
-  opp = 3 - t
-  x, y = XI[pos], YI[pos]
-  cands = {pos}
-  for d in *DIRS
-    nx, ny = x + d[1], y + d[2]
-    cands[#cands + 1] = idx(nx, ny) if dans(nx, ny)
-  res = {}
-  for c in *cands
-    if w[c] == opp and encercle_dans(w, c, t)
-      w[c] = opp + 2
-      res[#res + 1] = c
-  res
-
--- §2 : cases d'arrivee d'un SAUT simple depuis i : par-dessus UNE SEULE piece
--- de la meme couleur ACTIVE, vers une case libre. Jamais au-dessus d'un
--- adversaire, ni de deux pieces a la suite, ni d'une piece marquee ; la case
--- d'arrivee doit etre vide (les marques ne sont pas des cases libres).
-sauts_depuis = (w, i, t) ->
-  x, y = XI[i], YI[i]
-  res = {}
-  for d in *DIRS
-    nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) and w[idx(nx, ny)] == t
-      lx, ly = nx + d[1], ny + d[2]
-      if dans(lx, ly) and w[idx(lx, ly)] == 0
-        res[#res + 1] = {dest: idx(lx, ly), saute: idx(nx, ny)}
-  res
-
--- §2 : deplacements d'une SEULE case depuis i vers une case vide.
-simples_depuis = (w, i, t) ->
-  x, y = XI[i], YI[i]
-  res = {}
-  for d in *DIRS
-    nx, ny = x + d[1], y + d[2]
-    if dans(nx, ny) and w[idx(nx, ny)] == 0
-      res[#res + 1] = idx(nx, ny)
-  res
-
-copier = (w) ->
-  c = {}
-  for i = 1, 64
-    c[i] = w[i]
-  c
 
 -- Serialisation texte (exporter!/importer) : src encode sur 64 caracteres
 -- ("-" vide, "j" heritage ancien, "e" marque fraiche, "m" marque mature).
@@ -280,7 +234,9 @@ with {}
     o
 
   .methodes =
-    recalculer_hachage: =>
+    -- Recalcul COMPLET, from scratch. Reference conservee pour les tests
+    -- d'equivalentite du hachage incremental (voir hachage_complet).
+    calcul_hachage: =>
       h1, h2 = 0, 0
       for i = 1, 64
         v = @b[i]
@@ -298,9 +254,48 @@ with {}
       if @trait == 2
         h1 = bxor h1, ZS[2][1][1]
         h2 = bxor h2, ZS[2][1][2]
-      @h1, @h2 = h1, h2
+      h1, h2
+
+    recalculer_hachage: =>
+      @h1, @h2 = @calcul_hachage!
+
+    -- Hachage recalcule a partir de zero, SANS modifier l'etat : oppose au
+    -- hachage incremental pendant la recherche (hachage!) dans les tests.
+    hachage_complet: => @calcul_hachage!
 
     hachage: => @h1, @h2
+
+    -- Hachage INCREMENTAL : on retire la cle de l'ancienne valeur d'une case,
+    -- on ecrit, puis on ajoute la cle de la nouvelle. Les trois helpers ci-
+    -- dessous sont les SEULS endroits ou une case change pendant une partie ;
+    -- tous les appelants (liberer, jouer) passent par la. Le trait n'a qu'une
+    -- cle (ZS[2][1], present quand les Noirs jouent) : un simple XOR suffit a
+    -- le basculer. `calcul_hachage` reste la reference from scratch.
+    _xor_cle: (i, v, a) =>
+      return if v == 0
+      h1 = bxor @h1, ZB[i][v][1]
+      h2 = bxor @h2, ZB[i][v][2]
+      if (v == 3 or v == 4) and (a == "m" or a == "j")
+        h1 = bxor h1, ZB[i][5][1]
+        h2 = bxor h2, ZB[i][5][2]
+      @h1, @h2 = h1, h2
+
+    _placer: (i, v, a) =>
+      @_xor_cle i, @b[i], @src[i]
+      @b[i] = v
+      @src[i] = a
+      @_xor_cle i, @b[i], @src[i]
+
+    _changer_trait: (n) =>
+      h1, h2 = @h1, @h2
+      if @trait == 2
+        h1 = bxor h1, ZS[2][1][1]
+        h2 = bxor h2, ZS[2][1][2]
+      if n == 2
+        h1 = bxor h1, ZS[2][1][1]
+        h2 = bxor h2, ZS[2][1][2]
+      @h1, @h2 = h1, h2
+      @trait = n
 
     -- Sauvegarde texte de l'etat complet (voir `.importer`).
     exporter: =>
@@ -333,8 +328,7 @@ with {}
         continue if @src[i] == "j"
         couleur = v - 2
         if not encercle_dans(@b, i, 3 - couleur)
-          @b[i] = couleur
-          @src[i] = nil
+          @_placer i, couleur, nil
           n += 1
       n
 
@@ -376,6 +370,39 @@ with {}
     -- deja retire une piece pendant ce tour, il doit d'abord en retirer une
     -- (un coup par marque eligible) ; sinon ses coups de jeu sont les
     -- deplacements simples et les sauts simples.
+    -- Existe-t-il au moins un coup legal ? Meme logique que `coups`, mais SANS
+    -- construire les coups : `fin` n'a besoin que du resultat vrai/faux et
+    -- allouait a chaque noeud des dizaines de tables jetees aussitot.
+    coups_existe: =>
+      if @phase == 1
+        for i = 1, 64
+          return true if @b[i] == 0
+        return false
+      t = @trait
+      code = t + 2
+      opp = 3 - t
+      nm = 0
+      for i = 1, 64
+        continue unless @b[i] == code
+        s = @src[i]
+        continue if s == "e"
+        if s == "j" or encercle_dans(@b, i, opp)
+          nm += 1
+          return true if nm >= 2 and not @retire
+      return true if nm >= 2 and not @retire
+      for i = 1, 64
+        continue unless @b[i] == t
+        x, y = XI[i], YI[i]
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          continue unless dans nx, ny
+          j = idx nx, ny
+          return true if @b[j] == 0
+          if @b[j] == t
+            lx, ly = nx + d[1], ny + d[2]
+            return true if dans(lx, ly) and @b[idx(lx, ly)] == 0
+      false
+
     coups: =>
       out = {}
       if @phase == 1
@@ -390,22 +417,38 @@ with {}
         for i in *marques
           out[#out + 1] = {type: "retrait", x: XI[i], y: YI[i]}
         return out
+      -- Generation directe : les anciennes fonctions auxiliaires allouaient
+      -- une liste intermediaire par piece (et par type de coup), a chaque noeud.
+      -- Ordre strictement identique : pour chaque piece, les 4 simples puis
+      -- les 4 sauts, dans l'ordre de DIRS.
       for i = 1, 64
         continue unless @b[i] == t
-        depart = {XI[i], YI[i]}
-        for d in *simples_depuis(@b, i, t)
-          out[#out + 1] = {
-            type: "tour"
-            depart: {depart[1], depart[2]}
-            chemin: {{XI[d], YI[d]}}
-          }
-        for h in *sauts_depuis(@b, i, t)
-          out[#out + 1] = {
-            type: "tour"
-            depart: {depart[1], depart[2]}
-            chemin: {{XI[h.dest], YI[h.dest]}}
-            saute: {XI[h.saute], YI[h.saute]}
-          }
+        x, y = XI[i], YI[i]
+        depart = {x, y}
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          if dans(nx, ny)
+            dest = idx nx, ny
+            if @b[dest] == 0
+              out[#out + 1] = {
+                type: "tour"
+                depart: {depart[1], depart[2]}
+                chemin: {{XI[dest], YI[dest]}}
+              }
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          if dans(nx, ny) and @b[idx(nx, ny)] == t
+            lx, ly = nx + d[1], ny + d[2]
+            if dans(lx, ly)
+              dest = idx lx, ly
+              if @b[dest] == 0
+                saute = idx nx, ny
+                out[#out + 1] = {
+                  type: "tour"
+                  depart: {depart[1], depart[2]}
+                  chemin: {{XI[dest], YI[dest]}}
+                  saute: {XI[saute], YI[saute]}
+                }
       out
 
     -- Coups qui creent au moins une nouvelle marque (sandwich) : ils font
@@ -421,9 +464,13 @@ with {}
           continue
         i = idx(c.depart[1], c.depart[2])
         d = idx(c.chemin[#c.chemin][1], c.chemin[#c.chemin][2])
-        w = copier @b
-        w[i] = 0
-        w[d] = @trait
+        -- Deplacement temporaire en place, comme dans `valeur` : une copie
+        -- complete des 64 cases pour CHAQUE coup coutait beaucoup plus cher
+        -- que le test lui-meme. Les deux cases sont restorees avant de rendre
+        -- la main (y compris en cas d'erreur d'encerclement).
+        vi, vd = @b[i], @b[d]
+        @b[i] = 0
+        @b[d] = @trait
         marques = false
         x, y = XI[d], YI[d]
         opp = 3 - @trait
@@ -435,9 +482,10 @@ with {}
           -- pieces de @trait comptait « marquee », presque tout coup devenait
           -- tactique et la quiescence (QMAX=6) explosait.
           v = idx(nx, ny)
-          marques = true if w[v] == opp and encercle_dans(w, v, @trait)
+          marques = true if @b[v] == opp and encercle_dans(@b, v, @trait)
+        @b[i], @b[d] = vi, vd
         -- Pas de test sur la case d'arrivee d : elle vient d'etre occupee par
-        -- @trait, `encercle_dans(w, d, @trait)` y chercherait deux pieces de
+        -- @trait, `encercle_dans(@b, d, @trait)` y chercherait deux pieces de
         -- @trait, ce qui n'est pas une capture (§3 : la capture n'est declenchee
         -- que pour une piece ADVERSE ; une piece qui arrive entre deux
         -- ennemis n'est pas capturee).
@@ -449,7 +497,7 @@ with {}
       for i, v in pairs @src
         src2[i] = v
       {
-        b: [v for v in *@b]
+        b: {unpack @b}
         src: src2
         trait: @trait
         phase: @phase
@@ -466,14 +514,13 @@ with {}
       if @phase == 1
         i = idx(coup.x, coup.y)
         error "pose occupee" if @b[i] ~= 0
-        @b[i] = @trait
+        @_placer i, @trait, nil
         @pp[@trait] += 1
         if @pp[1] == 20 and @pp[2] == 20
           @phase = 2
-          @trait = 1
+          @_changer_trait 1
         else
-          @trait = 3 - @trait
-        @recalculer_hachage!
+          @_changer_trait 3 - @trait
         return
       -- §5 : le coup adverse vient peut-etre de briser un encerclement.
       @liberer!
@@ -482,10 +529,8 @@ with {}
         i = idx(coup.x, coup.y)
         if @b[i] ~= @trait + 2
           error "retrait impossible en #{coup.x},#{coup.y}"
-        @b[i] = 0
-        @src[i] = nil
+        @_placer i, 0, nil
         @retire = true
-        @recalculer_hachage!
         return
       t = @trait
       opp = 3 - t
@@ -495,7 +540,7 @@ with {}
       -- Les marques creees par ce coup (plus bas) restent fraiches.
       for i = 1, 64
         if @b[i] == opp + 2 and @src[i] == "e"
-          @src[i] = "m"
+          @_placer i, @b[i], "m"
       capture = false
       i = idx(coup.depart[1], coup.depart[2])
       d = idx(coup.chemin[#coup.chemin][1], coup.chemin[#coup.chemin][2])
@@ -515,14 +560,19 @@ with {}
         error "case d'arrivee occupee" unless @b[d] == 0
       else
         error "deplacement de #{pas} cases illegal"
-      @b[i] = 0
-      @src[i] = nil
-      @b[d] = t
-      @src[d] = nil
-      -- §3 : captures par sandwich autour de la case d'arrivee.
-      for c in *encerclements(@b, d, t)
-        @src[c] = "e"
-        capture = true
+      @_placer i, 0, nil
+      @_placer d, t, nil
+      -- §3 : captures par sandwich autour de la case d'arrivee. Meme liste de
+      -- cases que `encerclements` (la case d'arrivee et ses 4 voisines), mais
+      -- ecrite via `_placer` pour tenir le hachage a jour sans le recalculer.
+      cands = {d}
+      for e in *DIRS
+        nx, ny = XI[d] + e[1], YI[d] + e[2]
+        cands[#cands + 1] = idx(nx, ny) if dans(nx, ny)
+      for c in *cands
+        if @b[c] == opp and encercle_dans(@b, c, t)
+          @_placer c, opp + 2, "e"
+          capture = true
       @liberer!
       -- §4.3 : le retrait automatique a lieu au DEBUT du tour du proprietaire,
       -- AVANT son coup. On change donc le trait AVANT de chercher la marque a
@@ -531,19 +581,17 @@ with {}
       -- changement de trait, puis est leve si le retrait a eu lieu (une seule
       -- piece retiree par tour). Avec deux marques ou plus, coups! ne propose
       -- que des coups `retrait` et rien n'est retire ici.
-      @trait = opp
+      @_changer_trait opp
       @retire = false
       marques = @marques_valides!
       if #marques == 1
         c = marques[1]
-        @b[c] = 0
-        @src[c] = nil
+        @_placer c, 0, nil
         capture = true
         @retire = true
       @demi_sans_capture = capture and 0 or (@demi_sans_capture + 1)
-      -- hachage recalcule APRES le retrait : la case videe et l'age retire
-      -- changent la position (et le compteur de nul n'y figure pas).
-      @recalculer_hachage!
+      -- Le hachage a ete mis a jour a chaque case modifiee, y compris le
+      -- retrait automatique ci-dessus et le vieillissement des marques.
 
     annuler: =>
       s = table.remove @pile
@@ -574,7 +622,7 @@ with {}
       if nt <= 1 or no <= 1
         @raison = "une seule piece"
         return @_resultat nt, no
-      if #@coups! == 0
+      if not @coups_existe!
         @raison = "aucun coup"
         return @_resultat nt, no
       if @demi_sans_capture >= @nul_apres
@@ -634,13 +682,24 @@ with {}
       s + 3 * (@mobilite(t) - @mobilite(opp))
 
     -- Nombre de deplacements elementaires (pas simples + sauts simples) du
-    -- joueur `couleur`.
+    -- joueur `couleur`. Les anciennes fonctions auxiliaires allouaient deux
+    -- listes par case pour etre aussitot comptees : on compte en place, sans
+    -- aucune allocation.
     mobilite: (couleur) =>
       n = 0
+      w = @b
       for i = 1, 64
-        continue unless @b[i] == couleur
-        n += #simples_depuis(@b, i, couleur)
-        n += #sauts_depuis(@b, i, couleur)
+        continue unless w[i] == couleur
+        x, y = XI[i], YI[i]
+        for d in *DIRS
+          nx, ny = x + d[1], y + d[2]
+          continue unless dans nx, ny
+          j = idx nx, ny
+          if w[j] == 0
+            n += 1
+          elseif w[j] == couleur
+            lx, ly = nx + d[1], ny + d[2]
+            n += 1 if dans(lx, ly) and w[idx(lx, ly)] == 0
       n
 
     -- Valeurs de tri des coups pour bg_search : un coup de tour qui cree un

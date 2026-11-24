@@ -103,8 +103,19 @@ Logique = with {}
   -- Coups « retrait » proposes par le moteur (§4bis : au moins deux pieces
   -- marquees valides et aucune encore retiree ce tour). Le joueur doit d'abord
   -- en choisir une.
+  -- Les coups « retrait » sont exactement le cas ou `coups!` s'arrete apres
+  -- `marques_valides!` (phase 2, >= 2 marques mures, pas de retrait deja fait).
+  -- Les calculer directement evite de generer TOUS les coups de jeu (des
+  -- dizaines de tables) a chaque rafraichissement : `tap`, `etat_texte` et
+  -- `dessiner` appellent tous les trois `retraits`. Pas de cache : les ages et
+  -- le plateau peuvent aussi etre modifies directement (tests, import), et un
+  -- cache deviendrait alors perime.
   .retraits = (etat) ->
-    [c for c in *etat.jeu\coups! when c.type == "retrait"]
+    jeu = etat.jeu
+    return {} if jeu.phase ~= 2 or jeu.retire
+    pieces = jeu\pieces_a_retirer!
+    return {} if #pieces < 2
+    [{type: "retrait", x: p[1], y: p[2]} for p in *pieces]
 
   -- Cases d'arrivee des coups de tour de la selection (le chemin d'un coup ne
   -- contient qu'UNE case). Utilise par le dessin.

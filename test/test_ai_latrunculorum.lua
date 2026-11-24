@@ -2344,6 +2344,385 @@ push(helpers.runTest("latrunculorum : valeur — le sandwich d'abord, le saut sa
   helpers.assertTrue(vs > vj, "le sandwich (" .. tostring(vs) .. ") passe avant le saut (" .. tostring(vj) .. ")")
   return helpers.assertTrue(vj < 100, "le saut n'a pas le bonus de capture 100 : " .. tostring(vj))
 end))
+local abs, floor
+do
+  local _obj_0 = math
+  abs, floor = _obj_0.abs, _obj_0.floor
+end
+local XI, YI = { }, { }
+for i = 1, 64 do
+  XI[i] = ((i - 1) % 8) + 1
+  YI[i] = floor((i - 1) / 8) + 1
+end
+local DIRS_REF = {
+  {
+    1,
+    0
+  },
+  {
+    -1,
+    0
+  },
+  {
+    0,
+    1
+  },
+  {
+    0,
+    -1
+  }
+}
+local dans_ref
+dans_ref = function(x, y)
+  return x >= 1 and x <= 8 and y >= 1 and y <= 8
+end
+local encercle_ref
+encercle_ref = function(w, pos, cap)
+  local x, y = XI[pos], YI[pos]
+  if x > 1 and x < 8 and w[idx(x - 1, y)] == cap and w[idx(x + 1, y)] == cap then
+    return true
+  end
+  if y > 1 and y < 8 and w[idx(x, y - 1)] == cap and w[idx(x, y + 1)] == cap then
+    return true
+  end
+  if x == 1 and y == 1 then
+    return w[idx(2, 1)] == cap and w[idx(1, 2)] == cap
+  end
+  if x == 8 and y == 1 then
+    return w[idx(8, 2)] == cap and w[idx(7, 1)] == cap
+  end
+  if x == 1 and y == 8 then
+    return w[idx(1, 7)] == cap and w[idx(2, 8)] == cap
+  end
+  if x == 8 and y == 8 then
+    return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
+  end
+  return false
+end
+local simples_ref
+simples_ref = function(w, i, t)
+  local x, y = XI[i], YI[i]
+  local res = { }
+  for _index_0 = 1, #DIRS_REF do
+    local d = DIRS_REF[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans_ref(nx, ny) and w[idx(nx, ny)] == 0 then
+      res[#res + 1] = idx(nx, ny)
+    end
+  end
+  return res
+end
+local sauts_ref
+sauts_ref = function(w, i, t)
+  local x, y = XI[i], YI[i]
+  local res = { }
+  for _index_0 = 1, #DIRS_REF do
+    local d = DIRS_REF[_index_0]
+    local nx, ny = x + d[1], y + d[2]
+    if dans_ref(nx, ny) and w[idx(nx, ny)] == t then
+      local lx, ly = nx + d[1], ny + d[2]
+      if dans_ref(lx, ly) and w[idx(lx, ly)] == 0 then
+        res[#res + 1] = {
+          dest = idx(lx, ly),
+          saute = idx(nx, ny)
+        }
+      end
+    end
+  end
+  return res
+end
+local marques_ref
+marques_ref = function(j)
+  local code = j.trait + 2
+  local opp = 3 - j.trait
+  local res = { }
+  for i = 1, 64 do
+    local _continue_0 = false
+    repeat
+      if not (j.b[i] == code) then
+        _continue_0 = true
+        break
+      end
+      local s = j.src[i]
+      if s == "e" then
+        _continue_0 = true
+        break
+      end
+      if s == "j" or encercle_ref(j.b, i, opp) then
+        res[#res + 1] = i
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return res
+end
+local coups_ref
+coups_ref = function(j)
+  local out = { }
+  if j.phase == 1 then
+    for y = 1, 8 do
+      for x = 1, 8 do
+        if j.b[idx(x, y)] == 0 then
+          out[#out + 1] = cle_coup({
+            type = "placement",
+            x = x,
+            y = y
+          })
+        end
+      end
+    end
+    return out
+  end
+  local marques = marques_ref(j)
+  if #marques >= 2 and not j.retire then
+    for _index_0 = 1, #marques do
+      local i = marques[_index_0]
+      out[#out + 1] = cle_coup({
+        type = "retrait",
+        x = XI[i],
+        y = YI[i]
+      })
+    end
+    return out
+  end
+  for i = 1, 64 do
+    local _continue_0 = false
+    repeat
+      if not (j.b[i] == j.trait) then
+        _continue_0 = true
+        break
+      end
+      local depart = {
+        XI[i],
+        YI[i]
+      }
+      local _list_0 = simples_ref(j.b, i, j.trait)
+      for _index_0 = 1, #_list_0 do
+        local d = _list_0[_index_0]
+        out[#out + 1] = cle_coup({
+          type = "tour",
+          depart = {
+            depart[1],
+            depart[2]
+          },
+          chemin = {
+            {
+              XI[d],
+              YI[d]
+            }
+          }
+        })
+      end
+      local _list_1 = sauts_ref(j.b, i, j.trait)
+      for _index_0 = 1, #_list_1 do
+        local h = _list_1[_index_0]
+        out[#out + 1] = cle_coup({
+          type = "tour",
+          depart = {
+            depart[1],
+            depart[2]
+          },
+          chemin = {
+            {
+              XI[h.dest],
+              YI[h.dest]
+            }
+          },
+          saute = {
+            XI[h.saute],
+            YI[h.saute]
+          }
+        })
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return out
+end
+local fin_ref
+fin_ref = function(j)
+  if j.phase ~= 2 then
+    return nil, nil
+  end
+  local t, opp = j.trait, 3 - j.trait
+  local nt, no = 0, 0
+  for i = 1, 64 do
+    if j.b[i] == t then
+      nt = nt + 1
+    elseif j.b[i] == opp then
+      no = no + 1
+    end
+  end
+  local resultat = (nt > no and Latrunculorum.MAT) or (nt < no and -Latrunculorum.MAT) or 0
+  if nt <= 1 or no <= 1 then
+    return resultat, "une seule piece"
+  end
+  if #(coups_ref(j)) == 0 then
+    return resultat, "aucun coup"
+  end
+  if j.demi_sans_capture >= j.nul_apres then
+    return 0, "nul"
+  end
+  return nil, nil
+end
+local bonus_ref
+bonus_ref = function(i)
+  return floor(7 - (abs(XI[i] - 4.5) + abs(YI[i] - 4.5)))
+end
+local mobilite_ref
+mobilite_ref = function(j, couleur)
+  local n = 0
+  for i = 1, 64 do
+    local _continue_0 = false
+    repeat
+      if not (j.b[i] == couleur) then
+        _continue_0 = true
+        break
+      end
+      n = n + #(simples_ref(j.b, i, couleur))
+      n = n + #(sauts_ref(j.b, i, couleur))
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return n
+end
+local evaluer_ref
+evaluer_ref = function(j)
+  local t, opp = j.trait, 3 - j.trait
+  if j.phase == 1 then
+    local s = 0
+    for i = 1, 64 do
+      local v = j.b[i]
+      if v == t then
+        s = s + (10 + bonus_ref(i))
+      elseif v == opp then
+        s = s - (10 + bonus_ref(i))
+      end
+    end
+    return s
+  end
+  local s = 0
+  for i = 1, 64 do
+    local v = j.b[i]
+    if v == t then
+      s = s + 100
+    elseif v == opp then
+      s = s - 100
+    elseif v == t + 2 then
+      s = s + (encercle_ref(j.b, i, opp) and 130 or 30)
+    elseif v == opp + 2 then
+      s = s - (encercle_ref(j.b, i, t) and 130 or 30)
+    end
+  end
+  return s + 3 * (mobilite_ref(j, t) - mobilite_ref(j, opp))
+end
+local etat_reference
+etat_reference = function(j)
+  local ages = { }
+  for i, v in pairs(j.src) do
+    ages[#ages + 1] = tostring(i) .. ":" .. tostring(v)
+  end
+  table.sort(ages)
+  local h1, h2 = j:hachage()
+  return tostring(concat(j.b, ",")) .. "|" .. tostring(j.trait) .. "|" .. tostring(j.phase) .. "|" .. tostring(j.pp[1]) .. "," .. tostring(j.pp[2]) .. "|" .. tostring(j.demi_sans_capture) .. "|" .. tostring(j.retire and 1 or 0) .. "|" .. tostring(j.nul_apres) .. "|" .. tostring(j.raison or '-') .. "|" .. tostring(h1) .. "," .. tostring(h2) .. "|" .. tostring(concat(ages, ";"))
+end
+local copier_position
+copier_position = function(src)
+  local j = Latrunculorum.nouveau({
+    nul_apres = src.nul_apres
+  })
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    local _list_0 = src.b
+    for _index_0 = 1, #_list_0 do
+      local v = _list_0[_index_0]
+      _accum_0[_len_0] = v
+      _len_0 = _len_0 + 1
+    end
+    j.b = _accum_0
+  end
+  for i, v in pairs(src.src) do
+    j.src[i] = v
+  end
+  j.trait, j.phase = src.trait, src.phase
+  j.pp = {
+    src.pp[1],
+    src.pp[2]
+  }
+  j.demi_sans_capture = src.demi_sans_capture
+  j.retire = src.retire
+  j:recalculer_hachage()
+  return j
+end
+push(helpers.runTest("latrunculorum : equivalence coups/fin/hachage/evaluation et jouer-annuler (300 positions)", function()
+  math.randomseed(20261124)
+  local positions = { }
+  while #positions < 300 do
+    local j = Latrunculorum.nouveau()
+    for ply = 1, 70 do
+      if j:fin() ~= nil then
+        break
+      end
+      local coups = j:coups()
+      if #coups == 0 then
+        break
+      end
+      if ply % 2 == 0 then
+        positions[#positions + 1] = copier_position(j)
+        if #positions >= 300 then
+          break
+        end
+      end
+      j:jouer(coups[math.random(#coups)])
+    end
+  end
+  helpers.assertEqual(#positions, 300, "300 positions generees")
+  local verifier_hachage
+  verifier_hachage = function(j, ou)
+    local h1, h2 = j:hachage()
+    local c1, c2 = j:hachage_complet()
+    return helpers.assertEqual(tostring(h1) .. "," .. tostring(h2), tostring(c1) .. "," .. tostring(c2), "hachage incremental == complet (" .. tostring(ou) .. ")")
+  end
+  local verifier_retour
+  verifier_retour = function(j, prof, ou)
+    local avant = etat_reference(j)
+    verifier_hachage(j, ou)
+    if prof == 0 then
+      return true
+    end
+    local coups = j:coups()
+    if #coups == 0 then
+      return true
+    end
+    local c = coups[math.random(#coups)]
+    j:jouer(c)
+    verifier_retour(j, prof - 1, tostring(ou) .. ">" .. tostring(cle_coup(c)))
+    j:annuler()
+    helpers.assertEqual(etat_reference(j), avant, "etat restaure par annuler (" .. tostring(ou) .. ">" .. tostring(cle_coup(c)) .. ")")
+    return verifier_hachage(j, tostring(ou) .. "~" .. tostring(cle_coup(c)))
+  end
+  for n = 1, 300 do
+    local j = positions[n]
+    helpers.assertEqual(liste_cles(j:coups()), concat(coups_ref(j), " ; "), "memes coups legaux (position " .. tostring(n) .. ")")
+    local f, raison = fin_ref(j)
+    helpers.assertEqual(j:fin(), f, "meme fin! (position " .. tostring(n) .. ")")
+    helpers.assertEqual(j.raison or "-", raison or "-", "meme raison de fin (position " .. tostring(n) .. ")")
+    verifier_hachage(j, "position " .. tostring(n))
+    helpers.assertEqual(j:evaluer(), evaluer_ref(j), "meme evaluation (position " .. tostring(n) .. ")")
+    verifier_retour(j, 3, "position " .. tostring(n))
+  end
+  return true
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
