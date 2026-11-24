@@ -912,5 +912,218 @@ push helpers.runTest "latrunculorum : valeur — le sandwich d'abord, le saut sa
   helpers.assertTrue vs > vj, "le sandwich (#{vs}) passe avant le saut (#{vj})"
   helpers.assertTrue vj < 100, "le saut n'a pas le bonus de capture 100 : #{vj}"
 
+-- ---------------------------------------------------------------------------
+-- EQUIVALENCE DES OPTIMISATIONS.
+--
+-- Reference independante (algorithme d'origine, recopie ici) : elle ne touche
+-- qu'aux champs publics du moteur (b, src, trait, phase, pp, retire,
+-- demi_sans_capture, nul_apres). Toute optimisation doit produire exactement
+-- les memes coups, le meme fin!, le meme hachage et la meme evaluation sur
+-- 300 positions issues de parties aleatoires a graine fixe. Le hachage
+-- incremental (hachage!) est compare au recalcul complet (hachage_complet!)
+-- apres CHAQUE coup, et le jeu/annulation en profondeur 3 doit restaurer
+-- l'etat complet (y compris les ages de marques et les deux mots de hachage).
+-- ---------------------------------------------------------------------------
+import abs, floor from math
+
+XI, YI = {}, {}
+for i = 1, 64
+  XI[i] = ((i - 1) % 8) + 1
+  YI[i] = floor((i - 1) / 8) + 1
+
+DIRS_REF = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+dans_ref = (x, y) -> x >= 1 and x <= 8 and y >= 1 and y <= 8
+
+encercle_ref = (w, pos, cap) ->
+  x, y = XI[pos], YI[pos]
+  if x > 1 and x < 8 and w[idx(x - 1, y)] == cap and w[idx(x + 1, y)] == cap
+    return true
+  if y > 1 and y < 8 and w[idx(x, y - 1)] == cap and w[idx(x, y + 1)] == cap
+    return true
+  if x == 1 and y == 1
+    return w[idx(2, 1)] == cap and w[idx(1, 2)] == cap
+  if x == 8 and y == 1
+    return w[idx(8, 2)] == cap and w[idx(7, 1)] == cap
+  if x == 1 and y == 8
+    return w[idx(1, 7)] == cap and w[idx(2, 8)] == cap
+  if x == 8 and y == 8
+    return w[idx(8, 7)] == cap and w[idx(7, 8)] == cap
+  false
+
+simples_ref = (w, i, t) ->
+  x, y = XI[i], YI[i]
+  res = {}
+  for d in *DIRS_REF
+    nx, ny = x + d[1], y + d[2]
+    res[#res + 1] = idx(nx, ny) if dans_ref(nx, ny) and w[idx(nx, ny)] == 0
+  res
+
+sauts_ref = (w, i, t) ->
+  x, y = XI[i], YI[i]
+  res = {}
+  for d in *DIRS_REF
+    nx, ny = x + d[1], y + d[2]
+    if dans_ref(nx, ny) and w[idx(nx, ny)] == t
+      lx, ly = nx + d[1], ny + d[2]
+      if dans_ref(lx, ly) and w[idx(lx, ly)] == 0
+        res[#res + 1] = {dest: idx(lx, ly), saute: idx(nx, ny)}
+  res
+
+marques_ref = (j) ->
+  code = j.trait + 2
+  opp = 3 - j.trait
+  res = {}
+  for i = 1, 64
+    continue unless j.b[i] == code
+    s = j.src[i]
+    continue if s == "e"
+    res[#res + 1] = i if s == "j" or encercle_ref(j.b, i, opp)
+  res
+
+coups_ref = (j) ->
+  out = {}
+  if j.phase == 1
+    for y = 1, 8
+      for x = 1, 8
+        out[#out + 1] = cle_coup{type: "placement", x: x, y: y} if j.b[idx(x, y)] == 0
+    return out
+  marques = marques_ref j
+  if #marques >= 2 and not j.retire
+    for i in *marques
+      out[#out + 1] = cle_coup{type: "retrait", x: XI[i], y: YI[i]}
+    return out
+  for i = 1, 64
+    continue unless j.b[i] == j.trait
+    depart = {XI[i], YI[i]}
+    for d in *simples_ref j.b, i, j.trait
+      out[#out + 1] = cle_coup{
+        type: "tour"
+        depart: {depart[1], depart[2]}
+        chemin: {{XI[d], YI[d]}}
+      }
+    for h in *sauts_ref j.b, i, j.trait
+      out[#out + 1] = cle_coup{
+        type: "tour"
+        depart: {depart[1], depart[2]}
+        chemin: {{XI[h.dest], YI[h.dest]}}
+        saute: {XI[h.saute], YI[h.saute]}
+      }
+  out
+
+fin_ref = (j) ->
+  return nil, nil if j.phase ~= 2
+  t, opp = j.trait, 3 - j.trait
+  nt, no = 0, 0
+  for i = 1, 64
+    if j.b[i] == t
+      nt += 1
+    elseif j.b[i] == opp
+      no += 1
+  resultat = (nt > no and Latrunculorum.MAT) or (nt < no and -Latrunculorum.MAT) or 0
+  return resultat, "une seule piece" if nt <= 1 or no <= 1
+  return resultat, "aucun coup" if #(coups_ref j) == 0
+  return 0, "nul" if j.demi_sans_capture >= j.nul_apres
+  nil, nil
+
+bonus_ref = (i) -> floor 7 - (abs(XI[i] - 4.5) + abs(YI[i] - 4.5))
+
+mobilite_ref = (j, couleur) ->
+  n = 0
+  for i = 1, 64
+    continue unless j.b[i] == couleur
+    n += #(simples_ref j.b, i, couleur)
+    n += #(sauts_ref j.b, i, couleur)
+  n
+
+evaluer_ref = (j) ->
+  t, opp = j.trait, 3 - j.trait
+  if j.phase == 1
+    s = 0
+    for i = 1, 64
+      v = j.b[i]
+      if v == t
+        s += 10 + bonus_ref i
+      elseif v == opp
+        s -= 10 + bonus_ref i
+    return s
+  s = 0
+  for i = 1, 64
+    v = j.b[i]
+    if v == t
+      s += 100
+    elseif v == opp
+      s -= 100
+    elseif v == t + 2
+      s += encercle_ref(j.b, i, opp) and 130 or 30
+    elseif v == opp + 2
+      s -= encercle_ref(j.b, i, t) and 130 or 30
+  s + 3 * (mobilite_ref(j, t) - mobilite_ref(j, opp))
+
+etat_reference = (j) ->
+  ages = {}
+  for i, v in pairs j.src
+    ages[#ages + 1] = "#{i}:#{v}"
+  table.sort ages
+  h1, h2 = j\hachage!
+  "#{concat j.b, ","}|#{j.trait}|#{j.phase}|#{j.pp[1]},#{j.pp[2]}|#{j.demi_sans_capture}|#{j.retire and 1 or 0}|#{j.nul_apres}|#{j.raison or '-'}|#{h1},#{h2}|#{concat ages, ";"}"
+
+copier_position = (src) ->
+  j = Latrunculorum.nouveau {nul_apres: src.nul_apres}
+  j.b = [v for v in *src.b]
+  for i, v in pairs src.src
+    j.src[i] = v
+  j.trait, j.phase = src.trait, src.phase
+  j.pp = {src.pp[1], src.pp[2]}
+  j.demi_sans_capture = src.demi_sans_capture
+  j.retire = src.retire
+  j\recalculer_hachage!
+  j
+
+push helpers.runTest "latrunculorum : equivalence coups/fin/hachage/evaluation et jouer-annuler (300 positions)", ->
+  math.randomseed 20261124
+  positions = {}
+  while #positions < 300
+    j = Latrunculorum.nouveau!
+    for ply = 1, 70
+      break if j\fin! != nil
+      coups = j\coups!
+      break if #coups == 0
+      if ply % 2 == 0
+        positions[#positions + 1] = copier_position j
+        break if #positions >= 300
+      j\jouer coups[math.random #coups]
+  helpers.assertEqual #positions, 300, "300 positions generees"
+
+  -- Comparaison incremental / recalcul complet a chaque etat, y compris au
+  -- fond de la recursion jouer/annuler en profondeur 3.
+  verifier_hachage = (j, ou) ->
+    h1, h2 = j\hachage!
+    c1, c2 = j\hachage_complet!
+    helpers.assertEqual "#{h1},#{h2}", "#{c1},#{c2}", "hachage incremental == complet (#{ou})"
+
+  verifier_retour = (j, prof, ou) ->
+    avant = etat_reference j
+    verifier_hachage j, ou
+    return true if prof == 0
+    coups = j\coups!
+    return true if #coups == 0
+    c = coups[math.random #coups]
+    j\jouer c
+    verifier_retour j, prof - 1, "#{ou}>#{cle_coup c}"
+    j\annuler!
+    helpers.assertEqual etat_reference(j), avant, "etat restaure par annuler (#{ou}>#{cle_coup c})"
+    verifier_hachage j, "#{ou}~#{cle_coup c}"
+
+  for n = 1, 300
+    j = positions[n]
+    helpers.assertEqual liste_cles(j\coups!), concat(coups_ref(j), " ; "), "memes coups legaux (position #{n})"
+    f, raison = fin_ref j
+    helpers.assertEqual j\fin!, f, "meme fin! (position #{n})"
+    helpers.assertEqual j.raison or "-", raison or "-", "meme raison de fin (position #{n})"
+    verifier_hachage j, "position #{n}"
+    helpers.assertEqual j\evaluer!, evaluer_ref(j), "meme evaluation (position #{n})"
+    verifier_retour j, 3, "position #{n}"
+  true
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

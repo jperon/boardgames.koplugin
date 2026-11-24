@@ -326,7 +326,7 @@ do
     return o
   end
   _with_0.methodes = {
-    recalculer_hachage = function(self)
+    calcul_hachage = function(self)
       local h1, h2 = 0, 0
       for i = 1, 64 do
         local v = self.b[i]
@@ -344,7 +344,13 @@ do
         h1 = bxor(h1, ZS[2][1][1])
         h2 = bxor(h2, ZS[2][1][2])
       end
-      self.h1, self.h2 = h1, h2
+      return h1, h2
+    end,
+    recalculer_hachage = function(self)
+      self.h1, self.h2 = self:calcul_hachage()
+    end,
+    hachage_complet = function(self)
+      return self:calcul_hachage()
     end,
     hachage = function(self)
       return self.h1, self.h2

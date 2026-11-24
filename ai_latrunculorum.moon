@@ -280,7 +280,9 @@ with {}
     o
 
   .methodes =
-    recalculer_hachage: =>
+    -- Recalcul COMPLET, from scratch. Reference conservee pour les tests
+    -- d'equivalentite du hachage incremental (voir hachage_complet).
+    calcul_hachage: =>
       h1, h2 = 0, 0
       for i = 1, 64
         v = @b[i]
@@ -298,7 +300,14 @@ with {}
       if @trait == 2
         h1 = bxor h1, ZS[2][1][1]
         h2 = bxor h2, ZS[2][1][2]
-      @h1, @h2 = h1, h2
+      h1, h2
+
+    recalculer_hachage: =>
+      @h1, @h2 = @calcul_hachage!
+
+    -- Hachage recalcule a partir de zero, SANS modifier l'etat : oppose au
+    -- hachage incremental pendant la recherche (hachage!) dans les tests.
+    hachage_complet: => @calcul_hachage!
 
     hachage: => @h1, @h2
 
