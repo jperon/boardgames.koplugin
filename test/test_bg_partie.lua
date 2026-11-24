@@ -318,6 +318,42 @@ push(helpers.runTest("aller-retour : Komi d'une partie de Go conserve", function
   helpers.assertEqual(q.config.taille, 9, "taille toujours relue")
   return helpers.assertEqual(Partie.serialiser(q), texte, "aller-retour stable")
 end))
+local ORIGINE1 = "R16+T25+T36+C49+C64"
+local ORIGINE2 = "R1+R4+T9+T16+C25+C36"
+push(helpers.runTest("serialiser : Origine1/Origine2 absentes -> aucune ligne en trop", function()
+  local texte = Partie.serialiser(ECHECS)
+  helpers.assertEqual(texte:find("[Origine1 ", 1, true), nil, "pas de ligne Origine1")
+  return helpers.assertEqual(texte:find("[Origine2 ", 1, true), nil, "pas de ligne Origine2")
+end))
+push(helpers.runTest("aller-retour : Origine1/Origine2 preservees", function()
+  local p = Partie.nouvelle({
+    jeu = "rithmomachia",
+    config = {
+      machine = false,
+      joueur = 1,
+      niveau = 5,
+      origine1 = ORIGINE1,
+      origine2 = ORIGINE2
+    },
+    coups = {
+      "h15h14"
+    }
+  })
+  local texte = Partie.serialiser(p)
+  helpers.assertTrue(texte:find("[Origine1 \"" .. tostring(ORIGINE1) .. "\"]", 1, true) ~= nil, "ligne Origine1 ecrite (" .. tostring(texte) .. ")")
+  helpers.assertTrue(texte:find("[Origine2 \"" .. tostring(ORIGINE2) .. "\"]", 1, true) ~= nil, "ligne Origine2 ecrite (" .. tostring(texte) .. ")")
+  local q = Partie.parser(texte)
+  helpers.assertTrue(q ~= nil)
+  helpers.assertEqual(q.config.origine1, ORIGINE1, "origine du camp B relue comme chaine")
+  helpers.assertEqual(q.config.origine2, ORIGINE2, "origine du camp N relue comme chaine")
+  return helpers.assertEqual(Partie.serialiser(q), texte, "aller-retour stable")
+end))
+push(helpers.runTest("parser : en-tetes Origine absents -> config inchangee", function()
+  local q = Partie.parser('[Jeu "rithmomachia"]\nCoups \n')
+  helpers.assertTrue(q ~= nil)
+  helpers.assertEqual(q.config.origine1, nil, "pas d'origine B dans une archive ancienne")
+  return helpers.assertEqual(q.config.origine2, nil, "pas d'origine N dans une archive ancienne")
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

@@ -231,6 +231,12 @@ S = {
   -- bruts (codage_coup). Il fait partie de l'etat : exporte/importe avec la
   -- partie et le fichier de sauvegarde, donc l'annulation le raccourcit.
   journal: {}
+  -- Origine des DEUX pyramides de la partie en cours (étages d'origine, sous
+  -- forme {forme, valeur} dans l'ordre du jeu). Elle fait partie de l'état :
+  -- fixée à la création, conservée par annuler/rejouer, écrite dans le .sav
+  -- et l'archive. L'aperçu de marge la lit, JAMAIS la disposition courante du
+  -- CSV (Moteur.PYRAMIDES), qui ne décrit que les PARTIES NEUVES.
+  origine_pyramides: nil
   selection: nil
   -- Destinations de la piece selectionnee : liste RENDUE PAR LE MOTEUR
   -- (`jeu\destinations`), entrees {x, y, regulier} enrichies pour le dessin de
@@ -327,36 +333,130 @@ dessiner_piece = (bb, piece, u, sombre, cx, cy, tourne) ->
 -- dessiner: (bb, rect) -> nil}` ; `dessiner` peint dans un Blitbuffer de la
 -- taille EXACTE de `rect`, en coordonnees LOCALES 0..w-1 / 0..h-1.
 --
--- Etages d'origine : `Moteur.PYRAMIDES` (table [BLANC]/[NOIR] DERIVEE de
--- rithmomachia.csv par le moteur) est la SEULE source, partagee avec lui.
--- Aucune copie locale : une correction du CSV profite a l'affichage sans
--- retouche ici, et l'ancien repli en dur (qui avait fige la pyramide inversee)
--- a disparu.
-origine_pyramides = nil
-
--- Etages d'origine des deux pyramides, lus UNE seule fois dans la table
--- exportee par le moteur ; on ne garde que (forme, valeur), les seules cles
--- utilisees par l'apercu.
-pyramides_origine = ->
-  return origine_pyramides if origine_pyramides
-  origine_pyramides = {}
+-- Etages d'ORIGINE de la PARTIE EN COURS. Deux sources seulement :
+--   * S.origine_pyramides, copie faite a la creation puis transportee par le
+--     .sav, l'instantane d'annulation et l'archive ;
+--   * a defaut, une copie de Moteur.PYRAMIDES (disposition courante du CSV),
+--     pour une position de test construite sans passer par le `def`.
+-- Les listes du CSV ne sont JAMAIS lues directement pour l'apercu d'une partie
+-- deja entamee : une ancienne sauvegarde garde sa propre attribution.
+copier_origine = (src) ->
+  src or= Moteur.PYRAMIDES
+  copie = {}
   for j in *{BLANC, NOIR}
-    origine_pyramides[j] = [{forme: e.forme, valeur: e.valeur} for e in *Moteur.PYRAMIDES[j]]
-  origine_pyramides
+    copie[j] = [{forme: e.forme, valeur: e.valeur} for e in *(src[j] or {})]
+  copie
+
+pyramides_origine = -> S.origine_pyramides or copier_origine!
 
 -- Cle d'un etage : la FORME compte autant que la VALEUR. Les deux pyramides
 -- partagent des valeurs (25, 36) sous des formes differentes : « present »
 -- ne se deduit JAMAIS de la seule valeur.
 cle_etage = (etage) -> "#{etage.forme}|#{etage.valeur}"
 
+-- SERIALISATION des etages d'origine. Memes lettres que le .sav du moteur
+-- (R = rond, T = triangle, C = carre) ; deux lignes `origine1=` / `origine2=`
+-- dans le .sav et l'instantane, deux entrees de config dans l'archive.
+FORME_PAR_LETTRE = {R: "rond", T: "triangle", C: "carre"}
+
+encoder_etages = (etages) ->
+  table.concat ["#{LETTRE[e.forme]}#{e.valeur}" for e in *etages], "+"
+
+decoder_etages = (texte) ->
+  etages = {}
+  for part in (texte or "")\gmatch "[^+]+"
+    lettre, valeur = part\match "^([RTC])(%d+)$"
+    continue unless lettre
+    etages[#etages + 1] = {forme: FORME_PAR_LETTRE[lettre], valeur: tonumber valeur}
+  etages
+
+-- Lecture des lignes `origineN=` d'un .sav ou d'un instantane (la derniere
+-- gagne si plusieurs) ; nil si l'une des deux manque ou est illisible.
+lire_origine_texte = (txt) ->
+  origine = {}
+  for j in *{BLANC, NOIR}
+    ligne = nil
+    for l in (txt or "")\gmatch "[^\n]+"
+      v = l\match "^origine#{j}=(.*)$"
+      ligne = v if v
+    return nil unless ligne
+    etages = decoder_etages ligne
+    return nil if #etages == 0
+    origine[j] = etages
+  origine
+
+-- Meme chose dans la config d'une PARTIE ARCHIVEE.
+lire_origine_config = (cfg) ->
+  return nil unless cfg and cfg.origine1 and cfg.origine2
+  a, b = decoder_etages(cfg.origine1), decoder_etages(cfg.origine2)
+  return nil if #a == 0 or #b == 0
+  {[BLANC]: a, [NOIR]: b}
+
+-- Etages RESTANTS des pyramides d'une position (plateau + reserve), pour la
+-- deduction sur une sauvegarde ancienne qui ne porte pas d'origine.
+restantes_pyramides = (jeu) ->
+  restants = {[BLANC]: {}, [NOIR]: {}}
+  return restants unless jeu
+  ajouter = (p) ->
+    return unless p and p.forme == "pyramide" and restants[p.couleur]
+    for e in *(p.etages or {})
+      restants[p.couleur][cle_etage e] = true
+  if jeu.piece
+    for y = 1, ROWS
+      for x = 1, COLS
+        ajouter jeu\piece x, y
+  for j in *{BLANC, NOIR}
+    for p in *(jeu.reserve and jeu.reserve[j] or {})
+      ajouter p
+  restants
+
+contient_etages = (liste, restants) ->
+  presents = {}
+  presents[cle_etage e] = true for e in *liste
+  for cle in pairs restants
+    return false unless presents[cle]
+  true
+
+-- Déduction pour un .sav ancien : chaque camp prend, parmi les DEUX listes du
+-- CSV, celle qui contient tous ses etages restants (forme + valeur). Les deux
+-- listes sont disjointes par (forme, valeur), donc l'appariement est unique.
+-- Une pyramide entierement prise n'est determinable par aucun etage : on prend
+-- alors la liste de l'autre camp par exclusion ; si les deux camps sont
+-- indeterminables, on retombe sur la disposition courante.
+deduire_origine = (jeu) ->
+  restants = restantes_pyramides jeu
+  choix = {}
+  for j in *{BLANC, NOIR}
+    continue if next(restants[j]) == nil
+    for k in *{BLANC, NOIR}
+      if contient_etages Moteur.PYRAMIDES[k], restants[j]
+        choix[j] = k
+        break
+  for j in *{BLANC, NOIR}
+    unless choix[j]
+      autre = 3 - j
+      if choix[autre]
+        choix[j] = 3 - choix[autre]
+      else
+        choix[j] = j
+  copier_origine {
+    [BLANC]: Moteur.PYRAMIDES[choix[BLANC]]
+    [NOIR]: Moteur.PYRAMIDES[choix[NOIR]]
+  }
+
+-- Origine d'une charge : explicite si le texte la porte, sinon deduite de la
+-- position importee (anciens .sav et anciens instantanes).
+connaitre_origine = (txt, jeu) -> lire_origine_texte(txt) or deduire_origine(jeu)
+
 -- Etat des etages des deux pyramides pour l'apercu. PUR : ne touche a aucun
 -- Blitbuffer ni a aucune police, lit seulement le plateau de `jeu` (defaut :
--- la partie en cours). Rend une liste dans l'ordre d'affichage :
+-- la partie en cours) et l'origine de la partie (`S.origine_pyramides`, ou
+-- `origine` fournie explicitement). Rend une liste dans l'ordre d'affichage :
 --   { {couleur, etiquette, etages = {{forme, valeur, present}}, total}, ... }
 -- `present` = l'etage est encore sur une pyramide de cette couleur (union des
 -- pyramides de la couleur : une seule en pratique). `total` = somme des
 -- valeurs restantes (0 si la pyramide n'est plus sur le plateau).
-etages_pyramides = (jeu) ->
+etages_pyramides = (jeu, origine) ->
   jeu = S.jeu unless jeu
   restants = {[BLANC]: {}, [NOIR]: {}}
   if jeu and jeu.piece
@@ -367,7 +467,7 @@ etages_pyramides = (jeu) ->
         etages = p.etages or {}
         for e in *etages
           restants[p.couleur][cle_etage e] = true
-  origines = pyramides_origine!
+  origines = origine or pyramides_origine!
   lignes = {}
   for j in *{BLANC, NOIR}
     etages = {}
@@ -1098,10 +1198,15 @@ dessiner_victimes = (bb, u, vers_ecran, options, choisies, rayon) ->
       bb\paintCircle floor(bx + u / 2), floor(by + u / 2), rayon or floor(u / 4), Blitbuffer.COLOR_BLACK, 2
   true
 
--- Instantane complet (export moteur + compteur de coups), pour l'annulation ET
--- le fichier de partie. Fonction locale (les champs du `def` ne peuvent pas
--- s'appeler entre eux par un nom nu).
-exporter = -> S.jeu\exporter! .. "\ncoups=#{S.coups_joues or 0}" ..
+-- Instantane complet (export moteur + origine des pyramides + compteur de
+-- coups + journal), pour l'annulation ET le fichier de partie. L'origine y
+-- voyage : annuler/rejouer ne peut pas la perdre. Fonction locale (les champs
+-- du `def` ne peuvent pas s'appeler entre eux par un nom nu).
+exporter = ->
+  o = pyramides_origine!
+  S.jeu\exporter! .. "\norigine1=#{encoder_etages o[BLANC]}" ..
+                   "\norigine2=#{encoder_etages o[NOIR]}" ..
+                   "\ncoups=#{S.coups_joues or 0}" ..
                    "\njournal=#{Notation.joindre S.journal or {}}"
 
 -- Journal d'un texte « journal=... » (dernier ligne gagne si plusieurs).
@@ -1187,6 +1292,9 @@ def = {
     S.jeu = Moteur.nouveau {victoires: v, nul_apres: S.nul_apres or 100}
     S.coups_joues = 0
     S.journal = {}
+    -- Partie neuve : l'origine des pyramides est la disposition courante du
+    -- CSV, copiee dans l'etat (elle ne suivra pas une correction posterieure).
+    S.origine_pyramides = copier_origine!
     S.sauvegarde_finie = false
     -- Nouvelle partie : verifications ACTIVES (defaut des echecs).
     regler_sans_verification false
@@ -1222,6 +1330,9 @@ def = {
       -- l'information (aucune estimation depuis la position n'est faite).
       S.journal = lire_journal txt
       S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(txt\match "coups=(%d+)") or 0)
+      -- L'origine voyage dans le .sav ; un ancien .sav sans ces lignes est
+      -- déduit des étages restants (attribution inverse préservée).
+      S.origine_pyramides = connaitre_origine txt, j
       -- Le marqueur finie= (ancien format) prime sur l'absence de gagnant dans
       -- le moteur importe : une partie marquee terminee ne doit pas etre reprise.
       S.sauvegarde_finie = (txt\match "finie=(%d)") == "1"
@@ -1235,6 +1346,13 @@ def = {
 
   -- Config lue DANS le fichier de partie (bg_plateau.config_partie).
   config_partie: -> S.cfg_partie
+
+  -- Config propre a une partie archiviee (bg_plateau.partie_courante) : sans
+  -- elle, une partie ancienne rejouee depuis une archive perdrait son
+  -- attribution de pyramides et l'apercu montrerait la disposition courante.
+  config_archive: ->
+    o = pyramides_origine!
+    {origine1: encoder_etages(o[BLANC]), origine2: encoder_etages(o[NOIR])}
 
   sauver_sauvegarde: ->
     return false unless CHEMIN_PARTIE
@@ -1258,6 +1376,7 @@ def = {
       S.nul_apres = j.nul_apres or S.nul_apres
       S.journal = lire_journal s
       S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(s\match "coups=(%d+)") or 0)
+      S.origine_pyramides = connaitre_origine s, j
       S.sauvegarde_finie = j\vainqueur! != nil
       vider_selection!
       true
@@ -1277,13 +1396,18 @@ def = {
   -- Rejoue une liste de codages depuis la position initiale. `rejouer!` est
   -- aussi le point d'entree de l'analyse : il reconstruit l'etat sans passer
   -- par la base (ni historique, ni sauvegarde).
-  rejouer: (liste) ->
+  rejouer: (liste, config) ->
     v = S.victoires or V.defaut!
     S.jeu = Moteur.nouveau {victoires: v, nul_apres: S.nul_apres or 100}
     S.victoires = v
     S.journal = {}
     S.coups_joues = 0
     S.sauvegarde_finie = false
+    -- Une partie ARCHIVEE porte son origine dans sa config : elle est
+    -- restauree au rejeu. Sans config explicite, l'origine de la partie en
+    -- cours est preservee (le rejeu sert aussi a l'analyse en arriere-plan).
+    o = lire_origine_config config
+    S.origine_pyramides = o if o
     S.jeu.sans_verification = sans_verification
     vider_selection!
     for codage in *(liste or {})

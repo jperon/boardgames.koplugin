@@ -200,6 +200,7 @@ local S = {
   nul_apres = 100,
   coups_joues = 0,
   journal = { },
+  origine_pyramides = nil,
   selection = nil,
   dests = nil,
   capture_apres = nil,
@@ -263,13 +264,10 @@ dessiner_piece = function(bb, piece, u, sombre, cx, cy, tourne)
     return sp.draw(bb, cx, cy)
   end
 end
-local origine_pyramides = nil
-local pyramides_origine
-pyramides_origine = function()
-  if origine_pyramides then
-    return origine_pyramides
-  end
-  origine_pyramides = { }
+local copier_origine
+copier_origine = function(src)
+  src = src or Moteur.PYRAMIDES
+  local copie = { }
   local _list_0 = {
     BLANC,
     NOIR
@@ -279,7 +277,7 @@ pyramides_origine = function()
     do
       local _accum_0 = { }
       local _len_0 = 1
-      local _list_1 = Moteur.PYRAMIDES[j]
+      local _list_1 = (src[j] or { })
       for _index_1 = 1, #_list_1 do
         local e = _list_1[_index_1]
         _accum_0[_len_0] = {
@@ -288,17 +286,215 @@ pyramides_origine = function()
         }
         _len_0 = _len_0 + 1
       end
-      origine_pyramides[j] = _accum_0
+      copie[j] = _accum_0
     end
   end
-  return origine_pyramides
+  return copie
+end
+local pyramides_origine
+pyramides_origine = function()
+  return S.origine_pyramides or copier_origine()
 end
 local cle_etage
 cle_etage = function(etage)
   return tostring(etage.forme) .. "|" .. tostring(etage.valeur)
 end
+local FORME_PAR_LETTRE = {
+  R = "rond",
+  T = "triangle",
+  C = "carre"
+}
+local encoder_etages
+encoder_etages = function(etages)
+  return table.concat((function()
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #etages do
+      local e = etages[_index_0]
+      _accum_0[_len_0] = tostring(LETTRE[e.forme]) .. tostring(e.valeur)
+      _len_0 = _len_0 + 1
+    end
+    return _accum_0
+  end)(), "+")
+end
+local decoder_etages
+decoder_etages = function(texte)
+  local etages = { }
+  for part in (texte or ""):gmatch("[^+]+") do
+    local _continue_0 = false
+    repeat
+      local lettre, valeur = part:match("^([RTC])(%d+)$")
+      if not (lettre) then
+        _continue_0 = true
+        break
+      end
+      etages[#etages + 1] = {
+        forme = FORME_PAR_LETTRE[lettre],
+        valeur = tonumber(valeur)
+      }
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  return etages
+end
+local lire_origine_texte
+lire_origine_texte = function(txt)
+  local origine = { }
+  local _list_0 = {
+    BLANC,
+    NOIR
+  }
+  for _index_0 = 1, #_list_0 do
+    local j = _list_0[_index_0]
+    local ligne = nil
+    for l in (txt or ""):gmatch("[^\n]+") do
+      local v = l:match("^origine" .. tostring(j) .. "=(.*)$")
+      if v then
+        ligne = v
+      end
+    end
+    if not (ligne) then
+      return nil
+    end
+    local etages = decoder_etages(ligne)
+    if #etages == 0 then
+      return nil
+    end
+    origine[j] = etages
+  end
+  return origine
+end
+local lire_origine_config
+lire_origine_config = function(cfg)
+  if not (cfg and cfg.origine1 and cfg.origine2) then
+    return nil
+  end
+  local a, b = decoder_etages(cfg.origine1), decoder_etages(cfg.origine2)
+  if #a == 0 or #b == 0 then
+    return nil
+  end
+  return {
+    [BLANC] = a,
+    [NOIR] = b
+  }
+end
+local restantes_pyramides
+restantes_pyramides = function(jeu)
+  local restants = {
+    [BLANC] = { },
+    [NOIR] = { }
+  }
+  if not (jeu) then
+    return restants
+  end
+  local ajouter
+  ajouter = function(p)
+    if not (p and p.forme == "pyramide" and restants[p.couleur]) then
+      return 
+    end
+    local _list_0 = (p.etages or { })
+    for _index_0 = 1, #_list_0 do
+      local e = _list_0[_index_0]
+      restants[p.couleur][cle_etage(e)] = true
+    end
+  end
+  if jeu.piece then
+    for y = 1, ROWS do
+      for x = 1, COLS do
+        ajouter(jeu:piece(x, y))
+      end
+    end
+  end
+  local _list_0 = {
+    BLANC,
+    NOIR
+  }
+  for _index_0 = 1, #_list_0 do
+    local j = _list_0[_index_0]
+    local _list_1 = (jeu.reserve and jeu.reserve[j] or { })
+    for _index_1 = 1, #_list_1 do
+      local p = _list_1[_index_1]
+      ajouter(p)
+    end
+  end
+  return restants
+end
+local contient_etages
+contient_etages = function(liste, restants)
+  local presents = { }
+  for _index_0 = 1, #liste do
+    local e = liste[_index_0]
+    presents[cle_etage(e)] = true
+  end
+  for cle in pairs(restants) do
+    if not (presents[cle]) then
+      return false
+    end
+  end
+  return true
+end
+local deduire_origine
+deduire_origine = function(jeu)
+  local restants = restantes_pyramides(jeu)
+  local choix = { }
+  local _list_0 = {
+    BLANC,
+    NOIR
+  }
+  for _index_0 = 1, #_list_0 do
+    local _continue_0 = false
+    repeat
+      local j = _list_0[_index_0]
+      if next(restants[j]) == nil then
+        _continue_0 = true
+        break
+      end
+      local _list_1 = {
+        BLANC,
+        NOIR
+      }
+      for _index_1 = 1, #_list_1 do
+        local k = _list_1[_index_1]
+        if contient_etages(Moteur.PYRAMIDES[k], restants[j]) then
+          choix[j] = k
+          break
+        end
+      end
+      _continue_0 = true
+    until true
+    if not _continue_0 then
+      break
+    end
+  end
+  local _list_1 = {
+    BLANC,
+    NOIR
+  }
+  for _index_0 = 1, #_list_1 do
+    local j = _list_1[_index_0]
+    if not (choix[j]) then
+      local autre = 3 - j
+      if choix[autre] then
+        choix[j] = 3 - choix[autre]
+      else
+        choix[j] = j
+      end
+    end
+  end
+  return copier_origine({
+    [BLANC] = Moteur.PYRAMIDES[choix[BLANC]],
+    [NOIR] = Moteur.PYRAMIDES[choix[NOIR]]
+  })
+end
+local connaitre_origine
+connaitre_origine = function(txt, jeu)
+  return lire_origine_texte(txt) or deduire_origine(jeu)
+end
 local etages_pyramides
-etages_pyramides = function(jeu)
+etages_pyramides = function(jeu, origine)
   if not (jeu) then
     jeu = S.jeu
   end
@@ -329,7 +525,7 @@ etages_pyramides = function(jeu)
       end
     end
   end
-  local origines = pyramides_origine()
+  local origines = origine or pyramides_origine()
   local lignes = { }
   local _list_0 = {
     BLANC,
@@ -1236,7 +1432,8 @@ dessiner_victimes = function(bb, u, vers_ecran, options, choisies, rayon)
 end
 local exporter
 exporter = function()
-  return S.jeu:exporter() .. ("\ncoups=" .. tostring(S.coups_joues or 0)) .. "\njournal=" .. tostring(Notation.joindre(S.journal or { }))
+  local o = pyramides_origine()
+  return S.jeu:exporter() .. ("\norigine1=" .. tostring(encoder_etages(o[BLANC]))) .. ("\norigine2=" .. tostring(encoder_etages(o[NOIR]))) .. ("\ncoups=" .. tostring(S.coups_joues or 0)) .. "\njournal=" .. tostring(Notation.joindre(S.journal or { }))
 end
 local lire_journal
 lire_journal = function(txt)
@@ -1285,6 +1482,7 @@ def = {
     })
     S.coups_joues = 0
     S.journal = { }
+    S.origine_pyramides = copier_origine()
     S.sauvegarde_finie = false
     regler_sans_verification(false)
     S.cfg_partie = nil
@@ -1320,6 +1518,7 @@ def = {
       S.nul_apres = j.nul_apres or 100
       S.journal = lire_journal(txt)
       S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(txt:match("coups=(%d+)")) or 0)
+      S.origine_pyramides = connaitre_origine(txt, j)
       S.sauvegarde_finie = (txt:match("finie=(%d)")) == "1"
       vider_selection()
       local ligne = txt:match("cfg=([^\n]+)")
@@ -1346,6 +1545,13 @@ def = {
   end,
   config_partie = function()
     return S.cfg_partie
+  end,
+  config_archive = function()
+    local o = pyramides_origine()
+    return {
+      origine1 = encoder_etages(o[BLANC]),
+      origine2 = encoder_etages(o[NOIR])
+    }
   end,
   sauver_sauvegarde = function()
     if not (CHEMIN_PARTIE) then
@@ -1374,6 +1580,7 @@ def = {
       S.nul_apres = j.nul_apres or S.nul_apres
       S.journal = lire_journal(s)
       S.coups_joues = #S.journal > 0 and #S.journal or (tonumber(s:match("coups=(%d+)")) or 0)
+      S.origine_pyramides = connaitre_origine(s, j)
       S.sauvegarde_finie = j:vainqueur() ~= nil
       vider_selection()
       return true
@@ -1411,7 +1618,7 @@ def = {
     end
     return _accum_0
   end,
-  rejouer = function(liste)
+  rejouer = function(liste, config)
     local v = S.victoires or V.defaut()
     S.jeu = Moteur.nouveau({
       victoires = v,
@@ -1421,6 +1628,10 @@ def = {
     S.journal = { }
     S.coups_joues = 0
     S.sauvegarde_finie = false
+    local o = lire_origine_config(config)
+    if o then
+      S.origine_pyramides = o
+    end
     S.jeu.sans_verification = sans_verification
     vider_selection()
     local _list_0 = (liste or { })

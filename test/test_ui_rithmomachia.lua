@@ -1378,6 +1378,155 @@ push(helpers.runTest("aperçu : def.apercu.dessiner sur un tampon 344×120 sans 
   helpers.assertTrue(hauteur > 0, "hauteur annoncée strictement positive")
   return helpers.assertTrue(hauteur <= 120, "hauteur annoncée contenue dans la bande de test")
 end))
+local SAV = "./tests/tmp/rithmomachia_partie.sav"
+local total_etages
+total_etages = function(etages)
+  local s = 0
+  for _index_0 = 1, #etages do
+    local e = etages[_index_0]
+    s = s + e.valeur
+  end
+  return s
+end
+local ecrire_sav
+ecrire_sav = function(txt)
+  local f = io.open(SAV, "w")
+  if not (f) then
+    error("écriture impossible : " .. tostring(SAV))
+  end
+  f:write(txt)
+  return f:close()
+end
+local ancienne_sav
+ancienne_sav = function(jeu)
+  return tostring(jeu:exporter()) .. "\ncoups=0\ncfg=0,1,5,100\nfinie=0"
+end
+local lire_sav
+lire_sav = function()
+  local f = io.open(SAV, "r")
+  if not (f) then
+    return nil
+  end
+  local txt = f:read("*a")
+  f:close()
+  return txt
+end
+push(helpers.runTest("origine : partie neuve -> camp B = 91, camp N = 190", function()
+  Rith.def.nouvelle_partie_humaine()
+  local o = Rith.UI.pyramides_origine()
+  helpers.assertEqual(#o[B], 6, "six étages d'origine pour B")
+  helpers.assertEqual(#o[N], 5, "cinq étages d'origine pour N")
+  helpers.assertEqual(total_etages(o[B]), 91, "origine du camp B : 91")
+  return helpers.assertEqual(total_etages(o[N]), 190, "origine du camp N : 190")
+end))
+push(helpers.runTest("origine : ancienne sauvegarde inverse -> aperçu B = 190, N = 91", function()
+  local jeu = Moteur.vide()
+  jeu:placer_pyramide(B, 7, 2, ETAGES_NOIRS)
+  jeu:placer_pyramide(N, 1, 15, ETAGES_BLANCS)
+  jeu:recalculer_hachage()
+  ecrire_sav(ancienne_sav(jeu))
+  helpers.assertTrue(Rith.def.charger_sauvegarde(), "ancienne sauvegarde rechargée")
+  local o = Rith.UI.pyramides_origine()
+  helpers.assertEqual(total_etages(o[B]), 190, "origine déduite du camp B : 190")
+  helpers.assertEqual(total_etages(o[N]), 91, "origine déduite du camp N : 91")
+  local lignes = Rith.UI.etages_pyramides(Rith.S.jeu)
+  helpers.assertEqual(total_etages(lignes[1].etages), 190, "étages d'origine de l'aperçu blanc")
+  helpers.assertEqual(lignes[1].total, 190, "total de l'aperçu blanc")
+  helpers.assertEqual(total_etages(lignes[2].etages), 91, "étages d'origine de l'aperçu noir")
+  return helpers.assertEqual(lignes[2].total, 91, "total de l'aperçu noir")
+end))
+push(helpers.runTest("origine : ancienne sauvegarde amputée -> déduction par les étages restants", function()
+  local restants
+  do
+    local _accum_0 = { }
+    local _len_0 = 1
+    for _index_0 = 1, #ETAGES_NOIRS do
+      local e = ETAGES_NOIRS[_index_0]
+      if not (e.forme == "carre" and e.valeur == 64) then
+        _accum_0[_len_0] = e
+        _len_0 = _len_0 + 1
+      end
+    end
+    restants = _accum_0
+  end
+  local jeu = Moteur.vide()
+  jeu:placer_pyramide(B, 7, 2, restants)
+  jeu:placer_pyramide(N, 1, 15, ETAGES_BLANCS)
+  jeu:recalculer_hachage()
+  ecrire_sav(ancienne_sav(jeu))
+  helpers.assertTrue(Rith.def.charger_sauvegarde(), "sauvegarde amputée rechargée")
+  local o = Rith.UI.pyramides_origine()
+  helpers.assertEqual(total_etages(o[B]), 190, "l'origine reste la liste COMPLÈTE des 190")
+  helpers.assertEqual(total_etages(o[N]), 91, "l'origine de l'autre camp reste 91")
+  local lignes = Rith.UI.etages_pyramides(Rith.S.jeu)
+  helpers.assertEqual(lignes[1].total, 126, "total restant de la pyramide amputée")
+  local perdu = nil
+  local _list_0 = lignes[1].etages
+  for _index_0 = 1, #_list_0 do
+    local e = _list_0[_index_0]
+    if e.forme == "carre" and e.valeur == 64 then
+      perdu = e
+    end
+  end
+  helpers.assertTrue(perdu ~= nil, "l'étage perdu reste listé dans l'aperçu")
+  return helpers.assertFalse(perdu.present, "le carré 64 est marqué capturé")
+end))
+push(helpers.runTest("origine : aller-retour .sav conserve l'origine", function()
+  local jeu = Moteur.vide()
+  jeu:placer_pyramide(B, 7, 2, ETAGES_NOIRS)
+  jeu:placer_pyramide(N, 1, 15, ETAGES_BLANCS)
+  jeu:recalculer_hachage()
+  ecrire_sav(ancienne_sav(jeu))
+  Rith.def.charger_sauvegarde()
+  helpers.assertEqual(total_etages(Rith.UI.pyramides_origine()[B]), 190, "origine avant réécriture")
+  helpers.assertTrue(Rith.def.sauver_sauvegarde(), "sauvegarde réécrite")
+  local txt = lire_sav()
+  helpers.assertTrue(txt ~= nil, "fichier de sauvegarde lisible")
+  helpers.assertTrue(txt:find("origine1=", 1, true) ~= nil, "ligne origine1= écrite")
+  helpers.assertTrue(txt:find("origine2=", 1, true) ~= nil, "ligne origine2= écrite")
+  Rith.def.nouvelle_partie_humaine()
+  helpers.assertEqual(total_etages(Rith.UI.pyramides_origine()[B]), 91, "nouvelle partie : B = 91")
+  helpers.assertTrue(Rith.def.charger_sauvegarde(), "relecture de la sauvegarde enrichie")
+  local o = Rith.UI.pyramides_origine()
+  helpers.assertEqual(total_etages(o[B]), 190, "B = 190 après relecture")
+  return helpers.assertEqual(total_etages(o[N]), 91, "N = 91 après relecture")
+end))
+push(helpers.runTest("origine : pyramide entièrement prise -> déduction par exclusion", function()
+  local jeu = Moteur.vide()
+  jeu:placer_pyramide(N, 1, 15, ETAGES_BLANCS)
+  ecrire_sav(ancienne_sav(jeu))
+  helpers.assertTrue(Rith.def.charger_sauvegarde(), "sauvegarde rechargeée")
+  local o = Rith.UI.pyramides_origine()
+  helpers.assertEqual(total_etages(o[N]), 91, "camp N déduit de ses étages restants")
+  return helpers.assertEqual(total_etages(o[B]), 190, "camp B déduit par exclusion")
+end))
+push(helpers.runTest("origine : les deux pyramides prises -> disposition courante", function()
+  ecrire_sav(ancienne_sav(Moteur.vide()))
+  helpers.assertTrue(Rith.def.charger_sauvegarde(), "sauvegarde sans pyramide rechargée")
+  local o = Rith.UI.pyramides_origine()
+  helpers.assertEqual(total_etages(o[B]), 91, "repli : camp B de la disposition courante")
+  return helpers.assertEqual(total_etages(o[N]), 190, "repli : camp N de la disposition courante")
+end))
+push(helpers.runTest("origine : instantané et config d'archive conservent l'origine", function()
+  local jeu = Moteur.vide()
+  jeu:placer_pyramide(B, 7, 2, ETAGES_NOIRS)
+  jeu:placer_pyramide(N, 1, 15, ETAGES_BLANCS)
+  jeu:recalculer_hachage()
+  ecrire_sav(ancienne_sav(jeu))
+  Rith.def.charger_sauvegarde()
+  local instantane = Rith.def.exporter()
+  Rith.def.nouvelle_partie_humaine()
+  helpers.assertTrue(Rith.def.importer(instantane), "instantané restauré")
+  helpers.assertEqual(total_etages(Rith.UI.pyramides_origine()[B]), 190, "origine B après annulation")
+  local cfg = Rith.def.config_archive()
+  helpers.assertTrue(cfg.origine1 ~= nil and cfg.origine2 ~= nil, "config d'archive porte l'origine")
+  Rith.def.nouvelle_partie_humaine()
+  helpers.assertTrue(Rith.def.rejouer({ }, cfg), "rejeu depuis l'archive")
+  helpers.assertEqual(total_etages(Rith.UI.pyramides_origine()[B]), 190, "origine B après rejeu")
+  helpers.assertEqual(total_etages(Rith.UI.pyramides_origine()[N]), 91, "origine N après rejeu")
+  return Rith.def.nouvelle_partie_humaine()
+end))
+os.remove(SAV)
 if not helpers.report(results) then
   os.exit(1)
 end
