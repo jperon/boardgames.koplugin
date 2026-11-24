@@ -1160,6 +1160,79 @@ push helpers.runTest "traversal : parcours a seaux == parcours de reference (200
       jeu\jouer cs[r #cs]
   helpers.assertTrue n >= 100, "assez de positions comparees (#{n})"
 
+-- Chemin rapide de `a_un_coup!` : sur des parties aléatoires à graine fixe,
+-- le résultat doit rester EXACTEMENT celui du calcul complet de la liste.
+-- On compare à `calculer_coups!` (et non au cache `coups!`) pour que le test
+-- porte sur le calcul, pas sur la table déjà mise en cache.
+push helpers.runTest "traversal : a_un_coup! == liste recalculee (parties aleatoires)", ->
+  modes = {"plat", "plaines", "vallees", "montagnes"}
+  positions = 0
+  for g = 1, 8
+    jeu = Traversal.commencer {mode: modes[(g - 1) % 4 + 1], graine: 700 + g}
+    r = alea 800 + g
+    for i = 1, 80
+      break if jeu\fin!
+      attendu = #jeu\calculer_coups! > 0
+      helpers.assertEqual jeu\a_un_coup!, attendu,
+        "a_un_coup! coherent (graine #{g}, pli #{i})"
+      positions += 1
+      cs = jeu\coups!
+      helpers.assertTrue #cs > 0, "la liste recalculee est non vide (graine #{g}, pli #{i})"
+      jeu\jouer cs[r #cs]
+  helpers.assertTrue positions >= 300, "assez de positions comparees (#{positions})"
+
+-- Positions SANS aucun pas trivial (toutes les pièces du trait entourées ou
+-- bloquées par le relief) où un coup existe malgré tout : attaque, coup
+-- spécial de l'explorateur, et spécial rendu nécessaire par le relief.
+push helpers.runTest "traversal : a_un_coup! vrai sans pas trivial (attaque, special, relief)", ->
+  -- (a) Une seule pièce du camp 1, sentinelle en (5,5) cerclée de quatre
+  -- ennemis : aucune case voisine vide, mais (5,4) est attaquable
+  -- (force 3 ≥ défense 1, les autres ennemis étant en diagonale de la cible).
+  attaque = Traversal.vide plat!, 1
+  attaque\poser 5, 5, "sentinelle", 1
+  attaque\poser 5, 4, "explorateur", 2
+  attaque\poser 5, 6, "avant_garde", 2
+  attaque\poser 4, 5, "sentinelle", 2
+  attaque\poser 6, 5, "avant_garde", 2
+  helpers.assertTrue #attaque\calculer_coups! > 0, "une attaque existe"
+  helpers.assertTrue attaque\a_un_coup!, "l'attaque est trouvee sans pas trivial"
+
+  -- (b) Explorateur en (5,5) cerclé d'ennemis : toutes les cases
+  -- orthogonales sont occupées, le parcours ne sort pas de la case de
+  -- départ, mais une diagonale (6,6) reste vide → coup spécial.
+  special = Traversal.vide plat!, 1
+  special\poser 5, 5, "explorateur", 1
+  special\poser 5, 4, "sentinelle", 2
+  special\poser 5, 6, "sentinelle", 2
+  special\poser 4, 5, "sentinelle", 2
+  special\poser 6, 5, "sentinelle", 2
+  helpers.assertTrue #special\calculer_coups! > 0, "un coup special existe"
+  helpers.assertTrue special\a_un_coup!, "le special est trouve sans pas trivial"
+
+  -- (c) Relief infranchissable : les quatre voisins sont à 16 (coût 17 > 5)
+  -- et vides, donc aucun pas trivial, mais la diagonale ignore la hauteur.
+  H = plat!
+  H[4][5] = 16
+  H[6][5] = 16
+  H[5][4] = 16
+  H[5][6] = 16
+  relief = Traversal.vide H, 1
+  relief\poser 5, 5, "explorateur", 1
+  helpers.assertTrue #relief\calculer_coups! > 0, "un special par relief existe"
+  helpers.assertTrue relief\a_un_coup!, "le special est trouve malgre le relief"
+
+-- Même chose sans aucun coup : la sentinelle bloquée du test de blocage,
+-- cerclée de sentinelles ennemies plus hautes, ne peut ni bouger ni attaquer.
+push helpers.runTest "traversal : a_un_coup! faux sur position totalement bloquee", ->
+  jeu = Traversal.vide blocage_H!, 2
+  jeu\poser 5, 5, "sentinelle", 2
+  jeu\poser 4, 5, "sentinelle", 1
+  jeu\poser 6, 5, "sentinelle", 1
+  jeu\poser 5, 4, "sentinelle", 1
+  jeu\poser 5, 6, "sentinelle", 1
+  helpers.assertEqual #jeu\calculer_coups!, 0, "aucun coup recalcule"
+  helpers.assertFalse jeu\a_un_coup!, "aucun coup selon le chemin rapide"
+
 -- Contrat bg_search : fin! = nil en cours, sinon un score du point de vue du
 -- camp au trait (bug trouve en scenario : `true > 0` plantait la recherche des
 -- qu'elle atteignait une fin de partie).

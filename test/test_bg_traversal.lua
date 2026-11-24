@@ -1364,6 +1364,71 @@ push(helpers.runTest("traversal : parcours a seaux == parcours de reference (200
   end
   return helpers.assertTrue(n >= 100, "assez de positions comparees (" .. tostring(n) .. ")")
 end))
+push(helpers.runTest("traversal : a_un_coup! == liste recalculee (parties aleatoires)", function()
+  local modes = {
+    "plat",
+    "plaines",
+    "vallees",
+    "montagnes"
+  }
+  local positions = 0
+  for g = 1, 8 do
+    local jeu = Traversal.commencer({
+      mode = modes[(g - 1) % 4 + 1],
+      graine = 700 + g
+    })
+    local r = alea(800 + g)
+    for i = 1, 80 do
+      if jeu:fin() then
+        break
+      end
+      local attendu = #jeu:calculer_coups() > 0
+      helpers.assertEqual(jeu:a_un_coup(), attendu, "a_un_coup! coherent (graine " .. tostring(g) .. ", pli " .. tostring(i) .. ")")
+      positions = positions + 1
+      local cs = jeu:coups()
+      helpers.assertTrue(#cs > 0, "la liste recalculee est non vide (graine " .. tostring(g) .. ", pli " .. tostring(i) .. ")")
+      jeu:jouer(cs[r(#cs)])
+    end
+  end
+  return helpers.assertTrue(positions >= 300, "assez de positions comparees (" .. tostring(positions) .. ")")
+end))
+push(helpers.runTest("traversal : a_un_coup! vrai sans pas trivial (attaque, special, relief)", function()
+  local attaque = Traversal.vide(plat(), 1)
+  attaque:poser(5, 5, "sentinelle", 1)
+  attaque:poser(5, 4, "explorateur", 2)
+  attaque:poser(5, 6, "avant_garde", 2)
+  attaque:poser(4, 5, "sentinelle", 2)
+  attaque:poser(6, 5, "avant_garde", 2)
+  helpers.assertTrue(#attaque:calculer_coups() > 0, "une attaque existe")
+  helpers.assertTrue(attaque:a_un_coup(), "l'attaque est trouvee sans pas trivial")
+  local special = Traversal.vide(plat(), 1)
+  special:poser(5, 5, "explorateur", 1)
+  special:poser(5, 4, "sentinelle", 2)
+  special:poser(5, 6, "sentinelle", 2)
+  special:poser(4, 5, "sentinelle", 2)
+  special:poser(6, 5, "sentinelle", 2)
+  helpers.assertTrue(#special:calculer_coups() > 0, "un coup special existe")
+  helpers.assertTrue(special:a_un_coup(), "le special est trouve sans pas trivial")
+  local H = plat()
+  H[4][5] = 16
+  H[6][5] = 16
+  H[5][4] = 16
+  H[5][6] = 16
+  local relief = Traversal.vide(H, 1)
+  relief:poser(5, 5, "explorateur", 1)
+  helpers.assertTrue(#relief:calculer_coups() > 0, "un special par relief existe")
+  return helpers.assertTrue(relief:a_un_coup(), "le special est trouve malgre le relief")
+end))
+push(helpers.runTest("traversal : a_un_coup! faux sur position totalement bloquee", function()
+  local jeu = Traversal.vide(blocage_H(), 2)
+  jeu:poser(5, 5, "sentinelle", 2)
+  jeu:poser(4, 5, "sentinelle", 1)
+  jeu:poser(6, 5, "sentinelle", 1)
+  jeu:poser(5, 4, "sentinelle", 1)
+  jeu:poser(5, 6, "sentinelle", 1)
+  helpers.assertEqual(#jeu:calculer_coups(), 0, "aucun coup recalcule")
+  return helpers.assertFalse(jeu:a_un_coup(), "aucun coup selon le chemin rapide")
+end))
 push(helpers.runTest("traversal : fin! suit le contrat de bg_search", function()
   local hs
   do

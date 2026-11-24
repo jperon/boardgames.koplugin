@@ -644,10 +644,13 @@ Traversal.coups_piece = (x, y) =>
 -- Liste DÉTERMINISTE des coups du camp au trait (spec §3, contrat bg_search) :
 -- {x1, y1, x2, y2, genre: "pas"|"attaque"|"sortie", special: nil|
 -- "diagonale"|"saut", prise: pièce|nil, force_att, force_def}.
--- La liste est calculée UNE fois par position puis copiée à chaque appel :
--- `verifier_fin` (détection de blocage) et `bg_search` partagent donc le même
--- calcul, et chaque appel rend des tables neuves (bg_search trie la liste en
--- place et compare les coups par identité).
+-- La liste est calculée UNE fois par position, à la demande, puis mise en
+-- cache : `coups!` rend LA table du cache telle quelle, sans copie. Deux
+-- appels rendent donc la même table et les mêmes objets de coup ; `bg_search`
+-- la trie en place (et non une copie), et un appelant qui veut la modifier
+-- sans affecter les autres doit en faire une copie lui-même.
+-- `verifier_fin` (détection de blocage) partage ce calcul via
+-- `coups_en_cache!`, qui rend la même table.
 Traversal.coups = =>
   -- La partie terminée n'a plus de coups (spec §1, points 1–6).
   return {} if @fin_partie
@@ -669,11 +672,33 @@ Traversal.coups_en_cache = =>
 -- Vrai si le camp au trait a au moins un coup légal (test de blocage, spec §1
 -- point 6) : sort dès le premier coup trouvé, sans construire la liste
 -- complète. Équivalent exact de `#coups! > 0`.
+--
+-- Chemin rapide : un pas orthogonal vers une case VIDE et dont le coût
+-- (`cout_pas`, entrée comprise) tient dans le mouvement de la pièce est
+-- toujours un coup légal. On l'essaie d'abord sur toutes les pièces du camp,
+-- sans lancer `parcours_plat` ni allouer la liste de `coups_piece`. Ce n'est
+-- que si aucune pièce n'a un tel pas trivial qu'on retombe sur le calcul
+-- complet, seul capable de trouver une attaque, une sortie ou un coup
+-- spécial (explorateur).
 Traversal.a_un_coup = =>
   pp = @p_plat
+  hp = @h_plat
+  trait = @trait
   for i = 1, PLAT
     p = pp[i]
-    if p and p.camp == @trait
+    if p and p.camp == trait
+      h0 = hp[i]
+      mv = MOUVEMENT[p.type]
+      v = VOISINS[i]
+      for d = 1, 4
+        j = v[d]
+        if j != 0 and pp[j] == nil and cout_pas(h0, hp[j]) <= mv
+          return true
+  -- Repli : aucune pièce n'a de pas trivial ; il peut rester une attaque,
+  -- une sortie ou un coup spécial.
+  for i = 1, PLAT
+    p = pp[i]
+    if p and p.camp == trait
       return true if #(@\coups_piece XS[i], YS[i]) > 0
   false
 
