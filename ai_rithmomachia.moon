@@ -5,13 +5,19 @@
 -- SOURCE DES RÈGLES
 -- ===========================================================================
 -- Sections 1 à 4 de docs/regles/rithmomachia-reference.md, d'après Durnil &
--- Guardia (dénommé [D&G] ci-dessous). Le plateau, la disposition initiale et
+-- Guardia (dénommé [D&G] ci-dessous). Le plateau, la disposition initiale ET
 -- les étages des pyramides viennent UNIQUEMENT de rithmomachia.csv, lu au
 -- chargement du module (cf. `lire_disposition`) :
---   * plateau 8 colonnes (x = 1..8) x 16 lignes (y = 1..16), y = 1..8 moitié
---     blanche, y = 9..16 moitié noire (§4) ; les Noirs commencent (§3).
---   * pyramide blanche : BR16, BT25, BT36, BC49, BC64 (somme 190) ;
---     pyramide noire : NR1, NR4, NT9, NT16, NC25, NC36 (somme 91).
+--   * plateau 8 colonnes (x = 1..8) x 16 lignes (y = 1..16) ; y = 1..8 est le
+--     camp B du CSV (BLANC=1 pour le moteur), y = 9..16 le camp N (NOIR=2) ;
+--     le trait initial est NOIR (§3). ATTENTION : Rithmomachia.md appelle
+--     « Noirs » le camp B et « Blancs » le camp N ; pour éviter toute
+--     ambiguïté, le code identifie les camps par la LETTRE du CSV et par le
+--     numéro du moteur, jamais par le nom du traité.
+--   * camp B : R1, R4, T9, T16, C25, C36 (somme 91, 6 étages) ;
+--     camp N : R16, T25, T36, C49, C64 (somme 190, 5 étages). Ces listes sont
+--     lues dans les cellules « BP(...) » / « NP(...) » du CSV : aucune copie
+--     en dur ne peut diverger (c'était la cause de la pyramide inversée).
 -- Aucun défaut de l'ancien moteur n'est reproduit : en particulier la
 -- puissance n'utilise PAS log(x, 1) (bug de bord) et la valeur 1 est exclue
 -- comme base de puissance (§2.4).
@@ -173,13 +179,24 @@ ROWS = 16
 NCASES = COLS * ROWS
 
 -- Disposition initiale : lue dans rithmomachia.csv, SEULE autorité (cf.
--- docs/regles/rithmomachia-reference.md §5). Résolue par rapport au module
--- (idiome `debug.getinfo` de bg_uci), si bien qu'aucune copie en dur ne peut
--- plus diverger du CSV. Format : cellules séparées par « , », espaces
--- ignorés, cellule vide = case vide, « BP » = pyramide blanche, « NP » =
--- pyramide noire.
+-- docs/regles/rithmomachia-reference.md, sources [CSV]). Résolue par rapport
+-- au module (idiome `debug.getinfo` de bg_uci), si bien qu'aucune copie en dur
+-- ne peut diverger du CSV. Format : cellules séparées par « , », espaces
+-- ignorés, cellule vide = case vide, « BP(...) » / « NP(...) » = pyramide du
+-- camp B / N suivie de ses étages (R = rond, T = triangle, C = carré + valeur)
+-- dans l'ordre du jeu (de la base vers le sommet).
 CHEMIN_MODULE = (debug.getinfo 1, "S").source\match "^@?(.*)/"
 
+FORME_LETTRE = {carre: "C", triangle: "T", rond: "R", pyramide: "P"}
+LETTRE_FORME = {C: "carre", T: "triangle", R: "rond", P: "pyramide"}
+
+parse_code = (code) ->
+  coul = code\sub(1, 1) == "B" and BLANC or NOIR
+  forme = LETTRE_FORME[code\sub(2, 2)]
+  {forme: forme, couleur: coul, valeur: tonumber code\sub(3)}
+
+-- Renvoie la disposition (table [y][x]) ET la table PYRAMIDES[camp] des étages
+-- d'origine, dérivée des cellules « BP(...) » / « NP(...) » du CSV.
 lire_disposition = ->
   chemin = "#{CHEMIN_MODULE}/rithmomachia.csv"
   f = io.open chemin
@@ -189,21 +206,34 @@ lire_disposition = ->
   lignes = [l for l in texte\gmatch "[^\r\n]+"]
   error "rithmomachia.csv : #{#lignes} lignes, #{ROWS} attendues" unless #lignes == ROWS
   dispo = {}
+  pyramides = {}
   for i, l in ipairs lignes
     champs = [c\match "^%s*(.-)%s*$" for c in l\gmatch "([^,]*),?"]
     -- `gmatch` rend une dernière prise vide en fin de ligne : la retirer.
     champs[#champs] = nil if #champs > COLS
     error "rithmomachia.csv ligne #{i} : #{#champs} cases, #{COLS} attendues" unless #champs == COLS
-    dispo[i] = champs
-  dispo
+    dispo[i] = {}
+    for x = 1, COLS
+      code = champs[x]
+      base, stages = code\match "^([BN]P)%((.-)%)$"
+      if base
+        lettre = base\sub 1, 1
+        coul = lettre == "B" and BLANC or NOIR
+        etages = {}
+        for s in stages\gmatch "%S+"
+          error "rithmomachia.csv ligne #{i} : étage invalide '#{s}'" unless s\match "^[RTC]%d+$"
+          etages[#etages + 1] = parse_code "#{lettre}#{s}"
+        error "rithmomachia.csv ligne #{i} : pyramide #{base} sans étage" if #etages == 0
+        pyramides[coul] = etages
+        dispo[i][x] = base
+      else
+        dispo[i][x] = code
+  dispo, pyramides
 
-DISPOSITION = lire_disposition!
+DISPOSITION, PYRAMIDES = lire_disposition!
 
-PYRAMIDE_BLANCHE = {"BR16", "BT25", "BT36", "BC49", "BC64"}
-PYRAMIDE_NOIRE = {"NR1", "NR4", "NT9", "NT16", "NC25", "NC36"}
-
-FORME_LETTRE = {carre: "C", triangle: "T", rond: "R", pyramide: "P"}
-LETTRE_FORME = {C: "carre", T: "triangle", R: "rond", P: "pyramide"}
+error "rithmomachia.csv : pyramide du camp B absente" unless PYRAMIDES[BLANC]
+error "rithmomachia.csv : pyramide du camp N absente" unless PYRAMIDES[NOIR]
 
 REG = {
   rond: {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}}
@@ -351,17 +381,21 @@ formes_de = (p) ->
   return FORME_SIMPLE[p.forme] unless p.forme == "pyramide"
   [{forme: e.forme} for e in *p.etages]
 
-parse_code = (code) ->
-  coul = code\sub(1, 1) == "B" and BLANC or NOIR
-  forme = LETTRE_FORME[code\sub(2, 2)]
-  {forme: forme, couleur: coul, valeur: tonumber code\sub(3)}
-
-creer_pyramide = (coul, codes) ->
-  {forme: "pyramide", couleur: coul, etages: [parse_code(c) for c in *codes]}
+-- `etages` vient de PYRAMIDES (table dérivée du CSV) ; on COPIE les étages pour
+-- que les parties ne partagent jamais les tables d'origine (mutables).
+creer_pyramide = (coul, etages) ->
+  {forme: "pyramide", couleur: coul,
+   etages: [{forme: e.forme, couleur: e.couleur, valeur: e.valeur} for e in *etages]}
 
 -- ===========================================================================
 -- Sérialisation (exporter! / Moteur.importer) : AUCUNE règle, seulement
 -- l'aller-retour d'un état. Ne modifie ni coups!/jouer/annuler ni l'évaluation.
+--
+-- Compatibilité des sauvegardes : le format encode les étages RESTANTS de la
+-- pyramide (« 1PR16+T25+… »), jamais son camp d'origine. Une partie écrite
+-- avec l'ancienne attribution est donc relue TELLE QUELLE (mêmes étages,
+-- mêmes codages de coups « :N », qui sont des INDEX) : seul le plateau des
+-- PARTIES NEUVES change. Aucun `.sav` existant n'est invalidé.
 -- ===========================================================================
 
 -- Code d'une pièce : couleur (1|2) + lettre de forme + valeur ; une pyramide
@@ -1073,6 +1107,9 @@ with {}
   .NOIR = NOIR
   .REG = REG
   .IRR = IRR
+  -- Étages d'origine des pyramides, dérivés de rithmomachia.csv (table
+  -- [BLANC] / [NOIR]) ; unique source pour le moteur ET l'interface.
+  .PYRAMIDES = PYRAMIDES
   -- Notation du journal (pures) : cf. codage_coup / decodage_coup.
   .codage_coup = codage_coup
   .decodage_coup = decodage_coup
@@ -1151,9 +1188,9 @@ with {}
           continue unless code and code != ""
           p = nil
           if code == "BP"
-            p = creer_pyramide BLANC, PYRAMIDE_BLANCHE
+            p = creer_pyramide BLANC, PYRAMIDES[BLANC]
           elseif code == "NP"
-            p = creer_pyramide NOIR, PYRAMIDE_NOIRE
+            p = creer_pyramide NOIR, PYRAMIDES[NOIR]
           else
             p = parse_code code
           @c[idx(x, y)] = p

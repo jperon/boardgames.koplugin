@@ -327,49 +327,21 @@ dessiner_piece = (bb, piece, u, sombre, cx, cy, tourne) ->
 -- dessiner: (bb, rect) -> nil}` ; `dessiner` peint dans un Blitbuffer de la
 -- taille EXACTE de `rect`, en coordonnees LOCALES 0..w-1 / 0..h-1.
 --
--- Etages d'origine : ai_rithmomachia ne les exporte pas (PYRAMIDE_BLANCHE /
--- PYRAMIDE_NOIRE y sont des locales, l. 202-203). On les relit donc dans une
--- partie NEUVE du moteur — seule autorite, comme rithmomachia.csv pour la
--- disposition — et PYRAMIDES_REPLI n'est qu'un repli (moteur impossible a
--- instancier) recopie de ces deux lignes.
-PYRAMIDES_REPLI = {
-  [BLANC]: {
-    {forme: "rond", valeur: 16}
-    {forme: "triangle", valeur: 25}
-    {forme: "triangle", valeur: 36}
-    {forme: "carre", valeur: 49}
-    {forme: "carre", valeur: 64}
-  }
-  [NOIR]: {
-    {forme: "rond", valeur: 1}
-    {forme: "rond", valeur: 4}
-    {forme: "triangle", valeur: 9}
-    {forme: "triangle", valeur: 16}
-    {forme: "carre", valeur: 25}
-    {forme: "carre", valeur: 36}
-  }
-}
-
+-- Etages d'origine : `Moteur.PYRAMIDES` (table [BLANC]/[NOIR] DERIVEE de
+-- rithmomachia.csv par le moteur) est la SEULE source, partagee avec lui.
+-- Aucune copie locale : une correction du CSV profite a l'affichage sans
+-- retouche ici, et l'ancien repli en dur (qui avait fige la pyramide inversee)
+-- a disparu.
 origine_pyramides = nil
 
--- Etages d'origine des deux pyramides, lus UNE seule fois dans une partie
--- neuve du moteur (nil si le moteur ne s'instancie pas : repli plus bas).
+-- Etages d'origine des deux pyramides, lus UNE seule fois dans la table
+-- exportee par le moteur ; on ne garde que (forme, valeur), les seules cles
+-- utilisees par l'apercu.
 pyramides_origine = ->
   return origine_pyramides if origine_pyramides
-  lu = {}
-  ok, neuf = pcall Moteur.nouveau, {}
-  if ok and type(neuf) == "table" and neuf.piece
-    for j in *{BLANC, NOIR}
-      for y = 1, ROWS
-        for x = 1, COLS
-          p = neuf\piece x, y
-          continue unless p and p.forme == "pyramide" and p.couleur == j
-          lu[j] = [{forme: e.forme, valeur: e.valeur} for e in *p.etages]
   origine_pyramides = {}
   for j in *{BLANC, NOIR}
-    etages = lu[j]
-    etages = PYRAMIDES_REPLI[j] if not etages or #etages == 0
-    origine_pyramides[j] = etages
+    origine_pyramides[j] = [{forme: e.forme, valeur: e.valeur} for e in *Moteur.PYRAMIDES[j]]
   origine_pyramides
 
 -- Cle d'un etage : la FORME compte autant que la VALEUR. Les deux pyramides

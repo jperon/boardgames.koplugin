@@ -4,7 +4,7 @@ Sources (dans l'ordre d'autorité) :
 
 1. **[D&G]** Durnil & Guardia, *Rithmomachia: An Academic Proposal of Rules*, Espacio Matemático 2(2), 2021, pp. 130-143 (d'après Lever & Fulke 1563, appendice de Moyer, *The Philosophers' Game*, 2001). Texte intégral extrait du PDF ; les numéros de section ci-dessous sont les siens.
 2. **[MD]** `Rithmomachia.md` du plugin (traité de Boissière, 1556, résumé).
-3. **[CSV]** `rithmomachia.csv`, lu au chargement par `ai_rithmomachia.moon` (l'ancien moteur `rithmomachia.moon` a été supprimé ; le CSV est la seule copie de la disposition) : **seule autorité pour la disposition initiale et les étages des pyramides** (le plateau a 8 colonnes × 16 lignes, y=1 camp blanc, y=16 camp noir ; les Noirs commencent).
+3. **[CSV]** `rithmomachia.csv`, lu au chargement par `ai_rithmomachia.moon` (l'ancien moteur `rithmomachia.moon` a été supprimé ; le CSV est la seule copie de la disposition) : **seule autorité pour la disposition initiale et les étages des pyramides**. Le plateau a 8 colonnes × 16 lignes ; les cellules des pyramides portent elles-mêmes leurs étages, dans l'ordre du jeu : `BP(R1 R4 T9 T16 C25 C36)` pour le camp B du CSV (somme 91) et `NP(R16 T25 T36 C49 C64)` pour le camp N (somme 190). **Attention aux noms** : [MD] appelle « Noirs » le camp B et « Blancs » le camp N, alors que le moteur numérote B = BLANC = 1 et N = NOIR = 2 ; le code identifie donc les camps par la lettre du CSV (et le numéro du moteur), jamais par le nom du traité. Le trait initial est NOIR (2), conformément à §3.
 
 Le moteur implémente **tout ce qui suit**. Là où les sources divergent, la décision est notée « DÉCISION » ; elle est reprise en commentaire dans le code avec sa justification.
 
@@ -13,7 +13,7 @@ Le moteur implémente **tout ce qui suit**. Là où les sources divergent, la d�
 - Mouvement **régulier** = en ligne droite, sans sauter. Seuls les mouvements réguliers capturent.
 - Mouvement **irrégulier** = régulier + un décalage perpendiculaire ; il peut sauter ; il ne capture jamais (il sert à fuir).
 - Rond : exactement 1 case en diagonale (régulier) ; pas d'irrégulier. Triangle : exactement 2 cases orthogonales ; irrégulier = saut de cavalier (2+1). Carré : exactement 3 cases orthogonales ; irrégulier = 3+1.
-- Pyramide : se déplace et capture comme un carré, un triangle ou un rond (union des mouvements de ses étages restants).
+- Pyramide : se déplace et capture comme un carré, un triangle ou un rond (union des mouvements de ses étages restants). Pyramides initiales [CSV] : camp B (appelé « Noirs » par [MD]) = R1, R4, T9, T16, C25, C36 (91, 6 étages) ; camp N (« Blancs » par [MD]) = R16, T25, T36, C49, C64 (190, 5 étages). Ces listes sont lues dans le CSV, jamais codées en dur.
 - DÉCISION : « exactement n cases » (aucun saut pour un mouvement régulier) ; une case d'arrivée doit être libre.
 
 ## 2. Captures [D&G §5] — une capture n'est faite que par la pièce sélectionnée, **avant** son déplacement (depuis sa case actuelle) ou **après** un déplacement **régulier** (voir §3)

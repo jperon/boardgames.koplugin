@@ -850,21 +850,23 @@ push helpers.runTest "sprites : cache par couleur de case (fond jamais contrasta
 -- géométrie (`geometrie_apercu`) se testent sans tampon ; le dessin se teste
 -- sur le faux Blitbuffer enregistreur de la section 6.
 
--- Étages d'origine complets, dans l'ordre du jeu (mêmes listes que le moteur).
+-- Étages d'origine complets, dans l'ordre du jeu (mêmes listes que le CSV via
+-- le moteur). Rithmomachia.md §1 : le camp B du CSV (= BLANC pour le moteur) a
+-- la pyramide de 91 (6 étages), le camp N celle de 190 (5 étages).
 ETAGES_BLANCS = {
-  {forme: "rond", valeur: 16}
-  {forme: "triangle", valeur: 25}
-  {forme: "triangle", valeur: 36}
-  {forme: "carre", valeur: 49}
-  {forme: "carre", valeur: 64}
-}
-ETAGES_NOIRS = {
   {forme: "rond", valeur: 1}
   {forme: "rond", valeur: 4}
   {forme: "triangle", valeur: 9}
   {forme: "triangle", valeur: 16}
   {forme: "carre", valeur: 25}
   {forme: "carre", valeur: 36}
+}
+ETAGES_NOIRS = {
+  {forme: "rond", valeur: 16}
+  {forme: "triangle", valeur: 25}
+  {forme: "triangle", valeur: 36}
+  {forme: "carre", valeur: 49}
+  {forme: "carre", valeur: 64}
 }
 
 -- Étages présents d'une ligne d'aperçu.
@@ -876,7 +878,7 @@ etage_de = (ligne, forme, valeur) ->
     return e if e.forme == forme and e.valeur == valeur
   nil
 
-push helpers.runTest "aperçu : position initiale -> 5 étages blancs (190), 6 noirs (91)", ->
+push helpers.runTest "aperçu : position initiale -> 6 étages blancs (91), 5 noirs (190)", ->
   lignes = Rith.UI.etages_pyramides Moteur.nouveau {}
   helpers.assertEqual #lignes, 2, "deux rangées (Blancs puis Noirs)"
   blanche, noire = lignes[1], lignes[2]
@@ -884,12 +886,12 @@ push helpers.runTest "aperçu : position initiale -> 5 étages blancs (190), 6 n
   helpers.assertEqual noire.couleur, N, "seconde rangée : les Noirs"
   helpers.assertEqual blanche.etiquette, "Blancs", "étiquette de la rangée blanche"
   helpers.assertEqual noire.etiquette, "Noirs", "étiquette de la rangée noire"
-  helpers.assertEqual #blanche.etages, 5, "cinq étages blancs"
-  helpers.assertEqual #noire.etages, 6, "six étages noirs"
-  helpers.assertEqual #presents(blanche), 5, "tous les étages blancs sont présents"
-  helpers.assertEqual #presents(noire), 6, "tous les étages noirs sont présents"
-  helpers.assertEqual blanche.total, 190, "total blanc de la position initiale"
-  helpers.assertEqual noire.total, 91, "total noir de la position initiale"
+  helpers.assertEqual #blanche.etages, 6, "six étages blancs"
+  helpers.assertEqual #noire.etages, 5, "cinq étages noirs"
+  helpers.assertEqual #presents(blanche), 6, "tous les étages blancs sont présents"
+  helpers.assertEqual #presents(noire), 5, "tous les étages noirs sont présents"
+  helpers.assertEqual blanche.total, 91, "total blanc de la position initiale"
+  helpers.assertEqual noire.total, 190, "total noir de la position initiale"
   -- Ordre d'affichage = ordre d'origine (du bas de la pyramide vers le haut).
   for i, a in ipairs ETAGES_BLANCS
     e = blanche.etages[i]
@@ -900,43 +902,44 @@ push helpers.runTest "aperçu : position initiale -> 5 étages blancs (190), 6 n
     helpers.assertEqual e.forme, a.forme, "forme de l'étage noir n°#{i}"
     helpers.assertEqual e.valeur, a.valeur, "valeur de l'étage noir n°#{i}"
 
-push helpers.runTest "aperçu : étage blanc manquant -> present = false, total 154", ->
-  -- Pyramide blanche privée de son TRIANGLE 36 ; la pyramide NOIRE complète
-  -- est sur le plateau, donc son CARRÉ 36 y est : il ne doit PAS rendre
-  -- « présent » le triangle 36 blanc (la clé d'un étage est forme ET valeur).
-  sans_triangle = {
-    {forme: "rond", valeur: 16}
-    {forme: "triangle", valeur: 25}
-    {forme: "carre", valeur: 49}
-    {forme: "carre", valeur: 64}
+push helpers.runTest "aperçu : étage blanc manquant -> present = false, total 55", ->
+  -- Pyramide blanche (91) privée de son CARRÉ 36 ; la pyramide NOIRE complète
+  -- est sur le plateau. Elle porte un TRIANGLE 25 alors que la blanche porte
+  -- un CARRÉ 25 : la clé d'un étage est bien (forme, valeur), pas la valeur.
+  sans_carre = {
+    {forme: "rond", valeur: 1}
+    {forme: "rond", valeur: 4}
+    {forme: "triangle", valeur: 9}
+    {forme: "triangle", valeur: 16}
+    {forme: "carre", valeur: 25}
   }
   ai = Moteur.vide!
-  ai\placer_pyramide B, 1, 4, sans_triangle
+  ai\placer_pyramide B, 1, 4, sans_carre
   ai\placer_pyramide N, 1, 12, ETAGES_NOIRS
   lignes = Rith.UI.etages_pyramides ai
   blanche, noire = lignes[1], lignes[2]
-  perdu = etage_de blanche, "triangle", 36
+  perdu = etage_de blanche, "carre", 36
   helpers.assertTrue perdu != nil, "l'étage d'origine reste listé même absent"
-  helpers.assertFalse perdu.present, "triangle 36 blanc : étage capturé -> absent"
-  helpers.assertEqual blanche.total, 154, "total blanc : 190 - 36"
-  helpers.assertEqual #presents(blanche), 4, "les quatre autres étages blancs restent présents"
-  for a in *sans_triangle
+  helpers.assertFalse perdu.present, "carré 36 blanc : étage capturé -> absent"
+  helpers.assertEqual blanche.total, 55, "total blanc : 91 - 36"
+  helpers.assertEqual #presents(blanche), 5, "les cinq autres étages blancs restent présents"
+  for a in *sans_carre
     e = etage_de blanche, a.forme, a.valeur
     helpers.assertTrue e != nil and e.present, "étage blanc #{a.forme} #{a.valeur} présent"
-  -- Le carré 36 NOIR est présent : la comparaison distingue bien les formes.
-  noir36 = etage_de noire, "carre", 36
-  helpers.assertTrue noir36 != nil and noir36.present, "carré 36 noir présent"
-  helpers.assertEqual noire.total, 91, "total noir intact"
+  -- Le triangle 25 NOIR est présent : la comparaison distingue bien les formes.
+  noir25 = etage_de noire, "triangle", 25
+  helpers.assertTrue noir25 != nil and noir25.present, "triangle 25 noir présent"
+  helpers.assertEqual noire.total, 190, "total noir intact"
 
-push helpers.runTest "aperçu : pyramide noire absente du plateau -> 6 étages absents, total 0", ->
+push helpers.runTest "aperçu : pyramide noire absente du plateau -> 5 étages absents, total 0", ->
   ai = Moteur.vide!
   ai\placer_pyramide B, 1, 4, ETAGES_BLANCS
   lignes = Rith.UI.etages_pyramides ai
   blanche, noire = lignes[1], lignes[2]
-  helpers.assertEqual #noire.etages, 6, "les six étages d'origine restent listés"
+  helpers.assertEqual #noire.etages, 5, "les cinq étages d'origine restent listés"
   helpers.assertEqual #presents(noire), 0, "aucun étage noir présent"
   helpers.assertEqual noire.total, 0, "total noir nul (pyramide absente)"
-  helpers.assertEqual blanche.total, 190, "la rangée blanche n'est pas affectée"
+  helpers.assertEqual blanche.total, 91, "la rangée blanche n'est pas affectée"
 
 push helpers.runTest "aperçu : géométrie déduite de la largeur (344 px, 0 px)", ->
   g = Rith.UI.geometrie_apercu 344, 120

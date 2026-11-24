@@ -108,6 +108,54 @@ nb_victimes = function(coups, x0, y0, x1, y1)
   local c = mouv(coups, x0, y0, x1, y1)
   return c and #c.victimes or 0
 end
+push(helpers.runTest("§1 pyramides initiales : camp B = 91 (6 étages), camp N = 190 (5 étages)", function()
+  local ai = Ai.nouveau({ })
+  local specs = {
+    {
+      camp = B,
+      x = 7,
+      y = 2,
+      total = 91,
+      etages = {
+        "R1",
+        "R4",
+        "T9",
+        "T16",
+        "C25",
+        "C36"
+      }
+    },
+    {
+      camp = N,
+      x = 1,
+      y = 15,
+      total = 190,
+      etages = {
+        "R16",
+        "T25",
+        "T36",
+        "C49",
+        "C64"
+      }
+    }
+  }
+  for _index_0 = 1, #specs do
+    local s = specs[_index_0]
+    local p = ai:piece(s.x, s.y)
+    helpers.assertTrue(p, "pyramide du camp " .. tostring(s.camp) .. " absente de (" .. tostring(s.x) .. "," .. tostring(s.y) .. ")")
+    helpers.assertEqual(p.forme, "pyramide", "pièce en (" .. tostring(s.x) .. "," .. tostring(s.y) .. ") : pyramide attendue")
+    helpers.assertEqual(p.couleur, s.camp, "couleur de la pyramide en (" .. tostring(s.x) .. "," .. tostring(s.y) .. ")")
+    helpers.assertEqual(#p.etages, #s.etages, "nombre d'étages du camp " .. tostring(s.camp))
+    local total = 0
+    for i, e in ipairs(p.etages) do
+      total = total + e.valeur
+      helpers.assertEqual(tostring(LETTRE[e.forme]) .. tostring(e.valeur), s.etages[i], "étage n°" .. tostring(i) .. " de la pyramide du camp " .. tostring(s.camp))
+    end
+    helpers.assertEqual(total, s.total, "valeur totale de la pyramide du camp " .. tostring(s.camp))
+  end
+  helpers.assertEqual(#Ai.PYRAMIDES[B], 6, "table exportée : 6 étages pour B")
+  return helpers.assertEqual(#Ai.PYRAMIDES[N], 5, "table exportée : 5 étages pour N")
+end))
 push(helpers.runTest("§1 rond : 4 diagonales à 1 case, rien d'autre", function()
   local ai = Ai.vide()
   ai:placer("rond", B, 5, 4, 4)
@@ -1089,6 +1137,76 @@ push(helpers.runTest("exporter/importer : config victoires et nul conservées", 
   helpers.assertEqual(b.victoires.corpore.seuil, 3, "seuil corpore conservé")
   helpers.assertEqual(b.victoires.magna.geometrie, false, "geometrie magna conservée")
   return helpers.assertTrue(b.victoires.bonis == nil, "bonis absent conservé")
+end))
+push(helpers.runTest("sauvegarde existante : import d'une pyramide aux anciens étages", function()
+  local anciens_b = {
+    {
+      forme = "rond",
+      valeur = 16
+    },
+    {
+      forme = "triangle",
+      valeur = 25
+    },
+    {
+      forme = "triangle",
+      valeur = 36
+    },
+    {
+      forme = "carre",
+      valeur = 49
+    },
+    {
+      forme = "carre",
+      valeur = 64
+    }
+  }
+  local anciens_n = {
+    {
+      forme = "rond",
+      valeur = 1
+    },
+    {
+      forme = "rond",
+      valeur = 4
+    },
+    {
+      forme = "triangle",
+      valeur = 9
+    },
+    {
+      forme = "triangle",
+      valeur = 16
+    },
+    {
+      forme = "carre",
+      valeur = 25
+    },
+    {
+      forme = "carre",
+      valeur = 36
+    }
+  }
+  local ai = Ai.vide()
+  ai:placer_pyramide(B, 7, 2, anciens_b)
+  ai:placer_pyramide(N, 1, 15, anciens_n)
+  local ch = ai:exporter()
+  helpers.assertTrue(ch:match("1PR16%+T25%+T36%+C49%+C64") ~= nil, "les étages de l'ancienne pyramide sont bien écrits dans le .sav")
+  local b = Ai.importer(ch)
+  local p = b:piece(7, 2)
+  helpers.assertEqual(#p.etages, 5, "cinq étages conservés au rechargement")
+  local total = 0
+  local _list_0 = p.etages
+  for _index_0 = 1, #_list_0 do
+    local e = _list_0[_index_0]
+    total = total + e.valeur
+  end
+  helpers.assertEqual(total, 190, "total 190 de l'ancienne pyramide conservé")
+  local q = b:piece(1, 15)
+  helpers.assertEqual(#q.etages, 6, "six étages conservés pour l'autre camp")
+  local c = Ai.decodage_coup("d1e3xe4:2")
+  helpers.assertTrue(c ~= nil, "codage d'un coup avec étage relu")
+  return helpers.assertEqual(c.victimes[1].etage, 2, "« :2 » reste l'index de l'étage")
 end))
 local position_symetrique
 position_symetrique = function()
