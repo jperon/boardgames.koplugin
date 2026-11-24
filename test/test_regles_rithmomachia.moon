@@ -570,6 +570,29 @@ push helpers.runTest "§4 retour de pièce : posée dans sa moitié propre, sans
   helpers.assertTrue ai\piece(4, 5), "le retour ne capture jamais la pièce voisine"
   helpers.assertEqual #ai.reserve[B], 0, "la réserve est débitée par le retour"
 
+-- Rejouer un journal reconstruit les retours avec `decodage_coup`, qui crée une
+-- NOUVELLE table pour la pièce de réserve : l'égalité par identité échoue. Il
+-- faut retrouver la vraie pièce par sa clé et la SUBSTITUER dans le coup, sinon
+-- `jouer`/_reserve_retirer ne débite pas la réserve (§4).
+push helpers.runTest "§4 retour décodé : coup_legal substitue la vraie pièce de réserve", ->
+  ai = Ai.vide!
+  ai\donner_reserve N, "rond", 3
+  ai\donner_reserve N, "rond", 5
+  ai.trait = N
+  c = Ai.decodage_coup "+e10=2R5"
+  helpers.assertTrue c, "le codage de retour se décode"
+  helpers.assertNotEqual c.choix.entry, ai.reserve[N][2], "la pièce décodée est une copie"
+  helpers.assertTrue ai\coup_legal(c), "le retour décodé est accepté"
+  helpers.assertEqual c.choix.entry, ai.reserve[N][2], "substitution par la vraie pièce de réserve"
+  avant = #ai.reserve[N]
+  ai\jouer c
+  helpers.assertEqual #ai.reserve[N], avant - 1, "la réserve est débitée par le retour"
+  helpers.assertEqual ai.reserve[N][1].valeur, 3, "c'est bien le rond 5 qui a été retiré"
+  p = ai\piece 4, 10
+  helpers.assertTrue p, "la pièce est posée en (4,10)"
+  helpers.assertEqual p.valeur, 5, "avec sa valeur"
+  helpers.assertEqual p.couleur, N, "et la couleur du joueur"
+
 -- « Le retour ne peut provoquer aucune capture (même si la pièce posée est en
 --  position de capturer au tour suivant). »
 push helpers.runTest "§4 retour de pièce : aucune capture, encerclement compris", ->
