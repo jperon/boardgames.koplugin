@@ -71,8 +71,26 @@ done
 nb_lua="$(find "$dest" -maxdepth 1 -name '*.lua' | wc -l | tr -d ' ')"
 [ "$nb_lua" -gt 0 ] && pass "paquet : $nb_lua fichier(s) .lua inclus" || fail "paquet : aucun .lua"
 
-# Les sources et la documentation de DEVELOPPEMENT restent dehors.
-for motif in '*.moon' 'Conversation.txt' '*.sav' '*.sdr'; do
+# Chargeur a empreintes : sources, sidecars et compilateur embarque livres.
+for f in main.lua boardgames_main.moon boardgames_main.lua.sha256 \
+  zobrist.moon zobrist.lua.sha256 moonscript.lua moonscript/init.lua \
+  moonscript/parse/slow.lua; do
+  [ -f "$dest/$f" ] && pass "paquet : $f present (repli du chargeur)" \
+    || fail "paquet : $f absent (repli du chargeur impossible)"
+done
+nb_moon=0
+for f in "$RACINE"/*.moon; do
+  [ -e "$f" ] || continue
+  nb_moon=$((nb_moon + 1))
+  sidecar="$(basename "$f" .moon).lua.sha256"
+  [ -f "$dest/$sidecar" ] || fail "paquet : $sidecar absent"
+done
+[ "$nb_moon" -gt 0 ] && pass "paquet : $nb_moon source(s) .moon avec leur sidecar" \
+  || fail "paquet : aucune source .moon dans le depot (test sans objet)"
+
+# La documentation de DEVELOPPEMENT reste dehors (les sources .moon, elles,
+# sont livreES pour le repli du chargeur).
+for motif in 'Conversation.txt' '*.sav' '*.sdr'; do
   nb="$(find "$dest" -name "$motif" | wc -l | tr -d ' ')"
   [ "$nb" -eq 0 ] && pass "paquet : aucun $motif" || fail "paquet : $motif present ($nb)"
 done

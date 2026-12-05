@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Prepare un dossier de deploiement PROPRE pour le plugin boardgames, contenant
-# uniquement ce dont KOReader a besoin a l'execution (code compile *.lua, fichier
+# uniquement ce dont KOReader a besoin a l'execution : code compile *.lua,
+# sources *.moon et empreintes *.lua.sha256 (repli du chargeur a empreintes),
+# compilateur MoonScript embarque (moonscript.lua et moonscript/), fichier
 # _meta.lua, main.lua, donnees *.csv lues au runtime, DOCUMENTATION DE REGLES
-# lisible sur la liseuse, ressources eventuelles).
+# lisible sur la liseuse, ressources eventuelles.
 #
 # Usage : tools/package-plugin.sh <dossier_destination>
 #
-# Sont EXCLUS : test/, tools/, les sources *.moon, la DOCUMENTATION DE
-# DEVELOPPEMENT (AGENTS.md, MOONSCRIPT.md a la racine ; docs/superpowers/,
+# Sont EXCLUS : test/, tools/, tmp/, la DOCUMENTATION DE DEVELOPPEMENT
+# (AGENTS.md, MOONSCRIPT.md a la racine ; docs/superpowers/,
 # docs/deploiement.md, docs/stockfish.md, docs/formats.md), Conversation.txt,
 # log, *.sdr, .git*, les sauvegardes *.sav et les reglages utilisateur
 # bg_reglages_*.lua.
@@ -39,10 +41,11 @@ Usage : tools/package-plugin.sh <dossier_destination>
 
 Prepare <dossier_destination> (recree) avec uniquement les fichiers
 d'execution du plugin : *.lua de la racine (hors bg_reglages_*.lua), les
-donnees *.csv lues au runtime, la documentation de regles (*.md de la racine
-sauf AGENTS.md et MOONSCRIPT.md, plus docs/regles/*.md, arborescence
-conservee) et le dossier icons/ s'il existe. La documentation de
-developpement reste exclue.
+sources *.moon et leurs empreintes *.lua.sha256, moonscript.lua et moonscript/
+(compilateur embarque), les donnees *.csv lues au runtime, la documentation
+de regles (*.md de la racine sauf AGENTS.md et MOONSCRIPT.md, plus
+docs/regles/*.md, arborescence conservee) et le dossier icons/ s'il existe.
+La documentation de developpement reste exclue.
 
 Variables : PLUGIN_ROOT (racine du plugin, defaut : parent de tools/).
 EOF
@@ -84,6 +87,19 @@ for f in "$PLUGIN_ROOT"/*.lua; do
   cp -p "$f" "$DEST/"
   copies=$((copies + 1))
 done
+
+# Sources et empreintes : le chargeur recompile un .moon des qu'un .lua est
+# perime ou absent, avec le compilateur embarque ci-dessous.
+for f in "$PLUGIN_ROOT"/*.moon "$PLUGIN_ROOT"/*.lua.sha256; do
+  [ -e "$f" ] || continue
+  cp -p "$f" "$DEST/"
+  copies=$((copies + 1))
+done
+
+if [ -d "$PLUGIN_ROOT/moonscript" ]; then
+  cp -R "$PLUGIN_ROOT/moonscript" "$DEST/"
+  copies=$((copies + 1))
+fi
 
 for f in "$PLUGIN_ROOT"/*.csv; do
   [ -e "$f" ] || continue
@@ -152,7 +168,9 @@ while IFS= read -r f; do
 done < <(find "$PLUGIN_ROOT" -type f \( -name '*.lua' -o -name '*.moon' \) \
   -not -path "$PLUGIN_ROOT/test/*" \
   -not -path "$PLUGIN_ROOT/docs/*" \
-  -not -path "$PLUGIN_ROOT/tools/*" 2>/dev/null || true)
+  -not -path "$PLUGIN_ROOT/tools/*" \
+  -not -path "$PLUGIN_ROOT/moonscript/*" \
+  -not -path "$PLUGIN_ROOT/tmp/*" 2>/dev/null || true)
 
 est_module_plugin() {
   local n="$1" m
@@ -183,7 +201,8 @@ while IFS= read -r lua; do
       fi
     fi
   done < <(requires "$lua")
-done < <(find "$DEST" -type f -name '*.lua')
+done < <(find "$DEST" -type f -name '*.lua' \
+  -not -path "$DEST/moonscript/*")
 
 if [ "${#manquants[@]}" -gt 0 ]; then
   log "modules requis absents du paquet :"
