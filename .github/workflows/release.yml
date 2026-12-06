@@ -1,0 +1,87 @@
+name: release
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - 'v*'
+
+# Deux pushes successifs sur master ne doivent pas se disputer le tag rolling.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+
+      # _meta.moon est la source : _meta.lua doit porter la meme version.
+      - name: Verify tag matches plugin version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -eu
+          version="$(sed -nE 's/^[[:space:]]*version:[[:space:]]*"([^"]+)".*/\1/p' _meta.moon)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ] || [ "$version" != "$tag" ]; then
+            echo "tag '$tag' ne correspond pas a la version _meta.moon '$version'" >&2
+            exit 1
+          fi
+          grep -Fq "version = \"$version\"" _meta.lua \
+            || { echo "_meta.lua n'a pas la version $version" >&2; exit 1; }
+          echo "version verifiee : $version"
+
+      # Quatre executables musl + quatre .so Android, une seule fois chacun.
+      - name: Build Stockfish binaries in Nix
+        run: bash tools/build-all.sh
+
+      # Un seul zip, avec le dossier racine attendu par l'appstore.
+      - name: Package appstore zip
+        run: bash tools/package-plugin.sh --zip boardgames.koplugin.zip
+
+      - name: Publish stable release (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" boardgames.koplugin.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" boardgames.koplugin.zip \
+              --title "Board Games $GITHUB_REF_NAME" --generate-notes
+          fi
+
+      # Prerelease « rolling » : le tag est DEPLACE sur le commit, l'asset est
+      # remplace (--clobber) et la release reste marquee prerelease.
+      - name: Publish rolling prerelease (push master)
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          notes="Preversion automatique du commit $GITHUB_SHA"
+          title="Board Games rolling ($GITHUB_SHA)"
+          git tag -f rolling "$GITHUB_SHA"
+          git push --force origin refs/tags/rolling
+          if gh release view rolling >/dev/null 2>&1; then
+            gh release upload rolling boardgames.koplugin.zip --clobber
+            gh release edit rolling --prerelease --target "$GITHUB_SHA" \
+              --title "$title" --notes "$notes"
+          else
+            gh release create rolling boardgames.koplugin.zip --prerelease \
+              --target "$GITHUB_SHA" --title "$title" --notes "$notes"
+          fi

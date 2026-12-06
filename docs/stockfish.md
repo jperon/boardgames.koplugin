@@ -12,9 +12,16 @@ sans beaucoup de mémoire.
 
 Par ordre de priorité (`bg_uci.moon`, `Uci.candidats!`) :
 
-1. `<répertoire du plugin>/bin/android-<abi>/libstockfish.so` — **seule voie
-   Android** ; `<abi>` vient de `android.abi`, de `uname -m` ou, en dernier
-   repli, de `ffi.arch` (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) ;
+1. moteur embarqué à côté du plugin :
+   - **Android** : `bin/android-<abi>/libstockfish.so` — **seule voie
+     Android** ; `<abi>` vient de `android.abi`, de `uname -m` ou, en dernier
+     repli, de `ffi.arch` (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) ;
+   - **tous les autres systèmes** (Linux, Kobo, Kindle, PocketBook,
+     Cervantes, reMarkable) : `bin/linux-<arch>/stockfish`, avec `<arch>` =
+     `armv7`, `aarch64`, `x86_64` ou `i686`, choisie par `uname -m` (repli
+     `ffi.arch`) dans `bg_uci.moon` ;
+   - **macOS** : aucun binaire n'est construit sous Linux/Nix ; le plugin n'y
+     cherche donc qu'un `stockfish` du PATH (candidats suivants) ;
 2. `resources/bin/stockfish` — emplacement hérité de `kochess.koplugin` ;
 3. `stockfish` — relatif au répertoire de lancement (KOReader fait `cd` dans
    `<racine>/koreader`) ;
@@ -41,15 +48,20 @@ tools/build-stockfish11.sh <cible> [destination]
 
 Cibles :
 
-| Cible            | Sortie mesurée    | Détail                                    |
-|------------------|-------------------|-------------------------------------------|
-| `native`         | 354 Kio (362 768 o)  | x86-64, pour l'émulateur ; vérifie `uci` + `bench` |
-| `kobo`           | 1270 Kio (1 301 212 o) | ARMv7 **hard-float statique** (koxtoolchain `arm-kobo-linux-gnueabihf`) |
-| `android-arm64`  | 1037 Kio (1 062 424 o) | AArch64, NDK clang, API 21, PIE (libc++ statique) |
-| `android-armv7`  | 908 Kio (930 652 o)  | ARMv7, NDK clang, API 21, PIE (libc++ statique) |
-| `android-arm64-lib` | 1274 Kio (1 304 944 o) | `libstockfish.so` AArch64, API 21, dlopen |
-| `android-armv7-lib` | 1108 Kio (1 135 020 o) | `libstockfish.so` ARMv7, API 21, dlopen |
-| `generique`      | —                 | chaîne fournie par l'appelant (voir ci-dessous) |
+| Cible            | Détail                                                  |
+|------------------|---------------------------------------------------------|
+| `native`         | x86-64 de la machine, pour l'émulateur ; vérifie `uci` + `bench` |
+| `linux-armv7`    | ARMv7 **hard-float statique musl** — remplace l'ancienne cible `kobo` (même binaire, pas de doublon) |
+| `linux-aarch64`  | AArch64 statique musl (Linux aarch64, AppImage)          |
+| `linux-x86_64`   | x86-64 statique musl (Linux de bureau, AppImage)         |
+| `linux-i686`     | i686 statique musl                                       |
+| `android-arm64`  | AArch64, NDK clang, API 21, PIE (exécutable)             |
+| `android-armv7`  | ARMv7, NDK clang, API 21, PIE (exécutable)               |
+| `android-arm64-lib` | `libstockfish.so` arm64-v8a, API 21, dlopen            |
+| `android-armv7-lib` | `libstockfish.so` armeabi-v7a, API 21, dlopen          |
+| `android-x86-lib`   | `libstockfish.so` x86, API 21, dlopen                   |
+| `android-x86_64-lib` | `libstockfish.so` x86_64, API 21, dlopen               |
+| `generique`      | chaîne fournie par l'appelant (voir ci-dessous)          |
 
 Les deux cibles `*-lib` appliquent le patch versionne
 `tools/stockfish11-uci-entry.patch` (empreinte epinglee dans le script) au tag
@@ -64,23 +76,45 @@ La destination par défaut est `./stockfish-<cible>`. Le script échoue si le
 binaire dépasse **3 Mo** ou si l'architecture lue par `readelf -h` n'est pas
 celle attendue.
 
+Les cibles `linux-*` utilisent `zig c++` (paquet nixpkgs `zig`, déjà dans le
+cache binaire) avec un triple **musl** : binaires statiques, indépendants de la
+glibc de l'appareil, sans recompiler une chaîne croisée depuis les sources
+(`pkgsCross.*-musl` était intraitable en CI). `tools/build-all.sh` enchaîne les
+huit compilations (quatre Linux, quatre Android) en priorité basse et obtient
+le **NDK stable** de nixpkgs via `androidenv.composeAndroidPackages {
+includeNDK = true; }` (comme `scoretk/flake.nix`), sans préversion rc.
 Exemples :
 
 ```sh
 # Emulateur, sur la machine de développement (x86-64) :
 tools/build-stockfish11.sh native
 
-# Kobo : indiquer où trouver le koxtoolchain si son bin n'est pas dans le PATH
-KOBO_TOOLCHAIN_BIN=/opt/x-tools/arm-kobo-linux-gnueabihf/bin \
-  tools/build-stockfish11.sh kobo ./stockfish-kobo
+# Kobo / Kindle hard-float / PocketBook / reMarkable (ARMv7, cortex_a7) :
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-armv7 bin/linux-armv7/stockfish'
 
-# Android (NDK requis) : executable (liseuse autre que Android moderne)
-ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/26.1.10909125 \
-  tools/build-stockfish11.sh android-arm64 ./stockfish-aarch64
+# Linux aarch64, x86-64 et i686 :
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-aarch64 bin/linux-aarch64/stockfish'
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-x86_64 bin/linux-x86_64/stockfish'
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-i686 bin/linux-i686/stockfish'
 
-# Android 10+ : bibliotheque a installer DANS le plugin
-ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/26.1.10909125 \
-  tools/build-stockfish11.sh android-arm64-lib ./libstockfish.so
+# Tout d'un coup (CI incluse) : quatre Linux + quatre Android :
+tools/build-all.sh
+
+# Android 10+ : bibliotheque a installer DANS le plugin, pour les 4 ABI
+# (ANDROID_NDK_HOME peut venir de nixpkgs/composeAndroidPackages, voir
+#  build-all.sh, ou d'un NDK stable installe localement)
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
+  tools/build-stockfish11.sh android-arm64-lib bin/android-arm64-v8a/libstockfish.so
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
+  tools/build-stockfish11.sh android-armv7-lib bin/android-armeabi-v7a/libstockfish.so
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
+  tools/build-stockfish11.sh android-x86-lib bin/android-x86/libstockfish.so
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
+  tools/build-stockfish11.sh android-x86_64-lib bin/android-x86_64/libstockfish.so
 ```
 
 ### Chaînes non présentes ici : cible `generique`
@@ -110,7 +144,7 @@ cherchés par le plugin, puis le rendre exécutable :
 ```sh
 # Exemple KOReader installé dans /media/onboard/koreader (chemin courant
 # = <racine>/koreader au lancement) :
-cp stockfish-kobo /media/onboard/koreader/stockfish
+cp bin/linux-armv7/stockfish /media/onboard/koreader/stockfish
 chmod +x /media/onboard/koreader/stockfish
 ```
 
@@ -119,11 +153,14 @@ Variantes utiles : `resources/bin/stockfish` près de la racine KOReader, ou
 (certains appareils montent la racine en lecture seule : préférez alors le
 dossier utilisateur).
 
-- **Kobo** : cible `kobo` (ARMv7 hard-float statique) — le plus courant.
+- **Kobo, PocketBook, reMarkable (ARMv7 hard-float)** : cible `linux-armv7`.
+- **Linux aarch64 / x86-64 / i686** : cibles `linux-aarch64`, `linux-x86_64`,
+  `linux-i686` ; le paquet publié contient déjà les quatre binaires.
 - **Kindle** : cible `generique` avec la chaîne Kindle, binaire **statique**
-  (soft-float) selon le modèle.
-- **PocketBook / reMarkable** : cible `generique` avec la chaîne
-  `arm-linux-gnueabihf` (hard-float) et un binaire statique.
+  (soft-float) selon le modèle ; les modèles hard-float utilisent
+  `linux-armv7`.
+- **macOS** : aucun binaire n'est construit ici (pas de chaîne macOS sous
+  Linux/Nix) ; installer `stockfish` dans le PATH.
 - **Android** : rien à installer à la main, voir ci-dessous.
 
 ## Android : dlopen, sans APK spécifique
@@ -132,9 +169,10 @@ Depuis Android 10, `execve` d'un fichier situé dans les données de l'applicati
 est interdit (W^X) ; `dlopen`, lui, reste autorisé. Le plugin n'attend donc
 **aucun APK modifié** : il embarque sa propre bibliotheque a cote de son code.
 
-1. Compiler `libstockfish.so` pour la bonne ABI avec `android-arm64-lib` ou
-   `android-armv7-lib` (NDK, API 21, libc++ statique, `DT_NEEDED` limite à
-   Bionic). Le patch C versionne ajoute `stockfish_uci_main(in_fd, out_fd)`.
+1. Compiler `libstockfish.so` pour la bonne ABI avec `android-arm64-lib`,
+   `android-armv7-lib`, `android-x86-lib` ou `android-x86_64-lib` (NDK, API 21,
+   libc++ statique, `DT_NEEDED` limite à Bionic). Le patch C versionne ajoute
+   `stockfish_uci_main(in_fd, out_fd)`.
 2. Copier le resultat dans
    `<plugin>/bin/android-<abi>/libstockfish.so` (`arm64-v8a`, `armeabi-v7a`,
    `x86` ou `x86_64`). `tools/package-plugin.sh` embarque ce dossier dans le

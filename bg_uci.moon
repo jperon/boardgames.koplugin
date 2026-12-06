@@ -169,6 +169,52 @@ Uci.abi_depuis_arch = (arch) ->
     when "x86" then "x86"
     else nil
 
+-- Linux (Kobo, Kindle, PocketBook, Cervantes, reMarkable, bureau, AppImage) :
+-- un executable statique musl par architecture, range sous
+-- bin/linux-<arch>/stockfish. Les deux tables ci-dessous sont pures et
+-- testables sans appareil ; elles ne dependent ni de l'UIManager ni du code
+-- natif. `uname -m` est la source, `ffi.arch` le repli (KOReader declare
+-- parfois deja uname/struct utsname d'une facon qui rend l'appel impossible).
+Uci.arch_depuis_machine = (machine) ->
+  switch machine
+    when "x86_64", "amd64" then "x86_64"
+    when "i386", "i486", "i586", "i686" then "i686"
+    when "aarch64", "arm64" then "aarch64"
+    when "armv7l", "armv8l" then "armv7"
+    else nil
+
+Uci.arch_depuis_ffi = (arch) ->
+  switch arch
+    when "x64" then "x86_64"
+    when "x86" then "i686"
+    when "arm64" then "aarch64"
+    when "arm" then "armv7"
+    else nil
+
+-- Sur macOS, aucun binaire n'est construit ici (pas de chaine macOS sous
+-- Linux/Nix) : on ne propose aucun candidat embarque et le plugin cherche
+-- seulement un `stockfish` du PATH, comme avant. Surchargeable pour les tests.
+Uci.est_linux = -> ffi.os == "Linux"
+
+Uci.architecture_linux = ->
+  return nil if Uci.est_android! or not Uci.est_linux!
+  ok_u, u = pcall ffi.new, "struct utsname"
+  if ok_u
+    ok_u, r = pcall C.uname, u
+    if ok_u and r == 0
+      arch = Uci.arch_depuis_machine ffi.string(u.machine)
+      return arch if arch
+  Uci.arch_depuis_ffi ffi.arch
+
+-- Emplacement de l'executable embarque, s'il existe pour cette architecture.
+-- Sous Android, c'est la bibliotheque bin/android-<abi>/libstockfish.so qui
+-- est utilisee : le .so est dispense du bit executable, pas l'inverse.
+Uci.binaire_linux = ->
+  return nil unless repertoire_module
+  arch = Uci.architecture_linux!
+  return nil unless arch
+  chemin_absolu "#{repertoire_module}/bin/linux-#{arch}/stockfish"
+
 -- Emplacement du .so installé a cote du plugin, sous bin/android-<abi>/.
 Uci.bibliotheque_android = ->
   return nil unless Uci.est_android!
@@ -644,12 +690,14 @@ TransportProcessus.fermer = =>
       @pid = nil
   nil
 
--- Ordre des candidats : d'abord la bibliotheque installee A COTE DU PLUGIN
--- (bin/android-<abi>/libstockfish.so) sous Android, puis resources/bin/stockfish
--- (emplacement hérité de kochess.koplugin), stockfish et koreader/stockfish
--- (relatifs au répertoire de lancement : koreader.sh fait `cd` dans le
--- répertoire d'application `<racine>/koreader`), puis installation manuelle
--- <répertoire du plugin>/bin/stockfish.
+-- Ordre des candidats : d'abord le moteur embarque A COTE DU PLUGIN —
+-- bin/android-<abi>/libstockfish.so sous Android, sinon
+-- bin/linux-<arch>/stockfish sur toutes les autres plateformes — puis
+-- resources/bin/stockfish (emplacement hérité de kochess.koplugin), stockfish
+-- et koreader/stockfish (relatifs au répertoire de lancement : koreader.sh fait
+-- `cd` dans le répertoire d'application `<racine>/koreader`), puis installation
+-- manuelle <répertoire du plugin>/bin/stockfish. macOS n'a pas de binaire
+-- construit ici : le plugin y cherche uniquement un `stockfish` du PATH.
 -- Plus aucun candidat `nativeLibraryDir` : il supposait un APK specifique, qui
 -- n'existe pas ici, et Android 10+ interdit de toute facon d'execver son
 -- contenu. Le vieux .so de l'APK n'est donc jamais utilise.
@@ -657,6 +705,8 @@ Uci.candidats = ->
   candidats = {}
   lib = Uci.bibliotheque_android!
   candidats[#candidats + 1] = lib if lib
+  exe = Uci.binaire_linux!
+  candidats[#candidats + 1] = exe if exe
   candidats[#candidats + 1] = "resources/bin/stockfish"
   candidats[#candidats + 1] = "stockfish"
   candidats[#candidats + 1] = "koreader/stockfish"

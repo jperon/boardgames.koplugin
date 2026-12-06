@@ -43,11 +43,35 @@ Sélectionner l'APK correspondant à l'architecture de l'appareil
 
 ## 2. Préparer et pousser le plugin
 
+### Publication automatique (appstore)
+
+Le workflow `.github/workflows/release.yml` publie **un seul** asset
+`boardgames.koplugin.zip`, avec le dossier racine `boardgames.koplugin/` attendu
+par l'appstore. Il construit dans Nix (`cachix/install-nix-action`) les quatre
+exécutables `bin/linux-<arch>/stockfish` et les quatre
+`bin/android-<abi>/libstockfish.so`, via `tools/build-all.sh`, puis appelle
+`tools/package-plugin.sh --zip`. Aucun test n'y est lancé.
+
+- Un tag `v<version>` crée une release **stable**, après vérification que
+  `<version>` est exactement le champ `version` de `_meta.moon` (et de
+  `_meta.lua` compilé).
+- Un push sur `master` crée/déplace le tag `rolling` sur le commit, remplace
+  l'asset (`gh release upload --clobber`) et maintient la release en
+  **préversion** (`gh release edit --prerelease`). L'appstore la liste à part.
+
+Pour reproduire le zip localement :
+
+```sh
+tools/build-all.sh                              # une fois par cible
+tools/package-plugin.sh --zip boardgames.koplugin.zip
+```
+
 ### 2a. Construire un paquet propre
 
 `tools/package-plugin.sh` rassemble **uniquement** ce dont KOReader a besoin
 à l'exécution (fichiers `.lua` compilés de la racine, `_meta.lua`, `main.lua`,
-données `*.csv`, dossier `icons/` s'il existe) **plus la documentation de
+données `*.csv`, moteurs `bin/linux-<arch>/stockfish` et
+`bin/android-<abi>/libstockfish.so`, dossier `icons/` s'il existe) **plus la documentation de
 règles lisible sur la liseuse** : tous les `*.md` de la racine sauf les
 documents de développement (`AGENTS.md`, `MOONSCRIPT.md`) et tous les
 `docs/regles/*.md`, l'arborescence relative étant conservée (`docs/regles/…`
