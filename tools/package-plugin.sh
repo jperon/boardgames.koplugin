@@ -3,11 +3,16 @@
 # uniquement ce dont KOReader a besoin a l'execution : code compile *.lua,
 # sources *.moon et empreintes *.lua.sha256 (repli du chargeur a empreintes),
 # compilateur MoonScript embarque (moonscript.lua et moonscript/), fichier
-# _meta.lua, main.lua, donnees *.csv lues au runtime, bibliotheques Stockfish
-# Android (bin/android-<abi>/libstockfish.so, chargees par dlopen), DOCUMENTATION
+# _meta.lua, main.lua, donnees *.csv lues au runtime, moteurs Stockfish
+# embarques (bin/linux-<arch>/stockfish executables statiques musl et
+# bin/android-<abi>/libstockfish.so charges par dlopen), DOCUMENTATION
 # DE REGLES lisible sur la liseuse, ressources eventuelles.
 #
 # Usage : tools/package-plugin.sh <dossier_destination>
+#         tools/package-plugin.sh --zip <fichier.zip>
+#
+# Le mode --zip produit un paquet reproductible (ordre trie, horodatages fixes,
+# entrees `boardgames.koplugin/...`) directement consommable par l'appstore.
 #
 # Sont EXCLUS : test/, tools/, tmp/, la DOCUMENTATION DE DEVELOPPEMENT
 # (AGENTS.md, MOONSCRIPT.md a la racine ; docs/superpowers/,
@@ -39,6 +44,7 @@ die() { echo "package-plugin: erreur: $*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Usage : tools/package-plugin.sh <dossier_destination>
+        tools/package-plugin.sh --zip <fichier.zip>
 
 Prepare <dossier_destination> (recree) avec uniquement les fichiers
 d'execution du plugin : *.lua de la racine (hors bg_reglages_*.lua), les
@@ -47,6 +53,11 @@ sources *.moon et leurs empreintes *.lua.sha256, moonscript.lua et moonscript/
 de regles (*.md de la racine sauf AGENTS.md et MOONSCRIPT.md, plus
 docs/regles/*.md, arborescence conservee) et le dossier icons/ s'il existe.
 La documentation de developpement reste exclue.
+
+Le mode --zip construit le paquet dans un dossier temporaire, puis ecrit
+<fichier.zip> avec le seul dossier racine `boardgames.koplugin/` (celui que
+l'appstore attend). Les horodatages et l'ordre des entrees sont fixes : deux
+executions donnent le meme sha256.
 
 Variables : PLUGIN_ROOT (racine du plugin, defaut : parent de tools/).
 EOF
@@ -60,7 +71,20 @@ case "${1:-}" in
   -h|--help) usage; exit 0 ;;
 esac
 
-DEST="$1"
+# Mode zip : meme contenu que le mode dossier, mais emballe sous le nom de
+# dossier attendu par l'appstore. Le dossier intermediaire est toujours hors
+# du plugin (le garde-fou ci-dessous refuserait une destination interieure).
+ZIP=""
+if [ "$1" = "--zip" ]; then
+  [ $# -ge 2 ] || die "--zip attend un nom de fichier"
+  ZIP="$2"
+  command -v zip >/dev/null 2>&1 || die "commande zip introuvable"
+  stage="$(mktemp -d)"
+  trap 'rm -rf "$stage"' EXIT
+  DEST="$stage/boardgames.koplugin"
+else
+  DEST="$1"
+fi
 case "$DEST" in
   ""|"/") die "destination invalide : '$DEST'" ;;
 esac
@@ -108,16 +132,17 @@ for f in "$PLUGIN_ROOT"/*.csv; do
   copies=$((copies + 1))
 done
 
-# Moteur Android : le .so est charge par dlopen depuis le dossier du plugin.
-# Seuls les bin/android-<abi>/libstockfish.so sont copies (pas d'executable
-# generic qui serait inutilisable sur Android et interdit par W^X).
+# Moteurs embarques : bin/linux-<arch>/stockfish (statiques musl, une arch
+# par dossier) et bin/android-<abi>/libstockfish.so (dlopen). Tout autre
+# fichier sous bin/ (source Stockfish, objet, temporaire) reste exclu.
 if [ -d "$PLUGIN_ROOT/bin" ]; then
   while IFS= read -r -d '' f; do
     rel="${f#"$PLUGIN_ROOT"/}"
     mkdir -p "$DEST/$(dirname "$rel")"
     cp -p "$f" "$DEST/$rel"
     copies=$((copies + 1))
-  done < <(find "$PLUGIN_ROOT/bin" -type f -path '*/android-*/libstockfish.so' -print0)
+  done < <(find "$PLUGIN_ROOT/bin" -type f \
+    \( -path '*/android-*/libstockfish.so' -o -path '*/linux-*/stockfish' \) -print0)
 fi
 
 # --- Documentation de regles (*.md) ----------------------------------------
@@ -234,4 +259,19 @@ nb_fichiers="$(find "$DEST" -type f | wc -l | tr -d ' ')"
 echo "package-plugin: paquet pret dans $DEST ($nb_fichiers fichiers)"
 find "$DEST" -type f -printf '%P\n' | LC_ALL=C sort
 echo "package-plugin: taille totale : $(du -sh "$DEST" | cut -f1) ($(du -sb "$DEST" | cut -f1) octets)"
+
+if [ -n "$ZIP" ]; then
+  # Reproductible : meme ordre trie, memes horodatages, pas d'attributs
+  # extraits de l'environnement local (-X), pas d'entrees de dossier (-D).
+  mkdir -p "$(dirname "$ZIP")"
+  zip_abs="$(cd "$(dirname "$ZIP")" && pwd)/$(basename "$ZIP")"
+  rm -f "$zip_abs"
+  (
+    cd "$stage"
+    find boardgames.koplugin -type f -exec touch -h -t 198001010000 {} +
+    find boardgames.koplugin -type f -print | LC_ALL=C sort \
+      | TZ=UTC zip -X -q -D -@ "$zip_abs"
+  )
+  echo "package-plugin: zip pret dans $zip_abs ($nb_fichiers fichiers, $(wc -c < "$zip_abs" | tr -d ' ') octets)"
+fi
 exit 0

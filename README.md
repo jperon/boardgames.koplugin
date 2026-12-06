@@ -54,7 +54,16 @@ dizaine de minutes, ne le lancer qu'une fois, en dernière vérification.
 
 `tools/package-plugin.sh <destination>` prépare un paquet de déploiement propre :
 `.lua` compilés, sources `.moon`, empreintes `.lua.sha256`, `moonscript.lua` et
-`moonscript/`, données `*.csv` lues à l'exécution et documentation de règles.
-`test/`, `tools/`, `docs/` (hors `docs/regles/`), les sauvegardes et réglages
-utilisateurs restent exclus. Le compilateur embarqué et les sources permettent
-au chargeur de réparer un `.lua` périmé ou absent directement sur la liseuse.
+`moonscript/`, données `*.csv` lues à l'exécution et documentation de règles,
+les moteurs `bin/linux-<arch>/stockfish` et `bin/android-<abi>/libstockfish.so`.
+`test/`, `tools/`, `docs/` (hors `docs/regles/`), `tmp/`, les sources de
+Stockfish, les sauvegardes et réglages utilisateurs restent exclus. Le
+compilateur embarqué et les sources permettent au chargeur de réparer un `.lua`
+périmé ou absent directement sur la liseuse.
+
+`tools/package-plugin.sh --zip boardgames.koplugin.zip` produit le **même**
+contenu sous la racine `boardgames.koplugin/` attendue par l'appstore, de façon
+reproductible (ordre trié, horodatages fixes). `_meta.lua` porte un champ
+`version` : le tag de release `v<version>` doit être identique (vérifié par le
+workflow). Les releases stables proviennent des tags `v*`, la préversion
+`rolling` des pushes sur `master` (voir `.github/workflows/release.yml`).

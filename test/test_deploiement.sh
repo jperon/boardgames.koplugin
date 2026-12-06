@@ -126,8 +126,13 @@ printf 'developpement\n' > "$faux/AGENTS.md"
 printf 'developpement\n' > "$faux/MOONSCRIPT.md"
 printf 'reference\n' > "$faux/docs/regles/ref.md"
 printf 'developpement\n' > "$faux/docs/deploiement.md"
-mkdir -p "$faux/bin/android-arm64-v8a"
-printf ' bibliotheque Android\n' > "$faux/bin/android-arm64-v8a/libstockfish.so"
+mkdir -p "$faux/bin/android-arm64-v8a" "$faux/bin/android-armeabi-v7a" \
+  "$faux/bin/android-x86" "$faux/bin/android-x86_64" "$faux/bin/linux-armv7"
+for abi in android-arm64-v8a android-armeabi-v7a android-x86 android-x86_64; do
+  printf ' bibliotheque Android %s\n' "$abi" > "$faux/bin/$abi/libstockfish.so"
+done
+printf ' executable musl\n' > "$faux/bin/linux-armv7/stockfish"
+printf ' source Stockfish (doit rester dehors)\n' > "$faux/bin/sources.tar.gz"
 sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" "$tmp/paquet-faux" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && pass "paquet factice : code 0" || { fail "paquet factice : code $rc"; echo "$sortie" >&2; }
 [ -e "$tmp/paquet-faux/bg_reglages_joueur.lua" ] && fail "paquet : bg_reglages_*.lua devrait etre exclu" \
@@ -144,6 +149,12 @@ sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" "$tmp/paquet-faux" 2>&1)"; rc=$?
 [ -e "$tmp/paquet-faux/bin/android-arm64-v8a/libstockfish.so" ] \
   && pass "paquet factice : bin/android-<abi>/libstockfish.so copie" \
   || fail "paquet factice : libstockfish.so absent (dlopen Android impossible)"
+[ -e "$tmp/paquet-faux/bin/linux-armv7/stockfish" ] \
+  && pass "paquet factice : bin/linux-<arch>/stockfish copie" \
+  || fail "paquet factice : executable Linux absent"
+[ ! -e "$tmp/paquet-faux/bin/sources.tar.gz" ] \
+  && pass "paquet factice : sources Stockfish exclues" \
+  || fail "paquet factice : sources Stockfish embarquees"
 # ... la documentation de developpement non.
 for exclu in AGENTS.md MOONSCRIPT.md docs/deploiement.md; do
   [ -e "$tmp/paquet-faux/$exclu" ] && fail "paquet : $exclu devrait etre exclu" \
@@ -157,6 +168,35 @@ cp "$RACINE/main.lua" "$RACINE/_meta.lua" "$faux_sans_regles/"
 sortie="$(PLUGIN_ROOT="$faux_sans_regles" bash "$PACKAGE" "$tmp/paquet-sans-regles" 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && pass "regles manquantes : code non nul" || fail "regles manquantes : code 0 inattendu"
 contient "regles manquantes : signale Rithmomachia.md" "$sortie" "Rithmomachia.md"
+
+# ===========================================================================
+# 2b) Mode --zip : racine attendue par l'appstore, reproductible
+# ===========================================================================
+
+if command -v zip >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1; then
+  sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" --zip "$tmp/paquet1.zip" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && pass "zip : code 0" || { fail "zip : code $rc"; echo "$sortie" >&2; }
+  noms="$(unzip -Z1 "$tmp/paquet1.zip" 2>/dev/null)"
+  contient "zip : dossier racine boardgames.koplugin" "$noms" "^boardgames.koplugin/_meta.lua$"
+  for entree in main.lua bin/linux-armv7/stockfish \
+    bin/android-arm64-v8a/libstockfish.so bin/android-armeabi-v7a/libstockfish.so \
+    bin/android-x86/libstockfish.so bin/android-x86_64/libstockfish.so; do
+    contient "zip : $entree present" "$noms" "^boardgames.koplugin/$entree\$"
+  done
+  if printf '%s\n' "$noms" | grep -qE '(^|/)(test|tools|tmp|\.git)/|sources\.tar\.gz'; then
+    fail "zip : developpement/sources Stockfish present(s)"
+  else
+    pass "zip : ni test/, tools/, tmp/, .git/ ni sources Stockfish"
+  fi
+  sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" --zip "$tmp/paquet2.zip" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && pass "zip bis : code 0" || fail "zip bis : code $rc"
+  sha1="$(sha256sum "$tmp/paquet1.zip" | cut -d' ' -f1)"
+  sha2="$(sha256sum "$tmp/paquet2.zip" | cut -d' ' -f1)"
+  [ "$sha1" = "$sha2" ] && pass "zip reproductible ($sha1)" \
+    || fail "zip non reproductible : $sha1 != $sha2"
+else
+  echo "zip/unzip absents : test du mode --zip saute"
+fi
 
 # ===========================================================================
 # 3) Echec si un module requis manque
