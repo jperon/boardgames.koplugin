@@ -2,3 +2,8 @@ log
 *.sdr/
 tests/
 tmp/
+# Binaires Stockfish generes par tools/build-all.sh (non sources)
+/bin/
+# Liens de build Nix
+/result
+/result-*
