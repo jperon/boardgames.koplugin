@@ -140,7 +140,7 @@ cherchés par le plugin, puis le rendre exécutable :
 ```sh
 # Exemple KOReader installé dans /media/onboard/koreader (chemin courant
 # = <racine>/koreader au lancement) :
-cp stockfish-kobo /media/onboard/koreader/stockfish
+cp bin/linux-armv7/stockfish /media/onboard/koreader/stockfish
 chmod +x /media/onboard/koreader/stockfish
 ```
 
