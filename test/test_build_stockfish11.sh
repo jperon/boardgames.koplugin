@@ -16,7 +16,7 @@ fail() { echo "FAIL : $*" >&2; fails=$((fails + 1)); }
 # contient <etiquette> <sortie> <motif>
 contient() {
   etiquette="$1"; sortie="$2"; motif="$3"
-  if echo "$sortie" | grep -q "$motif"; then
+  if echo "$sortie" | grep -q -- "$motif"; then
     pass "$etiquette"
   else
     fail "$etiquette : motif '$motif' absent"
@@ -27,7 +27,7 @@ contient() {
 # ne_contient_pas <etiquette> <sortie> <motif>
 ne_contient_pas() {
   etiquette="$1"; sortie="$2"; motif="$3"
-  if echo "$sortie" | grep -q "$motif"; then
+  if echo "$sortie" | grep -q -- "$motif"; then
     fail "$etiquette : motif '$motif' present alors qu'il ne devrait pas"
   else
     pass "$etiquette"
@@ -131,6 +131,25 @@ if grep -E '^[^#]*(pkgsCross|ndk-bundle\.v[0-9].*rc)' "$ALL" | grep -q .; then
 else
   pass "build-all : ni cross-gcc ni NDK rc"
 fi
+
+# 8) Cible linux-armv7 portable : l'aide et le script ne doivent plus proposer
+#    cortex_a7 (VFPv4 + NEON FMA + idiv -> SIGILL sur Cortex-A8/i.MX50), mais
+#    ARMv7-A + VFPv3-D16 sans NEON, avec des garde-fous sur readelf -A.
+sortie="$(bash "$SCRIPT" --help 2>&1)"
+contient "--help : cible ARMv7-A VFPv3-D16 sans NEON" "$sortie" "generic+v7a+vfp3d16-neon"
+contient "--help : compatibilite Cortex-A8 documentee" "$sortie" "Cortex-A8"
+ne_contient_pas "--help : plus de cortex_a7" "$sortie" "cortex_a7"
+
+script_contenu="$(cat "$SCRIPT")"
+contient "script : -mcpu=generic+v7a+vfp3d16-neon" "$script_contenu" "-mcpu=generic+v7a+vfp3d16-neon"
+ne_contient_pas "script : plus de -mcpu=cortex_a7" "$script_contenu" "-mcpu=cortex_a7"
+contient "script : refus du FMA VFPv4" "$script_contenu" "Fused-MAC"
+contient "script : refus du NEON obligatoire" "$script_contenu" "Tag_Advanced_SIMD_arch: NEON"
+contient "script : refus de l'idiv" "$script_contenu" "Tag_DIV_use: Allowed"
+contient "script : exigence VFPv3" "$script_contenu" "Tag_FP_arch: VFPv3"
+
+DOC="$HERE/../docs/stockfish.md"
+contient "docs : cible ARMv7 portable documentee" "$(cat "$DOC")" "vfp3d16-neon"
 
 if [ "$fails" -eq 0 ]; then
   echo "== test_build_stockfish11 : tout passe"

@@ -6,8 +6,10 @@
 # Usage : tools/build-stockfish11.sh <cible> [destination]
 #
 #   native        x86-64 de la machine hote (pour l'emulateur KOReader)
-#   linux-armv7   ARMv7 hard-float STATIQUE musl via `zig c++` (remplace
-#                 l'ancienne cible kobo, meme binaire, sans doublon)
+#   linux-armv7   ARMv7-A hard-float STATIQUE musl via `zig c++`, base
+#                 VFPv3-D16 sans NEON/FMA ni idiv (remplace l'ancienne cible
+#                 kobo, meme binaire, sans doublon) : tourne sur tout ARMv7-A
+#                 hard-float, y compris le Cortex-A8 des Kobo i.MX50
 #   linux-aarch64 AArch64 STATIQUE musl via `zig c++`
 #   linux-x86_64  x86-64 STATIQUE musl via `zig c++`
 #   linux-i686    i686 STATIQUE musl via `zig c++`
@@ -86,7 +88,10 @@ verifiee par sha256 ; une archive alteree est refusee.
 
 Cibles :
   native        x86-64 de la machine (emulateur KOReader)
-  linux-armv7   ARMv7 hard-float statique musl, zig c++ -mcpu=cortex_a7 (ex-kobo)
+  linux-armv7   ARMv7-A hard-float statique musl, zig c++
+                -mcpu=generic+v7a+vfp3d16-neon (ex-kobo) : VFPv3-D16,
+                ni NEON/FMA ni division entiere, valable sur tout ARMv7-A
+                hard-float (Cortex-A8/A9, i.MX50/i.MX6, Kindle, PocketBook...)
   linux-aarch64 AArch64 statique musl, zig c++
   linux-x86_64  x86-64 statique musl, zig c++
   linux-i686    i686 statique musl, zig c++
@@ -106,7 +111,9 @@ dynamique par defaut).
 
 Les cibles linux-* appellent `zig c++` (paquet nixpkgs `zig`, deja dans le
 cache binaire) avec un triple musl ; aucun compilateur crois n'est a construire :
-  linux-armv7   -target arm-linux-musleabihf -mcpu=cortex_a7
+  linux-armv7   -target arm-linux-musleabihf -mcpu=generic+v7a+vfp3d16-neon
+                (ARMv7-A de base + VFPv3-D16 ; pas de VFPv4/FMA, pas de NEON,
+                pas d'idiv : un Cortex-A8 ne comprend pas ces extensions)
   linux-aarch64 -target aarch64-linux-musl
   linux-x86_64  -target x86_64-linux-musl
   linux-i686    -target x86-linux-musl
@@ -299,7 +306,13 @@ case "$cible" in
     # le paquet nixpkgs `zig` est disponible dans le cache binaire.
     case "$cible" in
       linux-armv7)
-        cible_zig="arm-linux-musleabihf"; drapeaux_cpu="-mcpu=cortex_a7"
+        # ARMv7-A GENERIQUE + VFPv3-D16, sans NEON (donc pas de FMA VFPv4)
+        # ni d'idiv : cortex_a7 activait VFPv4/NEON-with-Fused-MAC et
+        # Tag_DIV_use, instructions illegales sur le Cortex-A8 (i.MX50 des
+        # Kobo anciens) -> SIGILL des le demarrage. Le suffixe `-neon` retire
+        # aussi le NEONv1 de base : aucun appareil vise n'en a besoin.
+        cible_zig="arm-linux-musleabihf"
+        drapeaux_cpu="-mcpu=generic+v7a+vfp3d16-neon"
         make_arch="armv7"; motif="ARM"; drapeaux_arch=""
         ;;
       linux-aarch64)
@@ -329,12 +342,36 @@ case "$cible" in
       EXTRALDFLAGS="$drapeaux_arch -static -s"
     attente_machine "$build" "$motif"
     if [ "$cible" = "linux-armv7" ]; then
-      attributes="$(readelf -A "$build" | grep -E 'Tag_CPU_arch:|Tag_FP_arch:|Tag_ABI_VFP_args' || true)"
-      log "attributs ARM : $attributes"
-      echo "$attributes" | grep -q 'Tag_CPU_arch: v7' \
-        || die "binaire ARMv7 non v7 (attributs : $attributes)"
-      echo "$attributes" | grep -q 'Tag_ABI_VFP_args: VFP registers' \
-        || die "binaire ARMv7 non hard-float (attributs : $attributes)"
+      # Refuser tout binaire qui exigerait une extension absente du Cortex-A8 :
+      # VFPv4/FMA, NEON, idiv (Tag_DIV_use). Ces attributs sont ceux de
+      # cortex_a7, qui faisait planter le binaire en SIGILL sur l'i.MX50.
+      attributes="$(readelf -A "$build" 2>/dev/null | grep -E 'Tag_CPU_arch:|Tag_CPU_arch_profile:|Tag_FP_arch:|Tag_Advanced_SIMD_arch:|Tag_ABI_VFP_args:|Tag_DIV_use:' || true)"
+      log "attributs ARM : $(echo "$attributes" | tr '\n' ';')"
+      case "$attributes" in
+        *"Tag_CPU_arch: v7"*) : ;;
+        *) die "binaire ARM non v7 (attributs : $attributes)" ;;
+      esac
+      case "$attributes" in
+        *"Tag_CPU_arch_profile: Application"*) : ;;
+        *) die "binaire ARMv7 non A (attributs : $attributes)" ;;
+      esac
+      case "$attributes" in
+        *"Tag_ABI_VFP_args: VFP registers"*) : ;;
+        *) die "binaire ARMv7 non hard-float (attributs : $attributes)" ;;
+      esac
+      case "$attributes" in
+        *"Tag_FP_arch: VFPv3"*) : ;;
+        *) die "binaire ARMv7 sans VFPv3/VFPv3-D16 (attributs : $attributes)" ;;
+      esac
+      case "$attributes" in
+        *"Fused-MAC"*) die "binaire ARMv7 avec FMA VFPv4, illegal sur Cortex-A8 (attributs : $attributes)" ;;
+      esac
+      case "$attributes" in
+        *"Tag_Advanced_SIMD_arch: NEON"*) die "binaire ARMv7 avec NEON obligatoire (attributs : $attributes)" ;;
+      esac
+      case "$attributes" in
+        *"Tag_DIV_use: Allowed"*) die "binaire ARMv7 avec division entiere (idiv), illégale sur Cortex-A8 (attributs : $attributes)" ;;
+      esac
     fi
     [ "$(readelf -d "$build" 2>/dev/null | grep -c NEEDED)" -eq 0 ] \
       || die "binaire $cible non statique (bibliotheques dynamiques requises)"

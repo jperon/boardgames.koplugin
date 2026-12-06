@@ -51,7 +51,7 @@ Cibles :
 | Cible            | Détail                                                  |
 |------------------|---------------------------------------------------------|
 | `native`         | x86-64 de la machine, pour l'émulateur ; vérifie `uci` + `bench` |
-| `linux-armv7`    | ARMv7 **hard-float statique musl** — remplace l'ancienne cible `kobo` (même binaire, pas de doublon) |
+| `linux-armv7`    | ARMv7-**A** hard-float statique musl, **VFPv3-D16 sans NEON/FMA ni idiv** — tourne sur tout ARMv7-A (Cortex-A8 i.MX50 inclus) ; remplace l'ancienne cible `kobo` (même binaire, pas de doublon) |
 | `linux-aarch64`  | AArch64 statique musl (Linux aarch64, AppImage)          |
 | `linux-x86_64`   | x86-64 statique musl (Linux de bureau, AppImage)         |
 | `linux-i686`     | i686 statique musl                                       |
@@ -89,7 +89,7 @@ Exemples :
 # Emulateur, sur la machine de développement (x86-64) :
 tools/build-stockfish11.sh native
 
-# Kobo / Kindle hard-float / PocketBook / reMarkable (ARMv7, cortex_a7) :
+# Kobo / Kindle hard-float / PocketBook / reMarkable (ARMv7-A) :
 nix-shell -p zig --run \
   'tools/build-stockfish11.sh linux-armv7 bin/linux-armv7/stockfish'
 
@@ -115,6 +115,27 @@ ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
   tools/build-stockfish11.sh android-x86-lib bin/android-x86/libstockfish.so
 ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
   tools/build-stockfish11.sh android-x86_64-lib bin/android-x86_64/libstockfish.so
+```
+
+### Pourquoi `linux-armv7` vise ARMv7-A/VFPv3-D16
+
+Le binaire est compilé avec `zig c++ -target arm-linux-musleabihf
+-mcpu=generic+v7a+vfp3d16-neon` : ARMv7-A de base, VFPv3-D16, **ni NEON, ni
+FMA VFPv4, ni division entière (idiv)**. L'ancien réglage `-mcpu=cortex_a7`
+émettait `Tag_FP_arch: VFPv4`, `Tag_Advanced_SIMD_arch: NEONv1 with Fused-MAC`
+et `Tag_DIV_use: Allowed` : le binaire mourait en `SIGILL` sur le Cortex-A8
+de l'i.MX50 des Kobo anciens, qui n'a ni VFPv4/FMA ni idiv. La cible couvre
+désormais tous les ARMv7-A hard-float des liseuses (Kobo i.MX50/i.MX6,
+Kindle, PocketBook, reMarkable, Cortex-A8 comme Cortex-A9), sans dégrader
+les appareils plus récents. Le script vérifie les attributs avec `readelf -A`
+et refuse tout binaire portant VFPv4/FMA, NEON ou `Tag_DIV_use: Allowed`.
+
+Vérification possible sur la machine de développement (qemu émulant un
+Cortex-A8) :
+
+```sh
+nix-shell -p qemu --run \
+  'printf "uci\nisready\nquit\n" | qemu-arm -cpu cortex-a8 bin/linux-armv7/stockfish | grep readyok'
 ```
 
 ### Chaînes non présentes ici : cible `generique`
