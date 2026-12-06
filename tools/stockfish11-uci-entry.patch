@@ -1,0 +1,46 @@
+Stockfish 11 : entree C `stockfish_uci_main(in_fd, out_fd)` pour dlopen.
+
+Version 1 — s'applique uniquement au tag officiel `sf_11` (archive verifiee par
+sha256 par tools/build-stockfish11.sh). Les cibles executables ne l'appliquent
+pas : le binaire `main` reste strictement identique a celui du tag. Sur Android,
+ou execve d'un fichier des donnees de l'application est interdit depuis Android
+10, la bibliotheque partagee est chargee par dlopen et cette fonction y execute
+la boucle UCI normale apres avoir redirige les descripteurs vers stdin/stdout.
+
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -19,6 +19,7 @@
+ */
+ 
+ #include <iostream>
++#include <unistd.h>
+ 
+ #include "bitboard.h"
+ #include "position.h"
+@@ -33,7 +34,7 @@
+   void init();
+ }
+ 
+-int main(int argc, char* argv[]) {
++static int stockfish_main(int argc, char* argv[]) {
+ 
+   std::cout << engine_info() << std::endl;
+ 
+@@ -51,3 +52,17 @@
+   Threads.set(0);
+   return 0;
+ }
++
++// Entree C pour le chargement dynamique (Android 10+ interdit l'execution d'un
++// fichier des donnees de l'application, mais autorise dlopen). La boucle UCI de
++// Stockfish 11 lit stdin et ecrit stdout : on redirige les descripteurs fournis
++// avant d'entrer dans cette boucle, exactement comme le ferait un exec.
++extern "C" int stockfish_uci_main(int in_fd, int out_fd) {
++  if (in_fd >= 0)
++    dup2(in_fd, STDIN_FILENO);
++  if (out_fd >= 0)
++    dup2(out_fd, STDOUT_FILENO);
++  char name[] = "stockfish";
++  char* argv[] = {name, nullptr};
++  return stockfish_main(1, argv);
++}

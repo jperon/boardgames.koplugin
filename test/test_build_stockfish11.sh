@@ -48,7 +48,7 @@ contient "sans argument : aide affichee" "$sortie" "Usage"
 # 2) --help : code 0, les cibles documentees y figurent.
 sortie="$(bash "$SCRIPT" --help 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && pass "--help : code 0" || fail "--help : code $rc"
-for c in native kobo android-arm64 android-armv7 generique; do
+for c in native kobo android-arm64 android-armv7 android-arm64-lib android-armv7-lib generique; do
   contient "--help mentionne $c" "$sortie" "$c"
 done
 
@@ -70,7 +70,7 @@ else pass "archive alteree : aucune destination produite"; fi
 
 # 5) Chaque cible documentee est reconnue : avec une archive alteree elle
 #    echoue sur le sha256 (et jamais sur 'cible inconnue').
-for c in native kobo android-arm64 android-armv7 generique; do
+for c in native kobo android-arm64 android-armv7 android-arm64-lib android-armv7-lib generique; do
   sortie="$(SF11_TARBALL="$faux" bash "$SCRIPT" "$c" "$tmp/out-$c" 2>&1)"
   ne_contient_pas "cible $c non refusee comme inconnue" "$sortie" "cible inconnue"
   contient "cible $c reconnue (sha256)" "$sortie" "sha256 invalide"
