@@ -76,40 +76,44 @@ La destination par défaut est `./stockfish-<cible>`. Le script échoue si le
 binaire dépasse **3 Mo** ou si l'architecture lue par `readelf -h` n'est pas
 celle attendue.
 
-Les cibles `linux-*` utilisent les compilateurs croisés **musl** de nixpkgs
-(ils produisent des binaires statiques, donc indépendants de la glibc de
-l'appareil). `tools/build-all.sh` enchaîne les huit compilations (quatre Linux,
-quatre Android) en priorité basse et récupère le NDK depuis nixpkgs si aucun
-NDK n'est fourni. Exemples :
+Les cibles `linux-*` utilisent `zig c++` (paquet nixpkgs `zig`, déjà dans le
+cache binaire) avec un triple **musl** : binaires statiques, indépendants de la
+glibc de l'appareil, sans recompiler une chaîne croisée depuis les sources
+(`pkgsCross.*-musl` était intraitable en CI). `tools/build-all.sh` enchaîne les
+huit compilations (quatre Linux, quatre Android) en priorité basse et obtient
+le **NDK stable** de nixpkgs via `androidenv.composeAndroidPackages {
+includeNDK = true; }` (comme `scoretk/flake.nix`), sans préversion rc.
+Exemples :
 
 ```sh
 # Emulateur, sur la machine de développement (x86-64) :
 tools/build-stockfish11.sh native
 
-# Kobo / Kindle hard-float / PocketBook / reMarkable (ARMv7) :
-nix-shell -p pkgsCross.armv7l-hf-multiplatform.pkgsStatic.stdenv.cc \
-  --run 'tools/build-stockfish11.sh linux-armv7 bin/linux-armv7/stockfish'
+# Kobo / Kindle hard-float / PocketBook / reMarkable (ARMv7, cortex_a7) :
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-armv7 bin/linux-armv7/stockfish'
 
 # Linux aarch64, x86-64 et i686 :
-nix-shell -p pkgsCross.aarch64-multiplatform-musl.stdenv.cc \
-  --run 'tools/build-stockfish11.sh linux-aarch64 bin/linux-aarch64/stockfish'
-nix-shell -p pkgsCross.musl64.stdenv.cc \
-  --run 'tools/build-stockfish11.sh linux-x86_64 bin/linux-x86_64/stockfish'
-nix-shell -p pkgsCross.musl32.stdenv.cc \
-  --run 'tools/build-stockfish11.sh linux-i686 bin/linux-i686/stockfish'
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-aarch64 bin/linux-aarch64/stockfish'
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-x86_64 bin/linux-x86_64/stockfish'
+nix-shell -p zig --run \
+  'tools/build-stockfish11.sh linux-i686 bin/linux-i686/stockfish'
 
-# Android (NDK requis) : executable (liseuse autre que Android moderne)
-ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/26.1.10909125 \
-  tools/build-stockfish11.sh android-arm64 ./stockfish-aarch64
+# Tout d'un coup (CI incluse) : quatre Linux + quatre Android :
+tools/build-all.sh
 
 # Android 10+ : bibliotheque a installer DANS le plugin, pour les 4 ABI
-ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/26.1.10909125 \
+# (ANDROID_NDK_HOME peut venir de nixpkgs/composeAndroidPackages, voir
+#  build-all.sh, ou d'un NDK stable installe localement)
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
   tools/build-stockfish11.sh android-arm64-lib bin/android-arm64-v8a/libstockfish.so
-ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/26.1.10909125 \
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
   tools/build-stockfish11.sh android-armv7-lib bin/android-armeabi-v7a/libstockfish.so
-ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/26.1.10909125 \
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
   tools/build-stockfish11.sh android-x86-lib bin/android-x86/libstockfish.so
-ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/26.1.10909125 \
+ANDROID_NDK_HOME=/chemin/vers/ndk-stable \
   tools/build-stockfish11.sh android-x86_64-lib bin/android-x86_64/libstockfish.so
 ```
 

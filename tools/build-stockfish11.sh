@@ -6,11 +6,11 @@
 # Usage : tools/build-stockfish11.sh <cible> [destination]
 #
 #   native        x86-64 de la machine hote (pour l'emulateur KOReader)
-#   linux-armv7   ARMv7 hard-float STATIQUE musl (remplace l'ancienne cible kobo,
-#                 meme binaire, sans doublon)
-#   linux-aarch64 AArch64 STATIQUE musl
-#   linux-x86_64  x86-64 STATIQUE musl
-#   linux-i686    i686 STATIQUE musl
+#   linux-armv7   ARMv7 hard-float STATIQUE musl via `zig c++` (remplace
+#                 l'ancienne cible kobo, meme binaire, sans doublon)
+#   linux-aarch64 AArch64 STATIQUE musl via `zig c++`
+#   linux-x86_64  x86-64 STATIQUE musl via `zig c++`
+#   linux-i686    i686 STATIQUE musl via `zig c++`
 #   android-arm64 ARM 64 bits, NDK clang, API 21 (executable PIE)
 #   android-armv7 ARM 32 bits, NDK clang, API 21 (executable PIE)
 #   android-arm64-lib, android-armv7-lib, android-x86-lib, android-x86_64-lib
@@ -86,10 +86,10 @@ verifiee par sha256 ; une archive alteree est refusee.
 
 Cibles :
   native        x86-64 de la machine (emulateur KOReader)
-  linux-armv7   ARMv7 hard-float statique musl (ex-cible kobo)
-  linux-aarch64 AArch64 statique musl
-  linux-x86_64  x86-64 statique musl
-  linux-i686    i686 statique musl
+  linux-armv7   ARMv7 hard-float statique musl, zig c++ -mcpu=cortex_a7 (ex-kobo)
+  linux-aarch64 AArch64 statique musl, zig c++
+  linux-x86_64  x86-64 statique musl, zig c++
+  linux-i686    i686 statique musl, zig c++
   android-arm64 ARM 64 bits NDK clang, API 21 (executable PIE)
   android-armv7 ARM 32 bits NDK clang, API 21 (executable PIE)
   android-arm64-lib  bibliotheque partagee AArch64 (api 21, libc++ statique)
@@ -104,12 +104,12 @@ sert aux tests), XDG_CACHE_HOME, ANDROID_NDK_HOME / ANDROID_NDK_ROOT,
 SF11_ANDROID_STATIC=1 (forcer le link Android tout-statique au lieu de la PIE
 dynamique par defaut).
 
-Les cibles linux-* attendent les compilateurs croises musl de nixpkgs dans le
-PATH (nix-shell -p pkgsCross.<...>.stdenv.cc) :
-  linux-armv7   armv7l-unknown-linux-musleabihf-g++  (pkgsStatic de armv7l-hf-multiplatform)
-  linux-aarch64 aarch64-unknown-linux-musl-g++       (aarch64-multiplatform-musl)
-  linux-x86_64  x86_64-unknown-linux-musl-g++        (musl64)
-  linux-i686    i686-unknown-linux-musl-g++          (musl32)
+Les cibles linux-* appellent `zig c++` (paquet nixpkgs `zig`, deja dans le
+cache binaire) avec un triple musl ; aucun compilateur crois n'est a construire :
+  linux-armv7   -target arm-linux-musleabihf -mcpu=cortex_a7
+  linux-aarch64 -target aarch64-linux-musl
+  linux-x86_64  -target x86_64-linux-musl
+  linux-i686    -target x86-linux-musl
 
 Exemple de cible generique (Kindle : arm-kindle5-linux-gnueabi, soft-float) :
   ARCH=armv7 COMP=gcc \\
@@ -295,42 +295,46 @@ case "$cible" in
     # Kindle, PocketBook, reMarkable) ou moderne (Linux de bureau, AppImage)
     # lisent le meme fichier. L'ancienne cible `kobo` etait ce meme ARMv7
     # hard-float : elle devient `linux-armv7`, sans doublon ni repli legacy.
+    # `zig c++` evite de recompiler une chaine croisee depuis les sources :
+    # le paquet nixpkgs `zig` est disponible dans le cache binaire.
     case "$cible" in
       linux-armv7)
-        prefix="armv7l-unknown-linux-musleabihf"
-        make_arch="armv7"; motif="ARM"
-        drapeaux_arch="-march=armv7-a -mfloat-abi=hard"
+        cible_zig="arm-linux-musleabihf"; drapeaux_cpu="-mcpu=cortex_a7"
+        make_arch="armv7"; motif="ARM"; drapeaux_arch=""
         ;;
       linux-aarch64)
-        prefix="aarch64-unknown-linux-musl"
-        make_arch="general-64"; motif="AArch64"
-        drapeaux_arch=""
+        cible_zig="aarch64-linux-musl"; drapeaux_cpu=""
+        make_arch="general-64"; motif="AArch64"; drapeaux_arch="-m64 -DIS_64BIT"
         ;;
       linux-x86_64)
-        prefix="x86_64-unknown-linux-musl"
-        make_arch="x86-64"; motif="X86-64"
-        drapeaux_arch="-m64"
+        cible_zig="x86_64-linux-musl"; drapeaux_cpu=""
+        make_arch="x86-64"; motif="X86-64"; drapeaux_arch="-m64 -DIS_64BIT"
         ;;
       linux-i686)
-        prefix="i686-unknown-linux-musl"
-        make_arch="x86-32"; motif="Intel 80386"
-        drapeaux_arch="-m32"
+        cible_zig="x86-linux-musl"; drapeaux_cpu=""
+        make_arch="x86-32"; motif="Intel 80386"; drapeaux_arch="-m32"
         ;;
     esac
-    cxx="${prefix}-g++"
-    command -v "$cxx" >/dev/null 2>&1 \
-      || die "$cxx introuvable dans le PATH (compilateur croise musl de nixpkgs)"
-    log "cible $cible : ARCH=$make_arch, $cxx, statique musl"
-    make_sf build ARCH="$make_arch" COMP=gcc CXX="$cxx" \
-      EXTRACXXFLAGS="$drapeaux_arch" \
-      EXTRALDFLAGS="$drapeaux_arch -static"
-    strip_pour "${prefix}-strip" "$build"
+    command -v zig >/dev/null 2>&1 \
+      || die "zig introuvable dans le PATH (nix-shell -p zig)"
+    cxx="zig c++ -target $cible_zig $drapeaux_cpu $drapeaux_arch"
+    log "cible $cible : $cxx, ARCH=$make_arch, statique musl"
+    # COMP=clang + KERNEL=OpenBSD : le Makefile ajoute -m<bits> (utile) mais
+    # ni -lpthread (absent de la libc musl de Zig) ni -latomic.
+    # Le `-s` du linkeur strippe les binaires croises : `strip` de l'hote ne
+    # reconnait ni ARM ni AArch64, et zig objcopy --strip-all n'est pas
+    # implemente dans la version 0.16.
+    make_sf build ARCH="$make_arch" COMP=clang KERNEL=OpenBSD CXX="$cxx" \
+      EXTRACXXFLAGS="-w" \
+      EXTRALDFLAGS="$drapeaux_arch -static -s"
     attente_machine "$build" "$motif"
     if [ "$cible" = "linux-armv7" ]; then
-      abi="$(readelf -A "$build" | grep 'Tag_ABI_VFP_args' || true)"
-      log "attribut ABI : ${abi:-aucun}"
-      echo "$abi" | grep -q 'VFP registers' \
-        || die "binaire ARMv7 non hard-float (Tag_ABI_VFP_args absent ou inattendu)"
+      attributes="$(readelf -A "$build" | grep -E 'Tag_CPU_arch:|Tag_FP_arch:|Tag_ABI_VFP_args' || true)"
+      log "attributs ARM : $attributes"
+      echo "$attributes" | grep -q 'Tag_CPU_arch: v7' \
+        || die "binaire ARMv7 non v7 (attributs : $attributes)"
+      echo "$attributes" | grep -q 'Tag_ABI_VFP_args: VFP registers' \
+        || die "binaire ARMv7 non hard-float (attributs : $attributes)"
     fi
     [ "$(readelf -d "$build" 2>/dev/null | grep -c NEEDED)" -eq 0 ] \
       || die "binaire $cible non statique (bibliotheques dynamiques requises)"

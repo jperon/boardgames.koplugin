@@ -119,6 +119,19 @@ else
   fail "aucun ELF de reference (true/sh) pour tester SF11_TEST_BINAIRE"
 fi
 
+# 7) Chaine de build retenue : zig (cache Nix) et NDK stable, pas de cross-gcc
+#    recompile et pas de preversion rc.
+ALL="$HERE/../tools/build-all.sh"
+if grep -q -- '-p zig' "$ALL"; then pass "build-all utilise zig (cache Nix)"
+else fail "build-all n'utilise pas zig"; fi
+if grep -q 'composeAndroidPackages' "$ALL"; then pass "build-all utilise le NDK stable composeAndroidPackages"
+else fail "build-all n'utilise pas le NDK stable"; fi
+if grep -E '^[^#]*(pkgsCross|ndk-bundle\.v[0-9].*rc)' "$ALL" | grep -q .; then
+  fail "build-all contient encore cross-gcc ou un NDK rc"
+else
+  pass "build-all : ni cross-gcc ni NDK rc"
+fi
+
 if [ "$fails" -eq 0 ]; then
   echo "== test_build_stockfish11 : tout passe"
   exit 0
