@@ -78,7 +78,9 @@ celle attendue.
 
 Les cibles `linux-*` utilisent les compilateurs croisés **musl** de nixpkgs
 (ils produisent des binaires statiques, donc indépendants de la glibc de
-l'appareil). Exemples :
+l'appareil). `tools/build-all.sh` enchaîne les huit compilations (quatre Linux,
+quatre Android) en priorité basse et récupère le NDK depuis nixpkgs si aucun
+NDK n'est fourni. Exemples :
 
 ```sh
 # Emulateur, sur la machine de développement (x86-64) :

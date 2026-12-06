@@ -199,6 +199,16 @@ else
 fi
 
 # ===========================================================================
+# 2c) Version de _meta coherente avec le contrat de tag du workflow
+# ===========================================================================
+
+version_moon="$(sed -nE 's/^[[:space:]]*version:[[:space:]]*"([^"]+)".*/\1/p' "$RACINE/_meta.moon")"
+version_lua="$(sed -nE 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$RACINE/_meta.lua")"
+[ -n "$version_moon" ] && [ "$version_moon" = "$version_lua" ] \
+  && pass "version _meta.moon/_meta.lua coherente ($version_moon)" \
+  || fail "version incoherente : $version_moon != $version_lua"
+
+# ===========================================================================
 # 3) Echec si un module requis manque
 # ===========================================================================
 

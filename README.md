@@ -42,6 +42,7 @@ bash test/run.sh [nom ...]        # suite MoonScript (sans argument : tout, aren
 luajit test/cache_spec.lua        # sidecars et .lua à jour (moonc requis)
 test/loader_fallback.sh           # repli dans /tmp, luajit de l'émulateur
 test/test_deploiement.sh          # paquet et scripts de déploiement, hors ligne
+test/test_release_package.sh      # zip appstore, reproductibilité, version (< 2 s)
 test/smoke_emulateur.sh chess     # émulateur KOReader sous Xvfb uniquement
 ```
 
