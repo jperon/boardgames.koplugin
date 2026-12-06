@@ -3,8 +3,9 @@
 # uniquement ce dont KOReader a besoin a l'execution : code compile *.lua,
 # sources *.moon et empreintes *.lua.sha256 (repli du chargeur a empreintes),
 # compilateur MoonScript embarque (moonscript.lua et moonscript/), fichier
-# _meta.lua, main.lua, donnees *.csv lues au runtime, DOCUMENTATION DE REGLES
-# lisible sur la liseuse, ressources eventuelles.
+# _meta.lua, main.lua, donnees *.csv lues au runtime, bibliotheques Stockfish
+# Android (bin/android-<abi>/libstockfish.so, chargees par dlopen), DOCUMENTATION
+# DE REGLES lisible sur la liseuse, ressources eventuelles.
 #
 # Usage : tools/package-plugin.sh <dossier_destination>
 #
@@ -106,6 +107,18 @@ for f in "$PLUGIN_ROOT"/*.csv; do
   cp -p "$f" "$DEST/"
   copies=$((copies + 1))
 done
+
+# Moteur Android : le .so est charge par dlopen depuis le dossier du plugin.
+# Seuls les bin/android-<abi>/libstockfish.so sont copies (pas d'executable
+# generic qui serait inutilisable sur Android et interdit par W^X).
+if [ -d "$PLUGIN_ROOT/bin" ]; then
+  while IFS= read -r -d '' f; do
+    rel="${f#"$PLUGIN_ROOT"/}"
+    mkdir -p "$DEST/$(dirname "$rel")"
+    cp -p "$f" "$DEST/$rel"
+    copies=$((copies + 1))
+  done < <(find "$PLUGIN_ROOT/bin" -type f -path '*/android-*/libstockfish.so' -print0)
+fi
 
 # --- Documentation de regles (*.md) ----------------------------------------
 # Regle simple et stable : *.md de la RACINE sauf les documents de developpement

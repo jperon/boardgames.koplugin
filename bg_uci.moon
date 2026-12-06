@@ -54,8 +54,24 @@ int errno;
 int poll(struct pollfd *, unsigned long, int);
 ]]
 pcall ffi.cdef, [[struct pollfd { int fd; short events; short revents; };]]
+-- Android : dlopen/dlsym et le nom de la machine pour choisir l'ABI du .so.
+-- `struct utsname` est declaree a part : KOReader la declare deja peut-etre, et
+-- LuaJIT refuse une redeclaration. Les deux blocs sont donc independants.
+pcall ffi.cdef, [[struct utsname {
+  char sysname[65]
+  char nodename[65]
+  char release[65]
+  char version[65]
+  char machine[65]
+};]]
+pcall ffi.cdef, [[
+int uname(struct utsname *);
+void *dlopen(const char *, int);
+void *dlsym(void *, const char *);
+]]
 
 POLLIN = 0x001
+RTLD_NOW = 2
 WNOHANG = 1
 SIGTERM = 15
 SIGKILL = 9
@@ -102,7 +118,92 @@ repertoire_module = nil
 if chemin_module
   repertoire_module = chemin_module\match "^(.*)/[^/]+$" or "."
 
+-- La bibliotheque Android est un FICHIER, pas un executable : /sdcard est
+-- monte en noexec et `access(X_OK)` y refuserait le .so que dlopen sait pourtant
+-- charger. On ne verifie donc que le mode "file" et la presence.
+fichier_bibliotheque = (chemin) ->
+  if lfs and lfs.attributes
+    return false unless lfs.attributes(chemin, "mode") == "file"
+  fichier_existe chemin
+
 Uci = {}
+
+-- Present sous KOReader/Android ; absent dans les tests et sur les liseuses.
+-- Surchargeable (Uci.est_android = -> ...) pour tester la selection d'ABI.
+Uci.est_android = ->
+  ok, android = pcall require, "android"
+  ok and type(android) == "table" and android != false
+
+-- Correspondance `uname -m` -> ABI Android (pure, testable sans appareil).
+Uci.abi_depuis_machine = (machine) ->
+  switch machine
+    when "aarch64", "arm64" then "arm64-v8a"
+    when "armv7l", "armv8l", "armv6l" then "armeabi-v7a"
+    when "x86_64" then "x86_64"
+    when "i686", "i386" then "x86"
+    else nil
+
+-- ABI Android : `android.abi` quand le frontend l'expose, sinon `uname -m`
+-- (les versions recettes de KOReader ne publient pas toutes ce champ).
+Uci.abi_android = ->
+  ok, android = pcall require, "android"
+  if ok and type(android) == "table" and type(android.abi) == "string" and android.abi != ""
+    return android.abi
+  return nil if ffi.os == "Windows"
+  ok_u, u = pcall ffi.new, "struct utsname"
+  if ok_u
+    ok_u, r = pcall C.uname, u
+    if ok_u and r == 0
+      abi = Uci.abi_depuis_machine ffi.string(u.machine)
+      return abi if abi
+  -- Dernier repli : `ffi.arch` de LuaJIT, toujours present. Certaines versions
+  -- de KOReader declarent deja `uname` ou `struct utsname` d'une facon qui rend
+  -- l'appel FFI impossible ; l'ABI reste neanmoins determinable.
+  Uci.abi_depuis_arch ffi.arch
+
+Uci.abi_depuis_arch = (arch) ->
+  switch arch
+    when "arm64" then "arm64-v8a"
+    when "arm" then "armeabi-v7a"
+    when "x64" then "x86_64"
+    when "x86" then "x86"
+    else nil
+
+-- Emplacement du .so installé a cote du plugin, sous bin/android-<abi>/.
+Uci.bibliotheque_android = ->
+  return nil unless Uci.est_android!
+  abi = Uci.abi_android!
+  return nil unless abi and repertoire_module
+  chemin_absolu "#{repertoire_module}/bin/android-#{abi}/libstockfish.so"
+
+-- /sdcard est monte en noexec et le seccomp d'Android interdit memfd_create
+-- (syscall 319) dans une application : le chargeur ne peut donc pas mapper le
+-- .so depuis le dossier du plugin. On le copie UNE fois dans le dossier prive
+-- de l'application (`android.dir`, fourni par le frontend KOReader), ou
+-- dlopen peut travailler. La copie est faite par le PERE, avant le fork : le
+-- fils ne manipule plus que des descripteurs et du code natif.
+Uci.bibliotheque_privee = (chemin) ->
+  return nil unless Uci.est_android!
+  ok, android = pcall require, "android"
+  return nil unless ok and type(android) == "table" and type(android.dir) == "string"
+  dest = "#{android.dir}/libstockfish.so"
+  if lfs and lfs.attributes
+    src_taille = lfs.attributes(chemin, "size")
+    dst_taille = lfs.attributes(dest, "size")
+    return dest if src_taille and src_taille == dst_taille
+  entree = io.open chemin, "rb"
+  return nil unless entree
+  sortie = io.open dest, "wb"
+  unless sortie
+    entree\close!
+    return nil
+  while true
+    bloc = entree\read 65536
+    break unless bloc
+    sortie\write bloc
+  entree\close!
+  sortie\close!
+  dest
 
 Uci.nouveau = (transport) ->
   u = {
@@ -355,7 +456,72 @@ fermer_tubes = (a, b) ->
   C.close b[0]
   C.close b[1]
 
+-- Android : meme client UCI, mais le fils ne fait PAS execve. Android 10+
+-- interdit d'executer un fichier des donnees de l'application ; il autorise
+-- dlopen. Le .so exporte `stockfish_uci_main(in_fd, out_fd)`, qui execute la
+-- boucle UCI de Stockfish sur ces descripteurs. Le fils est persistant : un
+-- seul fork et un seul dlopen pour toute la partie, exactement comme pour
+-- l'executable sur les autres plateformes.
+--
+-- /sdcard est noexec et memfd_create est interdit par le seccomp de l'app :
+-- le pere copie le .so dans le dossier prive de l'application avant le fork.
+--
+-- Apres le fork d'un processus Android (JVM + threads), l'enfant ne touche ni
+-- au JNI ni a l'etat Lua : les chaines C sont allouees AVANT le fork ; il ne
+-- reste que dlopen, dlsym, l'appel de la fonction C et _exit. Le pere garde les
+-- tubes, les delais, le waitpid et la relocation eventuelle du client.
+Uci.transport_bibliotheque = (chemin) ->
+  chemin = chemin_absolu chemin
+  chemin = Uci.bibliotheque_privee(chemin) or chemin
+  nom_bib = ffi.new "char[?]", #chemin + 1
+  ffi.copy nom_bib, chemin
+  nom_symbole = ffi.new "char[?]", 20
+  ffi.copy nom_symbole, "stockfish_uci_main"
+  tube_in = ffi.new "int[2]"
+  tube_out = ffi.new "int[2]"
+  if C.pipe(tube_in) != 0
+    return nil, erreurs "pipe entrant"
+  if C.pipe(tube_out) != 0
+    C.close tube_in[0]
+    C.close tube_in[1]
+    return nil, erreurs "pipe sortant"
+  pid = C.fork!
+  if pid < 0
+    fermer_tubes tube_in, tube_out
+    return nil, erreurs "fork"
+  if pid == 0
+    C.close tube_in[1]
+    C.dup2 tube_in[0], 0
+    C.close tube_in[0]
+    C.close tube_out[0]
+    C.dup2 tube_out[1], 1
+    C.close tube_out[1]
+    bib = C.dlopen nom_bib, RTLD_NOW
+    C._exit 127 if bib == nil
+    sym = C.dlsym bib, nom_symbole
+    C._exit 127 if sym == nil
+    fn = ffi.cast "int (*)(int, int)", sym
+    code = fn 0, 1
+    C._exit code == 0 and 0 or 1
+  C.close tube_in[0]
+  C.close tube_out[1]
+  t = {
+    pid: pid
+    fd_ecrire: tube_in[1]
+    fd_lire: tube_out[0]
+    tampon: ""
+    ferme: false
+    eof: false
+  }
+  setmetatable t, __index: TransportProcessus
+  t
+
 Uci.transport_processus = (chemin, args={}) ->
+  -- Sur Android, la bibliotheque du plugin est chargee par dlopen ; toute
+  -- autre plateforme (et tout executable installe manuellement) garde la voie
+  -- fork/exec historique, strictement inchangee.
+  if Uci.est_android! and chemin\match "libstockfish%.so$"
+    return Uci.transport_bibliotheque chemin
   -- Résolution AVANT fork : execvp doit recevoir un chemin absolu (un chemin
   -- relatif sans "/" n'est cherché que dans le PATH, jamais à côté).
   chemin = chemin_absolu chemin
@@ -396,6 +562,7 @@ Uci.transport_processus = (chemin, args={}) ->
     fd_lire: tube_out[0]
     tampon: ""
     ferme: false
+    eof: false
   }
   setmetatable t, __index: TransportProcessus
   t
@@ -426,7 +593,9 @@ TransportProcessus.lire = =>
       break
     tampon = ffi.new "char[?]", TAILLE_TAMPON
     n = C.read @fd_lire, tampon, TAILLE_TAMPON - 1
-    break if n <= 0
+    if n <= 0
+      @eof = true
+      break
     @tampon ..= ffi.string(tampon, n)
     while true
       l, suite = @tampon\match "^(.-)\n(.*)$"
@@ -434,6 +603,18 @@ TransportProcessus.lire = =>
       lignes[#lignes + 1] = l
       @tampon = suite
   lignes
+
+-- Vrai si le fils est PARTI (tube ferme ou deja reapé). Le sondage non bloquant
+-- rend la main tout de suite : un moteur tue pendant une reflexion ne doit pas
+-- garder l'interface bloquee jusqu'au delai maximum de sondages.
+TransportProcessus.mort = =>
+  return true if @pid == nil or @eof
+  etat = ffi.new "int[1]"
+  reste = C.waitpid @pid, etat, WNOHANG
+  if reste == @pid or reste == -1
+    @pid = nil
+    return true
+  false
 
 TransportProcessus.fermer = =>
   if not @ferme
@@ -463,16 +644,19 @@ TransportProcessus.fermer = =>
       @pid = nil
   nil
 
--- Ordre des candidats : libstockfish.so (Android), resources/bin/stockfish
+-- Ordre des candidats : d'abord la bibliotheque installee A COTE DU PLUGIN
+-- (bin/android-<abi>/libstockfish.so) sous Android, puis resources/bin/stockfish
 -- (emplacement hérité de kochess.koplugin), stockfish et koreader/stockfish
 -- (relatifs au répertoire de lancement : koreader.sh fait `cd` dans le
 -- répertoire d'application `<racine>/koreader`), puis installation manuelle
 -- <répertoire du plugin>/bin/stockfish.
+-- Plus aucun candidat `nativeLibraryDir` : il supposait un APK specifique, qui
+-- n'existe pas ici, et Android 10+ interdit de toute facon d'execver son
+-- contenu. Le vieux .so de l'APK n'est donc jamais utilise.
 Uci.candidats = ->
   candidats = {}
-  ok, module_android = pcall require, "android"
-  if ok and module_android and module_android.nativeLibraryDir
-    candidats[#candidats + 1] = module_android.nativeLibraryDir .. "/libstockfish.so"
+  lib = Uci.bibliotheque_android!
+  candidats[#candidats + 1] = lib if lib
   candidats[#candidats + 1] = "resources/bin/stockfish"
   candidats[#candidats + 1] = "stockfish"
   candidats[#candidats + 1] = "koreader/stockfish"
@@ -480,10 +664,16 @@ Uci.candidats = ->
     candidats[#candidats + 1] = repertoire_module .. "/bin/stockfish"
   candidats
 
--- Retourne le premier candidat présent, régulier et exécutable, sinon nil.
+-- Retourne le premier candidat utilisable. La .so Android est dispensee du
+-- bit executable (voir fichier_bibliotheque) ; les executables gardent la
+-- regle historique : present, regulier et executable.
 Uci.localiser_binaire = ->
+  lib = Uci.bibliotheque_android!
   for c in *Uci.candidats!
-    return c if fichier_executable c
+    if c == lib
+      return c if fichier_bibliotheque c
+    else
+      return c if fichier_executable c
   nil
 
 -- Liste (pour l'interface) des emplacements où l'on cherche le binaire.

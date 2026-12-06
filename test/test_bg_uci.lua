@@ -531,6 +531,104 @@ push(helpers.runTest("localiser_binaire! : ordre des candidats respecté", funct
     return helpers.assertEqual(Uci.localiser_binaire(), "koreader/stockfish", "koreader/stockfish en dernier")
   end)
 end))
+push(helpers.runTest("abi_depuis_machine : aarch64/armv7l/x86 vers les ABI Android", function()
+  helpers.assertEqual(Uci.abi_depuis_machine("aarch64"), "arm64-v8a")
+  helpers.assertEqual(Uci.abi_depuis_machine("armv7l"), "armeabi-v7a")
+  helpers.assertEqual(Uci.abi_depuis_machine("x86_64"), "x86_64")
+  helpers.assertEqual(Uci.abi_depuis_machine("mips"), nil)
+  helpers.assertEqual(Uci.abi_depuis_arch("arm64"), "arm64-v8a")
+  helpers.assertEqual(Uci.abi_depuis_arch("arm"), "armeabi-v7a")
+  helpers.assertEqual(Uci.abi_depuis_arch("x64"), "x86_64")
+  return helpers.assertEqual(Uci.abi_depuis_arch("mips"), nil)
+end))
+push(helpers.runTest("Android : .so du plugin sans bit executable, jamais nativeLibraryDir", function()
+  local ancien_android = package.loaded["android"]
+  local ancien_est, ancien_abi = Uci.est_android, Uci.abi_android
+  local ok, err = pcall(function()
+    package.loaded["android"] = {
+      nativeLibraryDir = "/data/app/lib"
+    }
+    Uci.est_android = function()
+      return true
+    end
+    Uci.abi_android = function()
+      return "arm64-v8a"
+    end
+    return avec_repertoire(dossier_temporaire(), function()
+      local lib = Uci.bibliotheque_android()
+      helpers.assertTrue(lib and lib:match("bin/android%-arm64%-v8a/libstockfish%.so$"), "emplacement attendu : " .. tostring(tostring(lib)))
+      ecrire_binaire(lib, "bibliotheque factice", false)
+      local liste = Uci.candidats()
+      helpers.assertEqual(liste[1], lib, "la .so du plugin est en tete")
+      for _index_0 = 1, #liste do
+        local c = liste[_index_0]
+        helpers.assertFalse(c == "/data/app/lib/libstockfish.so", "aucun candidat nativeLibraryDir : " .. tostring(c))
+      end
+      return helpers.assertEqual(Uci.localiser_binaire(), lib, "un .so non executable doit etre accepte (dlopen, pas execve)")
+    end)
+  end)
+  package.loaded["android"] = ancien_android
+  Uci.est_android, Uci.abi_android = ancien_est, ancien_abi
+  if not (ok) then
+    return error(err)
+  end
+end))
+push(helpers.runTest("bibliotheque_privee : copie le .so dans le dossier de l'app, une seule fois", function()
+  local ancien_android = package.loaded["android"]
+  local ancien_est = Uci.est_android
+  local base = dossier_temporaire()
+  local prive = tostring(base) .. "/app-files"
+  local source = tostring(base) .. "/plugin/libstockfish.so"
+  os.execute("mkdir -p '" .. tostring(prive) .. "'")
+  ecrire_binaire(source, "contenu du moteur", false)
+  local ok, err = pcall(function()
+    package.loaded["android"] = {
+      dir = prive
+    }
+    Uci.est_android = function()
+      return true
+    end
+    local dest = Uci.bibliotheque_privee(source)
+    helpers.assertEqual(dest, tostring(prive) .. "/libstockfish.so")
+    local f = io.open(dest, "rb")
+    helpers.assertTrue(f ~= nil, "la copie doit exister")
+    helpers.assertEqual(f:read("*a"), "contenu du moteur")
+    f:close()
+    ecrire_binaire(source, "XXXXXXXXXXXXXXXXX", false)
+    Uci.bibliotheque_privee(source)
+    f = io.open(dest, "rb")
+    helpers.assertEqual(f:read("*a"), "contenu du moteur", "copie reutilisee si taille identique")
+    return f:close()
+  end)
+  package.loaded["android"] = ancien_android
+  Uci.est_android = ancien_est
+  if not (ok) then
+    return error(err)
+  end
+end))
+push(helpers.runTest("mort! : detecte un fils tue, le reap, et fermer! reste sur", function()
+  local chemin = trouver_chemin("cat")
+  if not (chemin) then
+    print("(cat introuvable : test sauté)")
+    return 
+  end
+  local t, err = Uci.transport_processus(chemin)
+  helpers.assertTrue(type(t) == "table", "transport_processus a echoué : " .. tostring(tostring(err)))
+  ffi.C.kill(t.pid, 9)
+  local mort = false
+  local essais = 0
+  while not mort and essais < 500 do
+    mort = t:mort()
+    pcall(function()
+      return ffi.C.usleep(10000)
+    end)
+    essais = essais + 1
+  end
+  helpers.assertTrue(mort, "mort! doit voir le fils tue")
+  helpers.assertEqual(t.pid, nil, "le fils doit etre reapé")
+  t:fermer()
+  return helpers.assertTrue(t.ferme)
+end))
 if not helpers.report(results) then
   os.exit(1)
 end
