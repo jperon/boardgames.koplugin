@@ -169,6 +169,61 @@ Uci.abi_depuis_arch = function(arch)
     return nil
   end
 end
+Uci.arch_depuis_machine = function(machine)
+  local _exp_0 = machine
+  if "x86_64" == _exp_0 or "amd64" == _exp_0 then
+    return "x86_64"
+  elseif "i386" == _exp_0 or "i486" == _exp_0 or "i586" == _exp_0 or "i686" == _exp_0 then
+    return "i686"
+  elseif "aarch64" == _exp_0 or "arm64" == _exp_0 then
+    return "aarch64"
+  elseif "armv7l" == _exp_0 or "armv8l" == _exp_0 then
+    return "armv7"
+  else
+    return nil
+  end
+end
+Uci.arch_depuis_ffi = function(arch)
+  local _exp_0 = arch
+  if "x64" == _exp_0 then
+    return "x86_64"
+  elseif "x86" == _exp_0 then
+    return "i686"
+  elseif "arm64" == _exp_0 then
+    return "aarch64"
+  elseif "arm" == _exp_0 then
+    return "armv7"
+  else
+    return nil
+  end
+end
+Uci.architecture_linux = function()
+  if Uci.est_android() then
+    return nil
+  end
+  local ok_u, u = pcall(ffi.new, "struct utsname")
+  if ok_u then
+    local r
+    ok_u, r = pcall(C.uname, u)
+    if ok_u and r == 0 then
+      local arch = Uci.arch_depuis_machine(ffi.string(u.machine))
+      if arch then
+        return arch
+      end
+    end
+  end
+  return Uci.arch_depuis_ffi(ffi.arch)
+end
+Uci.binaire_linux = function()
+  if not (repertoire_module) then
+    return nil
+  end
+  local arch = Uci.architecture_linux()
+  if not (arch) then
+    return nil
+  end
+  return chemin_absolu(tostring(repertoire_module) .. "/bin/linux-" .. tostring(arch) .. "/stockfish")
+end
 Uci.bibliotheque_android = function()
   if not (Uci.est_android()) then
     return nil
@@ -664,6 +719,10 @@ Uci.candidats = function()
   local lib = Uci.bibliotheque_android()
   if lib then
     candidats[#candidats + 1] = lib
+  end
+  local exe = Uci.binaire_linux()
+  if exe then
+    candidats[#candidats + 1] = exe
   end
   candidats[#candidats + 1] = "resources/bin/stockfish"
   candidats[#candidats + 1] = "stockfish"

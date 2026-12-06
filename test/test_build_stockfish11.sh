@@ -48,7 +48,7 @@ contient "sans argument : aide affichee" "$sortie" "Usage"
 # 2) --help : code 0, les cibles documentees y figurent.
 sortie="$(bash "$SCRIPT" --help 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && pass "--help : code 0" || fail "--help : code $rc"
-for c in native kobo android-arm64 android-armv7 android-arm64-lib android-armv7-lib generique; do
+for c in native linux-armv7 linux-aarch64 linux-x86_64 linux-i686 android-arm64 android-armv7 android-arm64-lib android-armv7-lib android-x86-lib android-x86_64-lib generique; do
   contient "--help mentionne $c" "$sortie" "$c"
 done
 
@@ -57,6 +57,12 @@ sortie="$(bash "$SCRIPT" gameduino 2>&1)"; rc=$?
 [ "$rc" -ne 0 ] && pass "cible inconnue : code non nul" \
   || fail "cible inconnue : code 0 inattendu"
 contient "cible inconnue refusee" "$sortie" "cible inconnue"
+
+# 3b) L'ancienne cible kobo a ete REMPLACEE par linux-armv7 : aucun doublon.
+sortie="$(bash "$SCRIPT" kobo 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && pass "cible kobo retiree : code non nul" \
+  || fail "cible kobo encore acceptee (code 0)"
+contient "cible kobo refusee (plus de doublon legacy)" "$sortie" "cible inconnue"
 
 # 4) Archive alteree : sha256 refuse, aucune destination produite.
 faux="$tmp/faux.tar.gz"
@@ -70,7 +76,7 @@ else pass "archive alteree : aucune destination produite"; fi
 
 # 5) Chaque cible documentee est reconnue : avec une archive alteree elle
 #    echoue sur le sha256 (et jamais sur 'cible inconnue').
-for c in native kobo android-arm64 android-armv7 android-arm64-lib android-armv7-lib generique; do
+for c in native linux-armv7 linux-aarch64 linux-x86_64 linux-i686 android-arm64 android-armv7 android-arm64-lib android-armv7-lib android-x86-lib android-x86_64-lib generique; do
   sortie="$(SF11_TARBALL="$faux" bash "$SCRIPT" "$c" "$tmp/out-$c" 2>&1)"
   ne_contient_pas "cible $c non refusee comme inconnue" "$sortie" "cible inconnue"
   contient "cible $c reconnue (sha256)" "$sortie" "sha256 invalide"

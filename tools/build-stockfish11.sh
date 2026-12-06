@@ -6,11 +6,15 @@
 # Usage : tools/build-stockfish11.sh <cible> [destination]
 #
 #   native        x86-64 de la machine hote (pour l'emulateur KOReader)
-#   kobo          ARMv7 hard-float statique (koxtoolchain arm-kobo-linux-gnueabihf)
+#   linux-armv7   ARMv7 hard-float STATIQUE musl (remplace l'ancienne cible kobo,
+#                 meme binaire, sans doublon)
+#   linux-aarch64 AArch64 STATIQUE musl
+#   linux-x86_64  x86-64 STATIQUE musl
+#   linux-i686    i686 STATIQUE musl
 #   android-arm64 ARM 64 bits, NDK clang, API 21 (executable PIE)
 #   android-armv7 ARM 32 bits, NDK clang, API 21 (executable PIE)
-#   android-arm64-lib  idem, mais bibliotheque partagee libstockfish.so
-#   android-armv7-lib  idem, mais bibliotheque partagee libstockfish.so
+#   android-arm64-lib, android-armv7-lib, android-x86-lib, android-x86_64-lib
+#                 bibliotheque partagee libstockfish.so pour les QUATRE ABI
 #   generique     chaine et drapeaux fournis par l'appelant via les variables
 #                 CXX, ARCH, COMP, EXTRACXXFLAGS, EXTRALDFLAGS (Kindle,
 #                 PocketBook, reMarkable, ...). Voir l'exemple en fin de --help.
@@ -26,7 +30,7 @@ SF11_DIR_NAME="Stockfish-sf_11"
 SF11_MAX_SIZE=$((3 * 1024 * 1024))
 
 # Cibles documentees (utilisees aussi par le test).
-SF11_CIBLES="native kobo android-arm64 android-armv7 android-arm64-lib android-armv7-lib generique"
+SF11_CIBLES="native linux-armv7 linux-aarch64 linux-x86_64 linux-i686 android-arm64 android-armv7 android-arm64-lib android-armv7-lib android-x86-lib android-x86_64-lib generique"
 
 # Patch C ajoutant l'entree `stockfish_uci_main(int, int)` (dlopen sur Android).
 # Il n'est applique QU'aux cibles *-lib : les executables restent ceux du tag.
@@ -82,20 +86,30 @@ verifiee par sha256 ; une archive alteree est refusee.
 
 Cibles :
   native        x86-64 de la machine (emulateur KOReader)
-  kobo          ARMv7 hard-float statique (koxtoolchain)
+  linux-armv7   ARMv7 hard-float statique musl (ex-cible kobo)
+  linux-aarch64 AArch64 statique musl
+  linux-x86_64  x86-64 statique musl
+  linux-i686    i686 statique musl
   android-arm64 ARM 64 bits NDK clang, API 21 (executable PIE)
   android-armv7 ARM 32 bits NDK clang, API 21 (executable PIE)
   android-arm64-lib  bibliotheque partagee AArch64 (api 21, libc++ statique)
   android-armv7-lib  bibliotheque partagee ARMv7 (api 21, libc++ statique)
+  android-x86-lib    bibliotheque partagee x86 (api 21, libc++ statique)
+  android-x86_64-lib bibliotheque partagee x86-64 (api 21, libc++ statique)
   generique     chaine fournie par l'appelant (voir exemple)
 
 Destination par defaut : ./stockfish-<cible>.
 Variables reconnues : SF11_TARBALL (archive locale, court-circuite le cache ;
 sert aux tests), XDG_CACHE_HOME, ANDROID_NDK_HOME / ANDROID_NDK_ROOT,
-KOBO_TOOLCHAIN_PREFIX (defaut arm-kobo-linux-gnueabihf), KOBO_TOOLCHAIN_BIN
-(dossier bin du koxtoolchain, ajoute au PATH si le prefixe n'y est pas),
 SF11_ANDROID_STATIC=1 (forcer le link Android tout-statique au lieu de la PIE
 dynamique par defaut).
+
+Les cibles linux-* attendent les compilateurs croises musl de nixpkgs dans le
+PATH (nix-shell -p pkgsCross.<...>.stdenv.cc) :
+  linux-armv7   armv7l-unknown-linux-musleabihf-g++  (pkgsStatic de armv7l-hf-multiplatform)
+  linux-aarch64 aarch64-unknown-linux-musl-g++       (aarch64-multiplatform-musl)
+  linux-x86_64  x86_64-unknown-linux-musl-g++        (musl64)
+  linux-i686    i686-unknown-linux-musl-g++          (musl32)
 
 Exemple de cible generique (Kindle : arm-kindle5-linux-gnueabi, soft-float) :
   ARCH=armv7 COMP=gcc \\
@@ -276,26 +290,50 @@ case "$cible" in
     log "bench court..."
     "$build" bench 1 1 1 | tail -3 >&2
     ;;
-  kobo)
-    prefix="${KOBO_TOOLCHAIN_PREFIX:-arm-kobo-linux-gnueabihf}"
+  linux-armv7|linux-aarch64|linux-x86_64|linux-i686)
+    # Un seul binaire par architecture, statique musl : glibc ancienne (Kobo,
+    # Kindle, PocketBook, reMarkable) ou moderne (Linux de bureau, AppImage)
+    # lisent le meme fichier. L'ancienne cible `kobo` etait ce meme ARMv7
+    # hard-float : elle devient `linux-armv7`, sans doublon ni repli legacy.
+    case "$cible" in
+      linux-armv7)
+        prefix="armv7l-unknown-linux-musleabihf"
+        make_arch="armv7"; motif="ARM"
+        drapeaux_arch="-march=armv7-a -mfloat-abi=hard"
+        ;;
+      linux-aarch64)
+        prefix="aarch64-unknown-linux-musl"
+        make_arch="general-64"; motif="AArch64"
+        drapeaux_arch=""
+        ;;
+      linux-x86_64)
+        prefix="x86_64-unknown-linux-musl"
+        make_arch="x86-64"; motif="X86-64"
+        drapeaux_arch="-m64"
+        ;;
+      linux-i686)
+        prefix="i686-unknown-linux-musl"
+        make_arch="x86-32"; motif="Intel 80386"
+        drapeaux_arch="-m32"
+        ;;
+    esac
     cxx="${prefix}-g++"
-    if ! command -v "$cxx" >/dev/null 2>&1 && [ -n "${KOBO_TOOLCHAIN_BIN:-}" ]; then
-      PATH="$KOBO_TOOLCHAIN_BIN:$PATH"
-    fi
     command -v "$cxx" >/dev/null 2>&1 \
-      || die "$cxx introuvable dans le PATH (definir KOBO_TOOLCHAIN_BIN ou ajouter le bin du koxtoolchain au PATH)"
-    log "cible kobo : ARCH=armv7, $cxx, hard-float statique"
-    make_sf build ARCH=armv7 COMP=gcc CXX="$cxx" \
-      EXTRACXXFLAGS="-mfloat-abi=hard" \
-      EXTRALDFLAGS="-mfloat-abi=hard -static"
+      || die "$cxx introuvable dans le PATH (compilateur croise musl de nixpkgs)"
+    log "cible $cible : ARCH=$make_arch, $cxx, statique musl"
+    make_sf build ARCH="$make_arch" COMP=gcc CXX="$cxx" \
+      EXTRACXXFLAGS="$drapeaux_arch" \
+      EXTRALDFLAGS="$drapeaux_arch -static"
     strip_pour "${prefix}-strip" "$build"
-    attente_machine "$build" "ARM"
-    abi="$(readelf -A "$build" | grep 'Tag_ABI_VFP_args' || true)"
-    log "attribut ABI : ${abi:-aucun}"
-    echo "$abi" | grep -q 'VFP registers' \
-      || die "binaire kobo non hard-float (Tag_ABI_VFP_args absent ou inattendu)"
+    attente_machine "$build" "$motif"
+    if [ "$cible" = "linux-armv7" ]; then
+      abi="$(readelf -A "$build" | grep 'Tag_ABI_VFP_args' || true)"
+      log "attribut ABI : ${abi:-aucun}"
+      echo "$abi" | grep -q 'VFP registers' \
+        || die "binaire ARMv7 non hard-float (Tag_ABI_VFP_args absent ou inattendu)"
+    fi
     [ "$(readelf -d "$build" 2>/dev/null | grep -c NEEDED)" -eq 0 ] \
-      || die "binaire kobo non statique (bibliotheques dynamiques requises)"
+      || die "binaire $cible non statique (bibliotheques dynamiques requises)"
     ;;
   android-arm64)
     ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
@@ -324,21 +362,24 @@ case "$cible" in
     strip_pour "$bin/llvm-strip" "$build"
     attente_machine "$build" "ARM"
     ;;
-  android-arm64-lib|android-armv7-lib)
+  android-arm64-lib|android-armv7-lib|android-x86-lib|android-x86_64-lib)
     ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
     [ -n "$ndk" ] || die "ANDROID_NDK_HOME ou ANDROID_NDK_ROOT non defini"
     bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-    if [ "$cible" = "android-arm64-lib" ]; then
-      cxx="$bin/aarch64-linux-android21-clang++"
-      make_arch="general-64"
-      motif="AArch64"
-      drapeaux_arch="-m64 -DIS_64BIT"
-    else
-      cxx="$bin/armv7a-linux-androideabi21-clang++"
-      make_arch="armv7"
-      motif="ARM"
-      drapeaux_arch="-m32"
-    fi
+    case "$cible" in
+      android-arm64-lib)
+        cxx="$bin/aarch64-linux-android21-clang++"
+        make_arch="general-64"; motif="AArch64"; drapeaux_arch="-m64 -DIS_64BIT" ;;
+      android-armv7-lib)
+        cxx="$bin/armv7a-linux-androideabi21-clang++"
+        make_arch="armv7"; motif="ARM"; drapeaux_arch="-m32" ;;
+      android-x86-lib)
+        cxx="$bin/i686-linux-android21-clang++"
+        make_arch="x86-32"; motif="Intel 80386"; drapeaux_arch="-m32 -msse2" ;;
+      android-x86_64-lib)
+        cxx="$bin/x86_64-linux-android21-clang++"
+        make_arch="x86-64"; motif="X86-64"; drapeaux_arch="-m64 -DIS_64BIT -msse2" ;;
+    esac
     [ -x "$cxx" ] || die "$cxx introuvable"
     appliquer_patch_uci
     log "cible $cible : ARCH=$make_arch, $cxx, bibliotheque partagee"
