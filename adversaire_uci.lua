@@ -16,7 +16,18 @@ AdversaireUci.nouveau = function(opts)
     intervalle = opts.intervalle or 0.05,
     max_sondages = opts.max_sondages or 400,
     delai_min = opts.delai_min or 300,
+    relances = (function()
+      if opts.relances == nil then
+        return 1
+      else
+        return opts.relances
+      end
+    end)(),
+    relances_faites = 0,
     horloge = opts.horloge,
+    coups_ref = nil,
+    fen_ref = nil,
+    chess960_ref = false,
     debut = nil,
     uci = opts.uci,
     transport = opts.transport,
@@ -92,13 +103,38 @@ AdversaireUci.methodes = {
     self.annule = false
     self.rappel = rappel
     self.sondages = 0
+    self.relances_faites = 0
     self.debut = (self:_horloge())()
-    local coups = (position and position.coups_uci) or { }
-    local fen = position and position.fen
-    self.uci:chess960((position and position.chess960) and true or false)
-    self.uci:position(coups, fen)
+    self.coups_ref = (position and position.coups_uci) or { }
+    self.fen_ref = position and position.fen
+    self.chess960_ref = (position and position.chess960) and true or false
+    self:lancer_recherche()
+    return true
+  end,
+  lancer_recherche = function(self)
+    self.uci:chess960(self.chess960_ref)
+    self.uci:position(self.coups_ref, self.fen_ref)
     self.uci:chercher()
     self:planifier()
+    return true
+  end,
+  redemarrer = function(self)
+    if self.transport and self.transport.fermer then
+      self.transport:fermer()
+    end
+    self.uci, self.transport, self.prete = nil, nil, false
+    local ok, err = self:demarrer()
+    if not (ok) then
+      self:rendre(nil)
+      return false
+    end
+    self.sondages = 0
+    self:lancer_recherche()
+    local logger
+    ok, logger = pcall(require, "logger")
+    if ok and logger and logger.warn then
+      logger.warn("adversaire UCI : moteur relance apres la mort du processus")
+    end
     return true
   end,
   annuler = function(self)
@@ -140,6 +176,12 @@ AdversaireUci.methodes = {
     if coup then
       self:rendre(coup)
       return true
+    end
+    if self.relances_faites < self.relances and self.transport and self.transport.mort and self.transport:mort() then
+      self.relances_faites = self.relances_faites + 1
+      if self:redemarrer() then
+        return true
+      end
     end
     self.sondages = self.sondages + 1
     if self.sondages >= self.max_sondages then

@@ -51,6 +51,11 @@ EvalUci.nouveau = (opts={}) ->
     multipv: opts.multipv or 2
     intervalle: opts.intervalle or 0.05
     max_sondages: opts.max_sondages or 400
+    -- Un fils UCI tue en pleine analyse est relance une fois ; la position est
+    -- rejouee sur le nouveau moteur (memes regles que pour l'adversaire).
+    relances: if opts.relances == nil then 1 else opts.relances
+    relances_faites: 0
+    demande_ref: nil
     uci: opts.uci
     transport: opts.transport
     prete: false
@@ -109,6 +114,15 @@ EvalUci.methodes = {
     @annule = false
     @rappel = rappel
     @sondages = 0
+    @relances_faites = 0
+    @demande_ref = demande
+    @lancer_evaluation!
+    true
+
+  -- Envoie la position et relance `go` sur le moteur courant. Republie apres
+  -- une relocation : le nouveau processus n'a ni MultiPV ni la position.
+  lancer_evaluation: =>
+    demande = @demande_ref
     coups = (demande and demande.coups_uci) or {}
     -- La session d'analyse et le Fond transmettent la position dans
     -- `demande.position` (le `def.position_ia` du jeu) : elle porte la FEN de
@@ -130,6 +144,20 @@ EvalUci.methodes = {
     else
       @uci\chercher_profondeur @profondeur
     @planifier!
+    true
+
+  -- L'enfant est mort : on le reap sans `quit`, on ouvre un nouveau moteur et
+  -- on rejoue la position. Au plus `relances` fois.
+  redemarrer: =>
+    if @transport and @transport.fermer
+      @transport\fermer!
+    @uci, @transport, @prete = nil, nil, false
+    ok, err = @demarrer!
+    unless ok
+      @rendre nil
+      return false
+    @sondages = 0
+    @lancer_evaluation!
     true
 
   -- Abandonne l'evaluation en cours, SANS rappel. Idempotent.
@@ -170,6 +198,9 @@ EvalUci.methodes = {
     if coup != nil or @uci\fin!
       @rendre @resultat coup
       return true
+    if @relances_faites < @relances and @transport and @transport.mort and @transport\mort!
+      @relances_faites += 1
+      return true if @redemarrer!
     @sondages += 1
     if @sondages >= @max_sondages
       @rendre nil
