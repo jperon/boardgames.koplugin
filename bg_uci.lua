@@ -87,16 +87,18 @@ chemin_absolu = function(chemin)
   local base = (lfs and lfs.currentdir and lfs.currentdir()) or "."
   return tostring(base) .. "/" .. tostring(chemin)
 end
-local fichier_executable
-fichier_executable = function(chemin)
+local fichier_present
+fichier_present = function(chemin, executable)
   if lfs and lfs.attributes then
     if not (lfs.attributes(chemin, "mode") == "file") then
       return false
     end
-  else
-    if not (fichier_existe(chemin)) then
-      return false
-    end
+  end
+  if not (fichier_existe(chemin)) then
+    return false
+  end
+  if not (executable) then
+    return true
   end
   return C.access(chemin_absolu(chemin), X_OK) == 0
 end
@@ -106,143 +108,139 @@ local repertoire_module = nil
 if chemin_module then
   repertoire_module = chemin_module:match("^(.*)/[^/]+$" or ".")
 end
-local fichier_bibliotheque
-fichier_bibliotheque = function(chemin)
-  if lfs and lfs.attributes then
-    if not (lfs.attributes(chemin, "mode") == "file") then
-      return false
-    end
-  end
-  return fichier_existe(chemin)
-end
 local Uci = { }
+local android_module
+android_module = function()
+  local ok, m = pcall(require, "android")
+  if not (ok and type(m) == "table" and m ~= false) then
+    return nil
+  end
+  return m
+end
 Uci.est_android = function()
-  local ok, android = pcall(require, "android")
-  return ok and type(android) == "table" and android ~= false
-end
-Uci.abi_depuis_machine = function(machine)
-  local _exp_0 = machine
-  if "aarch64" == _exp_0 or "arm64" == _exp_0 then
-    return "arm64-v8a"
-  elseif "armv7l" == _exp_0 or "armv8l" == _exp_0 or "armv6l" == _exp_0 then
-    return "armeabi-v7a"
-  elseif "x86_64" == _exp_0 then
-    return "x86_64"
-  elseif "i686" == _exp_0 or "i386" == _exp_0 then
-    return "x86"
-  else
-    return nil
-  end
-end
-Uci.abi_android = function()
-  local ok, android = pcall(require, "android")
-  if ok and type(android) == "table" and type(android.abi) == "string" and android.abi ~= "" then
-    return android.abi
-  end
-  if ffi.os == "Windows" then
-    return nil
-  end
-  local ok_u, u = pcall(ffi.new, "struct utsname")
-  if ok_u then
-    local r
-    ok_u, r = pcall(C.uname, u)
-    if ok_u and r == 0 then
-      local abi = Uci.abi_depuis_machine(ffi.string(u.machine))
-      if abi then
-        return abi
-      end
-    end
-  end
-  return Uci.abi_depuis_arch(ffi.arch)
-end
-Uci.abi_depuis_arch = function(arch)
-  local _exp_0 = arch
-  if "arm64" == _exp_0 then
-    return "arm64-v8a"
-  elseif "arm" == _exp_0 then
-    return "armeabi-v7a"
-  elseif "x64" == _exp_0 then
-    return "x86_64"
-  elseif "x86" == _exp_0 then
-    return "x86"
-  else
-    return nil
-  end
-end
-Uci.arch_depuis_machine = function(machine)
-  local _exp_0 = machine
-  if "x86_64" == _exp_0 or "amd64" == _exp_0 then
-    return "x86_64"
-  elseif "i386" == _exp_0 or "i486" == _exp_0 or "i586" == _exp_0 or "i686" == _exp_0 then
-    return "i686"
-  elseif "aarch64" == _exp_0 or "arm64" == _exp_0 then
-    return "aarch64"
-  elseif "armv7l" == _exp_0 or "armv8l" == _exp_0 then
-    return "armv7"
-  else
-    return nil
-  end
-end
-Uci.arch_depuis_ffi = function(arch)
-  local _exp_0 = arch
-  if "x64" == _exp_0 then
-    return "x86_64"
-  elseif "x86" == _exp_0 then
-    return "i686"
-  elseif "arm64" == _exp_0 then
-    return "aarch64"
-  elseif "arm" == _exp_0 then
-    return "armv7"
-  else
-    return nil
-  end
+  return android_module() ~= nil
 end
 Uci.est_linux = function()
   return ffi.os == "Linux"
 end
-Uci.architecture_linux = function()
-  if Uci.est_android() or not Uci.est_linux() then
+Uci.abi_android = function()
+  local android = android_module()
+  if not (android) then
     return nil
   end
-  local ok_u, u = pcall(ffi.new, "struct utsname")
-  if ok_u then
-    local r
-    ok_u, r = pcall(C.uname, u)
+  if type(android.abi) == "string" and android.abi ~= "" then
+    return android.abi
+  end
+  return nil
+end
+Uci.machine = function()
+  if ffi.os == "Windows" then
+    return nil
+  end
+  local ok, u = pcall(ffi.new, "struct utsname")
+  if ok then
+    local ok_u, r = pcall(C.uname, u)
     if ok_u and r == 0 then
-      local arch = Uci.arch_depuis_machine(ffi.string(u.machine))
-      if arch then
-        return arch
+      local m = ffi.string(u.machine)
+      if m and m ~= "" then
+        return m
       end
     end
   end
-  return Uci.arch_depuis_ffi(ffi.arch)
+  return nil
 end
-Uci.binaire_linux = function()
-  if not (repertoire_module) then
+Uci.cible_machine = {
+  x86_64 = {
+    linux = "x86_64",
+    android = "x86_64"
+  },
+  amd64 = {
+    linux = "x86_64",
+    android = "x86_64"
+  },
+  aarch64 = {
+    linux = "aarch64",
+    android = "arm64-v8a"
+  },
+  arm64 = {
+    linux = "aarch64",
+    android = "arm64-v8a"
+  },
+  armv7l = {
+    linux = "armv7",
+    android = "armeabi-v7a"
+  },
+  armv8l = {
+    linux = "armv7",
+    android = "armeabi-v7a"
+  },
+  i386 = {
+    linux = "i686",
+    android = "x86"
+  },
+  i486 = {
+    linux = "i686",
+    android = "x86"
+  },
+  i586 = {
+    linux = "i686",
+    android = "x86"
+  },
+  i686 = {
+    linux = "i686",
+    android = "x86"
+  }
+}
+Uci.cible_ffi = {
+  x64 = {
+    linux = "x86_64",
+    android = "x86_64"
+  },
+  x86 = {
+    linux = "i686",
+    android = "x86"
+  },
+  arm64 = {
+    linux = "aarch64",
+    android = "arm64-v8a"
+  },
+  arm = {
+    linux = "armv7",
+    android = "armeabi-v7a"
+  }
+}
+Uci.cible = function()
+  local android = Uci.est_android()
+  if not (android or Uci.est_linux()) then
     return nil
   end
-  local arch = Uci.architecture_linux()
-  if not (arch) then
+  local machine = Uci.machine()
+  local cible = machine and Uci.cible_machine[machine]
+  cible = cible or Uci.cible_ffi[ffi.arch]
+  local nom = android and (Uci.abi_android() or cible and cible.android) or cible and cible.linux
+  if not (nom) then
     return nil
   end
-  return chemin_absolu(tostring(repertoire_module) .. "/bin/linux-" .. tostring(arch) .. "/stockfish")
+  return {
+    plateforme = android and "android" or "linux",
+    nom = nom,
+    chemin = android and "bin/android-" .. tostring(nom) .. "/libstockfish.so" or "bin/linux-" .. tostring(nom) .. "/stockfish",
+    bibliotheque = android
+  }
 end
-Uci.bibliotheque_android = function()
-  if not (Uci.est_android()) then
+Uci.binaire_embarque = function()
+  local cible = Uci.cible()
+  if not (cible and repertoire_module) then
     return nil
   end
-  local abi = Uci.abi_android()
-  if not (abi and repertoire_module) then
-    return nil
-  end
-  return chemin_absolu(tostring(repertoire_module) .. "/bin/android-" .. tostring(abi) .. "/libstockfish.so")
+  return chemin_absolu(tostring(repertoire_module) .. "/" .. tostring(cible.chemin)), cible.bibliotheque
 end
 Uci.bibliotheque_privee = function(chemin)
   if not (Uci.est_android()) then
     return nil
   end
-  local ok, android = pcall(require, "android")
-  if not (ok and type(android) == "table" and type(android.dir) == "string") then
+  local android = android_module()
+  if not (android and type(android.dir) == "string") then
     return nil
   end
   local dest = tostring(android.dir) .. "/libstockfish.so"
@@ -475,20 +473,19 @@ Uci.methodes = {
     self.fin_recherche = nil
     self.score_terminal = nil
   end,
-  chercher = function(self)
+  preparer_go = function(self)
     self.transport:lire()
     self.bestmove = nil
     self.infos_courant = { }
     self.fin_recherche = nil
     self.score_terminal = nil
+  end,
+  chercher = function(self)
+    self:preparer_go()
     return self.transport:ecrire("go movetime " .. tostring(self.movetime))
   end,
   chercher_profondeur = function(self, d)
-    self.transport:lire()
-    self.bestmove = nil
-    self.infos_courant = { }
-    self.fin_recherche = nil
-    self.score_terminal = nil
+    self:preparer_go()
     if d then
       return self.transport:ecrire("go depth " .. tostring(math.floor(d)))
     else
@@ -513,92 +510,31 @@ fermer_tubes = function(a, b)
   C.close(b[0])
   return C.close(b[1])
 end
-Uci.transport_bibliotheque = function(chemin)
-  chemin = chemin_absolu(chemin)
-  chemin = Uci.bibliotheque_privee(chemin) or chemin
-  local nom_bib = ffi.new("char[?]", #chemin + 1)
-  ffi.copy(nom_bib, chemin)
-  local nom_symbole = ffi.new("char[?]", 20)
-  ffi.copy(nom_symbole, "stockfish_uci_main")
-  local tube_in = ffi.new("int[2]")
-  local tube_out = ffi.new("int[2]")
-  if C.pipe(tube_in) ~= 0 then
-    return nil, erreurs("pipe entrant")
-  end
-  if C.pipe(tube_out) ~= 0 then
-    C.close(tube_in[0])
-    C.close(tube_in[1])
-    return nil, erreurs("pipe sortant")
-  end
-  local pid = C.fork()
-  if pid < 0 then
-    fermer_tubes(tube_in, tube_out)
-    return nil, erreurs("fork")
-  end
-  if pid == 0 then
-    C.close(tube_in[1])
-    C.dup2(tube_in[0], 0)
-    C.close(tube_in[0])
-    C.close(tube_out[0])
-    C.dup2(tube_out[1], 1)
-    C.close(tube_out[1])
-    local bib = C.dlopen(nom_bib, RTLD_NOW)
-    if bib == nil then
-      C._exit(127)
-    end
-    local sym = C.dlsym(bib, nom_symbole)
-    if sym == nil then
-      C._exit(127)
-    end
-    local fn = ffi.cast("int (*)(int, int)", sym)
-    local code = fn(0, 1)
-    C._exit(code == 0 and 0 or 1)
-  end
-  C.close(tube_in[0])
-  C.close(tube_out[1])
-  local t = {
-    pid = pid,
-    fd_ecrire = tube_in[1],
-    fd_lire = tube_out[0],
-    tampon = "",
-    ferme = false,
-    eof = false
-  }
-  setmetatable(t, {
-    __index = TransportProcessus
-  })
-  return t
-end
-Uci.transport_processus = function(chemin, args)
+Uci.action_fils = function(chemin, args)
   if args == nil then
     args = { }
   end
-  if Uci.est_android() and chemin:match("libstockfish%.so$") then
-    return Uci.transport_bibliotheque(chemin)
-  end
   chemin = chemin_absolu(chemin)
-  local tube_in = ffi.new("int[2]")
-  local tube_out = ffi.new("int[2]")
-  if C.pipe(tube_in) ~= 0 then
-    return nil, erreurs("pipe entrant")
-  end
-  if C.pipe(tube_out) ~= 0 then
-    C.close(tube_in[0])
-    C.close(tube_in[1])
-    return nil, erreurs("pipe sortant")
-  end
-  local pid = C.fork()
-  if pid < 0 then
-    fermer_tubes(tube_in, tube_out)
-    return nil, erreurs("fork")
-  end
-  if pid == 0 then
-    C.close(tube_in[1])
-    C.dup2(tube_in[0], 0)
-    C.close(tube_in[0])
-    C.close(tube_out[0])
-    C.dup2(tube_out[1], 1)
-    C.close(tube_out[1])
+  if Uci.est_android() and chemin:match("libstockfish%.so$") then
+    local prive = Uci.bibliotheque_privee(chemin) or chemin
+    local nom_bib = ffi.new("char[?]", #prive + 1)
+    ffi.copy(nom_bib, prive)
+    local nom_symbole = ffi.new("char[?]", 20)
+    ffi.copy(nom_symbole, "stockfish_uci_main")
+    return function()
+      local bib = C.dlopen(nom_bib, RTLD_NOW)
+      if bib == nil then
+        C._exit(127)
+      end
+      local sym = C.dlsym(bib, nom_symbole)
+      if sym == nil then
+        C._exit(127)
+      end
+      local fn = ffi.cast("int (*)(int, int)", sym)
+      local code = fn(0, 1)
+      return C._exit(code == 0 and 0 or 1)
+    end
+  else
     local n_args = #args
     local argv = ffi.new("char *[?]", n_args + 2)
     argv[0] = ffi.cast("char *", chemin)
@@ -606,7 +542,39 @@ Uci.transport_processus = function(chemin, args)
       argv[i] = ffi.cast("char *", args[i])
     end
     argv[n_args + 1] = nil
-    C.execvp(chemin, argv)
+    return function()
+      return C.execvp(chemin, argv)
+    end
+  end
+end
+Uci.transport_processus = function(chemin, args)
+  if args == nil then
+    args = { }
+  end
+  local action = Uci.action_fils(chemin, args)
+  local tube_in = ffi.new("int[2]")
+  local tube_out = ffi.new("int[2]")
+  if C.pipe(tube_in) ~= 0 then
+    return nil, erreurs("pipe entrant")
+  end
+  if C.pipe(tube_out) ~= 0 then
+    C.close(tube_in[0])
+    C.close(tube_in[1])
+    return nil, erreurs("pipe sortant")
+  end
+  local pid = C.fork()
+  if pid < 0 then
+    fermer_tubes(tube_in, tube_out)
+    return nil, erreurs("fork")
+  end
+  if pid == 0 then
+    C.close(tube_in[1])
+    C.dup2(tube_in[0], 0)
+    C.close(tube_in[0])
+    C.close(tube_out[0])
+    C.dup2(tube_out[1], 1)
+    C.close(tube_out[1])
+    action()
     C._exit(127)
   end
   C.close(tube_in[0])
@@ -718,37 +686,21 @@ TransportProcessus.fermer = function(self)
   return nil
 end
 Uci.candidats = function()
-  local candidats = { }
-  local lib = Uci.bibliotheque_android()
-  if lib then
-    candidats[#candidats + 1] = lib
+  local liste = { }
+  local embarque = Uci.binaire_embarque()
+  if embarque then
+    liste[#liste + 1] = embarque
   end
-  local exe = Uci.binaire_linux()
-  if exe then
-    candidats[#candidats + 1] = exe
-  end
-  candidats[#candidats + 1] = "resources/bin/stockfish"
-  candidats[#candidats + 1] = "stockfish"
-  candidats[#candidats + 1] = "koreader/stockfish"
-  if repertoire_module then
-    candidats[#candidats + 1] = repertoire_module .. "/bin/stockfish"
-  end
-  return candidats
+  liste[#liste + 1] = "stockfish"
+  return liste
 end
 Uci.localiser_binaire = function()
-  local lib = Uci.bibliotheque_android()
-  local _list_1 = Uci.candidats()
-  for _index_0 = 1, #_list_1 do
-    local c = _list_1[_index_0]
-    if c == lib then
-      if fichier_bibliotheque(c) then
-        return c
-      end
-    else
-      if fichier_executable(c) then
-        return c
-      end
-    end
+  local embarque, bibliotheque = Uci.binaire_embarque()
+  if embarque and fichier_present(embarque, not bibliotheque) then
+    return embarque
+  end
+  if fichier_present("stockfish", true) then
+    return "stockfish"
   end
   return nil
 end

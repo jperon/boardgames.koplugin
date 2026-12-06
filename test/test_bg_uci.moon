@@ -391,17 +391,18 @@ push helpers.runTest "transport réel : fork/exec/pipe non bloquant (cat)", ->
   apres = t\lire!
   helpers.assertEqual #apres, 0, "lire! après fermer! renvoie {}"
 
-push helpers.runTest "emplacements! : liste les chemins essayés (dont resources/bin/stockfish)", ->
+push helpers.runTest "emplacements! : binaire embarqué puis stockfish du PATH, rien de hérité", ->
   liste = Uci.emplacements!
   helpers.assertEqual type(liste), "table", "emplacements! doit renvoyer une liste"
-  trouve = false
+  helpers.assertEqual liste[#liste], "stockfish", "stockfish du PATH en dernier"
   for e in *liste
-    trouve = true if e == "resources/bin/stockfish"
-  helpers.assertTrue trouve, "resources/bin/stockfish absent de la liste"
-  trouve = false
-  for e in *liste
-    trouve = true if e == "stockfish"
-  helpers.assertTrue trouve, "stockfish absent de la liste"
+    helpers.assertFalse (e\match "resources/bin") != nil, "emplacement kochess retiré : #{e}"
+    helpers.assertFalse (e\match "koreader/stockfish") != nil, "emplacement koreader retiré : #{e}"
+    helpers.assertFalse (e\match "/bin/stockfish$") != nil, "installation manuelle bin/stockfish retirée : #{e}"
+
+push helpers.runTest "un seul transport : plus de constructeur parallèle pour la .so", ->
+  helpers.assertEqual Uci.transport_bibliotheque, nil, "transport_bibliotheque supprimé"
+  helpers.assertEqual type(Uci.action_fils), "function", "action_fils prépare le fils avant le fork"
 
 push helpers.runTest "localiser_binaire! : nom relatif sans / puis transport réel (défaut 1)", ->
   base = dossier_temporaire!
@@ -432,70 +433,65 @@ push helpers.runTest "localiser_binaire! : candidat non exécutable ignoré", ->
   avec_repertoire base, ->
     helpers.assertEqual Uci.localiser_binaire!, nil, "un fichier non exécutable doit être sauté"
 
-push helpers.runTest "localiser_binaire! : ordre des candidats respecté", ->
+push helpers.runTest "localiser_binaire! : ignore les emplacements hérités, accepte stockfish du PATH", ->
   base = dossier_temporaire!
   ecrire_binaire "#{base}/resources/bin/stockfish", moteur_factice
-  ecrire_binaire "#{base}/stockfish", moteur_factice
   ecrire_binaire "#{base}/koreader/stockfish", moteur_factice
+  ecrire_binaire "#{base}/bin/stockfish", moteur_factice
+  ecrire_binaire "#{base}/stockfish", moteur_factice
   avec_repertoire base, ->
-    helpers.assertEqual Uci.localiser_binaire!, "resources/bin/stockfish", "resources/bin en tête"
-    os.remove "#{base}/resources/bin/stockfish"
-    helpers.assertEqual Uci.localiser_binaire!, "stockfish", "stockfish ensuite"
-    os.remove "#{base}/stockfish"
-    helpers.assertEqual Uci.localiser_binaire!, "koreader/stockfish", "koreader/stockfish en dernier"
+    helpers.assertEqual Uci.localiser_binaire!, "stockfish", "seul stockfish du PATH est accepté"
 
-push helpers.runTest "abi_depuis_machine : aarch64/armv7l/x86 vers les ABI Android", ->
-  helpers.assertEqual Uci.abi_depuis_machine("aarch64"), "arm64-v8a"
-  helpers.assertEqual Uci.abi_depuis_machine("armv7l"), "armeabi-v7a"
-  helpers.assertEqual Uci.abi_depuis_machine("x86_64"), "x86_64"
-  helpers.assertEqual Uci.abi_depuis_machine("mips"), nil
-  helpers.assertEqual Uci.abi_depuis_arch("arm64"), "arm64-v8a"
-  helpers.assertEqual Uci.abi_depuis_arch("arm"), "armeabi-v7a"
-  helpers.assertEqual Uci.abi_depuis_arch("x64"), "x86_64"
-  helpers.assertEqual Uci.abi_depuis_arch("mips"), nil
+push helpers.runTest "cible : une seule table machine -> cible Linux/Android", ->
+  -- Plus deux familles de fonctions paralleles : une seule table, un seul
+  -- repli ffi, un seul chemin de detection pour les deux plateformes.
+  helpers.assertEqual Uci.cible_machine.x86_64.linux, "x86_64"
+  helpers.assertEqual Uci.cible_machine.x86_64.android, "x86_64"
+  helpers.assertEqual Uci.cible_machine.aarch64.linux, "aarch64"
+  helpers.assertEqual Uci.cible_machine.aarch64.android, "arm64-v8a"
+  helpers.assertEqual Uci.cible_machine.armv7l.linux, "armv7"
+  helpers.assertEqual Uci.cible_machine.armv7l.android, "armeabi-v7a"
+  helpers.assertEqual Uci.cible_machine.i686.linux, "i686"
+  helpers.assertEqual Uci.cible_machine.i686.android, "x86"
+  helpers.assertEqual Uci.cible_machine.armv6l, nil, "pas de binaire ARMv6"
+  helpers.assertEqual Uci.cible_machine.mips, nil
+  helpers.assertEqual Uci.cible_ffi.x64.linux, "x86_64"
+  helpers.assertEqual Uci.cible_ffi.x86.linux, "i686"
+  helpers.assertEqual Uci.cible_ffi.arm64.android, "arm64-v8a"
+  helpers.assertEqual Uci.cible_ffi.arm.linux, "armv7"
+  helpers.assertEqual Uci.cible_ffi.ppc, nil
+  helpers.assertEqual Uci.abi_depuis_machine, nil, "detection Android unifiee"
+  helpers.assertEqual Uci.arch_depuis_machine, nil, "detection Linux unifiee"
 
-push helpers.runTest "arch_depuis_machine/ffi : toutes les architectures Linux", ->
-  helpers.assertEqual Uci.arch_depuis_machine("x86_64"), "x86_64"
-  helpers.assertEqual Uci.arch_depuis_machine("amd64"), "x86_64"
-  helpers.assertEqual Uci.arch_depuis_machine("i686"), "i686"
-  helpers.assertEqual Uci.arch_depuis_machine("i386"), "i686"
-  helpers.assertEqual Uci.arch_depuis_machine("aarch64"), "aarch64"
-  helpers.assertEqual Uci.arch_depuis_machine("arm64"), "aarch64"
-  helpers.assertEqual Uci.arch_depuis_machine("armv7l"), "armv7"
-  helpers.assertEqual Uci.arch_depuis_machine("armv8l"), "armv7"
-  helpers.assertEqual Uci.arch_depuis_machine("armv6l"), nil, "pas de binaire ARMv6"
-  helpers.assertEqual Uci.arch_depuis_machine("mips"), nil
-  helpers.assertEqual Uci.arch_depuis_ffi("x64"), "x86_64"
-  helpers.assertEqual Uci.arch_depuis_ffi("x86"), "i686"
-  helpers.assertEqual Uci.arch_depuis_ffi("arm64"), "aarch64"
-  helpers.assertEqual Uci.arch_depuis_ffi("arm"), "armv7"
-  helpers.assertEqual Uci.arch_depuis_ffi("ppc"), nil
-
-push helpers.runTest "Linux : binaire embarque bin/linux-<arch>/stockfish en tete", ->
-  ancien_est, ancienne_arch = Uci.est_android, Uci.architecture_linux
+push helpers.runTest "Linux : bin/linux-<arch>/stockfish en tete, repli sur stockfish", ->
+  ancien_est, ancienne_machine = Uci.est_android, Uci.machine
   ok, err = pcall ->
     Uci.est_android = -> false
-    Uci.architecture_linux = -> "x86_64"
+    Uci.machine = -> "x86_64"
     base = dossier_temporaire!
     ecrire_binaire "#{base}/bin/linux-x86_64/stockfish", moteur_factice
     ecrire_binaire "#{base}/stockfish", moteur_factice
     avec_repertoire base, ->
-      attendu = Uci.binaire_linux!
+      cible = Uci.cible!
+      helpers.assertEqual cible.plateforme, "linux"
+      helpers.assertEqual cible.nom, "x86_64"
+      attendu, bibliotheque = Uci.binaire_embarque!
+      helpers.assertFalse bibliotheque, "un executable, pas une bibliotheque"
       helpers.assertTrue attendu and attendu\match("bin/linux%-x86_64/stockfish$") != nil,
         "emplacement attendu : #{tostring attendu}"
       helpers.assertEqual Uci.candidats![1], attendu, "le binaire du plugin passe avant stockfish du PATH"
       helpers.assertEqual Uci.localiser_binaire!, attendu
       os.remove attendu
       helpers.assertEqual Uci.localiser_binaire!, "stockfish", "sans binaire pour l'arch, repli sur stockfish"
-  Uci.est_android, Uci.architecture_linux = ancien_est, ancienne_arch
+  Uci.est_android, Uci.machine = ancien_est, ancienne_machine
   error err unless ok
 
-push helpers.runTest "macOS : aucun binaire Linux embarque, repli sur le PATH", ->
+push helpers.runTest "macOS : aucun binaire embarque, repli sur le PATH", ->
   ancien_linux = Uci.est_linux
   ok, err = pcall ->
     Uci.est_linux = -> false
-    helpers.assertEqual Uci.architecture_linux!, nil
-    helpers.assertEqual Uci.binaire_linux!, nil
+    helpers.assertEqual Uci.cible!, nil
+    helpers.assertEqual Uci.binaire_embarque!, nil
     for c in *Uci.candidats!
       helpers.assertFalse c\match("bin/linux%-") != nil, "candidat Linux sur macOS : #{c}"
   Uci.est_linux = ancien_linux
@@ -509,7 +505,11 @@ push helpers.runTest "Android : .so du plugin sans bit executable, jamais native
     Uci.est_android = -> true
     Uci.abi_android = -> "arm64-v8a"
     avec_repertoire dossier_temporaire!, ->
-      lib = Uci.bibliotheque_android!
+      cible = Uci.cible!
+      helpers.assertEqual cible.plateforme, "android"
+      helpers.assertEqual cible.nom, "arm64-v8a"
+      lib, bibliotheque = Uci.binaire_embarque!
+      helpers.assertTrue bibliotheque, "une bibliotheque .so, pas un executable"
       helpers.assertTrue lib and lib\match("bin/android%-arm64%-v8a/libstockfish%.so$"),
         "emplacement attendu : #{tostring lib}"
       ecrire_binaire lib, "bibliotheque factice", false
