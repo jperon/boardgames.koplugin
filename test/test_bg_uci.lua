@@ -462,25 +462,20 @@ push(helpers.runTest("transport réel : fork/exec/pipe non bloquant (cat)", func
   local apres = t:lire()
   return helpers.assertEqual(#apres, 0, "lire! après fermer! renvoie {}")
 end))
-push(helpers.runTest("emplacements! : liste les chemins essayés (dont resources/bin/stockfish)", function()
+push(helpers.runTest("emplacements! : binaire embarqué puis stockfish du PATH, rien de hérité", function()
   local liste = Uci.emplacements()
   helpers.assertEqual(type(liste), "table", "emplacements! doit renvoyer une liste")
-  local trouve = false
+  helpers.assertEqual(liste[#liste], "stockfish", "stockfish du PATH en dernier")
   for _index_0 = 1, #liste do
     local e = liste[_index_0]
-    if e == "resources/bin/stockfish" then
-      trouve = true
-    end
+    helpers.assertFalse((e:match("resources/bin")) ~= nil, "emplacement kochess retiré : " .. tostring(e))
+    helpers.assertFalse((e:match("koreader/stockfish")) ~= nil, "emplacement koreader retiré : " .. tostring(e))
+    helpers.assertFalse((e:match("/bin/stockfish$")) ~= nil, "installation manuelle bin/stockfish retirée : " .. tostring(e))
   end
-  helpers.assertTrue(trouve, "resources/bin/stockfish absent de la liste")
-  trouve = false
-  for _index_0 = 1, #liste do
-    local e = liste[_index_0]
-    if e == "stockfish" then
-      trouve = true
-    end
-  end
-  return helpers.assertTrue(trouve, "stockfish absent de la liste")
+end))
+push(helpers.runTest("un seul transport : plus de constructeur parallèle pour la .so", function()
+  helpers.assertEqual(Uci.transport_bibliotheque, nil, "transport_bibliotheque supprimé")
+  return helpers.assertEqual(type(Uci.action_fils), "function", "action_fils prépare le fils avant le fork")
 end))
 push(helpers.runTest("localiser_binaire! : nom relatif sans / puis transport réel (défaut 1)", function()
   local base = dossier_temporaire()
@@ -518,60 +513,53 @@ push(helpers.runTest("localiser_binaire! : candidat non exécutable ignoré", fu
     return helpers.assertEqual(Uci.localiser_binaire(), nil, "un fichier non exécutable doit être sauté")
   end)
 end))
-push(helpers.runTest("localiser_binaire! : ordre des candidats respecté", function()
+push(helpers.runTest("localiser_binaire! : ignore les emplacements hérités, accepte stockfish du PATH", function()
   local base = dossier_temporaire()
   ecrire_binaire(tostring(base) .. "/resources/bin/stockfish", moteur_factice)
-  ecrire_binaire(tostring(base) .. "/stockfish", moteur_factice)
   ecrire_binaire(tostring(base) .. "/koreader/stockfish", moteur_factice)
+  ecrire_binaire(tostring(base) .. "/bin/stockfish", moteur_factice)
+  ecrire_binaire(tostring(base) .. "/stockfish", moteur_factice)
   return avec_repertoire(base, function()
-    helpers.assertEqual(Uci.localiser_binaire(), "resources/bin/stockfish", "resources/bin en tête")
-    os.remove(tostring(base) .. "/resources/bin/stockfish")
-    helpers.assertEqual(Uci.localiser_binaire(), "stockfish", "stockfish ensuite")
-    os.remove(tostring(base) .. "/stockfish")
-    return helpers.assertEqual(Uci.localiser_binaire(), "koreader/stockfish", "koreader/stockfish en dernier")
+    return helpers.assertEqual(Uci.localiser_binaire(), "stockfish", "seul stockfish du PATH est accepté")
   end)
 end))
-push(helpers.runTest("abi_depuis_machine : aarch64/armv7l/x86 vers les ABI Android", function()
-  helpers.assertEqual(Uci.abi_depuis_machine("aarch64"), "arm64-v8a")
-  helpers.assertEqual(Uci.abi_depuis_machine("armv7l"), "armeabi-v7a")
-  helpers.assertEqual(Uci.abi_depuis_machine("x86_64"), "x86_64")
-  helpers.assertEqual(Uci.abi_depuis_machine("mips"), nil)
-  helpers.assertEqual(Uci.abi_depuis_arch("arm64"), "arm64-v8a")
-  helpers.assertEqual(Uci.abi_depuis_arch("arm"), "armeabi-v7a")
-  helpers.assertEqual(Uci.abi_depuis_arch("x64"), "x86_64")
-  return helpers.assertEqual(Uci.abi_depuis_arch("mips"), nil)
+push(helpers.runTest("cible : une seule table machine -> cible Linux/Android", function()
+  helpers.assertEqual(Uci.cible_machine.x86_64.linux, "x86_64")
+  helpers.assertEqual(Uci.cible_machine.x86_64.android, "x86_64")
+  helpers.assertEqual(Uci.cible_machine.aarch64.linux, "aarch64")
+  helpers.assertEqual(Uci.cible_machine.aarch64.android, "arm64-v8a")
+  helpers.assertEqual(Uci.cible_machine.armv7l.linux, "armv7")
+  helpers.assertEqual(Uci.cible_machine.armv7l.android, "armeabi-v7a")
+  helpers.assertEqual(Uci.cible_machine.i686.linux, "i686")
+  helpers.assertEqual(Uci.cible_machine.i686.android, "x86")
+  helpers.assertEqual(Uci.cible_machine.armv6l, nil, "pas de binaire ARMv6")
+  helpers.assertEqual(Uci.cible_machine.mips, nil)
+  helpers.assertEqual(Uci.cible_ffi.x64.linux, "x86_64")
+  helpers.assertEqual(Uci.cible_ffi.x86.linux, "i686")
+  helpers.assertEqual(Uci.cible_ffi.arm64.android, "arm64-v8a")
+  helpers.assertEqual(Uci.cible_ffi.arm.linux, "armv7")
+  helpers.assertEqual(Uci.cible_ffi.ppc, nil)
+  helpers.assertEqual(Uci.abi_depuis_machine, nil, "detection Android unifiee")
+  return helpers.assertEqual(Uci.arch_depuis_machine, nil, "detection Linux unifiee")
 end))
-push(helpers.runTest("arch_depuis_machine/ffi : toutes les architectures Linux", function()
-  helpers.assertEqual(Uci.arch_depuis_machine("x86_64"), "x86_64")
-  helpers.assertEqual(Uci.arch_depuis_machine("amd64"), "x86_64")
-  helpers.assertEqual(Uci.arch_depuis_machine("i686"), "i686")
-  helpers.assertEqual(Uci.arch_depuis_machine("i386"), "i686")
-  helpers.assertEqual(Uci.arch_depuis_machine("aarch64"), "aarch64")
-  helpers.assertEqual(Uci.arch_depuis_machine("arm64"), "aarch64")
-  helpers.assertEqual(Uci.arch_depuis_machine("armv7l"), "armv7")
-  helpers.assertEqual(Uci.arch_depuis_machine("armv8l"), "armv7")
-  helpers.assertEqual(Uci.arch_depuis_machine("armv6l"), nil, "pas de binaire ARMv6")
-  helpers.assertEqual(Uci.arch_depuis_machine("mips"), nil)
-  helpers.assertEqual(Uci.arch_depuis_ffi("x64"), "x86_64")
-  helpers.assertEqual(Uci.arch_depuis_ffi("x86"), "i686")
-  helpers.assertEqual(Uci.arch_depuis_ffi("arm64"), "aarch64")
-  helpers.assertEqual(Uci.arch_depuis_ffi("arm"), "armv7")
-  return helpers.assertEqual(Uci.arch_depuis_ffi("ppc"), nil)
-end))
-push(helpers.runTest("Linux : binaire embarque bin/linux-<arch>/stockfish en tete", function()
-  local ancien_est, ancienne_arch = Uci.est_android, Uci.architecture_linux
+push(helpers.runTest("Linux : bin/linux-<arch>/stockfish en tete, repli sur stockfish", function()
+  local ancien_est, ancienne_machine = Uci.est_android, Uci.machine
   local ok, err = pcall(function()
     Uci.est_android = function()
       return false
     end
-    Uci.architecture_linux = function()
+    Uci.machine = function()
       return "x86_64"
     end
     local base = dossier_temporaire()
     ecrire_binaire(tostring(base) .. "/bin/linux-x86_64/stockfish", moteur_factice)
     ecrire_binaire(tostring(base) .. "/stockfish", moteur_factice)
     return avec_repertoire(base, function()
-      local attendu = Uci.binaire_linux()
+      local cible = Uci.cible()
+      helpers.assertEqual(cible.plateforme, "linux")
+      helpers.assertEqual(cible.nom, "x86_64")
+      local attendu, bibliotheque = Uci.binaire_embarque()
+      helpers.assertFalse(bibliotheque, "un executable, pas une bibliotheque")
       helpers.assertTrue(attendu and attendu:match("bin/linux%-x86_64/stockfish$") ~= nil, "emplacement attendu : " .. tostring(tostring(attendu)))
       helpers.assertEqual(Uci.candidats()[1], attendu, "le binaire du plugin passe avant stockfish du PATH")
       helpers.assertEqual(Uci.localiser_binaire(), attendu)
@@ -579,19 +567,19 @@ push(helpers.runTest("Linux : binaire embarque bin/linux-<arch>/stockfish en tet
       return helpers.assertEqual(Uci.localiser_binaire(), "stockfish", "sans binaire pour l'arch, repli sur stockfish")
     end)
   end)
-  Uci.est_android, Uci.architecture_linux = ancien_est, ancienne_arch
+  Uci.est_android, Uci.machine = ancien_est, ancienne_machine
   if not (ok) then
     return error(err)
   end
 end))
-push(helpers.runTest("macOS : aucun binaire Linux embarque, repli sur le PATH", function()
+push(helpers.runTest("macOS : aucun binaire embarque, repli sur le PATH", function()
   local ancien_linux = Uci.est_linux
   local ok, err = pcall(function()
     Uci.est_linux = function()
       return false
     end
-    helpers.assertEqual(Uci.architecture_linux(), nil)
-    helpers.assertEqual(Uci.binaire_linux(), nil)
+    helpers.assertEqual(Uci.cible(), nil)
+    helpers.assertEqual(Uci.binaire_embarque(), nil)
     local _list_0 = Uci.candidats()
     for _index_0 = 1, #_list_0 do
       local c = _list_0[_index_0]
@@ -617,7 +605,11 @@ push(helpers.runTest("Android : .so du plugin sans bit executable, jamais native
       return "arm64-v8a"
     end
     return avec_repertoire(dossier_temporaire(), function()
-      local lib = Uci.bibliotheque_android()
+      local cible = Uci.cible()
+      helpers.assertEqual(cible.plateforme, "android")
+      helpers.assertEqual(cible.nom, "arm64-v8a")
+      local lib, bibliotheque = Uci.binaire_embarque()
+      helpers.assertTrue(bibliotheque, "une bibliotheque .so, pas un executable")
       helpers.assertTrue(lib and lib:match("bin/android%-arm64%-v8a/libstockfish%.so$"), "emplacement attendu : " .. tostring(tostring(lib)))
       ecrire_binaire(lib, "bibliotheque factice", false)
       local liste = Uci.candidats()

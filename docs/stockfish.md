@@ -1,8 +1,10 @@
 # Moteur d'échecs Stockfish 11
 
 Le plugin joue aux échecs contre [Stockfish 11](https://github.com/official-stockfish/Stockfish/releases/tag/sf_11)
-via un client UCI (`bg_uci.moon`). Ce binaire est un **moteur classique** : pas
-de réseau NNUE, donc quelques centaines de Ko à ~1,3 Mo au lieu des plus de
+via un client UCI : `bg_uci.moon` (protocole, transport, localisation) et
+`bg_uci_session.moon` (cycle de vie partagé par l'adversaire et l'analyse).
+Ce binaire est un **moteur classique** : pas de réseau
+NNUE, donc quelques centaines de Ko à ~1,3 Mo au lieu des plus de
 100 Mo du Stockfish 18 moderne. Son ELO reste largement au-dessus de ce qu'un
 joueur humain peut raisonnablement battre sur un lecteur d'ebook, et sa
 légèreté le rend installable partout, y compris sur les appareils anciens ou
@@ -10,32 +12,49 @@ sans beaucoup de mémoire.
 
 ## Où le plugin cherche le binaire
 
-Par ordre de priorité (`bg_uci.moon`, `Uci.candidats!`) :
+**Deux candidats, un seul.** `bg_uci.moon` (`Uci.candidats!` /
+`Uci.localiser_binaire!`) cherche, dans cet ordre :
 
-1. moteur embarqué à côté du plugin :
+1. le binaire **embarqué à côté du plugin** :
    - **Android** : `bin/android-<abi>/libstockfish.so` — **seule voie
-     Android** ; `<abi>` vient de `android.abi`, de `uname -m` ou, en dernier
-     repli, de `ffi.arch` (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) ;
+     Android** ;
    - **tous les autres systèmes** (Linux, Kobo, Kindle, PocketBook,
      Cervantes, reMarkable) : `bin/linux-<arch>/stockfish`, avec `<arch>` =
-     `armv7`, `aarch64`, `x86_64` ou `i686`, choisie par `uname -m` (repli
-     `ffi.arch`) dans `bg_uci.moon` ;
-   - **macOS** : aucun binaire n'est construit sous Linux/Nix ; le plugin n'y
-     cherche donc qu'un `stockfish` du PATH (candidats suivants) ;
-2. `resources/bin/stockfish` — emplacement hérité de `kochess.koplugin` ;
-3. `stockfish` — relatif au répertoire de lancement (KOReader fait `cd` dans
-   `<racine>/koreader`) ;
-4. `koreader/stockfish` — même idée, chemin explicite ;
-5. `<répertoire du plugin>/bin/stockfish` — installation manuelle à côté du
-   plugin.
+     `armv7`, `aarch64`, `x86_64` ou `i686` ;
+   - **macOS** : aucun binaire n'est construit sous Linux/Nix, donc aucun
+     candidat embarqué (voir le point 2) ;
+2. `stockfish` — le binaire du PATH (KOReader fait `cd` dans `<racine>/koreader`,
+   mais un PATH ne dépend pas de ce répertoire). C'est la seule voie sur macOS
+   et l'installation manuelle la plus simple partout ailleurs.
 
 Le premier fichier **présent et régulier** est utilisé ; les **exécutables**
-doivent en plus être executables. La bibliotheque Android est dispensee du bit
-d'exécution : le plugin la copie dans le dossier prive de l'application avant
-de la charger (voir plus bas). L'ancien candidat
-`android.nativeLibraryDir/libstockfish.so` a ete **retire** : il exigeait un APK
-specifique que ce plugin n'a pas, et Android 10+ interdit d'execver son contenu
-de toute facon.
+doivent en plus être exécutables. La bibliothèque Android est dispensée du bit
+d'exécution : le plugin la copie dans le dossier privé de l'application avant
+de la charger (voir plus bas).
+
+L'architecture est détectée par **un seul code** : une table unique
+`uname -m` → `{linux = <arch>, android = <abi>}` (`Uci.cible_machine`), un seul
+repli `ffi.arch` (`Uci.cible_ffi`) quand `uname` est redéclaré par KOReader, un
+seul nom d'ABI lu depuis `android.abi` sous Android, et une seule fonction
+`Uci.cible!` qui construit le chemin embarqué. Il n'y a plus deux familles
+parallèles de fonctions `arch_*` / `abi_*`.
+
+### Emplacements retirés (et pourquoi)
+
+- `resources/bin/stockfish` : héritage de `kochess.koplugin`. Aucun script de
+  ce dépôt ne l'y écrit ; le garder ne servait qu'à entretenir une copie
+  manuelle supplémentaire, jamais nécessaire.
+- `koreader/stockfish` et `<plugin>/bin/stockfish` : deux autres copies
+  manuelles, redondantes avec le binaire embarqué et avec le `stockfish` du
+  PATH. Les conserver obligeait à tester plusieurs fichiers à chaque
+  démarrage et à documenter trois arborescences pour le même moteur.
+- `android.nativeLibraryDir/libstockfish.so` : exigeait un APK modifié que ce
+  plugin n'a pas, et Android 10+ interdit de toute façon d'exécuter son
+  contenu.
+
+Ces retraits ne changent rien à l'installation recommandée : déposer le binaire
+dans le paquet du plugin (emplacements embarqués) ou installer `stockfish`
+dans le PATH.
 
 ## Compiler le binaire
 
@@ -159,20 +178,25 @@ Adaptez le préfixe et les drapeaux à la chaîne et à l'appareil visés
 
 ## Installation manuelle
 
-Copier le binaire compilé pour la bonne architecture à l'un des emplacements
-cherchés par le plugin, puis le rendre exécutable :
+Deux façons, une seule à choisir :
 
-```sh
-# Exemple KOReader installé dans /media/onboard/koreader (chemin courant
-# = <racine>/koreader au lancement) :
-cp bin/linux-armv7/stockfish /media/onboard/koreader/stockfish
-chmod +x /media/onboard/koreader/stockfish
-```
+1. **Paquet du plugin (recommandé)** : copier le binaire compilé pour la bonne
+   architecture dans l'arborescence du plugin, au chemin embarqué attendu, puis
+   le rendre exécutable (sauf `.so` Android) :
 
-Variantes utiles : `resources/bin/stockfish` près de la racine KOReader, ou
-`<dossier du plugin>/bin/stockfish` pour garder le binaire à côté du plugin
-(certains appareils montent la racine en lecture seule : préférez alors le
-dossier utilisateur).
+   ```sh
+   cp bin/linux-armv7/stockfish \
+     <plugin>/bin/linux-armv7/stockfish
+   chmod +x <plugin>/bin/linux-armv7/stockfish
+   ```
+
+   `tools/package-plugin.sh` embarque automatiquement ces deux arborescences.
+2. **PATH** : installer un `stockfish` exécutable dans le PATH de l'appareil.
+   C'est la voie la plus simple sur un système de bureau et la seule sur macOS
+   (aucun binaire macOS n'est construit ici).
+
+Aucun autre emplacement n'est cherché : copier le binaire à la racine de
+KOReader, dans `resources/bin/` ou dans `koreader/` n'a aucun effet.
 
 - **Kobo, PocketBook, reMarkable (ARMv7 hard-float)** : cible `linux-armv7`.
 - **Linux aarch64 / x86-64 / i686** : cibles `linux-aarch64`, `linux-x86_64`,
@@ -205,21 +229,44 @@ est interdit (W^X) ; `dlopen`, lui, reste autorisé. Le plugin n'attend donc
    Cote Lua, `Uci.bibliotheque_privee` copie donc le `.so` **une seule fois**
    (tant que la taille ne change pas) dans `android.dir`, le dossier prive de
    l'application fourni par le frontend KOReader, ou le chargement est autorise.
-4. `Uci.transport_processus` reconnait le `.so` sur Android et fork un
-   **processus enfant persistant** : le fils fait `dup2` des tubes,
-   `dlopen(copie_privee)`, `dlsym("stockfish_uci_main")`, appelle la fonction
-   puis `_exit`. La copie est faite par le PERE avant le fork : apres le fork
-   d'un processus Android (JVM + threads), le fils ne fait QUE du natif — ni
-   JNI, ni allocation Lua inutile (les noms C sont alloues avant le fork),
-   jamais de retour dans la boucle de l'UIManager. Le pere garde le client UCI
-   actuel : memes tubes, memes délais, `waitpid`, et `kill` en dernier recours.
-   Sur Kobo et partout ailleurs, la voie `fork`/`execvp` reste strictement
-   inchangee.
+4. `Uci.transport_processus` est le **seul** constructeur de processus. Il
+   prépare avant le fork, via `Uci.action_fils`, l'unique action qui diffère
+   selon la plateforme : `execvp` d'un exécutable (Linux, Kobo, …) ou
+   `dlopen(copie_privee)` + `dlsym("stockfish_uci_main")` + appel de la fonction
+   (Android). Le fils fait ensuite `dup2` des tubes, exécute cette action puis
+   `_exit`. La copie du `.so` est faite par le PÈRE avant le fork : après le
+   fork d'un processus Android (JVM + threads), le fils ne fait QUE du natif —
+   ni JNI, ni allocation Lua inutile (les noms C sont alloués avant le fork),
+   jamais de retour dans la boucle de l'UIManager. Le père garde le même client
+   UCI et le même transport sur toutes les plateformes.
 
-Un moteur tue (`kill -9`) ou plante pendant une reflexion est detecte par le
-tube/`waitpid` non bloquant : `adversaire_uci` (et `bg_eval_uci` pour l'analyse)
-reap l'ancien fils, en ouvre un nouveau et rejoue la position, au plus une fois
-par recherche. KOReader survit toujours au crash de son moteur.
+Un moteur tué (`kill -9`) ou plante pendant une réflexion est détecté par le
+tube/`waitpid` non bloquant : la session UCI partagée
+(`bg_uci_session.moon`, utilisée par `adversaire_uci` et `bg_eval_uci`) reap
+l'ancien fils, en ouvre un nouveau et rejoue la position, au plus une fois par
+recherche. KOReader survit toujours au crash de son moteur.
+
+## Un seul chemin de dialogue UCI
+
+Tout ce qui dialogue avec Stockfish est dans deux modules :
+
+- **`bg_uci.moon`** : le protocole (`uci`/`isready`, `setoption`, `position`,
+  `go`, `info`, `bestmove`, `quit`) et l'unique transport à pipes + `fork` +
+  `poll`. L'action du fils est le seul point de divergence Android / autres
+  systèmes. C'est aussi le seul endroit où l'architecture est détectée et le
+  binaire recherché.
+- **`bg_uci_session.moon`** : l'unique cycle de vie d'une recherche —
+  démarrage, envoi de la position et de `go`, sondages planifiés, délai minimum
+  de rendu, mort du moteur et relance, annulation, erreurs et arrêt propre.
+  `adversaire_uci.moon` et `bg_eval_uci.moon` n'y ajoutent que leurs crochets
+  (niveau et Chess960 pour l'un, MultiPV et `go depth`/`go movetime` pour
+  l'autre).
+
+Il n'existe plus de transport « bibliothèque » parallèle, ni de boucle de
+sondage propre à chaque client, ni de double détection d'architecture. Les
+évaluateurs déportés (`bg_eval_fork.moon`) et le fond d'analyse
+(`bg_analyse_fond.moon`) appellent ce chemin ; ils ne parlent pas au moteur
+eux-mêmes. `coups_uci.moon` est purement la conversion de notation.
 
 Verification reelle effectuee sur `hibreak.y:5555` (arm64-v8a, API 34,
 KOReader `org.koreader.launcher`) : programme d'essai NDK dans `/data/local/tmp`
