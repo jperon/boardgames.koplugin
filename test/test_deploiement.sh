@@ -126,6 +126,8 @@ printf 'developpement\n' > "$faux/AGENTS.md"
 printf 'developpement\n' > "$faux/MOONSCRIPT.md"
 printf 'reference\n' > "$faux/docs/regles/ref.md"
 printf 'developpement\n' > "$faux/docs/deploiement.md"
+mkdir -p "$faux/bin/android-arm64-v8a"
+printf ' bibliotheque Android\n' > "$faux/bin/android-arm64-v8a/libstockfish.so"
 sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" "$tmp/paquet-faux" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && pass "paquet factice : code 0" || { fail "paquet factice : code $rc"; echo "$sortie" >&2; }
 [ -e "$tmp/paquet-faux/bg_reglages_joueur.lua" ] && fail "paquet : bg_reglages_*.lua devrait etre exclu" \
@@ -139,6 +141,9 @@ sortie="$(PLUGIN_ROOT="$faux" bash "$PACKAGE" "$tmp/paquet-faux" 2>&1)"; rc=$?
   || fail "paquet factice : Latrunculorum.md absent"
 [ -e "$tmp/paquet-faux/docs/regles/ref.md" ] && pass "paquet factice : docs/regles/*.md copie (arborescence)" \
   || fail "paquet factice : docs/regles/ref.md absent"
+[ -e "$tmp/paquet-faux/bin/android-arm64-v8a/libstockfish.so" ] \
+  && pass "paquet factice : bin/android-<abi>/libstockfish.so copie" \
+  || fail "paquet factice : libstockfish.so absent (dlopen Android impossible)"
 # ... la documentation de developpement non.
 for exclu in AGENTS.md MOONSCRIPT.md docs/deploiement.md; do
   [ -e "$tmp/paquet-faux/$exclu" ] && fail "paquet : $exclu devrait etre exclu" \

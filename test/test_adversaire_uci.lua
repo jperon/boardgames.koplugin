@@ -399,6 +399,59 @@ push(helpers.runTest("delai_min 0 : comportement actuel (rappel immédiat)", fun
   helpers.assertEqual(appels, 1, "rappel immédiat sans délai")
   return helpers.assertEqual(um:pending(), 0, "aucune tâche différée")
 end))
+push(helpers.runTest("mort du moteur : relance unique, meme position rejouee", function()
+  local m1 = FauxMoteur.nouveau({
+    ignorer_go = true
+  })
+  m1.mort = function()
+    return true
+  end
+  local m2 = FauxMoteur.nouveau()
+  local um = FauxUIManager.nouveau()
+  local fabriques = 0
+  local ancien_transport = Uci.transport_processus
+  local ok, err = pcall(function()
+    Uci.transport_processus = function(chemin)
+      fabriques = fabriques + 1
+      return fabriques == 1 and m1 or m2
+    end
+    local adv = AdversaireUci.nouveau({
+      niveau = 5,
+      chemin = "/faux/stockfish",
+      uimanager = um,
+      delai_min = 0,
+      max_sondages = 20
+    })
+    helpers.assertTrue(adv:demarrer())
+    local coups = { }
+    adv:reflechir({
+      coups_uci = {
+        "e2e4"
+      }
+    }, function(c)
+      coups[#coups + 1] = c
+    end)
+    um:avancer()
+    helpers.assertEqual(fabriques, 2, "exactement UN nouveau processus")
+    helpers.assertTrue(m1.ferme, "l'ancien transport est referme")
+    helpers.assertFalse(m2.ferme, "le nouveau moteur est vivant")
+    helpers.assertEqual(coups[1], "e2e4", "le coup rendu vient du moteur relance")
+    local trouve = false
+    local _list_0 = m2.envoyees
+    for _index_0 = 1, #_list_0 do
+      local l = _list_0[_index_0]
+      if l == "position startpos moves e2e4" then
+        trouve = true
+      end
+    end
+    helpers.assertTrue(trouve, "la position de la recherche doit etre rejouee")
+    return adv:fermer()
+  end)
+  Uci.transport_processus = ancien_transport
+  if not (ok) then
+    return error(err)
+  end
+end))
 if not helpers.report(results) then
   os.exit(1)
 end

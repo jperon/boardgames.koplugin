@@ -31,7 +31,15 @@ AdversaireUci.nouveau = (opts={}) ->
     -- le rappel est différé d'autant pour un rendu plus « humain ». Un calcul
     -- plus long que ce délai n'est jamais retardé.
     delai_min: opts.delai_min or 300
+    -- Un moteur tue pendant une reflexion (SIGKILL, crash) est relance UNE fois
+    -- et la recherche est renvoyee : KOReader ne meurt pas avec son enfant.
+    relances: if opts.relances == nil then 1 else opts.relances
+    relances_faites: 0
     horloge: opts.horloge
+    -- Position de la recherche en cours, gardee pour la rejouer apres relance.
+    coups_ref: nil
+    fen_ref: nil
+    chess960_ref: false
     debut: nil
     uci: opts.uci
     transport: opts.transport
@@ -91,15 +99,40 @@ AdversaireUci.methodes = {
     @annule = false
     @rappel = rappel
     @sondages = 0
+    @relances_faites = 0
     @debut = (@_horloge!)!
-    coups = (position and position.coups_uci) or {}
-    fen = position and position.fen
-    -- Chess960 : option du moteur avant `position` (les roques seront écrits
-    -- « roi prend sa tour » et la position de départ en Shredder-FEN).
-    @uci\chess960 (position and position.chess960) and true or false
-    @uci\position coups, fen
+    @coups_ref = (position and position.coups_uci) or {}
+    @fen_ref = position and position.fen
+    @chess960_ref = (position and position.chess960) and true or false
+    @lancer_recherche!
+    true
+
+  -- Envoie l'etat complet au moteur courant. Utilise au depart et apres une
+  -- relance : un nouveau processus n'a ni l'option Chess960 ni la position.
+  lancer_recherche: =>
+    @uci\chess960 @chess960_ref
+    @uci\position @coups_ref, @fen_ref
     @uci\chercher!
     @planifier!
+    true
+
+  -- L'enfant est mort (tube ferme ou waitpid) : on reap le transport SANS lui
+  -- envoyer `quit` (ecrire sur un tube ferme risquerait un SIGPIPE), on ouvre
+  -- un nouveau processus et on rejoue la meme recherche. Au plus `relances`
+  -- fois : un moteur qui meurt en boucle ne doit pas bloquer la partie.
+  redemarrer: =>
+    if @transport and @transport.fermer
+      @transport\fermer!
+    @uci, @transport, @prete = nil, nil, false
+    ok, err = @demarrer!
+    unless ok
+      @rendre nil
+      return false
+    @sondages = 0
+    @lancer_recherche!
+    ok, logger = pcall require, "logger"
+    if ok and logger and logger.warn
+      logger.warn "adversaire UCI : moteur relance apres la mort du processus"
     true
 
   -- Abandonne la réflexion en cours, sans rappel. Idempotent.
@@ -141,6 +174,9 @@ AdversaireUci.methodes = {
     if coup
       @rendre coup
       return true
+    if @relances_faites < @relances and @transport and @transport.mort and @transport\mort!
+      @relances_faites += 1
+      return true if @redemarrer!
     @sondages += 1
     if @sondages >= @max_sondages
       @rendre nil

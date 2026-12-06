@@ -225,5 +225,41 @@ push helpers.runTest "delai_min 0 : comportement actuel (rappel immédiat)", ->
   helpers.assertEqual appels, 1, "rappel immédiat sans délai"
   helpers.assertEqual um\pending!, 0, "aucune tâche différée"
 
+push helpers.runTest "mort du moteur : relance unique, meme position rejouee", ->
+  m1 = FauxMoteur.nouveau {ignorer_go: true}
+  m1.mort = -> true                    -- fils tue pendant la recherche
+  m2 = FauxMoteur.nouveau!
+  um = FauxUIManager.nouveau!
+  fabriques = 0
+  ancien_transport = Uci.transport_processus
+  ok, err = pcall ->
+    Uci.transport_processus = (chemin) ->
+      fabriques += 1
+      fabriques == 1 and m1 or m2
+    adv = AdversaireUci.nouveau {
+      niveau: 5
+      chemin: "/faux/stockfish"
+      uimanager: um
+      delai_min: 0
+      max_sondages: 20
+    }
+    helpers.assertTrue adv\demarrer!
+    coups = {}
+    adv\reflechir {coups_uci: {"e2e4"}}, (c) -> coups[#coups + 1] = c
+    -- Le premier sondage voit le fils mort : relance puis rejoue la recherche ;
+    -- le faux UIManager draine aussi le sondage du nouveau moteur.
+    um\avancer!
+    helpers.assertEqual fabriques, 2, "exactement UN nouveau processus"
+    helpers.assertTrue m1.ferme, "l'ancien transport est referme"
+    helpers.assertFalse m2.ferme, "le nouveau moteur est vivant"
+    helpers.assertEqual coups[1], "e2e4", "le coup rendu vient du moteur relance"
+    trouve = false
+    for l in *m2.envoyees
+      trouve = true if l == "position startpos moves e2e4"
+    helpers.assertTrue trouve, "la position de la recherche doit etre rejouee"
+    adv\fermer!
+  Uci.transport_processus = ancien_transport
+  error err unless ok
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

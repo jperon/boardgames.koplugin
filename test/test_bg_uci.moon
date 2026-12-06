@@ -444,5 +444,83 @@ push helpers.runTest "localiser_binaire! : ordre des candidats respecté", ->
     os.remove "#{base}/stockfish"
     helpers.assertEqual Uci.localiser_binaire!, "koreader/stockfish", "koreader/stockfish en dernier"
 
+push helpers.runTest "abi_depuis_machine : aarch64/armv7l/x86 vers les ABI Android", ->
+  helpers.assertEqual Uci.abi_depuis_machine("aarch64"), "arm64-v8a"
+  helpers.assertEqual Uci.abi_depuis_machine("armv7l"), "armeabi-v7a"
+  helpers.assertEqual Uci.abi_depuis_machine("x86_64"), "x86_64"
+  helpers.assertEqual Uci.abi_depuis_machine("mips"), nil
+  helpers.assertEqual Uci.abi_depuis_arch("arm64"), "arm64-v8a"
+  helpers.assertEqual Uci.abi_depuis_arch("arm"), "armeabi-v7a"
+  helpers.assertEqual Uci.abi_depuis_arch("x64"), "x86_64"
+  helpers.assertEqual Uci.abi_depuis_arch("mips"), nil
+
+push helpers.runTest "Android : .so du plugin sans bit executable, jamais nativeLibraryDir", ->
+  ancien_android = package.loaded["android"]
+  ancien_est, ancien_abi = Uci.est_android, Uci.abi_android
+  ok, err = pcall ->
+    package.loaded["android"] = {nativeLibraryDir: "/data/app/lib"}
+    Uci.est_android = -> true
+    Uci.abi_android = -> "arm64-v8a"
+    avec_repertoire dossier_temporaire!, ->
+      lib = Uci.bibliotheque_android!
+      helpers.assertTrue lib and lib\match("bin/android%-arm64%-v8a/libstockfish%.so$"),
+        "emplacement attendu : #{tostring lib}"
+      ecrire_binaire lib, "bibliotheque factice", false
+      liste = Uci.candidats!
+      helpers.assertEqual liste[1], lib, "la .so du plugin est en tete"
+      for c in *liste
+        helpers.assertFalse c == "/data/app/lib/libstockfish.so",
+          "aucun candidat nativeLibraryDir : #{c}"
+      helpers.assertEqual Uci.localiser_binaire!, lib,
+        "un .so non executable doit etre accepte (dlopen, pas execve)"
+  package.loaded["android"] = ancien_android
+  Uci.est_android, Uci.abi_android = ancien_est, ancien_abi
+  error err unless ok
+
+push helpers.runTest "bibliotheque_privee : copie le .so dans le dossier de l'app, une seule fois", ->
+  ancien_android = package.loaded["android"]
+  ancien_est = Uci.est_android
+  base = dossier_temporaire!
+  prive = "#{base}/app-files"
+  source = "#{base}/plugin/libstockfish.so"
+  os.execute "mkdir -p '#{prive}'"
+  ecrire_binaire source, "contenu du moteur", false
+  ok, err = pcall ->
+    package.loaded["android"] = {dir: prive}
+    Uci.est_android = -> true
+    dest = Uci.bibliotheque_privee source
+    helpers.assertEqual dest, "#{prive}/libstockfish.so"
+    f = io.open dest, "rb"
+    helpers.assertTrue f != nil, "la copie doit exister"
+    helpers.assertEqual f\read("*a"), "contenu du moteur"
+    f\close!
+    ecrire_binaire source, "XXXXXXXXXXXXXXXXX", false
+    Uci.bibliotheque_privee source
+    f = io.open dest, "rb"
+    helpers.assertEqual f\read("*a"), "contenu du moteur", "copie reutilisee si taille identique"
+    f\close!
+  package.loaded["android"] = ancien_android
+  Uci.est_android = ancien_est
+  error err unless ok
+
+push helpers.runTest "mort! : detecte un fils tue, le reap, et fermer! reste sur", ->
+  chemin = trouver_chemin "cat"
+  unless chemin
+    print "(cat introuvable : test sauté)"
+    return
+  t, err = Uci.transport_processus chemin
+  helpers.assertTrue type(t) == "table", "transport_processus a echoué : #{tostring err}"
+  ffi.C.kill t.pid, 9
+  mort = false
+  essais = 0
+  while not mort and essais < 500
+    mort = t\mort!
+    pcall -> ffi.C.usleep 10000
+    essais += 1
+  helpers.assertTrue mort, "mort! doit voir le fils tue"
+  helpers.assertEqual t.pid, nil, "le fils doit etre reapé"
+  t\fermer!
+  helpers.assertTrue t.ferme
+
 os.exit 1 if not helpers.report results
 print "All tests passed"

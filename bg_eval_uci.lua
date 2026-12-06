@@ -19,6 +19,15 @@ EvalUci.nouveau = function(opts)
     multipv = opts.multipv or 2,
     intervalle = opts.intervalle or 0.05,
     max_sondages = opts.max_sondages or 400,
+    relances = (function()
+      if opts.relances == nil then
+        return 1
+      else
+        return opts.relances
+      end
+    end)(),
+    relances_faites = 0,
+    demande_ref = nil,
     uci = opts.uci,
     transport = opts.transport,
     prete = false,
@@ -86,6 +95,13 @@ EvalUci.methodes = {
     self.annule = false
     self.rappel = rappel
     self.sondages = 0
+    self.relances_faites = 0
+    self.demande_ref = demande
+    self:lancer_evaluation()
+    return true
+  end,
+  lancer_evaluation = function(self)
+    local demande = self.demande_ref
     local coups = (demande and demande.coups_uci) or { }
     local position = demande and demande.position
     local fen = demande and demande.fen
@@ -106,6 +122,20 @@ EvalUci.methodes = {
       self.uci:chercher_profondeur(self.profondeur)
     end
     self:planifier()
+    return true
+  end,
+  redemarrer = function(self)
+    if self.transport and self.transport.fermer then
+      self.transport:fermer()
+    end
+    self.uci, self.transport, self.prete = nil, nil, false
+    local ok, err = self:demarrer()
+    if not (ok) then
+      self:rendre(nil)
+      return false
+    end
+    self.sondages = 0
+    self:lancer_evaluation()
     return true
   end,
   annuler = function(self)
@@ -147,6 +177,12 @@ EvalUci.methodes = {
     if coup ~= nil or self.uci:fin() then
       self:rendre(self:resultat(coup))
       return true
+    end
+    if self.relances_faites < self.relances and self.transport and self.transport.mort and self.transport:mort() then
+      self.relances_faites = self.relances_faites + 1
+      if self:redemarrer() then
+        return true
+      end
     end
     self.sondages = self.sondages + 1
     if self.sondages >= self.max_sondages then

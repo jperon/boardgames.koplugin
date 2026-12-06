@@ -7,8 +7,10 @@
 #
 #   native        x86-64 de la machine hote (pour l'emulateur KOReader)
 #   kobo          ARMv7 hard-float statique (koxtoolchain arm-kobo-linux-gnueabihf)
-#   android-arm64 ARM 64 bits, NDK clang, API 21
-#   android-armv7 ARM 32 bits, NDK clang, API 21
+#   android-arm64 ARM 64 bits, NDK clang, API 21 (executable PIE)
+#   android-armv7 ARM 32 bits, NDK clang, API 21 (executable PIE)
+#   android-arm64-lib  idem, mais bibliotheque partagee libstockfish.so
+#   android-armv7-lib  idem, mais bibliotheque partagee libstockfish.so
 #   generique     chaine et drapeaux fournis par l'appelant via les variables
 #                 CXX, ARCH, COMP, EXTRACXXFLAGS, EXTRALDFLAGS (Kindle,
 #                 PocketBook, reMarkable, ...). Voir l'exemple en fin de --help.
@@ -24,7 +26,12 @@ SF11_DIR_NAME="Stockfish-sf_11"
 SF11_MAX_SIZE=$((3 * 1024 * 1024))
 
 # Cibles documentees (utilisees aussi par le test).
-SF11_CIBLES="native kobo android-arm64 android-armv7 generique"
+SF11_CIBLES="native kobo android-arm64 android-armv7 android-arm64-lib android-armv7-lib generique"
+
+# Patch C ajoutant l'entree `stockfish_uci_main(int, int)` (dlopen sur Android).
+# Il n'est applique QU'aux cibles *-lib : les executables restent ceux du tag.
+SF11_PATCH="$(cd "$(dirname "$0")" && pwd)/stockfish11-uci-entry.patch"
+SF11_PATCH_SHA256="9bc6e5ffc2b3bd691aeff792d1c8232796a2468122206b5cb3e70f5994a17e86"
 
 # Drapeaux de link Android. Par defaut : PIE dynamique avec libc++ statique
 # (obligatoire pour Android 5+, depend seulement de libc/libm/libdl, presents
@@ -76,8 +83,10 @@ verifiee par sha256 ; une archive alteree est refusee.
 Cibles :
   native        x86-64 de la machine (emulateur KOReader)
   kobo          ARMv7 hard-float statique (koxtoolchain)
-  android-arm64 ARM 64 bits NDK clang, API 21
-  android-armv7 ARM 32 bits NDK clang, API 21
+  android-arm64 ARM 64 bits NDK clang, API 21 (executable PIE)
+  android-armv7 ARM 32 bits NDK clang, API 21 (executable PIE)
+  android-arm64-lib  bibliotheque partagee AArch64 (api 21, libc++ statique)
+  android-armv7-lib  bibliotheque partagee ARMv7 (api 21, libc++ statique)
   generique     chaine fournie par l'appelant (voir exemple)
 
 Destination par defaut : ./stockfish-<cible>.
@@ -210,6 +219,45 @@ attente_machine() {
   esac
 }
 
+# Le patch C n'est applique qu'aux cibles bibliotheque, sur une source fraichement
+# extraite du tag sf_11 (deja verifie plus haut). Son empreinte est epinglee :
+# une modification locale du patch est refusee au lieu de produire un .so
+# different de celui qui a ete verifie sur l'appareil.
+appliquer_patch_uci() {
+  [ -f "$SF11_PATCH" ] || die "patch UCI introuvable : $SF11_PATCH"
+  patch_sha="$(sha_fichier "$SF11_PATCH")"
+  [ "$patch_sha" = "$SF11_PATCH_SHA256" ] \
+    || die "sha256 du patch UCI invalide (attendu $SF11_PATCH_SHA256, lu $patch_sha)"
+  log "patch UCI verifie : $patch_sha"
+  patch -p1 -d "$tmp/$SF11_DIR_NAME" --batch --forward < "$SF11_PATCH" \
+    || die "application du patch UCI impossible (source : $SF11_TAG)"
+}
+
+# Une bibliotheque Android ne doit dependre que de Bionic (et eventuellement
+# de liblog) : une dependance vers libc++_shared.so, par exemple, casserait le
+# chargement sur un appareil ou le plugin est installe sans APK specificique.
+verifier_bibliotheque() {
+  fichier="$1"
+  if command -v readelf >/dev/null 2>&1; then :; else die "readelf requis"; fi
+  # On capture d'abord : avec `pipefail`, un grep -q qui ferme le tube ferait
+  # echouer readelf par SIGPIPE (code 141) et le script refuserait un .so
+  # pourtant valide.
+  symboles="$(readelf --dyn-syms -W "$fichier")"
+  case "$symboles" in
+    *" stockfish_uci_main"*) : ;;
+    *) die "symbole C stockfish_uci_main absent de $fichier" ;;
+  esac
+  needed="$(readelf -d -W "$fichier" | sed -n 's/.*(NEEDED).*\[\([^]]*\)\].*/\1/p' | sort -u | tr '\n' ' ')"
+  for lib in $needed; do
+    case "$lib" in
+      libc.so|libc.so.*|libm.so|libm.so.*|libdl.so|libdl.so.*|liblog.so|liblog.so.*) : ;;
+      *) die "dependance dynamically chargee inattendue : $lib" ;;
+    esac
+  done
+  log "NEEDED : ${needed:-aucun}"
+  log "symbole stockfish_uci_main exporte"
+}
+
 build="$src/stockfish"
 
 case "$cible" in
@@ -275,6 +323,40 @@ case "$cible" in
       EXTRALDFLAGS="$SF11_ANDROID_LDFLAGS"
     strip_pour "$bin/llvm-strip" "$build"
     attente_machine "$build" "ARM"
+    ;;
+  android-arm64-lib|android-armv7-lib)
+    ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+    [ -n "$ndk" ] || die "ANDROID_NDK_HOME ou ANDROID_NDK_ROOT non defini"
+    bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+    if [ "$cible" = "android-arm64-lib" ]; then
+      cxx="$bin/aarch64-linux-android21-clang++"
+      make_arch="general-64"
+      motif="AArch64"
+      drapeaux_arch="-m64 -DIS_64BIT"
+    else
+      cxx="$bin/armv7a-linux-androideabi21-clang++"
+      make_arch="armv7"
+      motif="ARM"
+      drapeaux_arch="-m32"
+    fi
+    [ -x "$cxx" ] || die "$cxx introuvable"
+    appliquer_patch_uci
+    log "cible $cible : ARCH=$make_arch, $cxx, bibliotheque partagee"
+    # -static-libstdc++ : aucun libc++_shared.so a installer a cote du plugin.
+    # Les cibles *-lib ne s'appuient pas sur SF11_ANDROID_STATIC (-static est
+    # interdit pour un .so).
+    # CXXFLAGS et LDFLAGS sont PASSES SUR LA LIGNE DE COMMANDE (et non via
+    # EXTRA*) : le Makefile ajoute -fPIE/-pie des qu'OS=Android et -latomic pour
+    # clang, incompatibles avec une bibliotheque partagee. Un -fPIC place avant
+    # ces ajouts serait ecrase au moment de la compilation. On reprend donc les
+    # seuls drapeaux utiles de Stockfish 11 (bits, prefetch, optimisations) sans
+    # LTO : le LTO rejouerait lui aussi les options PIE du Makefile.
+    make_sf build ARCH="$make_arch" COMP=clang CXX="$cxx" OS=Android KERNEL=OpenBSD \
+      CXXFLAGS="-fPIC -std=c++11 -O3 -DNDEBUG -fno-exceptions -DNO_PREFETCH $drapeaux_arch" \
+      LDFLAGS="-shared -Wl,-soname,libstockfish.so -static-libstdc++ $drapeaux_arch"
+    strip_pour "$bin/llvm-strip" "$build"
+    attente_machine "$build" "$motif"
+    verifier_bibliotheque "$build"
     ;;
   generique)
     [ -n "${CXX:-}" ] || die "generique : CXX doit etre defini"
