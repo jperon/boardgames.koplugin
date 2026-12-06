@@ -584,6 +584,25 @@ push(helpers.runTest("Linux : binaire embarque bin/linux-<arch>/stockfish en tet
     return error(err)
   end
 end))
+push(helpers.runTest("macOS : aucun binaire Linux embarque, repli sur le PATH", function()
+  local ancien_linux = Uci.est_linux
+  local ok, err = pcall(function()
+    Uci.est_linux = function()
+      return false
+    end
+    helpers.assertEqual(Uci.architecture_linux(), nil)
+    helpers.assertEqual(Uci.binaire_linux(), nil)
+    local _list_0 = Uci.candidats()
+    for _index_0 = 1, #_list_0 do
+      local c = _list_0[_index_0]
+      helpers.assertFalse(c:match("bin/linux%-") ~= nil, "candidat Linux sur macOS : " .. tostring(c))
+    end
+  end)
+  Uci.est_linux = ancien_linux
+  if not (ok) then
+    return error(err)
+  end
+end))
 push(helpers.runTest("Android : .so du plugin sans bit executable, jamais nativeLibraryDir", function()
   local ancien_android = package.loaded["android"]
   local ancien_est, ancien_abi = Uci.est_android, Uci.abi_android

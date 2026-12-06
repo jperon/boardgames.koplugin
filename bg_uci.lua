@@ -197,8 +197,11 @@ Uci.arch_depuis_ffi = function(arch)
     return nil
   end
 end
+Uci.est_linux = function()
+  return ffi.os == "Linux"
+end
 Uci.architecture_linux = function()
-  if Uci.est_android() then
+  if Uci.est_android() or not Uci.est_linux() then
     return nil
   end
   local ok_u, u = pcall(ffi.new, "struct utsname")

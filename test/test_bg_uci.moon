@@ -490,6 +490,17 @@ push helpers.runTest "Linux : binaire embarque bin/linux-<arch>/stockfish en tet
   Uci.est_android, Uci.architecture_linux = ancien_est, ancienne_arch
   error err unless ok
 
+push helpers.runTest "macOS : aucun binaire Linux embarque, repli sur le PATH", ->
+  ancien_linux = Uci.est_linux
+  ok, err = pcall ->
+    Uci.est_linux = -> false
+    helpers.assertEqual Uci.architecture_linux!, nil
+    helpers.assertEqual Uci.binaire_linux!, nil
+    for c in *Uci.candidats!
+      helpers.assertFalse c\match("bin/linux%-") != nil, "candidat Linux sur macOS : #{c}"
+  Uci.est_linux = ancien_linux
+  error err unless ok
+
 push helpers.runTest "Android : .so du plugin sans bit executable, jamais nativeLibraryDir", ->
   ancien_android = package.loaded["android"]
   ancien_est, ancien_abi = Uci.est_android, Uci.abi_android

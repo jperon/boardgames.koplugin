@@ -191,8 +191,13 @@ Uci.arch_depuis_ffi = (arch) ->
     when "arm" then "armv7"
     else nil
 
+-- Sur macOS, aucun binaire n'est construit ici (pas de chaine macOS sous
+-- Linux/Nix) : on ne propose aucun candidat embarque et le plugin cherche
+-- seulement un `stockfish` du PATH, comme avant. Surchargeable pour les tests.
+Uci.est_linux = -> ffi.os == "Linux"
+
 Uci.architecture_linux = ->
-  return nil if Uci.est_android!
+  return nil if Uci.est_android! or not Uci.est_linux!
   ok_u, u = pcall ffi.new, "struct utsname"
   if ok_u
     ok_u, r = pcall C.uname, u
