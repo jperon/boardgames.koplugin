@@ -55,10 +55,19 @@ case "$GAME" in
   othello) GAME=4 ;; rithmomachia) GAME=5 ;; latrunculorum) GAME=6 ;;
   go) GAME=7 ;; traversal) GAME=8 ;;
 esac
-mkdir -p "$OUT"
 EMU="$KOROOT/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader"
 LINK="$EMU/plugins/boardgames.koplugin"
 LOG="$OUT/emulateur.log"
+
+# Sur un émulateur neuf, $EMU/plugins est encore un lien vers le dossier plugins/
+# du checkout KOReader : créer notre lien écrirait dans ce dépôt et le restore
+# laisserait un lien cassé. Refuser avant toute modification.
+if [ -L "$EMU/plugins" ]; then
+  echo "ÉCHEC : $EMU/plugins est un lien vers le dépôt KOReader ; il faut un vrai dossier" >&2
+  exit 2
+fi
+
+mkdir -p "$OUT"
 
 exec 9>/tmp/bg-emulateur.lock
 flock 9
@@ -74,10 +83,20 @@ if [ "${SMOKE_NOSAVES:-}" = 1 ]; then
 fi
 
 ORIG=$(readlink "$LINK")
+# Quand $LINK n'existait pas, c'est ce script qui l'a créé : restore doit le supprimer
+# (rien à rétablir). Quand il existait, on restaure sa cible d'origine comme avant.
+LINK_NEW=0
+if [ ! -e "$LINK" ] && [ ! -L "$LINK" ]; then
+  LINK_NEW=1
+fi
 restore() {
   # tue tout le groupe de processus de l'émulateur (lancé via setsid) ; jamais de pkill -f
   [ -n "${EPID:-}" ] && kill -- "-$EPID" 2>/dev/null
-  ln -sfn "$ORIG" "$LINK"
+  if [ "$LINK_NEW" = 1 ]; then
+    rm -f "$LINK"
+  else
+    ln -sfn "$ORIG" "$LINK"
+  fi
   [ -n "${XPID:-}" ] && kill "$XPID" 2>/dev/null
 }
 trap restore EXIT INT TERM
