@@ -84,15 +84,15 @@ trap restore EXIT INT TERM
 ln -sfn "$HERE" "$LINK"
 
 # (Le dossier personnel est passé en argument : sans lui KOReader démarre sur l'historique.)
-# On NE passe PAS par `nix run .#run-custom-plugins` / `make run` : l'étape « Install plugins »
+# On NE passe PAS par `make run` / `nix run .#run` : l'étape « Install plugins »
 # fait `rm -rf plugins` puis recrée les liens vers custom_plugins/, ce qui écraserait la
 # redirection ci-dessus (on testerait alors le code du checkout principal, pas le worktree).
-# On lance donc luajit directement, avec l'environnement du script de `nix run` (PATH des
-# outils, bibliothèque SDL3, pilote X11), lu dans ce script. Il est déjà dans /nix/store : on
-# le cherche (le plus récent) plutôt que de réévaluer le flake (`nix eval` peut relancer des
-# téléchargements du SDK Android).
-WRAPPER=$(ls -t /nix/store/*-koreader-run-custom-plugins/bin/koreader-run-custom-plugins 2>/dev/null | head -1)
-[ -r "$WRAPPER" ] || WRAPPER=$(cd "$KOROOT" && nix eval --raw .#apps.x86_64-linux.run-custom-plugins.program 2>/dev/null)
+# On lance donc luajit directement, avec l'environnement lu dans le script
+# `koreader-run` (PATH des outils, bibliothèque SDL3, pilote X11). Il est déjà dans
+# /nix/store : on le cherche (le plus récent) plutôt que de réévaluer le flake
+# (`nix eval` peut relancer des téléchargements du SDK Android).
+WRAPPER=$(ls -t /nix/store/*-koreader-run/bin/koreader-run 2>/dev/null | head -1)
+[ -r "$WRAPPER" ] || WRAPPER=$(cd "$KOROOT" && nix eval --raw .#apps.x86_64-linux.run.program 2>/dev/null)
 [ -r "$WRAPPER" ] || { echo "ÉCHEC : script nix run introuvable" >&2; exit 2; }
 SDL_LIB=$(grep -o '/nix/store/[^:]*sdl3-[^:]*-lib/lib' "$WRAPPER" | head -1)
 WPATH=$(grep '^export PATH=' "$WRAPPER" | head -1 | sed 's/^export PATH=//; s/^"//; s/"$//; s/:\$PATH$//')

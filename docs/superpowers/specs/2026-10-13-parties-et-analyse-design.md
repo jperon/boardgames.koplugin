@@ -159,7 +159,7 @@ meilleur coup alternatif.
   moteurs entre eux (`test/arene`).
 - Orientation : tests de conversion écran↔jeu retournée et normale.
 - Chaque lot : suite `test/run.sh` complète, puis parcours dans l'émulateur
-  (`nix run .#run-custom-plugins`, script de fumée existant).
+  (`test/smoke_emulateur.sh`, script de fumée existant).
 
 ## Hors périmètre
 Compatibilité avec les anciennes sauvegardes ; PDN pour d'autres variantes ;
